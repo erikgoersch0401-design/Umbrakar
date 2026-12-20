@@ -12,14 +12,14 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 20.12.2026, 23:49 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 00:44 Uhr MEZ)
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Vorbereitung, Projekttrennung & Godot-4-Setup | **Erledigt & abgenommen** | Eigenes Projekt & Repo (`main`), Drive-Ordner `Umbrakar`, Godot `4.8-stable`, Regeln & Masterplan |
 | **Phase 1** | Hauptmenü, Weltauswahl, Schwierigkeit & Persistenz | **Erledigt & abgenommen** | Blau/Grau gemäß Mockup, 4-Bögen-Logo, `user://worlds.json` & `user://settings.json`, Win64-CI `50687670001` |
-| **Phase 2** | Prozeduraler Weltkern (Singleplayer, 3D-Chunks, Delta-Speicherung) | **Erledigt (verifiziert)** | `1,0 m` Blöcke, `16×256×16` (`16³` Sub-Chunks), `WorkerThreadPool`, `DeltaStorage` (`UKD1`), Tag/Nacht, HUD, Pause-Menü, **92/92 Tests grün**, **4/4 echte 3D-Screenshots geprüft**, Win64-CI `50690731783` (`Umbrakar-Hollow-Win64`, 35,8 MiB ZIP, Basis-Commit `7ba435d`) |
-| **Phase 3–6** | Gigant-Berg, Flut/Ebbe (`24 Min`, `±2 Blöcke`), Mobs, Events, Vorgrath | **Offen** | Siehe [`docs/MASTERPLAN.md`](docs/MASTERPLAN.md) (alle 5 Grund-Entscheidungen festgelegt) |
+| **Phase 2** | Prozeduraler Weltkern (Singleplayer, 3D-Chunks, Delta-Speicherung) | **Erledigt & abgenommen** | Erik bestätigt: „passt welt lädt und übernimmt änderungen“. `v0.2.0` (`19d1dcf`), **101/101 Tests grün** (inkl. E2E), Win64-CI `50693578774` (`Umbrakar-Hollow-Win64`, 35,8 MiB ZIP) |
+| **Phase 3–6** | Gigant-Berg, Flut/Ebbe (`24 Min`, `±2 Blöcke`), Mobs, Events, Vorgrath | **Offen** | Nächster Schritt: Vorab-Mockup / Vorschau für Phase 3 |
 | **Zukunft** | Online/Multiplayer (`Spiel hosten` & 24/7-Server), RPG, Erdbeben, `Neon` | **Backlog** | Erst nach Vorgrath |
 
 ### Was läuft · Was nur Oberfläche ist · Was fehlt

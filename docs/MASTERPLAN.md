@@ -23,7 +23,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Fundament, Trennung & Godot-4-Setup | **Erledigt & abgenommen** | Hauptmenü-Mockup | Eigenes Repo + Drive, Godot 4.8 Standard, Regeln & Masterplan |
 | **Phase 1** | Hauptmenü, Weltauswahl & Persistenz | **Erledigt & abgenommen** | `docs/Umbrakar-Hollow-Mockup.png` | Blau/Grau-Menü, 4-Bögen-Logo, Welten-Liste persistent, Events-Schalter, 53/53 Tests, Win64-Build |
-| **Phase 2** | Prozeduraler Weltkern (Singleplayer, Code) | **Erledigt (verifiziert)** | `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png` | **92/92 Tests grün**, **4/4 echte 3D-Screenshots geprüft**, Save/Reload bewiesen, Win64-CI `50690731783` (`7ba435d`) |
+| **Phase 2** | Prozeduraler Weltkern (Singleplayer, Code) | **Erledigt & abgenommen** | `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png` | Erik: „passt welt lädt und übernimmt änderungen“ (20.12.2026) · **101/101 Tests grün** (inkl. E2E), Win64-CI `50693578774` (`19d1dcf`) |
 | **Phase 3** | Weltregeln vertiefen & Performance | **Nächster Schritt** | **Pflicht vor Start:** Gigant-Berg, Gezeiten & Debug-Ansicht | Gigant-Berg deterministisch & mit Spawn-Mindestabstand; Flut/Ebbe (`24 Min`, `±2 Blöcke`) überflutet Flachzonen; Performance-Stufen stabil |
 | **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | Geplant | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
 | **Phase 5** | Unangekündigte Events & Mob-Bossfights *(vorgezogen)* | Geplant | **Pflicht vor Start:** Event-Atmosphäre & Boss-Konzept | Unangekündigte Events/Bossfights (Souls-Stil) aktiv; bei deaktiviertem Schalter in Einstellungen 100 % aus |
@@ -38,9 +38,11 @@
 - Eigenes Projekt, Repo `erikgoersch0401-design/Umbrakar`, Google-Drive-Ordner `Umbrakar`.
 - Godot `4.8-stable` Standard, Hauptmenü in Blau/Grau mit 4-Bögen-Logo, `user://worlds.json` & `user://settings.json`, Events-Schalter, 53/53 Headless-Tests grün, Windows-64-Bit-Build über GitHub Actions (`Umbrakar-Hollow-Win64`).
 
-### Phase 2 — Prozeduraler Weltkern — Abgeschlossen & verifiziert (20.12.2026, `7ba435d`)
+### Phase 2 — Prozeduraler Weltkern — Abgeschlossen & von Erik abgenommen (20.12.2026, `v0.2.0` / `19d1dcf`)
+- **Abnahme:** Erik bestätigt auf Windows: „passt welt lädt und übernimmt änderungen“.
 - **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Phase-2-2026-12-20.pdf`
 - **Vorab-Vorschau (von Erik freigegeben):** `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png`
+- **Build-Kennung & E2E-Absicherung (`19d1dcf`):** `build_info.json` + Banner im Hauptmenü, `3D-Welt generieren & starten`, Fehlerdialog bei Szenenwechsel, automatische EXE-Inhaltsprüfung in CI (`50693578774`) und **101/101 Tests grün** (inkl. E2E `MainMenu` → `Einzelspieler` → `WorldScene`).
 - **Real umgesetzte Module (`scripts/world/`, `scenes/world/`):**
   - `BlockRegistry.gd`, `BlockAtlas.gd` (prozeduraler 64×64-Atlas im Code, 11 Block-Texturen, `NEAREST_WITH_MIPMAPS`).
   - `WorldSeed.gd` (plattformunabhängiger FNV-1a-Hash + Sub-Seeds), `TerrainGenerator.gd` (`FastNoiseLite`, Ebenen, Nadelwälder, Felsberge, Schnee, Wasser `Y=64`, flacher offener Spawn).
