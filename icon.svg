@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect width="256" height="256" rx="48" fill="#0B2545"/>
+  <rect x="10" y="10" width="236" height="236" rx="40" fill="none" stroke="#1D63B8" stroke-width="6"/>
+  <ellipse cx="128" cy="128" rx="92" ry="62" fill="#091D35"/>
+  <!-- Upper peaceful arcs: green outer, blue inner -->
+  <path d="M 28 124 A 100 72 0 0 1 228 124" fill="none" stroke="#2BD478" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 46 124 A 82 54 0 0 1 210 124" fill="none" stroke="#339AF0" stroke-width="12" stroke-linecap="round"/>
+  <!-- Lower dangerous arcs: black outer, gray inner -->
+  <path d="M 28 132 A 100 72 0 0 0 228 132" fill="none" stroke="#05070A" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 46 132 A 82 54 0 0 0 210 132" fill="none" stroke="#8B98A5" stroke-width="12" stroke-linecap="round"/>
+  <!-- Center emblem text -->
+  <text x="128" y="138" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="38" fill="#FFFFFF" letter-spacing="2">U</text>
+</svg>

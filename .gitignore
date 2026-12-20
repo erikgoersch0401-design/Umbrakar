@@ -1,0 +1,17 @@
+# Godot 4+ specific ignores
+.godot/
+*.translation
+
+# Exported builds and local artifacts
+builds/
+*.exe
+*.pck
+*.zip
+*.log
+
+# OS / Editor temp files
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*~

@@ -1,0 +1,484 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/MainMenu.gd" id="1_mm"]
+[ext_resource type="Script" path="res://scripts/ui/MainMenuBackground.gd" id="2_bg"]
+[ext_resource type="Script" path="res://scripts/ui/UmbrakarLogo.gd" id="3_logo"]
+[ext_resource type="Script" path="res://scripts/ui/WorldPreviewBanner.gd" id="4_prev"]
+[ext_resource type="Texture2D" path="res://assets/icons/settings_gear.svg" id="5_gear"]
+[ext_resource type="Texture2D" path="res://assets/icons/power_quit.svg" id="6_power"]
+[ext_resource type="PackedScene" path="res://scenes/main_menu/CreateWorldDialog.tscn" id="7_cwd"]
+[ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="8_std"]
+[ext_resource type="PackedScene" path="res://scenes/main_menu/ModePreviewDialog.tscn" id="9_mpd"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_glass_panel"]
+bg_color = Color(0.055, 0.14, 0.225, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.45, 0.61, 0.74, 0.82)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+content_margin_left = 18.0
+content_margin_top = 14.0
+content_margin_right = 18.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gear"]
+bg_color = Color(0.07, 0.19, 0.31, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.44, 0.64, 0.82, 0.85)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_menu_btn"]
+bg_color = Color(0.115, 0.305, 0.455, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.49, 0.69, 0.84, 0.85)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_menu_btn_hover"]
+bg_color = Color(0.155, 0.385, 0.565, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.62, 0.84, 0.98, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 13.0
+content_margin_top = 9.0
+content_margin_right = 13.0
+content_margin_bottom = 9.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_new_world"]
+bg_color = Color(0.165, 0.245, 0.325, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.44, 0.58, 0.70, 0.82)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 12.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_phase_pill"]
+bg_color = Color(0.06, 0.16, 0.26, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.40, 0.62, 0.80, 0.65)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+content_margin_left = 7.0
+content_margin_top = 2.0
+content_margin_right = 7.0
+content_margin_bottom = 2.0
+
+[node name="MainMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_mm")
+
+[node name="Background" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_bg")
+
+[node name="SafeMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 26
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 26
+theme_override_constants/margin_bottom = 12
+
+[node name="MainVBox" type="VBoxContainer" parent="SafeMargin"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TopBar" type="HBoxContainer" parent="SafeMargin/MainVBox"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+
+[node name="SettingsButton" type="Button" parent="SafeMargin/MainVBox/TopBar"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+tooltip_text = "Einstellungen"
+theme_override_constants/icon_max_width = 22
+theme_override_styles/normal = SubResource("StyleBoxFlat_gear")
+theme_override_styles/hover = SubResource("StyleBoxFlat_menu_btn_hover")
+icon = ExtResource("5_gear")
+icon_alignment = 1
+expand_icon = true
+
+[node name="Spacer" type="Control" parent="SafeMargin/MainVBox/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TopStatusLabel" type="Label" parent="SafeMargin/MainVBox/TopBar"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_colors/font_color = Color(0.84, 0.92, 0.99, 0.92)
+theme_override_font_sizes/font_size = 13
+text = "Umbrakar: Hollow  ·  Phase 1 · Hauptmenü  ·  Godot 4.8"
+
+[node name="LogoCenter" type="CenterContainer" parent="SafeMargin/MainVBox"]
+layout_mode = 2
+
+[node name="UmbrakarLogo" type="Control" parent="SafeMargin/MainVBox/LogoCenter"]
+custom_minimum_size = Vector2(560, 172)
+layout_mode = 2
+script = ExtResource("3_logo")
+
+[node name="PanelsCenter" type="CenterContainer" parent="SafeMargin/MainVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="PanelsRow" type="HBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter"]
+layout_mode = 2
+theme_override_constants/separation = 34
+alignment = 1
+
+[node name="LeftPanel" type="PanelContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow"]
+custom_minimum_size = Vector2(465, 396)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_glass_panel")
+
+[node name="VBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel"]
+layout_mode = 2
+theme_override_constants/separation = 11
+
+[node name="LeftHeader" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "Hauptmenü"
+
+[node name="SingleplayerButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_menu_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_menu_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_btn_hover")
+
+[node name="SPVBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/SingleplayerButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/SingleplayerButton/SPVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 19
+text = "Einzelspieler"
+
+[node name="Sub" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/SingleplayerButton/SPVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.84, 0.93, 0.99, 0.95)
+theme_override_font_sizes/font_size = 12
+text = "Bestehende Welten fortsetzen"
+
+[node name="HostButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_menu_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_menu_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_btn_hover")
+
+[node name="HostHBox" type="HBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/HostButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+
+[node name="HostVBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/HostButton/HostHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/HostButton/HostHBox/HostVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 19
+text = "Spiel hosten"
+
+[node name="Sub" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/HostButton/HostHBox/HostVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.84, 0.93, 0.99, 0.95)
+theme_override_font_sizes/font_size = 12
+text = "Lokal – läuft, solange der Host online ist"
+
+[node name="Badge" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/HostButton/HostHBox"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.76, 0.90, 1, 1)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBoxFlat_phase_pill")
+text = "Phase 5"
+
+[node name="ServerButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_menu_btn")
+theme_override_styles/hover = SubResource("StyleBoxFlat_menu_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_btn_hover")
+
+[node name="ServerHBox" type="HBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/ServerButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+
+[node name="ServerVBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/ServerButton/ServerHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/ServerButton/ServerHBox/ServerVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 19
+text = "Server"
+
+[node name="Sub" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/ServerButton/ServerHBox/ServerVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.84, 0.93, 0.99, 0.95)
+theme_override_font_sizes/font_size = 12
+text = "Externer Dienst, rund um die Uhr – Freunde einladen"
+
+[node name="Badge" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox/ServerButton/ServerHBox"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.76, 0.90, 1, 1)
+theme_override_font_sizes/font_size = 10
+theme_override_styles/normal = SubResource("StyleBoxFlat_phase_pill")
+text = "Phase 5"
+
+[node name="LeftSpacer" type="Control" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="EventsStatusLabel" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.88, 0.97, 1)
+theme_override_font_sizes/font_size = 12
+text = "Events/Bossfights ohne Ankündigung: Aktiv (in Einstellungen abschaltbar)."
+autowrap_mode = 2
+
+[node name="RightPanel" type="PanelContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow"]
+custom_minimum_size = Vector2(465, 396)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_glass_panel")
+
+[node name="VBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel"]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="RightHeader" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 20
+text = "Weltauswahl & Schwierigkeit"
+
+[node name="WorldPreviewBanner" type="Control" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 92)
+layout_mode = 2
+script = ExtResource("4_prev")
+
+[node name="WorldScroll" type="ScrollContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+custom_minimum_size = Vector2(0, 114)
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="WorldListContainer" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox/WorldScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="EmptyWorldsLabel" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.86, 0.95, 1)
+theme_override_font_sizes/font_size = 12
+text = "Noch keine Welt gespeichert. Lege unten eine neue Welt an."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="NewWorldButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_new_world")
+theme_override_styles/hover = SubResource("StyleBoxFlat_menu_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_btn")
+
+[node name="NWVBox" type="VBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox/NewWorldButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 14.0
+offset_top = 4.0
+offset_right = -14.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+
+[node name="Title" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox/NewWorldButton/NWVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "Neue Welt erstellen"
+
+[node name="Sub" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox/NewWorldButton/NWVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.80, 0.90, 0.97, 0.95)
+theme_override_font_sizes/font_size = 11
+text = "Prozedural – keine zwei Welten sind gleich"
+
+[node name="DifficultyRow" type="HBoxContainer" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DifficultyHintLabel" type="Label" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/RightPanel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.70, 0.84, 0.94, 0.90)
+theme_override_font_sizes/font_size = 10
+text = "Standard-Balance: 10 Leben, keine Regeneration, normale Spawns."
+text_overrun_behavior = 3
+
+[node name="BottomVBox" type="VBoxContainer" parent="SafeMargin/MainVBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="QuitCenter" type="CenterContainer" parent="SafeMargin/MainVBox/BottomVBox"]
+layout_mode = 2
+
+[node name="QuitButton" type="Button" parent="SafeMargin/MainVBox/BottomVBox/QuitCenter"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(148, 32)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.98, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_constants/icon_max_width = 20
+theme_override_font_sizes/font_size = 17
+text = " Beenden"
+icon = ExtResource("6_power")
+flat = true
+icon_alignment = 0
+expand_icon = true
+
+[node name="FooterLabel" type="Label" parent="SafeMargin/MainVBox/BottomVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.80, 0.90, 0.97, 0.92)
+theme_override_font_sizes/font_size = 13
+text = "Spieler 10 Leben  ·  Vorgrath ca. 30.000 Leben  ·  keine Regeneration"
+horizontal_alignment = 1
+
+[node name="CreateWorldDialog" parent="." instance=ExtResource("7_cwd")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+
+[node name="SettingsDialog" parent="." instance=ExtResource("8_std")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+
+[node name="ModePreviewDialog" parent="." instance=ExtResource("9_mpd")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1

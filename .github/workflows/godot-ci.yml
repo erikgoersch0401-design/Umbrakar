@@ -1,0 +1,85 @@
+name: Godot CI & Windows Export
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_TAG: "4.8-stable"
+  GODOT_LINUX_ZIP: "Godot_v4.8-stable_linux.x86_64.zip"
+  GODOT_LINUX_BIN: "Godot_v4.8-stable_linux.x86_64"
+  GODOT_TEMPLATES_TPZ: "Godot_v4.8-stable_export_templates.tpz"
+
+jobs:
+  headless-tests:
+    name: Headless Tests (Godot 4.8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Godot 4.8 Standard herunterladen
+        run: |
+          mkdir -p /tmp/godot
+          curl -sSL -o "/tmp/godot/${GODOT_LINUX_ZIP}" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_LINUX_ZIP}"
+          unzip -q "/tmp/godot/${GODOT_LINUX_ZIP}" -d /tmp/godot
+          chmod +x "/tmp/godot/${GODOT_LINUX_BIN}"
+          "/tmp/godot/${GODOT_LINUX_BIN}" --version
+
+      - name: Projekt-Ressourcen importieren
+        run: |
+          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --import
+
+      - name: Automatisierte Tests ausfuehren
+        run: |
+          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --script res://tests/run_tests.gd
+
+  export-windows:
+    name: Windows 64-Bit Export
+    needs: headless-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Godot 4.8 Standard & Export-Templates herunterladen
+        run: |
+          mkdir -p /tmp/godot "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          curl -sSL -o "/tmp/godot/${GODOT_LINUX_ZIP}" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_LINUX_ZIP}"
+          unzip -q "/tmp/godot/${GODOT_LINUX_ZIP}" -d /tmp/godot
+          chmod +x "/tmp/godot/${GODOT_LINUX_BIN}"
+
+          curl -sSL -o "/tmp/godot/${GODOT_TEMPLATES_TPZ}" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_TEMPLATES_TPZ}"
+          unzip -q "/tmp/godot/${GODOT_TEMPLATES_TPZ}" -d /tmp/godot/tpl
+          mv /tmp/godot/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | head -n 20
+
+      - name: Projekt-Ressourcen importieren
+        run: |
+          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --import
+
+      - name: Windows-Build exportieren
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/builds/windows"
+          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" \
+            --export-release "Windows Desktop" "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
+          ls -lh "${GITHUB_WORKSPACE}/builds/windows/"
+          test -s "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
+          cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
+
+      - name: Windows-Build als Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Umbrakar-Hollow-Win64
+          path: Umbrakar-Hollow-Win64.zip
+          retention-days: 30

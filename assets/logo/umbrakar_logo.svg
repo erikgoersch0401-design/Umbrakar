@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" width="640" height="240">
+  <ellipse cx="320" cy="120" rx="232" ry="86" fill="#0B2545" fill-opacity="0.92"/>
+  <path d="M 68 118 A 252 104 0 0 1 572 118" fill="none" stroke="#2BD478" stroke-width="18" stroke-linecap="butt"/>
+  <path d="M 96 118 A 224 84 0 0 1 544 118" fill="none" stroke="#339AF0" stroke-width="15" stroke-linecap="butt"/>
+  <path d="M 68 122 A 252 104 0 0 0 572 122" fill="none" stroke="#05070A" stroke-width="18" stroke-linecap="butt"/>
+  <path d="M 96 122 A 224 84 0 0 0 544 122" fill="none" stroke="#8B98A5" stroke-width="15" stroke-linecap="butt"/>
+  <text x="320" y="128" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="900" font-size="70" fill="#FFFFFF" stroke="#050B14" stroke-width="5" paint-order="stroke" letter-spacing="4">UMBRAKAR</text>
+  <text x="320" y="168" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="30" fill="#FFFFFF" stroke="#050B14" stroke-width="3" paint-order="stroke" letter-spacing="12">HOLLOW</text>
+</svg>
