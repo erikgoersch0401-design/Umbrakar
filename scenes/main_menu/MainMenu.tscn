@@ -162,7 +162,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.84, 0.92, 0.99, 0.92)
 theme_override_font_sizes/font_size = 13
-text = "Umbrakar: Hollow  ·  Phase 1 · Hauptmenü  ·  Godot 4.8"
+text = "Umbrakar: Hollow  ·  Phase 2 · Weltkern  ·  Godot 4.8"
 
 [node name="LogoCenter" type="CenterContainer" parent="SafeMargin/MainVBox"]
 layout_mode = 2
@@ -281,7 +281,7 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.76, 0.90, 1, 1)
 theme_override_font_sizes/font_size = 10
 theme_override_styles/normal = SubResource("StyleBoxFlat_phase_pill")
-text = "Phase 5"
+text = "Zukunft"
 
 [node name="ServerButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
 unique_name_in_owner = true
@@ -332,7 +332,7 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.76, 0.90, 1, 1)
 theme_override_font_sizes/font_size = 10
 theme_override_styles/normal = SubResource("StyleBoxFlat_phase_pill")
-text = "Phase 5"
+text = "Zukunft"
 
 [node name="LeftSpacer" type="Control" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
 layout_mode = 2

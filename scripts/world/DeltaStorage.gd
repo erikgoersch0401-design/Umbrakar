@@ -1,0 +1,290 @@
+class_name DeltaStorage
+extends RefCounted
+
+## Delta-Speicherung pro Welt unter user://worlds/<world_id>/.
+## Speichert ausschliesslich Spieler-Aenderungen gegenueber dem prozeduralen Seed
+## sowie den Bebauungs-Zaehler (Vorgrath-Vorbereitung fuer Phase 6).
+
+const CHUNK_MAGIC := "UKD1"
+const STATE_SCHEMA := 1
+const FLAG_PLAYER_PLACED := 1
+
+var world_id: String = ""
+var base_dir: String = ""
+var chunks_dir: String = ""
+
+var _mutex := Mutex.new()
+## key: Vector2i(cx, cz) -> { "built": int, "entries": Dictionary (local_idx -> {"block_id": int, "placed": bool}), "dirty": bool }
+var _chunk_deltas: Dictionary = {}
+var _total_delta_blocks: int = 0
+var _modified_chunk_count: int = 0
+
+
+func _init(p_world_id: String, custom_base_dir: String = "") -> void:
+	world_id = p_world_id
+	if custom_base_dir.is_empty():
+		base_dir = "user://worlds/" + world_id
+	else:
+		base_dir = custom_base_dir
+	chunks_dir = base_dir.path_join("chunks")
+	ensure_dirs()
+	load_all_chunk_deltas()
+
+
+func ensure_dirs() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(chunks_dir))
+
+
+func _chunk_file_path(cx: int, cz: int) -> String:
+	return chunks_dir.path_join("c_%d_%d.bin" % [cx, cz])
+
+
+func _state_file_path() -> String:
+	return base_dir.path_join("world_state.json")
+
+
+func load_all_chunk_deltas() -> void:
+	_mutex.lock()
+	_chunk_deltas.clear()
+	var abs_dir := ProjectSettings.globalize_path(chunks_dir)
+	var dir := DirAccess.open(abs_dir)
+	if dir != null:
+		dir.list_dir_begin()
+		var fname := dir.get_next()
+		while not fname.is_empty():
+			if not dir.current_is_dir() and fname.begins_with("c_") and fname.ends_with(".bin"):
+				var stem := fname.trim_prefix("c_").trim_suffix(".bin")
+				var parts := stem.split("_")
+				if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+					var cx := parts[0].to_int()
+					var cz := parts[1].to_int()
+					var rec := _read_chunk_file(abs_dir.path_join(fname))
+					if not rec.is_empty():
+						_chunk_deltas[Vector2i(cx, cz)] = rec
+			fname = dir.get_next()
+		dir.list_dir_end()
+	_recompute_totals_locked()
+	_mutex.unlock()
+
+
+func _read_chunk_file(abs_path: String) -> Dictionary:
+	var file := FileAccess.open(abs_path, FileAccess.READ)
+	if file == null:
+		return {}
+	if file.get_length() < 12:
+		file.close()
+		return {}
+	var magic := file.get_buffer(4).get_string_from_ascii()
+	if magic != CHUNK_MAGIC:
+		file.close()
+		return {}
+	var built_blocks := int(file.get_32())
+	var entry_count := int(file.get_32())
+	var entries: Dictionary = {}
+	for _i in entry_count:
+		if file.get_position() + 4 > file.get_length():
+			break
+		var l_idx := int(file.get_16())
+		var block_id := int(file.get_8())
+		var flags := int(file.get_8())
+		entries[l_idx] = {
+			"block_id": block_id,
+			"placed": (flags & FLAG_PLAYER_PLACED) != 0
+		}
+	file.close()
+	if entries.is_empty():
+		return {}
+	return {
+		"built": built_blocks,
+		"entries": entries,
+		"dirty": false
+	}
+
+
+func get_chunk_deltas_copy(cx: int, cz: int) -> Dictionary:
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	var out: Dictionary = {}
+	if _chunk_deltas.has(key):
+		var entries: Dictionary = _chunk_deltas[key]["entries"]
+		for k in entries.keys():
+			out[k] = entries[k]["block_id"]
+	_mutex.unlock()
+	return out
+
+
+func has_chunk_deltas(cx: int, cz: int) -> bool:
+	_mutex.lock()
+	var result := _chunk_deltas.has(Vector2i(cx, cz))
+	_mutex.unlock()
+	return result
+
+
+func get_block_delta(cx: int, cz: int, l_idx: int) -> int:
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	var result := -1
+	if _chunk_deltas.has(key):
+		var entries: Dictionary = _chunk_deltas[key]["entries"]
+		if entries.has(l_idx):
+			result = int(entries[l_idx]["block_id"])
+	_mutex.unlock()
+	return result
+
+
+func set_block_delta(cx: int, cz: int, l_idx: int, block_id: int, base_block_id: int, player_placed: bool) -> void:
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	if block_id == base_block_id:
+		if _chunk_deltas.has(key):
+			var entries: Dictionary = _chunk_deltas[key]["entries"]
+			if entries.has(l_idx):
+				entries.erase(l_idx)
+				_recount_built_locked(_chunk_deltas[key])
+				_chunk_deltas[key]["dirty"] = true
+	else:
+		if not _chunk_deltas.has(key):
+			_chunk_deltas[key] = {"built": 0, "entries": {}, "dirty": true}
+		var rec: Dictionary = _chunk_deltas[key]
+		rec["entries"][l_idx] = {
+			"block_id": block_id,
+			"placed": player_placed and block_id != BlockRegistry.AIR
+		}
+		_recount_built_locked(rec)
+		rec["dirty"] = true
+	_recompute_totals_locked()
+	_mutex.unlock()
+
+
+func _recount_built_locked(rec: Dictionary) -> void:
+	var built := 0
+	var entries: Dictionary = rec["entries"]
+	for e in entries.values():
+		if bool(e.get("placed", false)):
+			built += 1
+	rec["built"] = built
+
+
+func _recompute_totals_locked() -> void:
+	var total := 0
+	var chunks := 0
+	for rec in _chunk_deltas.values():
+		var cnt: int = rec["entries"].size()
+		if cnt > 0:
+			total += cnt
+			chunks += 1
+	_total_delta_blocks = total
+	_modified_chunk_count = chunks
+
+
+func apply_deltas_to_voxels(cx: int, cz: int, voxels: PackedByteArray) -> int:
+	var max_y := -1
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	if _chunk_deltas.has(key):
+		var entries: Dictionary = _chunk_deltas[key]["entries"]
+		for l_idx in entries.keys():
+			var idx := int(l_idx)
+			if idx >= 0 and idx < voxels.size():
+				var bid := int(entries[l_idx]["block_id"])
+				voxels[idx] = bid
+				if bid != BlockRegistry.AIR:
+					var y := idx >> 8
+					if y > max_y:
+						max_y = y
+	_mutex.unlock()
+	return max_y
+
+
+func save_dirty_chunks() -> bool:
+	ensure_dirs()
+	var ok := true
+	_mutex.lock()
+	var to_remove: Array[Vector2i] = []
+	for key in _chunk_deltas.keys():
+		var rec: Dictionary = _chunk_deltas[key]
+		if not bool(rec.get("dirty", false)):
+			continue
+		var entries: Dictionary = rec["entries"]
+		var abs_path := ProjectSettings.globalize_path(_chunk_file_path(key.x, key.y))
+		if entries.is_empty():
+			if FileAccess.file_exists(abs_path):
+				DirAccess.remove_absolute(abs_path)
+			to_remove.append(key)
+			continue
+		var file := FileAccess.open(abs_path, FileAccess.WRITE)
+		if file == null:
+			push_error("DeltaStorage: Kann Chunk-Delta nicht schreiben: " + abs_path)
+			ok = false
+			continue
+		file.store_buffer(CHUNK_MAGIC.to_ascii_buffer())
+		file.store_32(int(rec.get("built", 0)))
+		file.store_32(entries.size())
+		for l_idx in entries.keys():
+			var e: Dictionary = entries[l_idx]
+			var flags := FLAG_PLAYER_PLACED if bool(e.get("placed", false)) else 0
+			file.store_16(int(l_idx))
+			file.store_8(int(e.get("block_id", 0)))
+			file.store_8(flags)
+		file.close()
+		rec["dirty"] = false
+	for k in to_remove:
+		_chunk_deltas.erase(k)
+	_recompute_totals_locked()
+	_mutex.unlock()
+	return ok
+
+
+func save_world_state(state: Dictionary) -> bool:
+	ensure_dirs()
+	var payload := state.duplicate(true)
+	payload["schema_version"] = STATE_SCHEMA
+	payload["world_id"] = world_id
+	payload["total_delta_blocks"] = get_total_delta_blocks()
+	payload["modified_chunk_count"] = get_modified_chunk_count()
+	payload["saved_at"] = Time.get_datetime_string_from_system(false, true)
+	var abs_path := ProjectSettings.globalize_path(_state_file_path())
+	var file := FileAccess.open(abs_path, FileAccess.WRITE)
+	if file == null:
+		push_error("DeltaStorage: Kann world_state.json nicht schreiben: " + abs_path)
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return true
+
+
+func load_world_state() -> Dictionary:
+	var abs_path := ProjectSettings.globalize_path(_state_file_path())
+	if not FileAccess.file_exists(abs_path):
+		return {}
+	var file := FileAccess.open(abs_path, FileAccess.READ)
+	if file == null:
+		return {}
+	var raw := file.get_as_text()
+	file.close()
+	var parsed = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return parsed
+
+
+func get_total_delta_blocks() -> int:
+	_mutex.lock()
+	var v := _total_delta_blocks
+	_mutex.unlock()
+	return v
+
+
+func get_modified_chunk_count() -> int:
+	_mutex.lock()
+	var v := _modified_chunk_count
+	_mutex.unlock()
+	return v
+
+
+func get_chunk_built_count(cx: int, cz: int) -> int:
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	var v := int(_chunk_deltas[key]["built"]) if _chunk_deltas.has(key) else 0
+	_mutex.unlock()
+	return v

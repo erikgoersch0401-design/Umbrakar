@@ -1,12 +1,12 @@
 extends Node
 
-## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 1).
+## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 2).
 ## Der Untertitel gilt pro Welt/Teil (zuerst "Hollow", spaeter z. B. "Neon").
 
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_PHASE := "Phase 1 · Hauptmenü"
+const BUILD_PHASE := "Phase 2 · Weltkern"
 const ENGINE_LABEL := "Godot 4.8"
 
 const PLAYER_MAX_HEALTH := 10
@@ -14,13 +14,24 @@ const BOSS_NAME := "Vorgrath"
 const BOSS_MAX_HEALTH := 30000
 const HEALTH_REGEN_ENABLED := false
 
+## Festgelegte Weltkern-Konstanten (Erik, 20.12.2026)
+const BLOCK_SIZE := 1.0
+const CHUNK_SIZE := 16
+const CHUNK_HEIGHT := 256
+const SUBCHUNK_SIZE := 16
+const SUBCHUNK_COUNT := 16
+const SEA_LEVEL := 64
+const TIDE_CYCLE_SECONDS := 1440.0
+const TIDE_AMPLITUDE_BLOCKS := 2
+const DAY_CYCLE_SECONDS := 1200.0
+
 const DIFFICULTIES := ["Sanft", "Normal", "Hart", "Umbrakar"]
 
 const DIFFICULTY_DESCRIPTIONS := {
-	"Sanft": "Vorschlag: geringerer Mob-Schaden, mehr Ressourcen (Feinwerte ab Phase 4).",
+	"Sanft": "10 Leben, keine Regeneration; geringerer Mob-Schaden & mehr Ressourcen (ab Phase 4).",
 	"Normal": "Standard-Balance: 10 Leben, keine Regeneration, normale Spawns.",
-	"Hart": "Vorschlag: höherer Mob-Schaden, häufigere Spawns, stärkere Aggression.",
-	"Umbrakar": "Vorschlag: maximale Gefahr, knappe Ressourcen, höchste Aggression."
+	"Hart": "10 Leben, keine Regeneration; höherer Mob-Schaden & häufigere Spawns (ab Phase 4).",
+	"Umbrakar": "10 Leben, keine Regeneration; maximale Gefahr & höchste Aggression (ab Phase 4)."
 }
 
 const PERFORMANCE_PRESETS := ["Mittel", "Hoch", "Ultra"]

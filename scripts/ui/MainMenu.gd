@@ -163,35 +163,23 @@ func _on_singleplayer_pressed() -> void:
 	if selected.is_empty():
 		create_world_dialog.open_dialog(_pending_difficulty)
 		return
-	var msg := (
-		"Ausgewählte Welt ist gespeichert und bereit:\n\n"
-		+ "Name: %s\n" % str(selected.get("name", ""))
-		+ "Untertitel: %s\n" % str(selected.get("subtitle", GameConfig.WORLD_SUBTITLE))
-		+ "Seed: %s\n" % str(selected.get("seed", ""))
-		+ "Schwierigkeit: %s\n" % str(selected.get("difficulty", "Normal"))
-		+ "Erstellt: %s\n\n" % str(selected.get("created_at_display", ""))
-		+ "Ehrlicher Stand: Die prozedurale 3D-Welt wird erst in Phase 2 gebaut (nach Vorab-Mockup und Eriks Freigabe). "
-		+ "Es gibt keinen Welteditor — Terrain, Biome, Chunks und Delta-Speicherung entstehen direkt im Code."
-	)
-	mode_preview_dialog.open_info("Einzelspieler — Welt gespeichert", "Folgt in Phase 2", msg, "Alles klar")
+	get_tree().change_scene_to_file("res://scenes/world/WorldScene.tscn")
 
 
 func _on_host_pressed() -> void:
 	var msg := (
-		"Dieser Eintrag ist in Phase 1 bewusst nur Oberfläche.\n\n"
-		+ "Geplant für Phase 5a: Lokales Hosten über Godot ENetMultiplayerPeer. "
-		+ "Die Welt läuft dabei direkt auf dem Rechner des Hosts und ist erreichbar, solange der Host online ist."
+		"Umbrakar: Hollow wird zuerst als reines Singleplayer-Spiel bis einschließlich Superboss Vorgrath gebaut.\n\n"
+		+ "Zukunft: Lokales Hosten über Godot ENetMultiplayerPeer (läuft, solange der Host online ist)."
 	)
-	mode_preview_dialog.open_info("Spiel hosten (lokal)", "Nur Oberfläche · Phase 5", msg, "Verstanden")
+	mode_preview_dialog.open_info("Spiel hosten (lokal)", "Zukunft · Online", msg, "Verstanden")
 
 
 func _on_server_pressed() -> void:
 	var msg := (
-		"Dieser Eintrag ist in Phase 1 bewusst nur Oberfläche.\n\n"
-		+ "Geplant für Phase 5b: Externer 24/7-Server (Godot Headless Dedicated Server) "
-		+ "mit Einladungscode für Freunde. Anbieter und Kosten werden vor Phase 5 entschieden."
+		"Umbrakar: Hollow wird zuerst als reines Singleplayer-Spiel bis einschließlich Superboss Vorgrath gebaut.\n\n"
+		+ "Zukunft: Externer 24/7-Server (Godot Headless Dedicated Server) mit Einladungscode für Freunde."
 	)
-	mode_preview_dialog.open_info("Server (extern, rund um die Uhr)", "Nur Oberfläche · Phase 5", msg, "Verstanden")
+	mode_preview_dialog.open_info("Server (extern, rund um die Uhr)", "Zukunft · Online", msg, "Verstanden")
 
 
 func _on_world_delete_requested(world_id: String, world_name: String) -> void:

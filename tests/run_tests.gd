@@ -1,7 +1,8 @@
 extends SceneTree
 
-## Automatisierte Headless-Tests fuer Umbrakar: Hollow (Phase 1).
-## Prueft WorldStore-Persistenz, SettingsStore-Persistenz und alle UI-Szenen.
+## Automatisierte Headless-Tests fuer Umbrakar: Hollow (Phase 1 & Phase 2).
+## Prueft WorldStore, SettingsStore, UI-Szenen, WorldSeed, TerrainGenerator,
+## ChunkMesher, DeltaStorage-Roundtrip (inkl. Vorgrath-Bebauungszaehler) und WorldScene.
 
 var _passed := 0
 var _failed := 0
@@ -12,11 +13,15 @@ func _init() -> void:
 
 
 func _run_all() -> void:
-	print("=== Umbrakar: Hollow - Headless Tests ===")
+	print("=== Umbrakar: Hollow - Headless Tests (Phase 1 + 2) ===")
 	_test_game_config()
 	_test_world_store()
 	_test_settings_store()
 	_test_scenes_load_and_nodes()
+	_test_world_seed_and_terrain()
+	_test_chunk_mesher()
+	_test_delta_storage_roundtrip()
+	_test_world_scenes_load()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -41,6 +46,8 @@ func _test_game_config() -> void:
 	_assert(cfg.BOSS_MAX_HEALTH == 30000, "Vorgrath hat 30.000 Leben")
 	_assert(cfg.HEALTH_REGEN_ENABLED == false, "Keine Regeneration")
 	_assert(cfg.DIFFICULTIES.size() == 4, "4 Schwierigkeitsstufen vorhanden")
+	_assert(cfg.CHUNK_SIZE == 16 and cfg.CHUNK_HEIGHT == 256, "Chunk-Groesse ist 16x256x16")
+	_assert(cfg.SEA_LEVEL == 64, "Meereshöhe ist Y=64")
 
 
 func _test_world_store() -> void:
@@ -76,15 +83,16 @@ func _test_world_store() -> void:
 	_assert(str(res_rand.get("world", {}).get("seed", "")).length() >= 8, "Zufalls-Seed wurde generiert")
 
 	_assert(ws.update_world_difficulty(custom_id, "Sanft"), "Schwierigkeit laesst sich aktualisieren")
+	ws.update_world_play_stats(custom_id, 4)
 	ws.select_world(custom_id)
 
-	# Neu-Laden aus Datei simulieren
 	ws.worlds.clear()
 	ws.selected_world_id = ""
 	ws.load_worlds()
 	_assert(ws.get_worlds().size() == 3, "Nach Reload sind alle 3 Welten vorhanden")
 	_assert(str(ws.get_selected_world().get("id", "")) == custom_id, "Ausgewaehlte Welt bleibt nach Reload erhalten")
 	_assert(str(ws.get_selected_world().get("difficulty", "")) == "Sanft", "Aktualisierte Schwierigkeit bleibt nach Reload erhalten")
+	_assert(int(ws.get_selected_world().get("delta_chunks", 0)) == 4, "Delta-Chunk-Zaehler in worlds.json gespeichert")
 
 	_assert(ws.delete_world(custom_id), "Welt laesst sich loeschen")
 	ws.worlds.clear()
@@ -157,3 +165,149 @@ func _test_scenes_load_and_nodes() -> void:
 			inst.queue_free()
 		else:
 			inst.free()
+
+
+func _test_world_seed_and_terrain() -> void:
+	var s1 := WorldSeed.new("482917305")
+	var s2 := WorldSeed.new("482917305")
+	var s3 := WorldSeed.new("UMBRA-90421")
+	_assert(s1.master_hash == s2.master_hash and s1.elevation_seed == s2.elevation_seed, "WorldSeed ist deterministisch")
+	_assert(s1.master_hash != s3.master_hash, "Verschiedene Seeds erzeugen verschiedene Hashes")
+
+	var gen1 := TerrainGenerator.new("482917305")
+	var gen2 := TerrainGenerator.new("482917305")
+	var gen3 := TerrainGenerator.new("UMBRA-90421")
+
+	var c1: Dictionary = gen1.generate_chunk_voxels(0, 0)
+	var c2: Dictionary = gen2.generate_chunk_voxels(0, 0)
+	var c3: Dictionary = gen3.generate_chunk_voxels(0, 0)
+	var v1: PackedByteArray = c1["voxels"]
+	var v2: PackedByteArray = c2["voxels"]
+	var v3: PackedByteArray = c3["voxels"]
+
+	_assert(v1.size() == 16 * 16 * 256, "Chunk hat exakt 65536 Voxel")
+	_assert(v1 == v2, "Gleicher Seed erzeugt byte-identischen Chunk")
+	_assert(v1 != v3, "Anderer Seed erzeugt anderes Terrain")
+
+	var sp := gen1.find_spawn_position()
+	var sx := int(floor(sp.x))
+	var sy := int(floor(sp.y - 1.05))
+	var sz := int(floor(sp.z))
+	_assert(sy >= TerrainGenerator.SEA_LEVEL + 2, "Spawn-Position liegt trocken ueber Meereshöhe")
+	_assert(BlockRegistry.is_solid(gen1.get_base_block(sx, sy, sz)), "Spawn-Untergrund ist solider Block")
+	_assert(gen1.get_base_block(sx, sy + 1, sz) == BlockRegistry.AIR, "Spawn-Kopfposition ist frei (Luft)")
+
+
+func _test_chunk_mesher() -> void:
+	var gen := TerrainGenerator.new("482917305")
+	var chunk_res: Dictionary = gen.generate_chunk_voxels(0, 0)
+	var voxels: PackedByteArray = chunk_res["voxels"]
+	var mesh_data := ChunkMesher.build_chunk_mesh_data(
+		0, 0, voxels, gen, null,
+		int(chunk_res["min_surface_y"]),
+		int(chunk_res["max_non_air_y"]),
+		true
+	)
+	var s_arr: Array = mesh_data["solid_arrays"]
+	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
+	_assert(not s_arr.is_empty(), "ChunkMesher erzeugt Solid-Mesh-Arrays")
+	if not s_arr.is_empty():
+		var verts: PackedVector3Array = s_arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = s_arr[Mesh.ARRAY_NORMAL]
+		var uvs: PackedVector2Array = s_arr[Mesh.ARRAY_TEX_UV]
+		var cols: PackedColorArray = s_arr[Mesh.ARRAY_COLOR]
+		var idx: PackedInt32Array = s_arr[Mesh.ARRAY_INDEX]
+		_assert(verts.size() == norms.size() and verts.size() == uvs.size() and verts.size() == cols.size(), "Mesh-Attribute haben gleiche Laenge")
+		_assert(idx.size() % 3 == 0 and idx.size() > 0, "Mesh-Indexliste besteht aus gueltigen Dreiecken")
+		_assert(col_faces.size() > 0 and col_faces.size() % 3 == 0, "Kollisions-Dreiecke wurden erzeugt")
+
+
+func _test_delta_storage_roundtrip() -> void:
+	var test_dir := "user://test_delta_ci"
+	_remove_dir_recursive(ProjectSettings.globalize_path(test_dir))
+
+	var gen := TerrainGenerator.new("482917305")
+	var c_orig: Dictionary = gen.generate_chunk_voxels(0, 0)
+	var v_orig: PackedByteArray = c_orig["voxels"]
+	var info := gen.get_column_info(5, 5)
+	var sy := int(info["surface_y"])
+
+	var mine_idx := TerrainGenerator.local_index(5, sy, 5)
+	var wood_idx := TerrainGenerator.local_index(6, sy + 1, 5)
+	var stone_idx := TerrainGenerator.local_index(7, sy + 1, 5)
+
+	var ds := DeltaStorage.new("test-world", test_dir)
+	ds.set_block_delta(0, 0, mine_idx, BlockRegistry.AIR, int(v_orig[mine_idx]), false)
+	ds.set_block_delta(0, 0, wood_idx, BlockRegistry.WOOD, int(v_orig[wood_idx]), true)
+	ds.set_block_delta(0, 0, stone_idx, BlockRegistry.STONE, int(v_orig[stone_idx]), true)
+
+	_assert(ds.get_total_delta_blocks() == 3, "DeltaStorage zaehlt 3 geaenderte Bloecke")
+	_assert(ds.get_modified_chunk_count() == 1, "DeltaStorage zaehlt 1 geaenderten Chunk")
+	_assert(ds.get_chunk_built_count(0, 0) == 2, "Vorgrath-Bebauungszaehler erkennt 2 gesetzte Bloecke")
+	_assert(ds.save_dirty_chunks(), "Chunk-Delta-Binaerdatei erfolgreich gespeichert")
+	_assert(ds.save_world_state({
+		"seed": "482917305",
+		"player_position": [5.5, float(sy) + 1.05, 5.5],
+		"player_yaw": 0.42,
+		"player_pitch": -0.18,
+		"selected_hotbar_slot": 2,
+		"time_of_day": 0.91,
+		"day_count": 3
+	}), "world_state.json erfolgreich gespeichert")
+
+	# Simuliere Neustart: neue Instanzen aus Seed + Disk
+	var ds2 := DeltaStorage.new("test-world", test_dir)
+	var gen2 := TerrainGenerator.new("482917305")
+	var c_reload: Dictionary = gen2.generate_chunk_voxels(0, 0)
+	var v_reload: PackedByteArray = c_reload["voxels"]
+	ds2.apply_deltas_to_voxels(0, 0, v_reload)
+
+	_assert(int(v_reload[mine_idx]) == BlockRegistry.AIR, "Nach Reload bleibt abgebauter Block Luft")
+	_assert(int(v_reload[wood_idx]) == BlockRegistry.WOOD, "Nach Reload bleibt gesetztes Holz erhalten")
+	_assert(int(v_reload[stone_idx]) == BlockRegistry.STONE, "Nach Reload bleibt gesetzter Stein erhalten")
+	_assert(int(v_reload[TerrainGenerator.local_index(4, sy, 5)]) == int(v_orig[TerrainGenerator.local_index(4, sy, 5)]), "Unveraenderter Nachbarblock ist identisch")
+
+	var loaded_state := ds2.load_world_state()
+	_assert(int(loaded_state.get("day_count", 0)) == 3, "Tag bleibt nach Reload erhalten")
+	_assert(int(loaded_state.get("selected_hotbar_slot", -1)) == 2, "Hotbar-Slot bleibt nach Reload erhalten")
+	_assert(absf(float(loaded_state.get("time_of_day", 0.0)) - 0.91) < 0.001, "Tageszeit bleibt nach Reload erhalten")
+
+	_remove_dir_recursive(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_world_scenes_load() -> void:
+	for p in [
+		"res://scenes/world/WorldHUD.tscn",
+		"res://scenes/world/WorldPauseMenu.tscn",
+		"res://scenes/world/WorldScene.tscn"
+	]:
+		var packed := ResourceLoader.load(p) as PackedScene
+		_assert(packed != null, "Phase-2-Szene ladbar: " + p)
+		if packed == null:
+			continue
+		var inst := packed.instantiate()
+		_assert(inst != null, "Phase-2-Szene instanziierbar: " + p)
+		if p.ends_with("WorldScene.tscn"):
+			for req in ["ChunkManager", "DayNightCycle", "PlayerController", "WorldHUD", "WorldPauseMenu", "SettingsDialog"]:
+				_assert(inst.find_child(req, true, false) != null, "WorldScene Pflicht-Node vorhanden: " + req)
+		inst.free()
+
+
+func _remove_dir_recursive(abs_path: String) -> void:
+	if abs_path.is_empty() or not DirAccess.dir_exists_absolute(abs_path):
+		return
+	var dir := DirAccess.open(abs_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while not entry.is_empty():
+		if entry != "." and entry != "..":
+			var child_path := abs_path.path_join(entry)
+			if dir.current_is_dir():
+				_remove_dir_recursive(child_path)
+			else:
+				DirAccess.remove_absolute(child_path)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	DirAccess.remove_absolute(abs_path)

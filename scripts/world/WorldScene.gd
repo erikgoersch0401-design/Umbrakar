@@ -1,0 +1,195 @@
+extends Node3D
+
+## Hauptszene der prozeduralen 3D-Welt (Umbrakar: Hollow, Phase 2).
+## Verbindet ChunkManager, DayNightCycle, PlayerController, DeltaStorage, WorldHUD & PauseMenu.
+
+const AUTOSAVE_INTERVAL := 60.0
+
+var world_data: Dictionary = {}
+var delta_storage: DeltaStorage = null
+var _autosave_timer: float = 0.0
+var _hud_timer: float = 0.0
+var _is_paused: bool = false
+var _initialized: bool = false
+
+@onready var chunk_manager: ChunkManager = $ChunkManager
+@onready var day_night: DayNightCycle = $DayNightCycle
+@onready var sun_moon_light: DirectionalLight3D = $SunMoonLight
+@onready var world_env: WorldEnvironment = $WorldEnvironment
+@onready var player: PlayerController = $PlayerController
+@onready var world_hud: Control = %WorldHUD
+@onready var pause_menu: Control = %WorldPauseMenu
+@onready var settings_dialog: Control = %SettingsDialog
+
+
+func _ready() -> void:
+	day_night.setup(sun_moon_light, world_env)
+	player.chunk_manager = chunk_manager
+	player.target_block_changed.connect(world_hud.set_target_block)
+	player.hotbar_changed.connect(world_hud.set_active_slot)
+	player.pause_requested.connect(_toggle_pause)
+	player.block_modified.connect(_on_block_modified)
+
+	pause_menu.resume_requested.connect(_resume_game)
+	pause_menu.save_requested.connect(_on_save_clicked)
+	pause_menu.settings_requested.connect(func(): settings_dialog.open_dialog())
+	pause_menu.save_and_quit_requested.connect(_save_and_return_to_menu)
+
+	if not _initialized:
+		var selected := WorldStore.get_selected_world()
+		if selected.is_empty():
+			WorldStore.load_worlds()
+			selected = WorldStore.get_selected_world()
+		load_world(selected)
+
+
+func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
+	world_data = p_world_data.duplicate(true)
+	var world_id := str(world_data.get("id", "hollow-initial-world"))
+	var world_seed := str(world_data.get("seed", "482917305"))
+	var world_name := str(world_data.get("name", "Hollow - Erste Welt"))
+
+	delta_storage = DeltaStorage.new(world_id, custom_base_dir)
+	var state := delta_storage.load_world_state()
+
+	var spawn_pos: Vector3
+	var yaw := 0.25
+	var pitch := -0.14
+	var hotbar_slot := 0
+	var tod := 10.5 / 24.0
+	var day_num := 1
+
+	var temp_gen := TerrainGenerator.new(world_seed)
+	if not state.is_empty():
+		var pp = state.get("player_position", [])
+		if typeof(pp) == TYPE_ARRAY and pp.size() == 3:
+			spawn_pos = Vector3(float(pp[0]), float(pp[1]), float(pp[2]))
+		else:
+			spawn_pos = temp_gen.find_spawn_position()
+		yaw = float(state.get("player_yaw", 0.25))
+		pitch = float(state.get("player_pitch", -0.14))
+		hotbar_slot = int(state.get("selected_hotbar_slot", 0))
+		tod = float(state.get("time_of_day", 10.5 / 24.0))
+		day_num = int(state.get("day_count", 1))
+	else:
+		spawn_pos = temp_gen.find_spawn_position()
+
+	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius)
+	day_night.set_time_state(tod, day_num)
+	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
+	world_hud.set_world_header(world_name, world_seed)
+	_refresh_hud_meta()
+
+	_initialized = true
+	_is_paused = false
+	day_night.paused = false
+	player.set_paused(false)
+	pause_menu.close_menu()
+
+
+func save_current_world() -> bool:
+	if not _initialized or delta_storage == null:
+		return false
+	var ok_chunks := delta_storage.save_dirty_chunks()
+	var pos := player.global_position
+	var ok_state := delta_storage.save_world_state({
+		"seed": str(world_data.get("seed", "482917305")),
+		"player_position": [pos.x, pos.y, pos.z],
+		"player_yaw": player.get_yaw(),
+		"player_pitch": player.get_pitch(),
+		"selected_hotbar_slot": player.selected_slot,
+		"time_of_day": day_night.time_of_day,
+		"day_count": day_night.day_count
+	})
+	WorldStore.update_world_play_stats(
+		str(world_data.get("id", "")),
+		delta_storage.get_modified_chunk_count()
+	)
+	return ok_chunks and ok_state
+
+
+func _process(delta: float) -> void:
+	if not _initialized:
+		return
+	_hud_timer += delta
+	if _hud_timer >= 0.25:
+		_hud_timer = 0.0
+		_refresh_hud_meta()
+
+	if not _is_paused:
+		_autosave_timer += delta
+		if _autosave_timer >= AUTOSAVE_INTERVAL:
+			_autosave_timer = 0.0
+			save_current_world()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_current_world()
+
+
+func _refresh_hud_meta() -> void:
+	var c := ChunkManager.world_to_chunk(player.global_position)
+	var preset_lbl := SettingsStore.performance_preset
+	if chunk_manager.override_render_distance > 0:
+		preset_lbl = "Sichtweite"
+	world_hud.update_meta(
+		day_night.day_count,
+		day_night.get_time_string(),
+		day_night.get_period_label(),
+		c,
+		int(floor(player.global_position.y)),
+		preset_lbl,
+		chunk_manager.target_render_distance
+	)
+
+
+func _on_block_modified() -> void:
+	_refresh_hud_meta()
+
+
+func _toggle_pause() -> void:
+	if settings_dialog.visible:
+		settings_dialog.close_dialog()
+		return
+	if _is_paused:
+		_resume_game()
+	else:
+		_open_pause()
+
+
+func _open_pause() -> void:
+	_is_paused = true
+	day_night.paused = true
+	player.set_paused(true)
+	world_hud.visible = false
+	pause_menu.open_menu(
+		str(world_data.get("seed", "482917305")),
+		delta_storage.get_total_delta_blocks() if delta_storage != null else 0,
+		delta_storage.get_modified_chunk_count() if delta_storage != null else 0
+	)
+
+
+func _resume_game() -> void:
+	_is_paused = false
+	settings_dialog.close_dialog()
+	pause_menu.close_menu()
+	world_hud.visible = true
+	day_night.paused = false
+	player.set_paused(false)
+
+
+func _on_save_clicked() -> void:
+	save_current_world()
+	pause_menu.show_saved_feedback(
+		delta_storage.get_total_delta_blocks(),
+		delta_storage.get_modified_chunk_count()
+	)
+
+
+func _save_and_return_to_menu() -> void:
+	save_current_world()
+	chunk_manager.shutdown()
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/main_menu/MainMenu.tscn")

@@ -143,11 +143,24 @@ func update_world_difficulty(world_id: String, difficulty: String) -> bool:
 	return true
 
 
+func update_world_play_stats(world_id: String, delta_chunks: int) -> void:
+	var idx := _find_index(world_id)
+	if idx < 0:
+		return
+	var dt := Time.get_datetime_dict_from_system()
+	worlds[idx]["last_played_at"] = _format_iso(dt)
+	worlds[idx]["delta_chunks"] = maxi(0, delta_chunks)
+	save_worlds()
+	worlds_changed.emit()
+
+
 func delete_world(world_id: String) -> bool:
 	var idx := _find_index(world_id)
 	if idx < 0:
 		return false
 	worlds.remove_at(idx)
+	if storage_path == DEFAULT_PATH:
+		_remove_dir_recursive(ProjectSettings.globalize_path("user://worlds/" + world_id))
 	if selected_world_id == world_id:
 		if worlds.size() > 0:
 			selected_world_id = str(worlds[0]["id"])
@@ -157,6 +170,26 @@ func delete_world(world_id: String) -> bool:
 	worlds_changed.emit()
 	_emit_selected()
 	return true
+
+
+func _remove_dir_recursive(abs_path: String) -> void:
+	if abs_path.is_empty() or not DirAccess.dir_exists_absolute(abs_path):
+		return
+	var dir := DirAccess.open(abs_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while not entry.is_empty():
+		if entry != "." and entry != "..":
+			var child_path := abs_path.path_join(entry)
+			if dir.current_is_dir():
+				_remove_dir_recursive(child_path)
+			else:
+				DirAccess.remove_absolute(child_path)
+		entry = dir.get_next()
+	dir.list_dir_end()
+	DirAccess.remove_absolute(abs_path)
 
 
 func normalize_seed(raw: String) -> String:
