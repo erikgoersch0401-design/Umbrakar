@@ -64,17 +64,37 @@ jobs:
           mv /tmp/godot/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
           ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | head -n 20
 
+      - name: build_info.json mit Commit-SHA schreiben
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
+          cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
+          {
+            "version": "v0.2.0",
+            "phase": "Phase 2 · 3D-Weltkern",
+            "commit": "${SHORT_SHA}",
+            "built_at": "${BUILD_TIME}"
+          }
+          EOF
+          cat "${GITHUB_WORKSPACE}/build_info.json"
+
       - name: Projekt-Ressourcen importieren
         run: |
           "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --import
 
-      - name: Windows-Build exportieren
+      - name: Windows-Build exportieren und verifizieren
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/builds/windows"
           "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" \
             --export-release "Windows Desktop" "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
           ls -lh "${GITHUB_WORKSPACE}/builds/windows/"
           test -s "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/WorldScene.tscn.remap"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/ChunkManager.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
+          ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
+          echo "Export-Verifikation OK: WorldScene, ChunkManager, build_info.json und Commit ${GITHUB_SHA::7} enthalten, kein Platzhalter."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

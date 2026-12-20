@@ -6,8 +6,26 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_PHASE := "Phase 2 · Weltkern"
+const BUILD_VERSION := "v0.2.0"
+const BUILD_PHASE := "Phase 2 · 3D-Weltkern"
 const ENGINE_LABEL := "Godot 4.8"
+const BUILD_INFO_PATH := "res://build_info.json"
+
+
+func get_build_banner() -> String:
+	var ver := BUILD_VERSION
+	var phase := BUILD_PHASE
+	var commit := "local"
+	if FileAccess.file_exists(BUILD_INFO_PATH):
+		var file := FileAccess.open(BUILD_INFO_PATH, FileAccess.READ)
+		if file != null:
+			var parsed = JSON.parse_string(file.get_as_text())
+			file.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				ver = str(parsed.get("version", ver))
+				phase = str(parsed.get("phase", phase))
+				commit = str(parsed.get("commit", commit))
+	return "%s  ·  %s  ·  %s  ·  Build %s  ·  %s" % [FULL_TITLE, ver, phase, commit, ENGINE_LABEL]
 
 const PLAYER_MAX_HEALTH := 10
 const BOSS_NAME := "Vorgrath"

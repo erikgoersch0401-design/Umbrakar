@@ -1,8 +1,9 @@
 extends Control
 
-## Hauptmenue fuer Umbrakar: Hollow (Phase 1).
+## Hauptmenue fuer Umbrakar: Hollow (Phase 2).
 ## Blau/Grau gemaess Mockup mit 4-Boegen-Logo, Weltauswahl, Schwierigkeit, Einstellungen & Beenden.
 
+const WORLD_SCENE_PATH := "res://scenes/world/WorldScene.tscn"
 const WORLD_CARD_SCENE := preload("res://scenes/main_menu/WorldCard.tscn")
 
 var _pending_difficulty: String = "Normal"
@@ -32,7 +33,7 @@ var _difficulty_buttons: Dictionary = {}
 
 
 func _ready() -> void:
-	status_label.text = "%s  ·  %s  ·  %s" % [GameConfig.FULL_TITLE, GameConfig.BUILD_PHASE, GameConfig.ENGINE_LABEL]
+	status_label.text = GameConfig.get_build_banner()
 	footer_label.text = "Spieler %d Leben  ·  %s ca. 30.000 Leben  ·  keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
 
 	settings_button.pressed.connect(func(): settings_dialog.open_dialog())
@@ -163,7 +164,14 @@ func _on_singleplayer_pressed() -> void:
 	if selected.is_empty():
 		create_world_dialog.open_dialog(_pending_difficulty)
 		return
-	get_tree().change_scene_to_file("res://scenes/world/WorldScene.tscn")
+	var err := get_tree().change_scene_to_file(WORLD_SCENE_PATH)
+	if err != OK:
+		mode_preview_dialog.open_info(
+			"Welt konnte nicht gestartet werden",
+			"Fehlercode %d" % err,
+			"Die 3D-Szene (%s) konnte nicht geladen werden. Bitte Build/Export prüfen." % WORLD_SCENE_PATH,
+			"Verstanden"
+		)
 
 
 func _on_host_pressed() -> void:

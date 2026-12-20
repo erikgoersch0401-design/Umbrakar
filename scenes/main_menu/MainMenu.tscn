@@ -230,7 +230,7 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.84, 0.93, 0.99, 0.95)
 theme_override_font_sizes/font_size = 12
-text = "Bestehende Welten fortsetzen"
+text = "3D-Welt generieren & starten"
 
 [node name="HostButton" type="Button" parent="SafeMargin/MainVBox/PanelsCenter/PanelsRow/LeftPanel/VBox"]
 unique_name_in_owner = true

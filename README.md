@@ -33,12 +33,13 @@
 
 ### Option A: Direkt in Godot 4.8 Standard öffnen
 1. **Godot 4.8 Standard** (nicht .NET/Mono) von [godotengine.org](https://godotengine.org) bzw. GitHub `godotengine/godot` (`4.8-stable`) herunterladen.
-2. Dieses Repository klonen oder als ZIP herunterladen.
+2. Dieses Repository klonen (bzw. bei bereits vorhandenem Ordner **unbedingt zuerst `git pull`** ausführen, damit du nicht auf dem alten Phase-1-Stand bist!).
 3. Im Godot Project Manager auf **Importieren** klicken und `project.godot` auswählen.
 4. Mit **F5** starten.
 
 ### Option B: Vorgefertigter Windows-64-Bit-Build (GitHub Actions)
 - Unter **GitHub → Actions → Godot CI & Windows Export** steht nach jedem grünen Lauf das Artifact `Umbrakar-Hollow-Win64` zum Herunterladen bereit (entpacken und `Umbrakar-Hollow.exe` starten).
+- **Woran du den richtigen Build erkennst:** Oben rechts im Hauptmenü steht **`Umbrakar: Hollow · v0.2.0 · Phase 2 · 3D-Weltkern · Build <SHA> · Godot 4.8`**, unter `Einzelspieler` steht **`3D-Welt generieren & starten`**, und bei `Spiel hosten` / `Server` steht **`Zukunft`**.
 
 ---
 

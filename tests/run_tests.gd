@@ -22,6 +22,7 @@ func _run_all() -> void:
 	_test_chunk_mesher()
 	_test_delta_storage_roundtrip()
 	_test_world_scenes_load()
+	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -291,6 +292,70 @@ func _test_world_scenes_load() -> void:
 			for req in ["ChunkManager", "DayNightCycle", "PlayerController", "WorldHUD", "WorldPauseMenu", "SettingsDialog"]:
 				_assert(inst.find_child(req, true, false) != null, "WorldScene Pflicht-Node vorhanden: " + req)
 		inst.free()
+
+
+func _test_singleplayer_start_e2e() -> void:
+	var ws := root.get_node_or_null("WorldStore")
+	_assert(ws != null, "E2E: WorldStore verfuegbar")
+	if ws == null:
+		return
+
+	var orig_path: String = ws.storage_path
+	var test_path := "user://test_e2e_worlds.json"
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
+
+	ws.storage_path = test_path
+	ws.load_worlds()
+	var selected_id := str(ws.get_selected_world().get("id", ""))
+	var world_dir := ProjectSettings.globalize_path("user://worlds/" + selected_id)
+	_remove_dir_recursive(world_dir)
+
+	var menu_packed := ResourceLoader.load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	_assert(menu_packed != null, "E2E: MainMenu.tscn ladbar")
+	if menu_packed == null:
+		ws.storage_path = orig_path
+		ws.load_worlds()
+		return
+
+	var menu := menu_packed.instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await process_frame
+	await process_frame
+
+	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
+	_assert(status_lbl != null and status_lbl.text.contains("v0.2.0") and status_lbl.text.contains("Phase 2"), "E2E: Build-Banner zeigt v0.2.0 und Phase 2")
+	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
+	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
+	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
+	_assert(sp_sub != null and sp_sub.text.contains("3D-Welt generieren"), "E2E: Singleplayer-Button zeigt 3D-Welt generieren")
+
+	if sp_btn != null:
+		sp_btn.pressed.emit()
+
+	for _i in 6:
+		await process_frame
+
+	_assert(current_scene != null and current_scene.name == "WorldScene", "E2E: Klick auf Einzelspieler wechselt zu WorldScene")
+	if current_scene != null and current_scene.name == "WorldScene":
+		var cm := current_scene.find_child("ChunkManager", true, false)
+		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat >= 9 generierte Chunks (3x3 Startzone)")
+		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
+		if cm != null:
+			var sp_pos: Vector3 = current_scene.player.global_position
+			var below: int = cm.get_block_world(int(floor(sp_pos.x)), int(floor(sp_pos.y - 1.05)), int(floor(sp_pos.z)))
+			_assert(BlockRegistry.is_solid(below), "E2E: Spieler steht ueber solidem generiertem Block")
+			cm.shutdown()
+		current_scene.queue_free()
+		current_scene = null
+		await process_frame
+
+	_remove_dir_recursive(world_dir)
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
+	ws.storage_path = orig_path
+	ws.load_worlds()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
