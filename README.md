@@ -6,17 +6,18 @@
 - **Farbcode:** Blauer Umbrakar-Stil
 - **Strukturierter Langzeit-Plan:** [`docs/MASTERPLAN.md`](docs/MASTERPLAN.md)
 - **Projektregeln:** [`GEMINI.md`](GEMINI.md)
+- **Abschlussbericht (blauer Stil):** [`docs/berichte/Umbrakar-Bericht-Phase-0-1-2026-12-20.pdf`](docs/berichte/Umbrakar-Bericht-Phase-0-1-2026-12-20.pdf)
 - **Original-Plan & Mockup:** [`docs/Umbrakar-Prompt-Plan-20-Dezember.pdf`](docs/Umbrakar-Prompt-Plan-20-Dezember.pdf) · [`docs/Umbrakar-Hollow-Mockup.png`](docs/Umbrakar-Hollow-Mockup.png)
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 20.12.2026)
+## Aktueller Stand (Ehrliche Übersicht — 20.12.2026, 23:20 Uhr MEZ)
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | Vorbereitung, Projekttrennung & Godot-4-Setup | **In Umsetzung** | Eigenes Repo, Godot 4.8 Standard, Ordnerstruktur, Regeln & Masterplan |
-| **Phase 1** | Hauptmenü, Weltauswahl, Schwierigkeit & Persistenz | **In Umsetzung** | Blau/Grau gemäß Mockup, 4-Bögen-Logo, Welten-Persistenz (`user://worlds.json`), Einstellungen inkl. Events-Schalter (`user://settings.json`) |
-| **Phase 2** | Prozeduraler Weltkern (3D-Chunks, Bauen, Delta-Speicherung) | **Offen** | Startet nach Eriks Abnahme & Vorab-Mockup |
+| **Phase 0** | Vorbereitung, Projekttrennung & Godot-4-Setup | **Erledigt (verifiziert)** | Eigenes Projekt & Repo (`main`), Drive-Ordner `Umbrakar`, Godot `4.8-stable`, Regeln & Masterplan |
+| **Phase 1** | Hauptmenü, Weltauswahl, Schwierigkeit & Persistenz | **Erledigt (verifiziert)** | Blau/Grau gemäß Mockup, 4-Bögen-Logo, `user://worlds.json` & `user://settings.json`, **53/53 Tests grün**, **4/4 Screenshots geprüft**, CI Run `50687670001` (`Umbrakar-Hollow-Win64`, 35,7 MiB ZIP, Basis-Commit `a0123ed`) |
+| **Phase 2** | Prozeduraler Weltkern (3D-Chunks, Bauen, Delta-Speicherung) | **Offen** | Startet nach Eriks Abnahme, Antwort auf die 5 offenen Entscheidungen & Vorab-Mockup |
 | **Phase 3–7** | Gigant-Berg, Flut/Ebbe, Mobs, Multiplayer, Events, Vorgrath | **Offen** | Siehe [`docs/MASTERPLAN.md`](docs/MASTERPLAN.md) |
 
 ### Was läuft · Was nur Oberfläche ist · Was fehlt
