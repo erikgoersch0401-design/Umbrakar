@@ -1,6 +1,6 @@
 # Umbrakar: Hollow — Strukturierter Masterplan
 
-**Stand:** 21.12.2026, 04:26 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
+**Stand:** 21.12.2026, 05:12 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
 **Grundprinzip:** Prozedurale Welt im Code (Seed + Noise + Threaded Chunks + Delta-Speicherung) — **kein Welteditor zuerst**.  
 **Fokus (Erik, 20.12.2026):** **Singleplayer zuerst** — Online/Multiplayer folgt in Zukunft nach Vorgrath.
 
@@ -28,10 +28,11 @@
 | **Phase 3.5** | Hollow-Weltkern (`v0.4.0`) — weg vom Minecraft-Look | **Erledigt (erweitert durch 3.6)** | `umbrakar_hollow_overworld_v2` / `cavern_v2` | `8a1a6df` · 139/139 Tests grün, Win64-CI `50704550909` |
 | **Phase 3.6** | Grafik-Rework (`v0.5.0`) — Code-Noise, 9 Bäume, 9 Steine, Wetter | **Erledigt (abgelöst durch 3.7)** | 13 Ziel-Mockups in `docs/grafik-referenzen/` & Drive | `9ef33e1` · 171/171 Tests grün, Win64-CI `50709927617` |
 | **Phase 3.7** | Real-PBR & Alpha-Foliage (`v0.6.0`) — Poly Haven 1K CC0, 2-Surface-Bäume | **Erledigt (erweitert durch 3.8)** | 13 Ziel-Mockups + `v0.4/0.5/0.6` Ist-PNGs in Drive | `3075626` · 180/180 Tests grün, Win64-CI `50714235534` |
-| **Phase 3.8** | **Bugfix, Höhlen & Grafik-Politur (`v0.7.0`) — Video-Ist-Abgleich Seed `344220139`** | **Fertig — bereit zum GPU-Test** | Referenzvideo `ref_video.mp4` + 13 Ziel-Mockups + 6 neue `v0.7.0`-Ist-PNGs in Drive | **`dd6fd89`** · **187/187 Tests grün**, Bericht `Umbrakar-Bericht-Grafik-Welt-v07-2026-12-21.pdf`, Win64-CI **`50720896817`** **GRÜN** |
+| **Phase 3.8** | Bugfix, Höhlen & Grafik-Politur (`v0.7.0`) — Seed `344220139` | **Erledigt (erweitert durch 3.9)** | Referenzvideo `ref_video.mp4` + 6 `v0.7.0`-Ist-PNGs | `dd6fd89` · 187/187 Tests grün, Bericht `v07`, Win64-CI `50720896817` |
+| **Phase 3.9** | **Biome, 14 Bäume, Verrottung, 320 Gesteine, Flugmodus & Kollisions-Fix (`v0.8.0`)** | **Fertig — bereit zum GPU-Test** | 4 neue `v0.8.0`-Biom-PNGs in Drive `Grafik-Referenzen` | **`7c46bcd`** · **291/291 Tests grün**, Bericht `Umbrakar-Bericht-Biome-Flugmodus-v08-2026-12-21.pdf`, Win64-CI **`50726085085`** **GRÜN** |
 | **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | **Nächster Schritt** | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
 | **Phase 5** | Unangekündigte Events & Mob-Bossfights *(vorgezogen)* | Geplant | **Pflicht vor Start:** Event-Atmosphäre & Boss-Konzept | Unangekündigte Events/Bossfights (Souls-Stil) aktiv; bei deaktiviertem Schalter in Einstellungen 100 % aus |
-| **Phase 6** | Superboss Vorgrath (`Hollow`-Finale) *(vorgezogen)* | Geplant | **Pflicht vor Start:** Vorgrath-Visual, Ausbruch & Nest | ~30.000 HP vs. 10 HP, keine Regeneration, ~40-Min-Graben, meidet bebaute Chunks, durchbricht unzerstörbaren Block, Jagd/Rückzug (je 100 Schaden)/Nest, steigende Aggression |
+| **Phase 6** | Superboss Vorgrath (`Hollow`-Finale) *(vorgezogen)* | Geplant *(Nest-Regel vorbereitet)* | **Pflicht vor Start:** Vorgrath-Visual, Ausbruch & Nest | ~30.000 HP vs. 10 HP, keine Regeneration, ~40-Min-Graben, meidet bebaute Chunks, durchbricht unzerstörbaren Block, Jagd/Rückzug (je 100 Schaden)/Nest, steigende Aggression, biom-übergreifendes Nest (5 % / 70-Chunks-Sperrkreis) |
 | **Zukunft / Später** | Online/Multiplayer & Post-Hollow | Backlog | Je Feature | **Multiplayer** (`Spiel hosten` lokal + 24/7-Server mit Einladungen), Erdbeben, optionale **RPG-Elemente** *(erst nach Vorgrath)*, weitere Welten (z. B. `Neon`), ggf. interner Struktur-Editor |
 
 ---
@@ -52,16 +53,24 @@
 - **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Phase-3-2026-12-21.pdf`
 - **Module:** `GigantMountain.gd` (Gipfel `Y=215..238`), `TideCycle.gd` (`24 Min`, `±2 Blöcke`, `Y=62..66`), `DebugOverlay.gd` (`F3`, `Kein Editor`).
 
-### Phase 3.5 bis 3.8 — Organische Hollow-Welt, Real-PBR & Video-Bugfix (`v0.4.0` → `v0.7.0`)
+### Phase 3.5 bis 3.9 — Organische Hollow-Welt, Real-PBR, Video-Bugfix & Biome (`v0.4.0` → `v0.8.0`)
 - **Phase 3.5 (`v0.4.0` / `8a1a6df`):** Surface Nets ohne Block-Look, 3D-Hollow-Höhlen, `Ultra = 14 Chunks` Ruckel-Fix.
 - **Phase 3.6 (`v0.5.0` / `9ef33e1`):** 13 Ziel-Mockups + Index, 9 Baum-/Buscharten, 9 Steinarten, `WeatherSystem.gd` (`F10`, 6 Zustände), `GrafikGalerie.tscn`.
 - **Phase 3.7 (`v0.6.0` / `3075626`):** 9 CC0-1K-PBR-Textursets von Poly Haven (`6,26 MB`), 9 Alpha-Cutout-Vegetationskarten, 2-Surface-Bäume, unterteilte Bruch-Steine, `DistantOcean`, SSAO/Glow.
-- **Phase 3.8 (`v0.7.0` / `dd6fd89`, CI `50720896817` GRÜN, 21.12.2026):**
-  - **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Grafik-Welt-v07-2026-12-21.pdf` (Drive `Umbrakar`) + 6 neue Ist-PNGs in Drive `Umbrakar/Grafik-Referenzen`.
-  - **7 behobene Video-Ursachen (`ref_video.mp4`, Seed `344220139`):** (1) Hollow-Eingang sucht Trockenland (`Y=81.0`) + solide Seeboden-Decke; (2) kein falsches Schwimmen in trockenen Höhlen (`is_in_open_water()`), Anti-Stuck-Depenetration, 52°-Slope-Snap, `ensure_chunk_collision_sync()`; (3) geschlossene Höhlenwände (`cull_disabled`, Newell-Quad-Normale, Nachbar-Delta-Überlappung); (4) `DistantOcean` `!FRONT_FACING` discard, `3200×3200` / `96×96`, `sorting_offset = -200`, `+0.16` m, weiche 18-m-Blende; (5) Wasser-Zell-Skip > `SEA_LEVEL + 2.2`, Wasser-UVs/Tangenten, **matter Unterwasser-Seeboden** (keine grellen Sonnen-Stufenreflexe mehr); (6) überarbeitete Weiden, Tannen-Setzling, Felsen-Mikronormal, Schilf/Gras-Höhenregeln, Ziel-Torus + Staubpartikel; (7) schnelleres Chunk-Streaming (`MAX_COMMITS_PER_FRAME = 3`, `MAX_CONCURRENT_JOBS = 6`, distanzsortierte Queue, `COLLISION_RADIUS = 3`).
-  - **Neu:** Prozeduraler Wolken-Himmel (`shaders/hollow_sky.gdshader`) und echter Unterwasser-Nebel (`DayNightCycle.set_underwater`).
-  - **Verifiziert:** **187/187 Headless-Tests grün**, `git pull origin main` FF-Test grün, CI **`50720896817`** grün (`Headless Tests` & `Windows 64-Bit Export`).
-  - **Spielfigur-Status (geprüft in Drive `Umbrakar/Referenzen/03_Bilderinnerungen/Spielfigur/`):** `Umbrakar_Spielfigur_Meshy_21-12-2026.glb` ist eine saubere `.glb` in T-Pose (`1,90 m`, 3 PBR-Texturen), aber noch Roh-Mesh (`112,3 MB` / `2,03 Mio.` Dreiecke) und ohne Skelett/Animationen (`Skins: 0`, `Animations: 0`). Einbindung erst nach Quad-Remesh (`25.000–40.000 Faces`) + Humanoid-Rigging & Kern-Clips.
+- **Phase 3.8 (`v0.7.0` / `dd6fd89`, CI `50720896817` GRÜN, 21.12.2026):** 7 Video-Bugfixes (`ref_video.mp4`, Seed `344220139`), Wolken-Himmel (`hollow_sky.gdshader`), Unterwasser-Nebel, 187/187 Tests, 6 Ist-PNGs, Bericht `Umbrakar-Bericht-Grafik-Welt-v07-2026-12-21.pdf`.
+- **Phase 3.9 (`v0.8.0` / `7c46bcd`, CI `50726085085` GRÜN, 21.12.2026):**
+  - **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Biome-Flugmodus-v08-2026-12-21.pdf` (Drive `Umbrakar`) + 4 neue Biom-PNGs in Drive `Umbrakar/Grafik-Referenzen` (`01_Glimmer-Hain`, `02_Futuro-Sektor`, `03_Kristallstrand`, `04_Ascheforst`).
+  - **Kollisions- & Anti-Stuck-Fixes:** `ConcavePolygonShape3D.backface_collision = true` an allen 3 Terrain-Stellen; 3-Punkt-Prüfung (`Füße/Brust/Kopf`) in `_anti_stuck_depenetrate()`; automatische Rettung verschütteter Alt-Spielstände (`_ensure_safe_spawn_position()`); Startpunkt `>= 22 m` vom Hollow-Eingang in offener Luft; **`F4`** + Pause-Button „Zur Oberfläche / Startpunkt (F4)“; **`HotbarPanel.visible = false`**.
+  - **Flugmodus (`F2`) & Blaue Konsole (`F1`):** Kollisionsfreier 3D-Flug + `DevConsole` (`help`, `fly`, `speed`, `spawn`, `tp`, `biome`, `time`, `weather`, `rocks`, `trees`, `decay`, `chop`, `vorgrath`).
+  - **10 Biome, 14 Baumarten, 6-Stufen-Verrottung, 8 Blumen, 320 Gesteine & `Aschenregen`:**
+    - Reale Biome: `Naturstrand`, `Wiesen & Hochland`, **`Fichtenwald`**, **`Buchenwald`**, `Gebirge`, `Gigant-Berg`.
+    - 4 spiel-exklusive Biome: **`Glimmer-Hain`** (nur leuchtende Glaspflanzen & `glass_lotus`), **`Futuro-Sektor`** (scharfkantige Graphit-Monolithen & Cyan-Raster), **`Kristallstrand`** (heller VIP-Quarzsand, Strand-Kristalle & `crystal_blossom`), **`Ascheforst`** (nur verkohlte Bäume, Aschehaufen, Glutrisse, seltene tote Rosen + Wetter **`Aschenregen`**).
+    - 14 benannte Baumarten (Nadelwald: Fichte, Tanne, Kiefer, Lärche, Zeder · Laubwald/Ufer: **Buche**, Eiche, Birke, Ahorn, Esche, Erle, Weide, Linde, Kastanie) + Umsturz-Scharnier (`0° → 88°`) & 6-Stufen-Verrottung (`TreeDecayCatalog.gd`, `FallenTree.gd`).
+    - 8 benannte Blumen (Gänseblümchen, Rose, Abgestorbene Rose, Glockenblume, Löwenzahn, Lavendel, Mohnblume, Kristallblüte).
+    - 320 Biom-Gesteine (`8 × 40` eindeutige Namen in `BiomeRockCatalog.gd`), GPU-instanziert über 10 weiße 3D-Archetypen (`HollowRocks.gd`, `hollow_rock.gdshader`).
+  - **Vorgrath-Vorbereitung:** Read-only `TerrainGenerator.is_vorgrath_nest_chunk(cx, cz)` (5 % Chance je 70×70-Sektor, strikter Sperrkreis `>= 70 Chunks = 1.120 m`). Verifiziert im 13×13-Sektor-Test (8 Nester, min. `98` Chunks Abstand).
+  - **Verifiziert:** **291/291 Headless-Tests grün**, `git pull origin main` FF-Test grün, CI **`50726085085`** grün (`Headless Tests` & `Windows 64-Bit Export`).
+  - **Spielfigur-Status (Drive `Umbrakar/Referenzen/03_Bilderinnerungen/Spielfigur/`):** `Umbrakar_Spielfigur_Meshy_21-12-2026.glb` (`1,90 m`, T-Pose, 3 PBR-Texturen) ist noch Roh-Mesh (`112,3 MB` / `2,03 Mio.` Dreiecke, `Skins: 0`, `Animations: 0`). Einbindung erst nach Quad-Remesh (`~30–35k Faces`) + Humanoid-Auto-Rig.
 
 ### Phase 4 — Normale Mobs, Survival & unzerstörbarer Block
 - Exakt `10` Spieler-Leben, keine automatische Regeneration **(auch auf `Sanft`!)**; Schaden, Tod, Respawn, Ressourcen & grundlegendes Inventar.
@@ -73,9 +82,10 @@
 - Strikt gekoppelt an `SettingsStore.events_without_warning` (bei `false` 100 % abgeschaltet).
 
 ### Phase 6 — Superboss Vorgrath (`Hollow`-Finale, *Singleplayer*)
-- Ein Superboss pro Welt (~30.000 Leben vs. 10 Spieler-Leben, keine Regeneration).
-- ~40 Minuten Grab-Timer Richtung Spieler; liest `DeltaStorage` und meidet bebaute Chunks; bricht an unbebauter Fläche aus; zerstört den unzerstörbaren Block.
-- Phasen: Jagd, Rückzug (nach je `100` Schaden), Nest; zeitlich steigende Aggression.
+- Ein Superboss pro Welt: Riesenwurm **Vorgrath** (~`30.000` Leben vs. `10` Spieler-Leben, **keine Regeneration**).
+- ~`40` Minuten Grab-Timer Richtung Spieler; liest `DeltaStorage` und **meidet bebaute Chunks**; bricht an unbebauter Fläche aus; durchbricht den **unzerstörbaren Block** (dahinter seltene Ressourcen).
+- Kampfphasen: **Jagd**, **Rückzug (nach je `100` Schaden)** und **Nest**; zeitlich **steigende Aggression**.
+- **Biom-übergreifender Sonder-Ort „Vorgraths Nest“ (Eriks Erweiterung, 21.12.2026):** Kann in mehreren Biomen spawnen; `5 %` Chance je `70×70`-Chunk-Sektor, strikter **Sperrkreis von `70 Chunks` (`1.120 m`)** ohne zweites Nest. Read-only Locator bereits in `v0.8.0`; aktiver Bosskampf folgt erst nach normalen Mobs & Vorab-Mockup.
 
 ### Zukunft / Später (nach Vorgrath)
 - **Online / Multiplayer:** Zuerst `Spiel hosten` (lokal via `ENetMultiplayerPeer`), später dedizierter 24/7-Server mit Einladungscode.
