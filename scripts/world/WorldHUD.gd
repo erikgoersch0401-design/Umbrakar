@@ -31,7 +31,7 @@ var _hollow_dist_m: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.4.0"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.5.0"
 	target_hint_panel.visible = false
 	_build_compass_bar()
 	_build_hotbar()

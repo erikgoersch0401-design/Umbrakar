@@ -3,6 +3,7 @@ extends Control
 ## Einstellungen-Overlay: Events/Bossfights ohne Ankuendigung, Performance-Stufe, Audio, Vollbild.
 
 @onready var events_toggle: CheckButton = %EventsToggle
+@onready var weather_toggle: CheckButton = %WeatherToggle
 @onready var performance_option: OptionButton = %PerformanceOption
 @onready var volume_slider: HSlider = %VolumeSlider
 @onready var volume_value_label: Label = %VolumeValueLabel
@@ -17,9 +18,10 @@ func _ready() -> void:
 	visible = false
 	performance_option.clear()
 	for preset in GameConfig.PERFORMANCE_PRESETS:
-		var radius := int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 16))
+		var radius := int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 10))
 		performance_option.add_item("%s (%d Chunks)" % [preset, radius])
 	events_toggle.toggled.connect(_on_events_toggled)
+	weather_toggle.toggled.connect(_on_weather_toggled)
 	performance_option.item_selected.connect(_on_performance_selected)
 	volume_slider.value_changed.connect(_on_volume_changed)
 	fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
@@ -39,6 +41,7 @@ func close_dialog() -> void:
 func _sync_from_store() -> void:
 	_updating_ui = true
 	events_toggle.button_pressed = SettingsStore.events_without_warning
+	weather_toggle.button_pressed = SettingsStore.weather_enabled
 	var idx := GameConfig.PERFORMANCE_PRESETS.find(SettingsStore.performance_preset)
 	performance_option.selected = maxi(0, idx)
 	volume_slider.value = round(SettingsStore.master_volume * 100.0)
@@ -51,6 +54,12 @@ func _on_events_toggled(pressed: bool) -> void:
 	if _updating_ui:
 		return
 	SettingsStore.set_events_without_warning(pressed)
+
+
+func _on_weather_toggled(pressed: bool) -> void:
+	if _updating_ui:
+		return
+	SettingsStore.set_weather_enabled(pressed)
 
 
 func _on_performance_selected(index: int) -> void:

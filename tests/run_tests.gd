@@ -282,6 +282,35 @@ func _test_phase35_hollow_core() -> void:
 	_assert(DebugOverlay.compass_dir_label(10.0, 0.0) == "O", "Kompass erkennt Osten")
 	_assert(DebugOverlay.compass_dir_label(0.0, 10.0) == "S", "Kompass erkennt Sueden")
 	_assert(DebugOverlay.compass_dir_label(-10.0, 0.0) == "W", "Kompass erkennt Westen")
+	_test_grafik_rework_v05()
+
+
+func _test_grafik_rework_v05() -> void:
+	HollowMaterials.ensure_initialized()
+	_assert(HollowMaterials.get_terrain_material() != null, "HollowMaterials Terrain-ShaderMaterial erzeugt")
+	_assert(HollowMaterials.get_water_material() != null, "HollowMaterials Water-ShaderMaterial erzeugt")
+	_assert(HollowMaterials.get_foliage_material() != null, "HollowMaterials Foliage-ShaderMaterial erzeugt")
+
+	_assert(HollowFoliage.TREE_SPECIES.size() >= 6, "Mindestens 6 Baumarten definiert")
+	for sp in HollowFoliage.TREE_SPECIES:
+		_assert(HollowFoliage.get_tree_mesh(sp) != null, "Baumart Mesh erzeugt: " + sp)
+	for gk in HollowFoliage.GROUND_TYPES:
+		_assert(HollowFoliage.get_ground_mesh(gk) != null, "Bodenbewuchs Mesh erzeugt: " + gk)
+
+	_assert(HollowRocks.ROCK_TYPES.size() >= 9, "Alle 9 Steinarten (7 natuerlich + 2 Hollow) definiert")
+	for rt in HollowRocks.ROCK_TYPES:
+		_assert(HollowRocks.get_rock_mesh(rt) != null, "Steinart Mesh erzeugt: " + rt)
+
+	var ws := WeatherSystem.new()
+	_assert(WeatherSystem.WEATHER_ORDER.size() == 6, "6 Wetterzustaende definiert")
+	ws.apply_weather("Regen")
+	_assert(ws.current_weather == "Regen", "Wetter schaltet auf Regen um")
+	ws.cycle_weather()
+	_assert(ws.current_weather == "Nebel", "cycle_weather schaltet auf Nebel weiter")
+	ws.free()
+
+	var gal := ResourceLoader.load("res://scenes/dev/GrafikGalerie.tscn") as PackedScene
+	_assert(gal != null, "Interne GrafikGalerie.tscn ladbar")
 
 
 func _test_chunk_mesher() -> void:
@@ -416,7 +445,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.4.0") and status_lbl.text.contains("Phase 3.5"), "E2E: Build-Banner zeigt v0.4.0 und Phase 3.5")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.5.0") and status_lbl.text.contains("Phase 3.6"), "E2E: Build-Banner zeigt v0.5.0 und Phase 3.6")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

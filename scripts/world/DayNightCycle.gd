@@ -7,6 +7,11 @@ extends Node
 var time_of_day: float = 10.5 / 24.0
 var day_count: int = 1
 var paused: bool = false
+var weather_sun_mult: float = 1.0
+var weather_fog_mult: float = 1.0
+var weather_ambient_mult: float = 1.0
+var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
+var base_fog_density: float = 0.0024
 
 var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
@@ -21,6 +26,14 @@ func setup(sun_light: DirectionalLight3D, world_env: WorldEnvironment) -> void:
 		_env = _world_env.environment
 		if _env.sky != null and _env.sky.sky_material is ProceduralSkyMaterial:
 			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
+	_apply_lighting()
+
+
+func set_weather_modifiers(sun_mult: float, fog_mult: float, amb_mult: float, sky_tint: Color) -> void:
+	weather_sun_mult = sun_mult
+	weather_fog_mult = fog_mult
+	weather_ambient_mult = amb_mult
+	weather_sky_tint = sky_tint
 	_apply_lighting()
 
 
@@ -65,43 +78,43 @@ func _apply_lighting() -> void:
 	if _sun_light == null or _env == null:
 		return
 
-	# Sonnenwinkel: 0.25 = 06:00 (Horizont), 0.50 = 12:00 (Zenit), 0.75 = 18:00 (Horizont)
 	var sun_phase := (time_of_day - 0.25) * TAU
 	var sun_height := sin(sun_phase)
-	var day_factor := clampf((sun_height + 0.14) / 0.55, 0.0, 1.0)
-	var dusk_factor := clampf(1.0 - absf(sun_height) / 0.28, 0.0, 1.0)
+	var day_factor := clampf((sun_height + 0.12) / 0.50, 0.0, 1.0)
+	var dusk_factor := clampf(1.0 - absf(sun_height) / 0.26, 0.0, 1.0)
 
-	# Lichtquelle rotieren (tagsueber Sonne, nachts sanftes Mondlicht)
-	if sun_height >= -0.06:
-		var pitch := -clampf(sun_height, 0.08, 1.0) * (PI * 0.42)
-		var yaw := (time_of_day - 0.5) * PI * 0.95 + 0.45
+	if sun_height >= -0.08:
+		var pitch := -clampf(sun_height, 0.08, 1.0) * (PI * 0.40)
+		var yaw := (time_of_day - 0.5) * PI * 0.95 + 0.52
 		_sun_light.rotation = Vector3(pitch, yaw, 0.0)
-		_sun_light.light_color = Color("#FFE6BF").lerp(Color("#FFF8EE"), clampf(sun_height * 1.8, 0.0, 1.0))
-		_sun_light.light_energy = lerpf(0.45, 1.24, day_factor)
+		var warm_col := Color("#FF9D52").lerp(Color("#FFF5E4"), clampf(sun_height * 2.0, 0.0, 1.0))
+		_sun_light.light_color = warm_col
+		_sun_light.light_energy = lerpf(0.48, 1.18, day_factor) * weather_sun_mult
 		_sun_light.shadow_enabled = true
 	else:
 		_sun_light.rotation = Vector3(-0.72, -0.65, 0.0)
 		_sun_light.light_color = Color("#7FB2E8")
-		_sun_light.light_energy = 0.36
+		_sun_light.light_energy = 0.30 * weather_sun_mult
 		_sun_light.shadow_enabled = false
 
-	# Himmel & Nebel (stets im klaren blauen Umbrakar-Spektrum)
-	var day_sky_top := Color("#3D7EB8")
-	var day_sky_hor := Color("#9CCBE8")
-	var dusk_sky_hor := Color("#6E8FB8")
-	var night_sky_top := Color("#08172B")
-	var night_sky_hor := Color("#163252")
+	# Satte, natuerliche Tages- und warm-goldene Abendstimmung (nicht ausgewaschen!)
+	var day_sky_top := Color("#1E5DA3")
+	var day_sky_hor := Color("#8BB6D8")
+	var dusk_sky_top := Color("#213560")
+	var dusk_sky_hor := Color("#D88952")
+	var night_sky_top := Color("#071426")
+	var night_sky_hor := Color("#132A48")
 
-	var sky_top := night_sky_top.lerp(day_sky_top, day_factor)
-	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.45)
+	var sky_top := night_sky_top.lerp(day_sky_top, day_factor).lerp(dusk_sky_top, dusk_factor * 0.55) * weather_sky_tint
+	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.68) * weather_sky_tint
 
 	if _sky_mat != null:
 		_sky_mat.sky_top_color = sky_top
 		_sky_mat.sky_horizon_color = sky_hor
-		_sky_mat.ground_horizon_color = sky_hor.darkened(0.28)
-		_sky_mat.ground_bottom_color = Color("#071521").lerp(Color("#1A3548"), day_factor)
+		_sky_mat.ground_horizon_color = sky_hor.darkened(0.24)
+		_sky_mat.ground_bottom_color = Color("#06131E").lerp(Color("#1A303D"), day_factor)
 
-	_env.ambient_light_color = Color("#213D5E").lerp(Color("#9EC4E6"), day_factor)
-	_env.ambient_light_energy = lerpf(0.46, 0.62, day_factor)
+	_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
+	_env.ambient_light_energy = lerpf(0.32, 0.44, day_factor) * weather_ambient_mult
 	_env.fog_light_color = sky_hor
-	_env.fog_density = lerpf(0.0052, 0.0030, day_factor)
+	_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0014, 0.022)

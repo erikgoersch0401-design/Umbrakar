@@ -48,7 +48,8 @@ func update_state(
 	preset: String,
 	radius: int,
 	player_pos: Vector3 = Vector3.ZERO,
-	tide_speed: float = 1.0
+	tide_speed: float = 1.0,
+	weather_name: String = "Klar"
 ) -> void:
 	if generator == null:
 		return
@@ -79,12 +80,14 @@ func update_state(
 	var hdz := h_pos.z - player_pos.z
 	var hdist := int(round(sqrt(hdx * hdx + hdz * hdz)))
 	var hdir := compass_dir_label(hdx, hdz)
+	var fps := int(round(Performance.get_monitor(Performance.TIME_FPS)))
+	var dc := int(round(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 
 	stats_label.text = (
 		"Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
 		+ "Hollow-Eingang: %s · ~%d m\n" % [hdir, hdist]
-		+ "Pegel: Y %.1f (%s, %.0fx)  ·  F6-F9 Test\n" % [water_level, tide_label, tide_speed]
-		+ "Chunks: %d (Queue %d)  ·  %s (%d)" % [loaded_chunks, pending_chunks, preset, radius]
+		+ "Pegel: Y %.1f (%s, %.0fx) · Wetter: %s (F10)\n" % [water_level, tide_label, tide_speed, weather_name]
+		+ "FPS: %d · Draws: %d · Chunks: %d (%d) · %s" % [fps, dc, loaded_chunks, pending_chunks, preset]
 	)
 
 

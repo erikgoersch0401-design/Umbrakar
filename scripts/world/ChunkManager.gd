@@ -1,9 +1,11 @@
 class_name ChunkManager
 extends Node3D
 
-## Verwaltet prozedurale Smooth-Surface-Nets-Chunks (Umbrakar: Hollow, Phase 3.5).
-## WorkerThreadPool-Streaming mit Ruckel-Fix (MAX_COMMITS_PER_FRAME = 1, vorkalkulierte Kollision),
-## Triplanar-PBR-Shader, echte 3D-Props (MultiMesh) & glattes Graben/Aufbauen (sculpt_sphere).
+## Verwaltet prozedurale Smooth-Surface-Nets-Chunks (Umbrakar: Hollow, v0.5.0).
+## - MultiMeshInstance3D GPU-Instancing fuer alle 9 Baumarten, Bodenbewuchs & 9 Steinarten
+## - Sanftes Ausblenden mit Distanz (visibility_range_fade_mode) gegen Aufpoppen
+## - Leichte Baumstamm-Kollisionen im Spielerradius
+## - Ruckel-Fix: MAX_COMMITS_PER_FRAME = 1 & vorkalkulierte Kollisionen
 
 signal chunk_loaded(coord: Vector2i)
 
@@ -20,10 +22,7 @@ var target_render_distance: int = 10
 var override_render_distance: int = -1
 var water_level_offset: float = 0.0
 
-var _terrain_mat: ShaderMaterial = null
-var _water_mat: ShaderMaterial = null
-
-var _chunks: Dictionary = {} # Vector2i -> Dictionary
+var _chunks: Dictionary = {}
 var _queued_set: Dictionary = {}
 var _pending_queue: Array[Vector2i] = []
 var _inflight_tasks: Array[int] = []
@@ -44,23 +43,11 @@ func _exit_tree() -> void:
 	shutdown()
 
 
-func _ensure_materials() -> void:
-	if _terrain_mat == null:
-		var t_shader := load("res://shaders/hollow_terrain.gdshader") as Shader
-		_terrain_mat = ShaderMaterial.new()
-		_terrain_mat.shader = t_shader
-		_terrain_mat.set_shader_parameter("u_water_level", float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
-		_terrain_mat.set_shader_parameter("u_snow_line", 112.0)
-	if _water_mat == null:
-		var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
-		_water_mat = ShaderMaterial.new()
-		_water_mat.shader = w_shader
-
-
 func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1) -> void:
 	shutdown()
 	_shutting_down = false
-	_ensure_materials()
+	HollowMaterials.ensure_initialized()
+	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
 	generator = TerrainGenerator.new(seed_str)
 	delta_storage = p_delta_storage
 	override_render_distance = custom_radius
@@ -71,7 +58,6 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	var start_chunk := world_to_chunk(spawn_pos)
 	_last_player_chunk = start_chunk
 
-	# Sofortige 3x3-Startzone garantieren, damit der Spieler auf festem glattem Boden steht
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var c := Vector2i(start_chunk.x + dx, start_chunk.y + dz)
@@ -114,7 +100,6 @@ func _process(_delta: float) -> void:
 	if not _initialized or _shutting_down:
 		return
 
-	# Abgeschlossene Worker-Tasks aufraeumen
 	var remaining_tasks: Array[int] = []
 	for tid in _inflight_tasks:
 		if WorkerThreadPool.is_task_completed(tid):
@@ -123,7 +108,6 @@ func _process(_delta: float) -> void:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
 
-	# Ruckel-Fix: maximal 1 Chunk-Commit pro Frame
 	var committed := 0
 	while committed < MAX_COMMITS_PER_FRAME:
 		var item: Dictionary = {}
@@ -138,7 +122,6 @@ func _process(_delta: float) -> void:
 			_commit_chunk_result(item)
 			committed += 1
 
-	# Neue Jobs dosiert starten
 	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
 		_queued_set.erase(next_coord)
@@ -173,7 +156,7 @@ func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool) -> Dictionary:
 
 
 func _commit_chunk_result(res: Dictionary) -> void:
-	_ensure_materials()
+	HollowMaterials.ensure_initialized()
 	var coord: Vector2i = res["coord"]
 	var mesh_data: Dictionary = res["mesh_data"]
 
@@ -201,11 +184,11 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		add_child(node)
 
 		solid_mi = MeshInstance3D.new()
-		solid_mi.material_override = _terrain_mat
+		solid_mi.material_override = HollowMaterials.get_terrain_material()
 		node.add_child(solid_mi)
 
 		water_mi = MeshInstance3D.new()
-		water_mi.material_override = _water_mat
+		water_mi.material_override = HollowMaterials.get_water_material()
 		water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(water_mi)
 
@@ -244,54 +227,59 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	else:
 		col_shape.shape = null
 
-	# Echte 3D-Props per MultiMeshInstance3D (schnelles GPU-Instancing)
-	var trees: Array[Transform3D] = mesh_data["trees"]
-	if not trees.is_empty():
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = HollowProps.get_pine_mesh()
-		mm.instance_count = trees.size()
-		for i in trees.size():
-			mm.set_instance_transform(i, trees[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		props_root.add_child(mmi)
+	# MultiMesh GPU-Instancing: 9 Baum-/Buscharten
+	var trees_dict: Dictionary = mesh_data.get("trees_by_species", {})
+	for sp in trees_dict.keys():
+		var tr_list: Array = trees_dict[sp]
+		if tr_list.is_empty():
+			continue
+		_spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, 165.0, 22.0)
 
-	var rocks: Array[Transform3D] = mesh_data["rocks"]
-	if not rocks.is_empty():
-		var mm_r := MultiMesh.new()
-		mm_r.transform_format = MultiMesh.TRANSFORM_3D
-		mm_r.mesh = HollowProps.get_rock_mesh()
-		mm_r.instance_count = rocks.size()
-		for i in rocks.size():
-			mm_r.set_instance_transform(i, rocks[i])
-		var mmi_r := MultiMeshInstance3D.new()
-		mmi_r.multimesh = mm_r
-		props_root.add_child(mmi_r)
+	# MultiMesh GPU-Instancing: Gras, Farn, Wildblumen, Schilf, Treibholz (weiches Ausblenden)
+	var g_dict: Dictionary = mesh_data.get("ground_by_type", {})
+	for kind in g_dict.keys():
+		var g_list: Array = g_dict[kind]
+		if g_list.is_empty():
+			continue
+		_spawn_multimesh(props_root, HollowFoliage.get_ground_mesh(kind), g_list, false, 68.0, 14.0)
 
-	var crystals: Array[Vector3] = mesh_data["crystals"]
+	# MultiMesh GPU-Instancing: Alle 9 Steinarten (fest im Hang verankert)
+	var r_dict: Dictionary = mesh_data.get("rocks_by_type", {})
+	for rt in r_dict.keys():
+		var r_list: Array = r_dict[rt]
+		if r_list.is_empty():
+			continue
+		_spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, 130.0, 18.0)
+
+	# Leichte Baumstamm-Kollisionen im nahen Spielerradius
+	var t_cols: Array = mesh_data.get("tree_colliders", [])
+	if want_col and not t_cols.is_empty():
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.36
+		cyl.height = 4.2
+		for tc_pos in t_cols:
+			var cs := CollisionShape3D.new()
+			cs.shape = cyl
+			cs.position = tc_pos
+			props_root.add_child(cs)
+
+	# Leuchtende blaue Hollow-Kristalle in Hoehlen
+	var crystals: Array = mesh_data.get("crystals", [])
 	if not crystals.is_empty():
-		var mm_c := MultiMesh.new()
-		mm_c.transform_format = MultiMesh.TRANSFORM_3D
-		mm_c.mesh = HollowProps.get_crystal_mesh()
-		mm_c.instance_count = crystals.size()
+		var c_trs: Array = []
 		for i in crystals.size():
 			var p: Vector3 = crystals[i]
 			var yaw := fposmod(p.x * 3.1 + p.z * 7.3, TAU)
-			mm_c.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), p))
-			# Maximal 1 kleines blaues Licht pro Chunk fuer echte Hoehlen-Atmosphaere
+			c_trs.append(Transform3D(Basis(Vector3.UP, yaw), p))
 			if i == 0:
 				var light := OmniLight3D.new()
 				light.position = p + Vector3(0.0, 1.1, 0.0)
 				light.light_color = Color("#46BFFF")
 				light.light_energy = 2.6
-				light.omni_range = 13.5
+				light.omni_range = 14.0
 				light.shadow_enabled = false
 				props_root.add_child(light)
-		var mmi_c := MultiMeshInstance3D.new()
-		mmi_c.multimesh = mm_c
-		mmi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		props_root.add_child(mmi_c)
+		_spawn_multimesh(props_root, HollowProps.get_crystal_mesh(), c_trs, false, 95.0, 15.0)
 
 	_chunks[coord] = {
 		"node": node,
@@ -304,6 +292,23 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"has_collision": want_col and not col_faces.is_empty()
 	}
 	chunk_loaded.emit(coord)
+
+
+func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool, fade_end: float, fade_margin: float) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if not cast_shadow:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = fade_end
+	mmi.visibility_range_end_margin = fade_margin
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	parent.add_child(mmi)
 
 
 func _refresh_chunk_targets(center: Vector2i) -> void:
@@ -339,7 +344,6 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 		_pending_queue.append(c)
 
 
-## Ruckel-Fix: nutzt vorkalkulierte col_faces statt synchronem Remesh beim Grenzuebertritt!
 func _update_collision_bubble(center: Vector2i) -> void:
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
@@ -382,8 +386,7 @@ func _on_settings_changed() -> void:
 
 func set_water_level_offset(offset: float) -> void:
 	water_level_offset = offset
-	if _terrain_mat != null:
-		_terrain_mat.set_shader_parameter("u_water_level", float(TerrainGenerator.SEA_LEVEL) + offset)
+	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + offset)
 	for rec in _chunks.values():
 		var wmi: MeshInstance3D = rec.get("water_mi", null)
 		if wmi != null and is_instance_valid(wmi):
@@ -406,7 +409,6 @@ func get_pending_count() -> int:
 	return _pending_queue.size() + _inflight_tasks.size()
 
 
-## Kompatibilitaets-Helfer fuer Tests: prueft Dichte / Delta an Weltkoordinate.
 func get_block_world(wx: int, wy: int, wz: int) -> int:
 	if wy < 0:
 		return BlockRegistry.BEDROCK
@@ -427,7 +429,6 @@ func get_block_world(wx: int, wy: int, wz: int) -> int:
 	return BlockRegistry.AIR
 
 
-## Glattes organisches Graben (carve=true) oder Fels-Aufbauen (carve=false) ueberall in der Welt.
 func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) -> bool:
 	if generator == null:
 		return false

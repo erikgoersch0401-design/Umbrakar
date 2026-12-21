@@ -16,6 +16,7 @@ var _initialized: bool = false
 @onready var chunk_manager: ChunkManager = $ChunkManager
 @onready var day_night: DayNightCycle = $DayNightCycle
 @onready var tide_cycle: TideCycle = $TideCycle
+@onready var weather_system: WeatherSystem = $WeatherSystem
 @onready var sun_moon_light: DirectionalLight3D = $SunMoonLight
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var player: PlayerController = $PlayerController
@@ -28,6 +29,8 @@ var _initialized: bool = false
 func _ready() -> void:
 	day_night.setup(sun_moon_light, world_env)
 	tide_cycle.tide_changed.connect(_on_tide_changed)
+	weather_system.weather_changed.connect(_on_weather_changed)
+	weather_system.set_follow_target(player)
 	player.chunk_manager = chunk_manager
 	player.target_block_changed.connect(world_hud.set_target_block)
 	player.hotbar_changed.connect(world_hud.set_active_slot)
@@ -71,6 +74,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_F9:
 			tide_cycle.time_scale = 20.0 if tide_cycle.time_scale < 2.0 else 1.0
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F10:
+			weather_system.cycle_weather()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
 
@@ -173,12 +180,25 @@ func _on_tide_changed(_water_level: float, _label: String) -> void:
 		chunk_manager.set_water_level_offset(tide_cycle.get_tide_offset())
 
 
+func _on_weather_changed(state_name: String) -> void:
+	if weather_system == null or day_night == null:
+		return
+	var p: Dictionary = weather_system.get_state_params(state_name)
+	day_night.set_weather_modifiers(
+		float(p["sun_energy_mult"]),
+		float(p["fog_density_mult"]),
+		float(p["ambient_mult"]),
+		p["sky_tint"]
+	)
+
+
 func _apply_performance_tuning() -> void:
 	if world_env == null or world_env.environment == null:
 		return
 	var r := chunk_manager.target_render_distance
-	var target_fog := clampf(1.0 / maxf(44.0, float(r) * 16.5), 0.0020, 0.0052)
-	world_env.environment.fog_density = target_fog
+	day_night.base_fog_density = clampf(1.0 / maxf(52.0, float(r) * 18.0), 0.0018, 0.0044)
+	if weather_system != null:
+		_on_weather_changed(weather_system.current_weather)
 
 
 func _update_compass_bar() -> void:
@@ -221,6 +241,7 @@ func _refresh_hud_meta() -> void:
 		preset_lbl,
 		chunk_manager.target_render_distance
 	)
+	var w_lbl := weather_system.current_weather if weather_system != null else "Klar"
 	debug_overlay.update_state(
 		chunk_manager.generator,
 		c,
@@ -231,7 +252,8 @@ func _refresh_hud_meta() -> void:
 		preset_lbl,
 		chunk_manager.target_render_distance,
 		player.global_position,
-		tide_cycle.time_scale
+		tide_cycle.time_scale,
+		w_lbl
 	)
 	_update_compass_bar()
 

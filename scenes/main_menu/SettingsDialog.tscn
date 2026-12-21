@@ -136,6 +136,14 @@ theme_override_font_sizes/font_size = 12
 text = "Souls-Stil ohne Vorwarnung. Dauerhaft abschaltbar; greift aktiv ab Phase 6."
 autowrap_mode = 2
 
+[node name="WeatherToggle" type="CheckButton" parent="Center/Panel/VBox/EventsCard/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 14
+button_pressed = true
+text = "Dynamisches Wetter aktiv (Klar/Bewölkt/Regen/Nebel/Gewitter)"
+
 [node name="PerfCard" type="PanelContainer" parent="Center/Panel/VBox"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_card")

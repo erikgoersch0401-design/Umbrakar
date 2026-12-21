@@ -11,8 +11,9 @@ const SCHEMA_VERSION := 1
 var storage_path: String = DEFAULT_PATH
 
 var events_without_warning: bool = true
+var weather_enabled: bool = true
 var performance_preset: String = "Hoch"
-var render_distance_chunks: int = 16
+var render_distance_chunks: int = 10
 var master_volume: float = 0.8
 var fullscreen: bool = false
 
@@ -36,12 +37,13 @@ func load_settings() -> void:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return
 	events_without_warning = bool(parsed.get("events_without_warning", true))
+	weather_enabled = bool(parsed.get("weather_enabled", true))
 	var preset := str(parsed.get("performance_preset", "Hoch"))
 	if preset in GameConfig.PERFORMANCE_PRESETS:
 		performance_preset = preset
 	else:
 		performance_preset = "Hoch"
-	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(performance_preset, 16))
+	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(performance_preset, 10))
 	master_volume = clampf(float(parsed.get("master_volume", 0.8)), 0.0, 1.0)
 	fullscreen = bool(parsed.get("fullscreen", false))
 	settings_changed.emit()
@@ -51,6 +53,7 @@ func save_settings() -> bool:
 	var payload := {
 		"schema_version": SCHEMA_VERSION,
 		"events_without_warning": events_without_warning,
+		"weather_enabled": weather_enabled,
 		"performance_preset": performance_preset,
 		"render_distance_chunks": render_distance_chunks,
 		"master_volume": master_volume,
@@ -63,6 +66,12 @@ func save_settings() -> bool:
 	file.store_string(JSON.stringify(payload, "\t"))
 	file.close()
 	return true
+
+
+func set_weather_enabled(enabled: bool) -> void:
+	weather_enabled = enabled
+	save_settings()
+	settings_changed.emit()
 
 
 func set_events_without_warning(enabled: bool) -> void:

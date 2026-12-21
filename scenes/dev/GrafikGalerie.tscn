@@ -1,0 +1,42 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/dev/GrafikGalerie.gd" id="1_gal"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_gal"]
+sky_top_color = Color(0.24, 0.50, 0.78, 1)
+sky_horizon_color = Color(0.68, 0.82, 0.93, 1)
+ground_horizon_color = Color(0.45, 0.56, 0.64, 1)
+ground_bottom_color = Color(0.14, 0.22, 0.28, 1)
+
+[sub_resource type="Sky" id="Sky_gal"]
+sky_material = SubResource("ProceduralSkyMaterial_gal")
+
+[sub_resource type="Environment" id="Environment_gal"]
+background_mode = 2
+sky = SubResource("Sky_gal")
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.82, 0.92, 1)
+ambient_light_energy = 0.62
+tonemap_mode = 3
+
+[node name="GrafikGalerie" type="Node3D"]
+script = ExtResource("1_gal")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_gal")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.353, 0.353, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 40, 0)
+light_color = Color(1, 0.96, 0.89, 1)
+light_energy = 1.45
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.5
+shadow_blur = 1.6
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.94, 0.34, 0, -0.34, 0.94, 0, 9, 26)
+current = true
+fov = 58.0
+near = 0.08
+far = 400.0
