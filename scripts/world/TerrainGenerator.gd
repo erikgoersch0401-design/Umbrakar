@@ -318,12 +318,13 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var cont := _continent_noise.get_noise_2d(float(wx) + warp_x, float(wz) + warp_z)
 	var m_raw := _mountain_noise.get_noise_2d(float(wx) + warp_x * 0.6, float(wz) + warp_z * 0.6)
 	var ridged := 1.0 - absf(m_raw)
-	var mount_mask := clampf((cont + 0.10) * 1.45, 0.0, 1.0)
-	var mount_boost := pow(clampf((ridged - 0.38) / 0.62, 0.0, 1.0), 1.48) * 66.0 * mount_mask
-	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 3.4
+	var mount_mask := clampf((cont + 0.16) * 1.35, 0.0, 1.0)
+	var mount_t := clampf((ridged - 0.30) / 0.70, 0.0, 1.0)
+	var mount_boost := pow(mount_t, 1.18) * 48.0 * mount_mask
+	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 2.8
 	var erosion := _ridge_erosion_noise.get_noise_2d(float(wx), float(wz))
 	var gully := (1.0 - absf(erosion))
-	var micro := _micro_relief_noise.get_noise_2d(float(wx), float(wz)) * 1.35
+	var micro := _micro_relief_noise.get_noise_2d(float(wx), float(wz)) * 1.15
 
 	var gigant_info := gigant_mountain.sample_column(wx, wz)
 	var gigant_boost := float(gigant_info["boost"])
@@ -334,7 +335,7 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var dist_sq := float(wx * wx + wz * wz)
 	var outside_spawn := dist_sq >= 55.0 * 55.0
 
-	# Sandgebirge: windgeformte Duenen-Kaemme und Sandsteingrate (weich eingeblendet, kein harter Sprung!)
+	# Sandgebirge: weiche windgeformte Duenen-Kaemme (keine steilen V-Knicke!)
 	var spawn_fade_e := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
 	var sand_m_blend := (
 		clampf((reg + 0.29) / 0.06, 0.0, 1.0)
@@ -345,17 +346,17 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var sand_m_zone := sand_m_blend > 0.35
 	var dune_boost := 0.0
 	if sand_m_blend > 0.001:
-		var dune_phase := float(wx) * 0.042 + float(wz) * 0.024 + _detail_noise.get_noise_2d(float(wx) * 0.5, float(wz) * 0.5) * 2.1
+		var dune_phase := float(wx) * 0.036 + float(wz) * 0.020 + _detail_noise.get_noise_2d(float(wx) * 0.45, float(wz) * 0.45) * 1.9
 		var ridge_wave := clampf(0.5 + 0.44 * cos(dune_phase) + 0.12 * sin(2.0 * dune_phase), 0.0, 1.0)
 		var smooth_sb := sand_m_blend * sand_m_blend * (3.0 - 2.0 * sand_m_blend)
-		dune_boost = (pow(ridge_wave, 1.25) * 22.0 + maxf(0.0, ridged - 0.38) * 14.0) * smooth_sb
+		dune_boost = (pow(ridge_wave, 1.15) * 16.0 + maxf(0.0, ridged - 0.34) * 10.0) * smooth_sb
 
 	var base_elev := maxf(maxf(mount_boost, gigant_boost), dune_boost)
-	var h_float := float(SEA_LEVEL) + cont * 16.5 + base_elev + detail + micro + 3.0
-	# Mittlere Ruecken, Erosionsrinnen und Ruhe-Terrassen auf Haengen (gegen glatte Kuppeln!)
-	var slope_weight := clampf((base_elev - 4.0) / 28.0, 0.0, 1.0)
-	h_float += (gully - 0.45) * 4.8 * (0.28 + slope_weight * 0.72)
-	h_float += sin(h_float * 0.32 + erosion * 1.4) * 1.15 * slope_weight
+	var h_float := float(SEA_LEVEL) + cont * 12.5 + base_elev + detail + micro + 3.0
+	# Breite Schulter-Ruecken, sanfte Erosionsrinnen und geschichtete Fels-Terrassen (Zielreferenz 20-32 Grad!)
+	var slope_weight := clampf((base_elev - 4.0) / 26.0, 0.0, 1.0)
+	h_float += (gully - 0.46) * 3.2 * (0.25 + slope_weight * 0.75)
+	h_float += sin(h_float * 0.24 + erosion * 1.1) * 0.85 * slope_weight
 
 	# Flussbett-/Tal-Erosion (sanfte, deterministische Rinnen ausserhalb des Spawn-Kerns)
 	var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)

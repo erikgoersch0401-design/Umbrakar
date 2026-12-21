@@ -8,10 +8,10 @@ extends RefCounted
 
 const REGION_CHUNKS := 32
 const MIN_SPAWN_CHUNKS := 12
-const MIN_RADIUS_BLOCKS := 88.0
-const MAX_RADIUS_BLOCKS := 128.0
-const MIN_PEAK_HEIGHT := 215
-const MAX_PEAK_HEIGHT := 238
+const MIN_RADIUS_BLOCKS := 155.0
+const MAX_RADIUS_BLOCKS := 220.0
+const MIN_PEAK_HEIGHT := 165
+const MAX_PEAK_HEIGHT := 192
 const SPAWN_CHANCE_PERCENT := 35
 
 var world_seed: WorldSeed
@@ -28,14 +28,14 @@ func _init(p_world_seed: WorldSeed) -> void:
 	_ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_ridge_noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_ridge_noise.fractal_octaves = 4
-	_ridge_noise.frequency = 0.016
+	_ridge_noise.frequency = 0.011
 
 	_detail_noise = FastNoiseLite.new()
 	_detail_noise.seed = _region_salt ^ 0x47494741
 	_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_detail_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_detail_noise.fractal_octaves = 3
-	_detail_noise.frequency = 0.032
+	_detail_noise.frequency = 0.024
 
 
 func get_mountain_in_region(rx: int, rz: int) -> Dictionary:
@@ -87,35 +87,37 @@ func sample_column(wx: int, wz: int) -> Dictionary:
 				continue
 			var rel_x := float(wx) - float(m["center_wx"])
 			var rel_z := float(wz) - float(m["center_wz"])
-			# Leichte Domain-Verzerrung fuer asymmetrisches Massiv statt rundem Kegel
-			var wx_warp := rel_x + _detail_noise.get_noise_2d(float(wx) * 0.65, float(wz) * 0.65) * 18.0
-			var wz_warp := rel_z + _detail_noise.get_noise_2d(float(wx) * 0.65 + 47.0, float(wz) * 0.65 - 31.0) * 18.0
+			# Breite Domain-Verzerrung fuer natuerliches 5-Ruecken-Massiv (keine steile Spitze!)
+			var wx_warp := rel_x + _detail_noise.get_noise_2d(float(wx) * 0.50, float(wz) * 0.50) * 24.0
+			var wz_warp := rel_z + _detail_noise.get_noise_2d(float(wx) * 0.50 + 47.0, float(wz) * 0.50 - 31.0) * 24.0
 			var d := Vector2(wx_warp, wz_warp).length()
 			var r := float(m["radius"])
 			if d >= r:
 				continue
 			var t := 1.0 - (d / r)
+			var t_smooth := t * t * (3.0 - 2.0 * t)
 			var ang := atan2(wz_warp, wx_warp)
 			var base_phase := float(WorldSeed.hash_2d(int(m["chunk"].x), int(m["chunk"].y), _region_salt) % 360) * 0.01745
-			# 5 ausgepraegte Stern-Grate mit Kar-Taelern dazwischen
-			var arete := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + _detail_noise.get_noise_2d(float(wx) * 0.8, float(wz) * 0.8) * 1.4)
-			var arete_sharp := pow(arete, 1.35)
+			# 5 sanfte Stern-Ruecken mit begehbaren Tal-Saetteln (Zielreferenz 20-32 Grad!)
+			var arete := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + _detail_noise.get_noise_2d(float(wx) * 0.55, float(wz) * 0.55) * 1.1)
 			var ridge := clampf(_ridge_noise.get_noise_2d(float(wx), float(wz)) * 0.5 + 0.5, 0.0, 1.0)
-			# Schulter-Terrassen bei ~45 % und ~72 % der Hoehe
-			var shoulder_a := exp(-pow((t - 0.45) / 0.10, 2.0)) * 0.055
-			var shoulder_b := exp(-pow((t - 0.72) / 0.08, 2.0)) * 0.04
-			var profile := pow(t, 1.28) * (0.76 + 0.34 * arete_sharp) + (shoulder_a + shoulder_b) * t
-			var crag := (ridge - 0.42) * 0.28 * pow(t, 0.75)
-			# Seitlicher Nebengipfel fuer echtes Bergmassiv-Profil
-			var sub_dx := rel_x - cos(base_phase + 2.1) * (r * 0.38)
-			var sub_dz := rel_z - sin(base_phase + 2.1) * (r * 0.38)
-			var sub_d := Vector2(sub_dx, sub_dz).length() / (r * 0.48)
-			var sub_peak := pow(clampf(1.0 - sub_d, 0.0, 1.0), 1.45) * 0.56
-			var eff := clampf(maxf(profile + crag, sub_peak), 0.0, 1.08)
+			# Deutliche Schulter-Terrassen bei ~35 %, ~60 % und ~82 % der Hoehe
+			var shoulder_a := exp(-pow((t - 0.35) / 0.12, 2.0)) * 0.055
+			var shoulder_b := exp(-pow((t - 0.62) / 0.10, 2.0)) * 0.048
+			var shoulder_c := exp(-pow((t - 0.82) / 0.09, 2.0)) * 0.032
+			var profile := t_smooth * (0.82 + 0.18 * arete) + (shoulder_a + shoulder_b + shoulder_c) * t
+			var crag := (ridge - 0.46) * 0.14 * pow(t, 0.70)
+			# Breiter Nebengipfel-Ruecken statt isoliertem Kegel
+			var sub_dx := rel_x - cos(base_phase + 2.1) * (r * 0.44)
+			var sub_dz := rel_z - sin(base_phase + 2.1) * (r * 0.44)
+			var sub_d := Vector2(sub_dx, sub_dz).length() / (r * 0.56)
+			var sub_t := clampf(1.0 - sub_d, 0.0, 1.0)
+			var sub_peak := (sub_t * sub_t * (3.0 - 2.0 * sub_t)) * 0.62
+			var eff := clampf(maxf(profile + crag, sub_peak), 0.0, 1.04)
 			var target_boost := float(int(m["peak_y"]) - 64) * eff
 			if target_boost > best_boost:
 				best_boost = target_boost
-				is_gigant = t > 0.16
+				is_gigant = t > 0.14
 				chunk_coord = m["chunk"]
 
 	return {
