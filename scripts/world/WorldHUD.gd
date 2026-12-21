@@ -28,6 +28,12 @@ var _gigant_dist_m: int = 0
 var _has_gigant: bool = false
 var _hollow_bearing: float = 0.0
 var _hollow_dist_m: int = 0
+var _streaming_box: PanelContainer = null
+var _streaming_label: Label = null
+var _streaming_bar: ProgressBar = null
+var _toast_panel: PanelContainer = null
+var _toast_label: Label = null
+var _toast_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -37,7 +43,16 @@ func _ready() -> void:
 	if hotbar_panel != null:
 		hotbar_panel.visible = false
 	_build_compass_bar()
+	_build_streaming_indicator()
+	_build_status_toast()
 	_build_hotbar()
+
+
+func _process(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0 and _toast_panel != null:
+			_toast_panel.visible = false
 
 
 func set_world_header(world_name: String, world_seed: String) -> void:
@@ -213,3 +228,114 @@ func _build_hotbar() -> void:
 		_slot_panels.append(panel)
 
 	set_active_slot(0)
+
+
+func _build_streaming_indicator() -> void:
+	_streaming_box = PanelContainer.new()
+	_streaming_box.name = "StreamingProgressBox"
+	_streaming_box.visible = false
+	_streaming_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_streaming_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_streaming_box.offset_left = -258.0
+	_streaming_box.offset_top = -62.0
+	_streaming_box.offset_right = -18.0
+	_streaming_box.offset_bottom = -16.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.043, 0.071, 0.102, 0.88)
+	box.border_color = Color(0.79, 0.62, 0.33, 0.78)
+	box.border_width_left = 1
+	box.border_width_right = 1
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 3
+	box.corner_radius_top_right = 3
+	box.corner_radius_bottom_left = 3
+	box.corner_radius_bottom_right = 3
+	box.content_margin_left = 10
+	box.content_margin_right = 10
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	_streaming_box.add_theme_stylebox_override("panel", box)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_streaming_box.add_child(vb)
+
+	_streaming_label = Label.new()
+	_streaming_label.text = "Chunks werden geladen…"
+	_streaming_label.add_theme_font_size_override("font_size", 11)
+	_streaming_label.add_theme_color_override("font_color", Color("#E6D4AE"))
+	_streaming_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_streaming_label)
+
+	_streaming_bar = ProgressBar.new()
+	_streaming_bar.custom_minimum_size = Vector2(216, 8)
+	_streaming_bar.show_percentage = false
+	_streaming_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.07, 0.11, 0.15, 0.96)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.14, 0.45, 0.52, 1.0)
+	_streaming_bar.add_theme_stylebox_override("background", bg)
+	_streaming_bar.add_theme_stylebox_override("fill", fill)
+	vb.add_child(_streaming_bar)
+
+	add_child(_streaming_box)
+
+
+func update_streaming_progress(active: bool, loaded: int, total: int, pct: float, label_text: String = "") -> void:
+	if _streaming_box == null:
+		return
+	_streaming_box.visible = active
+	if not active:
+		return
+	if _streaming_label != null:
+		var base := label_text if not label_text.is_empty() else "Umgebung wird geladen…"
+		_streaming_label.text = "%s %d/%d (%d %%)" % [base, loaded, total, int(round(pct))]
+	if _streaming_bar != null:
+		_streaming_bar.value = clampf(pct, 0.0, 100.0)
+
+
+func _build_status_toast() -> void:
+	_toast_panel = PanelContainer.new()
+	_toast_panel.name = "StatusToastPanel"
+	_toast_panel.visible = false
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_toast_panel.offset_left = -280.0
+	_toast_panel.offset_top = 60.0
+	_toast_panel.offset_right = -18.0
+	_toast_panel.offset_bottom = 92.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.043, 0.071, 0.102, 0.90)
+	box.border_color = Color(0.24, 0.78, 0.65, 0.85)
+	box.border_width_left = 1
+	box.border_width_right = 1
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 3
+	box.corner_radius_top_right = 3
+	box.corner_radius_bottom_left = 3
+	box.corner_radius_bottom_right = 3
+	box.content_margin_left = 10
+	box.content_margin_right = 10
+	box.content_margin_top = 5
+	box.content_margin_bottom = 5
+	_toast_panel.add_theme_stylebox_override("panel", box)
+	_toast_label = Label.new()
+	_toast_label.add_theme_font_size_override("font_size", 11)
+	_toast_label.add_theme_color_override("font_color", Color("#DCE9EE"))
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.add_child(_toast_label)
+	add_child(_toast_panel)
+
+
+func show_status_toast(text: String, duration: float = 2.2) -> void:
+	if _toast_panel == null or _toast_label == null:
+		return
+	_toast_label.text = text
+	_toast_panel.visible = true
+	_toast_timer = duration
+

@@ -34,6 +34,9 @@ var _distant_ocean: MeshInstance3D = null
 var _console_open: bool = false
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
+var _preload_title: String = "Welt & Biome werden geladen…"
+var _preload_target_chunk := Vector2i.ZERO
+var _is_region_load: bool = false
 var _skip_preload_btn: Button = null
 
 
@@ -212,6 +215,9 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	var interactive_preload := (DisplayServer.get_name() != "headless") and (not chunk_manager.is_preload_complete())
 	if interactive_preload and loading_overlay != null:
+		_preload_title = "Welt & Biome werden geladen…"
+		_is_region_load = false
+		_preload_target_chunk = ChunkManager.world_to_chunk(spawn_pos)
 		_preloading_world = true
 		loading_overlay.visible = true
 		loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -224,14 +230,41 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		_finish_world_preload()
 
 
+func _begin_region_load(title: String, target_pos: Vector3) -> void:
+	if DisplayServer.get_name() == "headless" or loading_overlay == null:
+		return
+	var tc := ChunkManager.world_to_chunk(target_pos)
+	var area := chunk_manager.get_local_area_progress(tc, 1)
+	if int(area["loaded"]) >= int(area["total"]):
+		return
+	_preload_title = title
+	_is_region_load = true
+	_preload_target_chunk = tc
+	_preload_elapsed = 0.0
+	_preloading_world = true
+	loading_overlay.visible = true
+	loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	world_hud.visible = false
+	player.set_paused(true)
+	_update_loading_overlay()
+
+
 func _update_loading_overlay() -> void:
-	var st := chunk_manager.get_preload_status()
-	var loaded := int(st.get("loaded", 0))
-	var target := maxi(1, int(st.get("target", 25)))
+	var loaded := 0
+	var target := 1
+	if _is_region_load:
+		var area := chunk_manager.get_local_area_progress(_preload_target_chunk, 1)
+		loaded = int(area.get("loaded", 0))
+		target = maxi(1, int(area.get("total", 9)))
+	else:
+		var st := chunk_manager.get_preload_status()
+		loaded = int(st.get("loaded", 0))
+		target = maxi(1, int(st.get("target", 25)))
+	var pct := clampf(float(loaded) / float(target) * 100.0, 0.0, 100.0)
 	if loading_status_label != null:
-		loading_status_label.text = "Welt wird generiert… %d / %d Chunks" % [mini(loaded, target), target]
+		loading_status_label.text = "%s %d / %d Chunks (%d %%)" % [_preload_title, mini(loaded, target), target, int(round(pct))]
 	if loading_progress_bar != null:
-		loading_progress_bar.value = clampf(float(loaded) / float(target) * 100.0, 0.0, 100.0)
+		loading_progress_bar.value = pct
 
 
 func _finish_world_preload() -> void:
@@ -281,7 +314,11 @@ func _process(delta: float) -> void:
 	if _preloading_world:
 		_preload_elapsed += delta
 		_update_loading_overlay()
-		if chunk_manager.is_preload_complete() or _preload_elapsed >= 4.0:
+		if _is_region_load:
+			var area := chunk_manager.get_local_area_progress(_preload_target_chunk, 1)
+			if int(area["loaded"]) >= int(area["total"]) or _preload_elapsed >= 3.0:
+				_finish_world_preload()
+		elif chunk_manager.is_preload_complete() or _preload_elapsed >= 4.0:
 			_finish_world_preload()
 		return
 	_update_distant_ocean()
@@ -315,7 +352,7 @@ func _setup_distant_ocean() -> void:
 	_distant_ocean.material_override = HollowMaterials.get_distant_water_material()
 	_distant_ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_distant_ocean.sorting_offset = -200.0
-	_distant_ocean.position = Vector3(0.0, float(TerrainGenerator.SEA_LEVEL) + 0.16, 0.0)
+	_distant_ocean.position = Vector3(0.0, float(TerrainGenerator.SEA_LEVEL) + 0.14, 0.0)
 	add_child(_distant_ocean)
 
 
@@ -324,7 +361,7 @@ func _update_distant_ocean() -> void:
 		return
 	var px := floorf(player.global_position.x / 16.0) * 16.0
 	var pz := floorf(player.global_position.z / 16.0) * 16.0
-	var wy := float(TerrainGenerator.SEA_LEVEL) + tide_cycle.get_tide_offset() + 0.16
+	var wy := float(TerrainGenerator.SEA_LEVEL) + tide_cycle.get_tide_offset() + 0.14
 	_distant_ocean.position = Vector3(px, wy, pz)
 	var mat := _distant_ocean.material_override as ShaderMaterial
 	if mat != null and chunk_manager != null:
@@ -439,6 +476,15 @@ func _refresh_hud_meta() -> void:
 		tide_cycle.time_scale,
 		w_lbl
 	)
+	if world_hud != null and chunk_manager != null:
+		var sp := chunk_manager.get_streaming_progress()
+		world_hud.update_streaming_progress(
+			bool(sp["active"]),
+			int(sp["loaded"]),
+			int(sp["total"]),
+			float(sp["percent"]),
+			"Umgebung wird geladen…"
+		)
 	_update_compass_bar()
 
 
@@ -487,7 +533,11 @@ func _resume_game() -> void:
 
 
 func _on_save_clicked() -> void:
+	if world_hud != null:
+		world_hud.show_status_toast("Welt wird gespeichert…", 1.2)
 	save_current_world()
+	if world_hud != null:
+		world_hud.show_status_toast("Welt gespeichert", 2.2)
 	pause_menu.show_saved_feedback(
 		delta_storage.get_total_delta_blocks(),
 		delta_storage.get_modified_chunk_count()
@@ -495,6 +545,8 @@ func _on_save_clicked() -> void:
 
 
 func _save_and_return_to_menu() -> void:
+	if world_hud != null:
+		world_hud.show_status_toast("Welt wird gespeichert…", 1.5)
 	save_current_world()
 	chunk_manager.shutdown()
 	if DisplayServer.get_name() != "headless":
@@ -642,10 +694,14 @@ func execute_console_command(cmd_line: String) -> String:
 			if parts.size() < 4:
 				return _log_con("Nutzung: tp <x> <y> <z>")
 			var target := Vector3(float(parts[1]), float(parts[2]), float(parts[3]))
-			chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(target))
+			var prev_c := ChunkManager.world_to_chunk(player.global_position)
+			var next_c := ChunkManager.world_to_chunk(target)
+			chunk_manager.ensure_chunk_collision_sync(next_c)
 			player.global_position = target
 			player.velocity = Vector3.ZERO
 			chunk_manager.update_player_position(target)
+			if absi(next_c.x - prev_c.x) > 2 or absi(next_c.y - prev_c.y) > 2:
+				_begin_region_load("Region wird geladen…", target)
 			_refresh_hud_meta()
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
@@ -687,10 +743,14 @@ func execute_console_command(cmd_line: String) -> String:
 			if not found:
 				return _log_con("Kein %s im Umkreis gefunden." % TerrainGenerator.get_biome_name(target_id))
 			dest.y += 1.2
-			chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(dest))
+			var prev_bc := ChunkManager.world_to_chunk(player.global_position)
+			var next_bc := ChunkManager.world_to_chunk(dest)
+			chunk_manager.ensure_chunk_collision_sync(next_bc)
 			player.global_position = dest
 			player.velocity = Vector3.ZERO
 			chunk_manager.update_player_position(dest)
+			if absi(next_bc.x - prev_bc.x) > 2 or absi(next_bc.y - prev_bc.y) > 2:
+				_begin_region_load("%s wird geladen…" % TerrainGenerator.get_biome_name(target_id), dest)
 			_update_underwater_mood()
 			_refresh_hud_meta()
 			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])

@@ -222,8 +222,21 @@ func _on_singleplayer_pressed() -> void:
 	if selected.is_empty():
 		create_world_dialog.open_dialog(_pending_difficulty)
 		return
+	singleplayer_button.disabled = true
+	start_world_button.disabled = true
+	var prev_start_text := start_world_button.text
+	var prev_sp_text := singleplayer_button.text
+	start_world_button.text = "WELT WIRD GEÖFFNET…"
+	singleplayer_button.text = "LÄDT…"
+	status_label.text = "Welt „%s“ wird geöffnet…" % str(selected.get("name", "Welt"))
+	if is_inside_tree():
+		await get_tree().process_frame
 	var err := get_tree().change_scene_to_file(WORLD_SCENE_PATH)
 	if err != OK:
+		singleplayer_button.disabled = false
+		start_world_button.disabled = false
+		start_world_button.text = prev_start_text
+		singleplayer_button.text = prev_sp_text
 		mode_preview_dialog.open_info(
 			"Welt konnte nicht gestartet werden",
 			"Fehlercode %d" % err,

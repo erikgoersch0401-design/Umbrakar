@@ -80,6 +80,9 @@ static func build_smooth_chunk(
 			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom!)
 			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL + 2) and sy <= 112.0:
 				var species := _pick_tree_species(biome, sy, h_hash)
+				var obj_key := DeltaStorage.object_key(Vector3(fwx, sy - 0.55, fwz))
+				if delta_storage != null and delta_storage.is_tree_chopped(obj_key):
+					continue
 				var sc_y := 0.78 + float(h_hash % 42) * 0.014
 				var sc_xz := 0.80 + float((h_hash >> 4) % 34) * 0.013
 				var yaw := float(h_hash % 360) * (PI / 180.0)
@@ -90,6 +93,7 @@ static func build_smooth_chunk(
 					tree_colliders.append(Vector3(fx, sy + 1.8, fz))
 					if species != "futuro_pylon":
 						tree_records.append({
+							"obj_key": obj_key,
 							"local_pos": Vector3(fx, sy - 0.55, fz),
 							"world_pos": Vector3(fwx, sy - 0.55, fwz),
 							"species": species,
@@ -140,12 +144,15 @@ static func build_smooth_chunk(
 				elif is_gentle and (r_hash % 23) == 0:
 					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.72)
 
-			# Bodenbewuchs & Blumen streng nach Biom
+			# Bodenbewuchs & Blumen streng nach Biom (nur auf wirklich flachen Stellen, alle 4 Nachbarn!)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3.0) and sy <= 104.0:
 				var patch := sin(fwx * 0.11) * cos(fwz * 0.11)
-				var g_sy_x := float(generator.get_column_info(wx + 1, wz)["surface_y"])
-				var g_sy_z := float(generator.get_column_info(wx, wz + 1)["surface_y"])
-				var is_flat := absf(sy - g_sy_x) <= 1.4 and absf(sy - g_sy_z) <= 1.4
+				var g_px := float(generator.get_column_info(wx + 1, wz)["surface_y"])
+				var g_mx := float(generator.get_column_info(wx - 1, wz)["surface_y"])
+				var g_pz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
+				var g_mz := float(generator.get_column_info(wx, wz - 1)["surface_y"])
+				var g_max_slope := maxf(maxf(absf(sy - g_px), absf(sy - g_mx)), maxf(absf(sy - g_pz), absf(sy - g_mz)))
+				var is_flat := g_max_slope <= 0.95
 				if is_flat:
 					if biome == TerrainGenerator.BIOME_GLIMMER:
 						if (r_hash % 11) == 0:
@@ -170,18 +177,30 @@ static func build_smooth_chunk(
 						var gyaw := float(r_hash % 360) * (PI / 180.0)
 						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.24, fz)))
 
-			# 320 Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet!)
+			# Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet — alle 4 Nachbarn!)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 31) == 0:
-				var r_dx := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
-				var r_dz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
-				var r_slope := maxf(r_dx, r_dz)
-				if r_slope <= 2.2:
-					var sink := 0.58 + r_slope * 0.28
-					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - sink, fz), 1.0)
+				var r_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
+				var r_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
+				var r_pz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
+				var r_mz := absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"]))
+				var r_slope := maxf(maxf(r_px, r_mx), maxf(r_pz, r_mz))
+				if r_slope <= 1.25:
+					var sink := 0.72 + r_slope * 0.38
+					var rpos_w := Vector3(fx, sy - sink, fz)
+					var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
+					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
+						_append_instanced_rock(rocks_instanced, biome, r_hash, rpos_w, 1.0, r_slope, rk_key)
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
-				var cs_slope := maxf(absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"])), absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"])))
-				if cs_slope <= 1.8:
-					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.45 - cs_slope * 0.22, fz), 0.78)
+				var cs_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
+				var cs_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
+				var cs_pz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
+				var cs_mz := absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"]))
+				var cs_slope := maxf(maxf(cs_px, cs_mx), maxf(cs_pz, cs_mz))
+				if cs_slope <= 1.1:
+					var c_sink := 0.72 + cs_slope * 0.38
+					var crk_key := DeltaStorage.object_key(Vector3(fwx, sy - c_sink, fwz))
+					if delta_storage == null or not delta_storage.is_rock_broken(crk_key):
+						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - c_sink, fz), 0.78, cs_slope, crk_key)
 
 			# Leuchtende blaue Hollow-Kristalle (obere Hoehle Y=34..54) & Feuerhoehlen-Felsen/Lichter (Y=8..25)
 			if lx % 5 == 2 and lz % 5 == 2:
@@ -260,6 +279,7 @@ static func build_smooth_chunk(
 
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
+	var is_border := PackedByteArray()
 	var uvs := PackedVector2Array()
 	var uv2s := PackedVector2Array()
 	var cols := PackedColorArray()
@@ -334,6 +354,7 @@ static func build_smooth_chunk(
 				var v_idx := verts.size()
 				verts.append(Vector3(vx, vy, vz))
 				norms.append(norm)
+				is_border.append(1 if (cx_i <= 1 or cx_i >= grid_w - 2 or cz_i <= 1 or cz_i >= grid_w - 2) else 0)
 				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
 				uv2s.append(Vector2(float(bw["crystal_shore"]), float(bw["ash_forest"])))
 				cols.append(Color(cave_mask, fire_cave_mask, carved_val, 1.0))
@@ -383,8 +404,11 @@ static func build_smooth_chunk(
 			smooth_norms[ib] += fn
 			smooth_norms[ic] += fn
 		for i in smooth_norms.size():
-			var n := smooth_norms[i]
-			smooth_norms[i] = n.normalized() if n.length_squared() > 0.00001 else norms[i]
+			if is_border[i] != 0:
+				smooth_norms[i] = norms[i]
+			else:
+				var n := smooth_norms[i]
+				smooth_norms[i] = n.normalized() if n.length_squared() > 0.00001 else norms[i]
 
 		solid_arrays.resize(Mesh.ARRAY_MAX)
 		solid_arrays[Mesh.ARRAY_VERTEX] = verts
@@ -483,9 +507,11 @@ static func _pick_natural_ground(biome: int, r_hash: int) -> String:
 	return "grass_tuft"
 
 
-static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, pos: Vector3, scale_mult: float) -> void:
+static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, pos: Vector3, scale_mult: float, r_slope: float = 0.0, obj_key: String = "") -> void:
 	var rk: Dictionary = BiomeRockCatalog.pick_rock(biome, r_hash)
 	var shape_key := str(rk["shape"])
+	if shape_key == "slab_flat" and r_slope > 0.65:
+		return
 	var sc_xyz: Vector3 = rk["scale_xyz"]
 	var rsc := (0.62 + float(r_hash % 68) * 0.015) * scale_mult
 	var ryaw := float(r_hash % 360) * (PI / 180.0)
@@ -500,7 +526,8 @@ static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, po
 		"transform": tr,
 		"color": inst_col,
 		"custom": inst_custom,
-		"name": str(rk["name"])
+		"name": str(rk["name"]),
+		"obj_key": obj_key
 	})
 
 

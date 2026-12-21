@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_v08_biomes_trees_rocks_fly_and_fixes()
 	_test_v09_menu_streaming_and_futuro_web()
 	await _test_v010_character_firecave_cache_and_trees()
+	_test_phase3_e1_chunks_and_progress()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -835,6 +836,50 @@ func _test_v010_character_firecave_cache_and_trees() -> void:
 		_assert(uphill_angle < 84.0, "v0.10: FallenTree stoppt hangaufwaerts ueber dem Boden (Winkel=" + str(snapped(uphill_angle, 0.1)) + "°)")
 	else:
 		_assert(true, "v0.10: FallenTree Hang-Check uebersprungen (flacher Testbereich)")
+
+
+func _test_phase3_e1_chunks_and_progress() -> void:
+	var base := "user://test_p3_e1_objects"
+	var abs_base := ProjectSettings.globalize_path(base)
+	_remove_dir_recursive(abs_base)
+
+	var ds := DeltaStorage.new("e1-obj-test", base)
+	var t_key := DeltaStorage.object_key(Vector3(12.2, 74.5, -8.3))
+	var r_key := DeltaStorage.object_key(Vector3(-4.0, 70.0, 19.2))
+	ds.set_tree_damage(t_key, 3)
+	ds.set_rock_damage(r_key, 2)
+	ds.mark_tree_chopped(t_key)
+	ds.mark_rock_broken(r_key)
+	ds.save_fallen_trees([{"species": "spruce", "pos": [12.2, 74.5, -8.3], "stage": 1}])
+	_assert(ds.save_dirty_chunks(), "E1: DeltaStorage speichert world_objects.json")
+
+	var ds2 := DeltaStorage.new("e1-obj-test", base)
+	_assert(ds2.is_tree_chopped(t_key), "E1: Gefaellter Baum bleibt nach Reload in world_objects.json")
+	_assert(ds2.is_rock_broken(r_key), "E1: Abgebauter Fels bleibt nach Reload in world_objects.json")
+	_assert(ds2.get_fallen_trees().size() == 1, "E1: Gefaellte Baumliste bleibt nach Reload erhalten")
+	_remove_dir_recursive(abs_base)
+
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	_assert(cm.get_max_cached_chunks() >= 220 and cm.get_max_cached_chunks() <= 600, "E1: Preset-abhaengiges Cache-Limit aktiv (%d)" % cm.get_max_cached_chunks())
+	var sp := cm.get_streaming_progress()
+	_assert(sp.has("active") and sp.has("loaded") and sp.has("total") and sp.has("percent"), "E1: ChunkManager liefert Streaming-Fortschrittsdaten")
+	var lp := cm.get_local_area_progress(Vector2i.ZERO, 1)
+	_assert(int(lp.get("total", 0)) == 9, "E1: Lokaler 3x3-Regions-Fortschritt zaehlt exakt 9 Chunks")
+	cm.queue_free()
+
+	var hud_scene := load("res://scenes/world/WorldHUD.tscn") as PackedScene
+	var hud := hud_scene.instantiate()
+	root.add_child(hud)
+	hud.update_streaming_progress(true, 18, 25, 72.0, "Umgebung wird geladen…")
+	var sb := hud.get_node_or_null("StreamingProgressBox") as PanelContainer
+	_assert(sb != null and sb.visible, "E1: WorldHUD zeigt StreamingProgressBox waehrend des Ladens")
+	hud.update_streaming_progress(false, 25, 25, 100.0)
+	_assert(sb != null and not sb.visible, "E1: WorldHUD blendet StreamingProgressBox nach Ladeabschluss aus")
+	hud.show_status_toast("Welt gespeichert", 2.0)
+	var tp := hud.get_node_or_null("StatusToastPanel") as PanelContainer
+	_assert(tp != null and tp.visible, "E1: WorldHUD zeigt Speicher-Toast")
+	hud.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

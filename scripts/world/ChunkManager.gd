@@ -20,7 +20,10 @@ const COMMIT_TIME_BUDGET_USEC := 4500
 const MIN_INITIAL_SYNC_CHUNKS := 12
 const INTERACTIVE_PRELOAD_CHUNKS := 25
 const KEEP_VISIBLE_MARGIN := 6
-const MAX_CACHED_CHUNKS := 900
+const MAX_CACHED_CHUNKS := 400
+const MAX_CACHED_CHUNKS_MITTEL := 220
+const MAX_CACHED_CHUNKS_HOCH := 400
+const MAX_CACHED_CHUNKS_ULTRA := 600
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -229,8 +232,12 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		for ch in props_root.get_children():
 			ch.queue_free()
 	else:
+		var chunk_node_name := "Chunk_%d_%d" % [coord.x, coord.y]
+		var stale_node := get_node_or_null(chunk_node_name)
+		if stale_node != null:
+			stale_node.queue_free()
 		node = Node3D.new()
-		node.name = "Chunk_%d_%d" % [coord.x, coord.y]
+		node.name = chunk_node_name
 		node.position = Vector3(float(coord.x * CHUNK_SIZE), 0.0, float(coord.y * CHUNK_SIZE))
 		add_child(node)
 
@@ -478,12 +485,13 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				rec["has_collision"] = false
 			hidden_candidates.append({"coord": coord, "tick": int(rec.get("last_used_tick", 0))})
 
-	# Nur wenn MAX_CACHED_CHUNKS ueberschritten wird, aelteste versteckte Chunks freigeben (LRU)
-	if _chunks.size() > MAX_CACHED_CHUNKS and not hidden_candidates.is_empty():
+	# Nur wenn preset-abhaengiges Cache-Limit ueberschritten wird, aelteste versteckte Chunks freigeben (LRU)
+	var cache_cap := get_max_cached_chunks()
+	if _chunks.size() > cache_cap and not hidden_candidates.is_empty():
 		hidden_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return int(a["tick"]) < int(b["tick"])
 		)
-		var excess := _chunks.size() - MAX_CACHED_CHUNKS
+		var excess := _chunks.size() - cache_cap
 		for i in mini(excess, hidden_candidates.size()):
 			var ev_coord: Vector2i = hidden_candidates[i]["coord"]
 			var ev_rec: Dictionary = _chunks[ev_coord]
@@ -546,6 +554,44 @@ func get_preload_status() -> Dictionary:
 		"target": _preload_target_count,
 		"done": _preload_complete
 	}
+
+
+func get_max_cached_chunks() -> int:
+	var ss := get_node_or_null("/root/SettingsStore")
+	var preset := str(ss.performance_preset) if ss != null else "Hoch"
+	match preset:
+		"Mittel":
+			return MAX_CACHED_CHUNKS_MITTEL
+		"Ultra":
+			return MAX_CACHED_CHUNKS_ULTRA
+		_:
+			return MAX_CACHED_CHUNKS_HOCH
+
+
+func get_streaming_progress() -> Dictionary:
+	var pending := get_pending_count()
+	var loaded := _chunks.size()
+	var total := maxi(1, loaded + pending)
+	var pct := clampf(float(loaded) / float(total) * 100.0, 0.0, 100.0)
+	return {
+		"active": pending > 2,
+		"loaded": loaded,
+		"pending": pending,
+		"total": total,
+		"percent": pct
+	}
+
+
+func get_local_area_progress(center: Vector2i, radius: int = 1) -> Dictionary:
+	var total := 0
+	var loaded := 0
+	for dz in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
+			total += 1
+			if _chunks.has(Vector2i(center.x + dx, center.y + dz)):
+				loaded += 1
+	var pct := clampf(float(loaded) / float(maxi(1, total)) * 100.0, 0.0, 100.0)
+	return {"loaded": loaded, "total": total, "percent": pct}
 
 
 func get_visible_chunk_count() -> int:
@@ -661,6 +707,9 @@ func try_chop_tree_at(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
 	var chunk_rec: Dictionary = hit["chunk_rec"]
 	var r: Dictionary = hit["record"]
 	r["chopped"] = true
+	var obj_key := str(r.get("obj_key", DeltaStorage.object_key(r["world_pos"])))
+	if delta_storage != null:
+		delta_storage.mark_tree_chopped(obj_key)
 	var sp := str(r["species"])
 	var sp_idx := int(r["species_idx"])
 	var tree_mmis: Dictionary = chunk_rec.get("tree_mmis", {})

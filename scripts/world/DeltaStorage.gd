@@ -19,6 +19,13 @@ var _chunk_deltas: Dictionary = {}
 var _total_delta_blocks: int = 0
 var _modified_chunk_count: int = 0
 
+var _chopped_trees: Dictionary = {}
+var _tree_damage: Dictionary = {}
+var _broken_rocks: Dictionary = {}
+var _rock_damage: Dictionary = {}
+var _fallen_trees: Array = []
+var _objects_dirty: bool = false
+
 
 func _init(p_world_id: String, custom_base_dir: String = "") -> void:
 	world_id = p_world_id
@@ -29,6 +36,7 @@ func _init(p_world_id: String, custom_base_dir: String = "") -> void:
 	chunks_dir = base_dir.path_join("chunks")
 	ensure_dirs()
 	load_all_chunk_deltas()
+	load_world_objects()
 
 
 func ensure_dirs() -> void:
@@ -41,6 +49,10 @@ func _chunk_file_path(cx: int, cz: int) -> String:
 
 func _state_file_path() -> String:
 	return base_dir.path_join("world_state.json")
+
+
+func _objects_file_path() -> String:
+	return base_dir.path_join("world_objects.json")
 
 
 func load_all_chunk_deltas() -> void:
@@ -232,7 +244,8 @@ func save_dirty_chunks() -> bool:
 		_chunk_deltas.erase(k)
 	_recompute_totals_locked()
 	_mutex.unlock()
-	return ok
+	var ok_obj := save_world_objects()
+	return ok and ok_obj
 
 
 func save_world_state(state: Dictionary) -> bool:
@@ -288,3 +301,162 @@ func get_chunk_built_count(cx: int, cz: int) -> int:
 	var v := int(_chunk_deltas[key]["built"]) if _chunk_deltas.has(key) else 0
 	_mutex.unlock()
 	return v
+
+
+static func object_key(world_pos: Vector3) -> String:
+	return "%d_%d_%d" % [int(round(world_pos.x * 2.0)), int(round(world_pos.y * 2.0)), int(round(world_pos.z * 2.0))]
+
+
+func load_world_objects() -> void:
+	_mutex.lock()
+	_chopped_trees.clear()
+	_tree_damage.clear()
+	_broken_rocks.clear()
+	_rock_damage.clear()
+	_fallen_trees.clear()
+	_objects_dirty = false
+	var abs_path := ProjectSettings.globalize_path(_objects_file_path())
+	if FileAccess.file_exists(abs_path):
+		var file := FileAccess.open(abs_path, FileAccess.READ)
+		if file != null:
+			var parsed = JSON.parse_string(file.get_as_text())
+			file.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				var ct = parsed.get("chopped_trees", [])
+				if typeof(ct) == TYPE_ARRAY:
+					for k in ct:
+						_chopped_trees[str(k)] = true
+				var td = parsed.get("tree_damage", {})
+				if typeof(td) == TYPE_DICTIONARY:
+					for k in td.keys():
+						_tree_damage[str(k)] = int(td[k])
+				var br = parsed.get("broken_rocks", [])
+				if typeof(br) == TYPE_ARRAY:
+					for k in br:
+						_broken_rocks[str(k)] = true
+				var rd = parsed.get("rock_damage", {})
+				if typeof(rd) == TYPE_DICTIONARY:
+					for k in rd.keys():
+						_rock_damage[str(k)] = int(rd[k])
+				var ft = parsed.get("fallen_trees", [])
+				if typeof(ft) == TYPE_ARRAY:
+					_fallen_trees = ft.duplicate(true)
+	_mutex.unlock()
+
+
+func save_world_objects(force: bool = false) -> bool:
+	_mutex.lock()
+	if not _objects_dirty and not force:
+		_mutex.unlock()
+		return true
+	var payload := {
+		"schema_version": 1,
+		"chopped_trees": _chopped_trees.keys(),
+		"tree_damage": _tree_damage.duplicate(),
+		"broken_rocks": _broken_rocks.keys(),
+		"rock_damage": _rock_damage.duplicate(),
+		"fallen_trees": _fallen_trees.duplicate(true)
+	}
+	_objects_dirty = false
+	_mutex.unlock()
+	ensure_dirs()
+	var abs_path := ProjectSettings.globalize_path(_objects_file_path())
+	var file := FileAccess.open(abs_path, FileAccess.WRITE)
+	if file == null:
+		push_error("DeltaStorage: Kann world_objects.json nicht schreiben: " + abs_path)
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return true
+
+
+func mark_tree_chopped(key: String) -> void:
+	_mutex.lock()
+	_chopped_trees[key] = true
+	_tree_damage.erase(key)
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func is_tree_chopped(key: String) -> bool:
+	_mutex.lock()
+	var res := _chopped_trees.has(key)
+	_mutex.unlock()
+	return res
+
+
+func set_tree_damage(key: String, hits: int) -> void:
+	_mutex.lock()
+	if hits <= 0:
+		_tree_damage.erase(key)
+	else:
+		_tree_damage[key] = hits
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func get_tree_damage(key: String) -> int:
+	_mutex.lock()
+	var res := int(_tree_damage.get(key, 0))
+	_mutex.unlock()
+	return res
+
+
+func mark_rock_broken(key: String) -> void:
+	_mutex.lock()
+	_broken_rocks[key] = true
+	_rock_damage.erase(key)
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func is_rock_broken(key: String) -> bool:
+	_mutex.lock()
+	var res := _broken_rocks.has(key)
+	_mutex.unlock()
+	return res
+
+
+func set_rock_damage(key: String, hits: int) -> void:
+	_mutex.lock()
+	if hits <= 0:
+		_rock_damage.erase(key)
+	else:
+		_rock_damage[key] = hits
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func get_rock_damage(key: String) -> int:
+	_mutex.lock()
+	var res := int(_rock_damage.get(key, 0))
+	_mutex.unlock()
+	return res
+
+
+func save_fallen_trees(list: Array) -> void:
+	_mutex.lock()
+	_fallen_trees = list.duplicate(true)
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func get_fallen_trees() -> Array:
+	_mutex.lock()
+	var out := _fallen_trees.duplicate(true)
+	_mutex.unlock()
+	return out
+
+
+func get_object_stats() -> Dictionary:
+	_mutex.lock()
+	var d := {
+		"chopped_trees": _chopped_trees.size(),
+		"tree_damage": _tree_damage.size(),
+		"broken_rocks": _broken_rocks.size(),
+		"rock_damage": _rock_damage.size(),
+		"fallen_trees": _fallen_trees.size()
+	}
+	_mutex.unlock()
+	return d
+
