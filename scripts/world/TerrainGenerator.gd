@@ -283,12 +283,12 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 		if wy < 16.5 and d < 0.0:
 			d = maxf(d, (16.5 - wy) * 2.4)
 
-	# Schicht 2: Obere Hollow- / Faust-Hoehlen (Y = 34..min(surface_y-8, 54))
-	var max_cave_y := minf(surface_y - 8.0, 54.0)
+	# Schicht 2: Obere Hollow- / Faust-Hoehlen (erst ab Schicht "fels", >= 10 m unter Oberboden -> KEINE Hoehlen in Erdschicht!)
+	var max_cave_y := minf(surface_y - 10.0, 54.0)
 	if surface_y <= float(SEA_LEVEL + 3):
 		max_cave_y = minf(max_cave_y, float(SEA_LEVEL - 6))
-	if wy > 33.5 and wy < max_cave_y:
-		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 10.0:
+	if wy > 33.5 and wy < max_cave_y and UndergroundLayerSystem.is_cave_allowed(wy, surface_y):
+		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 12.0:
 			var depth_fade := clampf((max_cave_y - wy) / 6.0, 0.0, 1.0)
 			var floor_fade := clampf((wy - 33.5) / 4.5, 0.0, 1.0)
 			var cavern_val := _cavern_noise.get_noise_3d(wx, wy * 1.35, wz)

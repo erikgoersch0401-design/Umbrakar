@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-21T19:15:00+01:00",
+  "note": "Einstellbare Ebenen-, Erz-, Gefahren- und Spawn-Tabellen fuer Umbrakar: Hollow (Phase 3, Teil 2). Werte koennen ohne Code-Aenderung angepasst werden.",
+  "transition_zone_m": 3.5,
+  "hollow_dig_access_enabled": false,
+  "hollow_dig_access_note": "Hin-Graben in die Hollow folgt in einem spaeteren Schritt. Pruefung aktuell nur per Debug-Zugang.",
+  "layers": [
+    {
+      "id": "oberboden",
+      "name": "Oberboden",
+      "order": 0,
+      "depth_from_m": 0.0,
+      "depth_to_m": 2.0,
+      "caves_allowed": false,
+      "is_surface": true,
+      "material": "Gras, Erde, Wege, Ufer, Felsflanken",
+      "palette_hex": ["#4E6E2F", "#7B8F45", "#5B4732", "#7C807E", "#D8C7A4"],
+      "light_level": 1.0,
+      "light_source": "Tageslicht (Sonne / Mond / Wetter)",
+      "fog_density": 0.00052,
+      "temp_c_min": 8.0,
+      "temp_c_max": 26.0,
+      "pois": ["hoehleneingang_faust", "schachtkopf", "bunkertuer_oberflaeche"],
+      "ambient_sound_note": "Wind, Blaetter, Wasser, Voegel (ab Audio-Pass)"
+    },
+    {
+      "id": "erdschicht",
+      "name": "Erdschicht",
+      "order": 1,
+      "depth_from_m": 2.0,
+      "depth_to_m": 10.0,
+      "caves_allowed": false,
+      "is_surface": false,
+      "material": "Erde, Wurzeln, Lehm, kleine Steine",
+      "palette_hex": ["#5B422B", "#46311F", "#705336", "#3E3224", "#6B675E"],
+      "light_level": 0.22,
+      "light_source": "Nur Einfall von Oberboden-Eingaengen",
+      "fog_density": 0.006,
+      "temp_c_min": 10.0,
+      "temp_c_max": 14.0,
+      "pois": [],
+      "ambient_sound_note": "Gedaempfte Erde, Wurzelknacken (keine Hallen, keine Raeume)"
+    },
+    {
+      "id": "fels",
+      "name": "Fels",
+      "order": 2,
+      "depth_from_m": 10.0,
+      "depth_to_m": 34.0,
+      "caves_allowed": true,
+      "is_surface": false,
+      "material": "Grauer gebrochener Fels, Geroell, Holzstuetzen",
+      "palette_hex": ["#52585E", "#6F757A", "#3B3F44", "#5C4730", "#2A2E33"],
+      "light_level": 0.14,
+      "light_source": "Schachtlicht, Fackelreste, schwache Notlampen",
+      "fog_density": 0.011,
+      "temp_c_min": 8.0,
+      "temp_c_max": 12.0,
+      "pois": ["faust_hoehle", "schacht_natur", "schacht_mine", "schacht_eingestuerzt", "bunker_verlassen"],
+      "existing_mapping": "Faust-Hoehle (eingeordnet aus v0.6–v0.16)",
+      "ambient_sound_note": "Tropfen, fernes Knarzen, leichtes Echo"
+    },
+    {
+      "id": "tiefenfels",
+      "name": "Tiefenfels",
+      "order": 3,
+      "depth_from_m": 34.0,
+      "depth_to_m": 60.0,
+      "caves_allowed": true,
+      "is_surface": false,
+      "material": "Dunkler harter Fels, feine Risse, Stahl- & Betontore",
+      "palette_hex": ["#2F353C", "#424952", "#1E2228", "#C88A2E", "#8A241E"],
+      "light_level": 0.10,
+      "light_source": "Aktive Bunkerlampen, Warnlichter, schwache Bioluft",
+      "fog_density": 0.014,
+      "temp_c_min": 6.0,
+      "temp_c_max": 10.0,
+      "pois": ["bunker_aktiv_forschung", "bunker_aktiv_lager", "bunker_aktiv_kommando", "bunker_aktiv_zuflucht", "orvex_kaverne"],
+      "existing_mapping": "Orvex-Kaverne an Grenze zu Kristalltiefe (eingeordnet)",
+      "ambient_sound_note": "Tiefes Summen, Lueftung, Alarmsirene bei unbefugtem Zutritt"
+    },
+    {
+      "id": "kristalltiefe",
+      "name": "Kristalltiefe",
+      "order": 4,
+      "depth_from_m": 60.0,
+      "depth_to_m": 84.0,
+      "caves_allowed": true,
+      "is_surface": false,
+      "material": "Kristallines Gestein, Frost, Eisflaechen, leuchtende Adern",
+      "palette_hex": ["#1C3342", "#2D6B82", "#5CD6F5", "#8E63EB", "#B8ECFA"],
+      "light_level": 0.34,
+      "light_source": "Kaltes Kristallgluehen mit dunklen Zwischenraeumen",
+      "fog_density": 0.009,
+      "temp_c_min": -12.0,
+      "temp_c_max": -4.0,
+      "pois": ["kristallkammer", "kristallregen_zone", "eisflaeche"],
+      "ambient_sound_note": "Kristallklirren, Tropfenregen von der Decke, kalter Zug"
+    },
+    {
+      "id": "hollow",
+      "name": "Hollow",
+      "order": 5,
+      "depth_from_m": 84.0,
+      "depth_to_m": 160.0,
+      "caves_allowed": true,
+      "is_surface": false,
+      "material": "Verbrannte Asche, dunkler Basalt, Glutrisse, haengende Wurzeln",
+      "palette_hex": ["#1C1A1C", "#5B5957", "#F2480F", "#B83A18", "#36312F"],
+      "light_level": 0.24,
+      "light_source": "Lava-Graben, glimmende Rinde, warme Feuerpilze",
+      "fog_density": 0.0085,
+      "temp_c_min": 28.0,
+      "temp_c_max": 72.0,
+      "pois": ["lava_graben", "hollow_feuer_wald", "feuerpilze_plattform", "vorgorth_nest"],
+      "existing_mapping": "Ersetzt/erweitert Prototyp Feuerhoehle (v0.10) als tiefste Schicht",
+      "ambient_sound_note": "Fremde Stille, tiefes Grollen, Lava-Knacken"
+    }
+  ],
+  "ore_table": [
+    {"id": "kohle", "name": "Kohle", "layer": "fels", "depth_m": "10–34", "rarity": "Haeufig", "mining_sec": 2.0, "tool": "Hand / Stein-Spitzhacke"},
+    {"id": "kupfer", "name": "Kupfer", "layer": "fels", "depth_m": "12–34", "rarity": "Haeufig", "mining_sec": 3.0, "tool": "Stein-Spitzhacke"},
+    {"id": "eisen", "name": "Eisen", "layer": "fels / tiefenfels", "depth_m": "20–56", "rarity": "Mittel", "mining_sec": 4.5, "tool": "Kupfer-Spitzhacke"},
+    {"id": "silber", "name": "Silber", "layer": "tiefenfels", "depth_m": "34–60", "rarity": "Selten", "mining_sec": 6.0, "tool": "Eisen-Spitzhacke"},
+    {"id": "gold", "name": "Gold", "layer": "tiefenfels / kristalltiefe", "depth_m": "48–76", "rarity": "Selten", "mining_sec": 7.0, "tool": "Eisen-Spitzhacke"},
+    {"id": "kristall", "name": "Kristall", "layer": "kristalltiefe", "depth_m": "60–84", "rarity": "Sehr selten", "mining_sec": 8.5, "tool": "Silber-Spitzhacke"},
+    {"id": "umbrakit", "name": "Umbrakit", "layer": "kristalltiefe / orvex", "depth_m": "66–88", "rarity": "Ultra-selten", "mining_sec": 12.0, "tool": "Kristall-Spitzhacke"}
+  ],
+  "hazards": {
+    "cold": {
+      "layer": "kristalltiefe",
+      "warn_temp_c": 0.0,
+      "danger_temp_c": -6.0,
+      "hp_loss_per_sec_exposed": 0.35,
+      "stamina_drain_multiplier": 1.6,
+      "warnings": ["Frost an Waenden", "Sichtbarer Atem", "Eisflaechen", "HUD-Hinweis nur bei Gefahr"],
+      "protection": ["Kleidung (Phase 4)", "Feuerstelle (Phase 4)", "Unterschlupf/Bunker"]
+    },
+    "crystal_rain": {
+      "layer": "kristalltiefe",
+      "hp_loss_per_sec_under_drip": 1.25,
+      "grace_warning_sec": 1.5,
+      "warnings": ["Glitzern an Decke", "Tropfgeraeusch", "Leuchtende Pfuetzen am Boden"],
+      "counterplay": "Deckung suchen schuetzt 100 %; Durchrennen kostet ~1 HP; Stehenbleiben toedlich bei 10 HP."
+    },
+    "lava": {
+      "layer": "hollow",
+      "hp_loss_per_sec_contact": 3.0,
+      "heat_warn_distance_m": 6.0,
+      "warnings": ["Gluehende Rissspur", "Glutpartikel", "Hitzeflimmern", "Erstarrte Basaltufer"],
+      "note": "Schwerer Schaden nach Tabelle, kein sofortiger Tod ohne Warnung."
+    },
+    "fall_damage": {
+      "safe_height_m": 4.0,
+      "hp_per_extra_2m": 1.0,
+      "note": "Dokumentierte Regel; volle Aktivierung mit Survival in Phase 4."
+    }
+  },
+  "mob_spawn_table": [
+    {"layer": "fels", "density_per_chunk": 0.35, "group_size": "1–2", "chase_rule": "kurz (15 m)", "status": "Vorbereitet fuer Phase 4"},
+    {"layer": "tiefenfels", "density_per_chunk": 0.65, "group_size": "2–3", "chase_rule": "mittel (30 m), Bunkerwachen bei Alarm", "status": "Vorbereitet fuer Phase 4"},
+    {"layer": "kristalltiefe", "density_per_chunk": 1.45, "group_size": "3–5", "chase_rule": "hartnaeckig (60+ m, nicht durch Tuer abschuettelbar)", "status": "Vorbereitet fuer Phase 4"},
+    {"layer": "hollow", "density_per_chunk": 0.25, "group_size": "1–2 + Spuren", "chase_rule": "Spezial-Regel: Vorgorth nur mit Nest!", "status": "Vorbereitet fuer Phase 4/6"}
+  ],
+  "vorgorth_spawn_rule": {
+    "boss_name": "Vorgorth",
+    "origin_layer": "hollow",
+    "requires_nest": true,
+    "spawn_chance_per_chunk": 0.0004,
+    "spawn_chance_percent_label": "0,04 % je Chunk (= ca. 1 Nest je 50×50-Chunk-Sektor bei 70-Chunk-Sperrkreis)",
+    "exclusion_radius_chunks": 70,
+    "expected_encounters_per_hour": 0.25,
+    "rationale": "Bei 16 m/Chunk entspricht 70 Chunks = 1.120 m Sperrkreis. So bleibt Vorgorth ein seltenes, erinnerbares Ereignis und taucht niemals ohne Nest auf."
+  },
+  "hollow_special_pois": {
+    "lava_graben": {"chance_per_sector_8x8": 0.18, "label": "Lava-Graben (ca. 1–2 je Gebiet)"},
+    "hollow_feuer_wald": {"chance_per_sector_8x8": 0.12, "label": "Hollow-Feuer-Wald (von Decke herabwachsend, Ascheboden)"},
+    "feuerpilze_plattform": {"chance_per_sector_8x8": 0.15, "label": "Begehbare Feuerpilze (warm, selten, nie als Wiese)"}
+  }
+}

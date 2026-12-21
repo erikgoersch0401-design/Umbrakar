@@ -40,6 +40,7 @@ func _run_all() -> void:
 	_test_phase3_step_plan()
 	_test_phase3_echte_spielwelt()
 	_test_phase3_17_chunks_and_loader()
+	_test_phase3_18_underground_layers()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -488,7 +489,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.16.0") and status_lbl.text.contains("Phase 3.17"), "E2E: Build-Banner zeigt v0.16.0 und Phase 3.17")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.17.0") and status_lbl.text.contains("Phase 3.18"), "E2E: Build-Banner zeigt v0.17.0 und Phase 3.18")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -1160,6 +1161,64 @@ func _test_phase3_17_chunks_and_loader() -> void:
 
 	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Mittel", 0) == 8, "v0.16.0: Preset Mittel = Radius 8")
 	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Hoch", 0) == 12, "v0.16.0: Preset Hoch = Radius 12")
+
+
+func _test_phase3_18_underground_layers() -> void:
+	UndergroundLayerSystem.reload_config()
+	var layers := UndergroundLayerSystem.get_all_layers()
+	_assert(layers.size() == 6, "v0.17.0: Genau 6 Unterwelt-Ebenen aus data/underground_layers.json geladen")
+	_assert(UndergroundLayerSystem.get_layer_id_at(70.0, 70.5) == "oberboden", "v0.17.0: Oberboden bei 0.5 m Tiefe")
+	_assert(UndergroundLayerSystem.get_layer_id_at(64.0, 70.0) == "erdschicht", "v0.17.0: Erdschicht bei 6 m Tiefe")
+	_assert(UndergroundLayerSystem.get_layer_id_at(50.0, 70.0) == "fels", "v0.17.0: Fels bei 20 m Tiefe")
+	_assert(UndergroundLayerSystem.get_layer_id_at(24.0, 70.0) == "tiefenfels", "v0.17.0: Tiefenfels bei 46 m Tiefe")
+	_assert(UndergroundLayerSystem.get_layer_id_at(0.0, 70.0) == "kristalltiefe", "v0.17.0: Kristalltiefe bei 70 m Tiefe")
+	_assert(UndergroundLayerSystem.get_layer_id_at(-25.0, 70.0) == "hollow", "v0.17.0: Hollow ab >= 84 m Tiefe")
+
+	# Feste Regel: Erdschicht (2..10 m) hat KEINE Hoehlen!
+	_assert(not UndergroundLayerSystem.is_cave_allowed(67.0, 70.0), "v0.17.0: Erdschicht (3 m) erlaubt keine Hoehlen")
+	_assert(not UndergroundLayerSystem.is_cave_allowed(61.0, 70.0), "v0.17.0: Erdschicht (9 m) erlaubt keine Hoehlen")
+	_assert(UndergroundLayerSystem.is_cave_allowed(58.0, 70.0), "v0.17.0: Fels (12 m) erlaubt Hoehlen")
+
+	var gen := TerrainGenerator.new("482917305")
+	var erdschicht_holes := 0
+	for ix in range(-120, 121, 30):
+		for iz in range(-120, 121, 30):
+			var wx := float(ix) + 120.5
+			var wz := float(iz) + 120.5
+			var sy := float(gen.get_column_info(int(wx), int(wz))["surface_y"])
+			if sy < float(TerrainGenerator.SEA_LEVEL + 4):
+				continue
+			for depth in [3.0, 5.5, 8.0]:
+				var d := gen.sample_density_with_surface(wx, sy - depth, wz, sy)
+				if d < 0.0:
+					erdschicht_holes += 1
+	_assert(erdschicht_holes == 0, "v0.17.0: Erdschicht-Stichprobe hat 0 Hoehlen/Loecher (ist=" + str(erdschicht_holes) + ")")
+
+	# Gefahren-Tabellen
+	_assert(UndergroundLayerSystem.get_cold_damage_per_sec("kristalltiefe", false) > 0.0, "v0.17.0: Kaelteschaden in Kristalltiefe aktiv")
+	_assert(UndergroundLayerSystem.get_cold_damage_per_sec("kristalltiefe", true) == 0.0, "v0.17.0: Unterschlupf schuetzt vor Kaelte")
+	_assert(UndergroundLayerSystem.get_crystal_rain_damage_per_sec(true, false) > 0.0, "v0.17.0: Kristalltropfen-Regen macht Schaden ohne Deckung")
+	_assert(UndergroundLayerSystem.get_crystal_rain_damage_per_sec(true, true) == 0.0, "v0.17.0: Deckung schuetzt vor Kristalltropfen-Regen")
+	_assert(UndergroundLayerSystem.get_lava_damage_per_sec(true) >= 3.0, "v0.17.0: Lava-Graben macht schweren Schaden (>= 3 HP/s)")
+
+	# Hin-Graben in die Hollow bleibt ehrlich deaktiviert (spaeterer Schritt)
+	_assert(not UndergroundLayerSystem.is_hollow_dig_access_enabled(), "v0.17.0: Hin-Graben in die Hollow ehrlich noch deaktiviert")
+
+	# Vorgorth Ursprung & Nest-Regel
+	var v_rule := UndergroundLayerSystem.get_vorgorth_spawn_rule()
+	_assert(bool(v_rule.get("requires_nest", false)), "v0.17.0: Vorgorth spawnt ausschliesslich mit Nest")
+	_assert(float(v_rule.get("spawn_chance_per_chunk", 1.0)) <= 0.001, "v0.17.0: Vorgorth Spawn-Wahrscheinlichkeit je Chunk gering (<= 0.1 %)")
+	_assert(int(v_rule.get("exclusion_radius_chunks", 0)) >= 70, "v0.17.0: Vorgorth Sperrkreis >= 70 Chunks")
+
+	# Seltene besondere Hollow-Orte & Index vorhanden
+	var seen_pois: Dictionary = {}
+	for sx in range(-8, 9):
+		for sz in range(-8, 9):
+			var poi := UndergroundLayerSystem.get_hollow_poi_in_sector(sx, sz, 12345)
+			if not poi.is_empty():
+				seen_pois[poi] = int(seen_pois.get(poi, 0)) + 1
+	_assert(seen_pois.has("lava_graben") and seen_pois.has("hollow_feuer_wald") and seen_pois.has("feuerpilze_plattform"), "v0.17.0: Alle 3 seltenen Hollow-Orte deterministisch generierbar")
+	_assert(FileAccess.file_exists("res://docs/HOEHLEN_EBENEN_INDEX.md"), "v0.17.0: Bestandsliste und Zielreferenz-Index vorhanden")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
