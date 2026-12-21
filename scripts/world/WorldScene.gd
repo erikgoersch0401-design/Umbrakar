@@ -685,7 +685,7 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | vorgrath")
+			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
 		"cam":
 			player.toggle_camera_mode()
 			return _log_con("Kamera: %s (Taste V)" % ("3rd-Person" if player.third_person else "1st-Person"))
@@ -865,5 +865,28 @@ func execute_console_command(cmd_line: String) -> String:
 				var nc: Vector2i = n["chunk"]
 				return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Naechster Nest-Chunk: %d, %d (%.0f Chunks, Biom: %s)" % [nc.x, nc.y, float(n["distance_chunks"]), str(n["biome"])])
 			return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Kein Nest im Suchradius.")
+		"terraform":
+			if parts.size() < 2 or chunk_manager == null:
+				return _log_con("Nutzung (Debug/Galerie): terraform <raise|lower|smooth|reset> [radius] [staerke]")
+			var tmode := str(parts[1]).to_lower()
+			if tmode == "reset":
+				if chunk_manager.delta_storage != null:
+					chunk_manager.delta_storage.clear_height_deltas()
+					chunk_manager.delta_storage.save_height_deltas(true)
+				var pc_r := ChunkManager.world_to_chunk(player.global_position)
+				for dz_r in range(-2, 3):
+					for dx_r in range(-2, 3):
+						chunk_manager._remesh_loaded_chunk(Vector2i(pc_r.x + dx_r, pc_r.y + dz_r), true)
+				return _log_con("Terraforming-Deltas im Umfeld zurueckgesetzt.")
+			var trad := float(parts[2]) if parts.size() >= 3 else 4.5
+			var tstr := float(parts[3]) if parts.size() >= 4 else (0.75 if tmode == "smooth" else 1.4)
+			var fwd_t := -player.global_transform.basis.z
+			fwd_t.y = 0.0
+			fwd_t = fwd_t.normalized() if fwd_t.length_squared() > 0.001 else Vector3.FORWARD
+			var target_t := player.global_position + fwd_t * 5.0
+			var tres := chunk_manager.apply_terraform_brush(target_t, tmode, trad, tstr)
+			if bool(tres.get("ok", false)):
+				return _log_con("Terraform %s: %d Zellen, %d Chunks aktualisiert (r=%.1f, s=%.2f)" % [tmode, int(tres["cells"]), int(tres["chunks"]), trad, tstr])
+			return _log_con("Terraform fehlgeschlagen. Nutzung: terraform <raise|lower|smooth|reset> [radius] [staerke]")
 		_:
 			return _log_con("Unbekannter Befehl '%s'. Tippe 'help'." % cmd)

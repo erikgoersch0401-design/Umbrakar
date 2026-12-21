@@ -123,9 +123,12 @@ void fragment() {
 
 	// Nordische Farb-Balance fuer stimmigen Look (Forest/Valheim-Richtung)
 	grass_col *= mix(vec3(0.76, 0.88, 0.66), vec3(0.96, 1.06, 0.82), n_macro);
-	rock_col *= mix(0.72, 1.08, strata * 0.55 + n_patch * 0.45);
-	vec3 clay_tint = vec3(0.42, 0.32, 0.22);
-	earth_col = mix(earth_col, clay_tint, smoothstep(0.35, 0.85, strata) * 0.28);
+	float high_cliff_m = smoothstep(u_water_level + 22.0, u_water_level + 36.0, wp.y) * (1.0 - smoothstep(0.50, 0.72, slope));
+	rock_col *= mix(0.84, 1.06, n_patch * 0.75 + strata * 0.25);
+	rock_col *= mix(1.0, mix(0.68, 1.12, strata), high_cliff_m * 0.85);
+	vec3 clay_tint = vec3(0.40, 0.31, 0.22);
+	vec3 scree_tint = mix(rock_col * 0.86, clay_tint, 0.32);
+	earth_col = mix(earth_col, clay_tint, smoothstep(0.32, 0.82, n_macro) * 0.26);
 
 	float cave_mask = clamp(v_vcol.r, 0.0, 1.0);
 	float carved_mask = clamp(v_vcol.b, 0.0, 1.0);
@@ -137,30 +140,30 @@ void fragment() {
 	float w_dwarf = clamp(-v_bio2.y, 0.0, 1.0) * (1.0 - cave_mask);
 	float w_sand_m = clamp(v_sand_m, 0.0, 1.0) * (1.0 - cave_mask);
 
-	// Basis: echter zerkluefteter Fels
-	vec3 col = rock_col;
+	// Basis: echter zerkluefteter Fels mit weichem Geroell-Uebergang an mittleren Haengen
+	vec3 col = mix(rock_col, scree_tint, smoothstep(0.30, 0.56, slope) * (1.0 - high_cliff_m * 0.65) * 0.55);
 	vec3 norm_mix = rock_n;
 
-	// Mittelsteile Haenge: dunkle Walderde / Lehm
-	float earth_mask = smoothstep(0.44, 0.70, slope) * (1.0 - smoothstep(u_snow_line - 12.0, u_snow_line + 12.0, wp.y));
+	// Mittelsteile Haenge: dunkle Walderde / Lehm (weich ueberblendet, keine harte Kante)
+	float earth_mask = smoothstep(0.38, 0.72, slope + (n_patch - 0.5) * 0.14) * (1.0 - smoothstep(u_snow_line - 14.0, u_snow_line + 14.0, wp.y));
 	earth_mask *= (1.0 - cave_mask * 0.92);
-	col = mix(col, earth_col, earth_mask * 0.92);
-	norm_mix = mix(norm_mix, earth_n, earth_mask * 0.92);
+	col = mix(col, earth_col, earth_mask * 0.90);
+	norm_mix = mix(norm_mix, earth_n, earth_mask * 0.90);
 
 	// Flache Oberflaechen: echter Moos-/Waldboden
-	float grass_mask = smoothstep(0.64, 0.82, slope) * smoothstep(u_water_level + 1.6, u_water_level + 4.2, wp.y + n_patch * 1.8);
-	grass_mask *= (1.0 - smoothstep(u_snow_line - 16.0, u_snow_line + 4.0, wp.y + n_macro * 10.0));
+	float grass_mask = smoothstep(0.60, 0.84, slope + (n_macro - 0.5) * 0.10) * smoothstep(u_water_level + 1.2, u_water_level + 4.4, wp.y + n_patch * 1.9);
+	grass_mask *= (1.0 - smoothstep(u_snow_line - 18.0, u_snow_line + 4.0, wp.y + n_macro * 10.0));
 	grass_mask *= (1.0 - cave_mask * 0.95);
 	col = mix(col, grass_col, grass_mask);
 	norm_mix = mix(norm_mix, grass_n, grass_mask);
 
-	// Sand strikt am Ufer & in flachen Senken (heller VIP-Quarzsand im Kristallstrand!)
-	float sand_height = 1.0 - smoothstep(u_water_level + 0.7, u_water_level + 3.2, wp.y + (n_macro - 0.5) * 1.6);
-	float sand_slope = smoothstep(0.48, 0.80, slope);
+	// Sand & Kiesel weich am Ufer & in flachen Senken (heller VIP-Quarzsand im Kristallstrand!)
+	float sand_height = 1.0 - smoothstep(u_water_level + 0.2, u_water_level + 3.4, wp.y + (n_macro - 0.5) * 1.8);
+	float sand_slope = smoothstep(0.42, 0.82, slope);
 	float sand_mask = sand_height * sand_slope * (1.0 - cave_mask * 0.9);
-	float dirt_rim = smoothstep(u_water_level + 1.5, u_water_level + 2.7, wp.y) * (1.0 - smoothstep(u_water_level + 2.7, u_water_level + 4.3, wp.y)) * sand_slope;
-	col = mix(col, earth_col, dirt_rim * 0.55 * (1.0 - cave_mask));
-	norm_mix = mix(norm_mix, earth_n, dirt_rim * 0.55 * (1.0 - cave_mask));
+	float dirt_rim = smoothstep(u_water_level + 1.2, u_water_level + 2.8, wp.y) * (1.0 - smoothstep(u_water_level + 2.8, u_water_level + 4.8, wp.y)) * sand_slope;
+	col = mix(col, earth_col, dirt_rim * 0.58 * (1.0 - cave_mask));
+	norm_mix = mix(norm_mix, earth_n, dirt_rim * 0.58 * (1.0 - cave_mask));
 	vec3 crystal_sand = mix(sand_col, vec3(0.96, 0.95, 0.90), 0.76);
 	vec3 eff_sand = mix(sand_col, crystal_sand, w_crystal);
 	col = mix(col, eff_sand, sand_mask);
@@ -168,7 +171,7 @@ void fragment() {
 
 	// Schnee auf hohen Gipfeln & Gigant-Berg
 	float snow_mask = smoothstep(u_snow_line - 10.0, u_snow_line + 14.0, wp.y + (n_macro - 0.4) * 18.0);
-	snow_mask *= smoothstep(0.40, 0.72, slope);
+	snow_mask *= smoothstep(0.40, 0.74, slope);
 	snow_mask *= (1.0 - cave_mask);
 	col = mix(col, snow_col * 0.92, snow_mask);
 	norm_mix = mix(norm_mix, snow_n, snow_mask);

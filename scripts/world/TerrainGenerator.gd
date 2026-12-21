@@ -314,7 +314,25 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		dune_boost = (pow(ridge_wave, 1.45) * 24.0 + maxf(0.0, ridged - 0.35) * 18.0) * sand_m_blend
 
 	var h_float := float(SEA_LEVEL) + cont * 17.5 + maxf(maxf(mount_boost, gigant_boost), dune_boost) + detail + 3.0
-	var surface_y := clampi(int(round(h_float)), 24, 240)
+
+	# Flussbett-/Tal-Erosion (sanfte, deterministische Rinnen ausserhalb des Spawn-Kerns)
+	var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
+	if r_fade > 0.001 and not is_gigant and h_float > float(SEA_LEVEL - 4) and h_float < float(SEA_LEVEL + 26):
+		var river_band := absf(_biome_region_noise.get_noise_2d(float(wx) * 1.45 - 97.0, float(wz) * 1.45 + 63.0))
+		if river_band < 0.075:
+			var r_t := 1.0 - river_band / 0.075
+			var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
+			h_float -= r_carve * 5.6 * r_fade
+
+	# Weiches Auslaufen der Uferlinie ins Wasser (keine abrupte 1m-Kante)
+	var shore_d := h_float - float(SEA_LEVEL)
+	if absf(shore_d) < 3.6:
+		var s_t := 1.0 - absf(shore_d) / 3.6
+		var s_smooth := s_t * s_t * (3.0 - 2.0 * s_t)
+		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.72, s_smooth * 0.45)
+
+	var surface_y_f := clampf(h_float, 24.0, 240.0)
+	var surface_y := clampi(int(round(surface_y_f)), 24, 240)
 
 	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
 	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
@@ -375,6 +393,7 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 
 	return {
 		"surface_y": surface_y,
+		"surface_y_f": surface_y_f,
 		"biome": biome,
 		"is_mountain": is_mountain,
 		"is_gigant": is_gigant,

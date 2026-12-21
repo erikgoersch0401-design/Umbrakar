@@ -39,6 +39,8 @@ static func build_smooth_chunk(
 	heights.resize(dim * dim)
 	var min_sy := 256.0
 	var max_sy := 0.0
+	var col_infos: Array = []
+	col_infos.resize(dim * dim)
 
 	var trees_by_species: Dictionary = {} # String -> Array[Transform3D]
 	var ground_by_type: Dictionary = {}   # String -> Array[Transform3D]
@@ -55,20 +57,35 @@ static func build_smooth_chunk(
 	var chunk_deltas: Dictionary = delta_storage.get_chunk_deltas_copy(cx, cz) if has_deltas else {}
 	var ent_pos := generator.get_hollow_entrance_pos()
 
+	# Erst alle Hoehen inkl. 1-Voxel-Rand & persistenter Terraforming-Deltas berechnen (100 % nahtlos!)
 	for lz in dim:
 		for lx in dim:
 			var wx := base_wx + lx - 1
 			var wz := base_wz + lz - 1
 			var info := generator.get_column_info(wx, wz)
-			var sy := float(info["surface_y"])
+			var sy: float = float(info.get("surface_y_f", float(info["surface_y"])))
+			if delta_storage != null:
+				sy = clampf(sy + delta_storage.get_height_delta(wx, wz), 12.0, 244.0)
 			heights[lz * dim + lx] = sy
+			col_infos[lz * dim + lx] = info
 			if sy < min_sy:
 				min_sy = sy
 			if sy > max_sy:
 				max_sy = sy
 
+	for lz in dim:
+		for lx in dim:
 			if lx < 1 or lx > CHUNK_SIZE or lz < 1 or lz > CHUNK_SIZE:
 				continue
+			var wx := base_wx + lx - 1
+			var wz := base_wz + lz - 1
+			var info: Dictionary = col_infos[lz * dim + lx]
+			var sy: float = heights[lz * dim + lx]
+			var h_px: float = heights[lz * dim + (lx + 1)]
+			var h_mx: float = heights[lz * dim + (lx - 1)]
+			var h_pz: float = heights[(lz + 1) * dim + lx]
+			var h_mz: float = heights[(lz - 1) * dim + lx]
+			var local_slope: float = maxf(maxf(absf(sy - h_px), absf(sy - h_mx)), maxf(absf(sy - h_pz), absf(sy - h_mz)))
 
 			var fx := float(lx - 1) + 0.5
 			var fz := float(lz - 1) + 0.5
@@ -82,10 +99,10 @@ static func build_smooth_chunk(
 			var r_hash := WorldSeed.hash_2d(wx + 31, wz - 17, generator.world_seed.detail_seed)
 			var biome := int(info["biome"])
 
-			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom!)
-			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL + 2) and sy <= 112.0:
+			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom, nicht auf ueberflutetem/zu steilem Boden!)
+			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and sy <= 112.0 and local_slope <= 1.15:
 				var species := _pick_tree_species(biome, sy, h_hash)
-				var obj_key := DeltaStorage.object_key(Vector3(fwx, sy - 0.55, fwz))
+				var obj_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.55, fwz))
 				if delta_storage != null and delta_storage.is_tree_chopped(obj_key):
 					continue
 				var sc_y := 0.78 + float(h_hash % 42) * 0.014

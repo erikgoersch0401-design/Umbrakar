@@ -1011,5 +1011,85 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 	return true
 
 
+## Fluessiger interner Terraforming-Pinsel (raise / lower / smooth) mit nahtlosem Chunk-Rand-Update (inkl. diagonal).
+func apply_terraform_brush(world_pos: Vector3, mode: String = "raise", radius: float = 4.5, strength: float = 1.2) -> Dictionary:
+	if generator == null or delta_storage == null:
+		return {"ok": false, "cells": 0, "chunks": 0}
+	var m := mode.to_lower()
+	if m != "raise" and m != "lower" and m != "smooth":
+		return {"ok": false, "cells": 0, "chunks": 0}
+	var r := clampf(radius, 1.0, 16.0)
+	var min_x := int(floor(world_pos.x - r))
+	var max_x := int(ceil(world_pos.x + r))
+	var min_z := int(floor(world_pos.z - r))
+	var max_z := int(ceil(world_pos.z + r))
+	var touched_chunks: Dictionary = {}
+	var smooth_targets: Dictionary = {}
+	var modified_cells := 0
+
+	if m == "smooth":
+		var blend := clampf(strength, 0.05, 1.0)
+		for wz in range(min_z, max_z + 1):
+			for wx in range(min_x, max_x + 1):
+				var dx := float(wx) - world_pos.x
+				var dz := float(wz) - world_pos.z
+				var dist := sqrt(dx * dx + dz * dz)
+				if dist > r:
+					continue
+				var t := 1.0 - dist / r
+				var weight := t * t * (3.0 - 2.0 * t) * blend
+				var sum_h := 0.0
+				for oz in range(-1, 2):
+					for ox in range(-1, 2):
+						var ni := generator.get_column_info(wx + ox, wz + oz)
+						sum_h += float(ni.get("surface_y_f", float(ni["surface_y"]))) + delta_storage.get_height_delta(wx + ox, wz + oz)
+				var avg_h := sum_h / 9.0
+				var ci := generator.get_column_info(wx, wz)
+				var base_h := float(ci.get("surface_y_f", float(ci["surface_y"])))
+				var cur_h := base_h + delta_storage.get_height_delta(wx, wz)
+				var new_h := lerpf(cur_h, avg_h, weight)
+				smooth_targets[Vector2i(wx, wz)] = new_h - base_h
+
+	for wz in range(min_z, max_z + 1):
+		for wx in range(min_x, max_x + 1):
+			var dx := float(wx) - world_pos.x
+			var dz := float(wz) - world_pos.z
+			var dist := sqrt(dx * dx + dz * dz)
+			if dist > r:
+				continue
+			if m == "smooth":
+				var pk := Vector2i(wx, wz)
+				if smooth_targets.has(pk):
+					delta_storage.set_height_delta(wx, wz, float(smooth_targets[pk]))
+					modified_cells += 1
+			else:
+				var t := 1.0 - dist / r
+				var falloff := t * t * (3.0 - 2.0 * t)
+				var signed_str := strength if m == "raise" else -strength
+				delta_storage.add_height_delta(wx, wz, signed_str * falloff)
+				modified_cells += 1
+
+			var cx := int(floor(float(wx) / float(CHUNK_SIZE)))
+			var cz := int(floor(float(wz) / float(CHUNK_SIZE)))
+			var lx := posmod(wx, CHUNK_SIZE)
+			var lz := posmod(wz, CHUNK_SIZE)
+			var ox_list := [0]
+			var oz_list := [0]
+			if lx <= 1: ox_list.append(-1)
+			elif lx >= CHUNK_SIZE - 2: ox_list.append(1)
+			if lz <= 1: oz_list.append(-1)
+			elif lz >= CHUNK_SIZE - 2: oz_list.append(1)
+			for oz in oz_list:
+				for ox in ox_list:
+					touched_chunks[Vector2i(cx + ox, cz + oz)] = true
+
+	var remeshed := 0
+	for key in touched_chunks.keys():
+		if _chunks.has(key):
+			_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
+			remeshed += 1
+	return {"ok": modified_cells > 0, "cells": modified_cells, "chunks": remeshed, "mode": m}
+
+
 func _coord_in_range(c: Vector2i, center: Vector2i, radius: int) -> bool:
 	return absi(c.x - center.x) <= radius and absi(c.y - center.y) <= radius

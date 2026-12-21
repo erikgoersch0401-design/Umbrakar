@@ -25,6 +25,9 @@ var _broken_rocks: Dictionary = {}
 var _rock_damage: Dictionary = {}
 var _fallen_trees: Array = []
 var _objects_dirty: bool = false
+## key: Vector2i(cx, cz) -> { "dirty": bool, "cells": Dictionary (lx + lz*16 -> float) }
+var _height_deltas: Dictionary = {}
+var _height_deltas_dirty: bool = false
 
 
 func _init(p_world_id: String, custom_base_dir: String = "") -> void:
@@ -37,6 +40,7 @@ func _init(p_world_id: String, custom_base_dir: String = "") -> void:
 	ensure_dirs()
 	load_all_chunk_deltas()
 	load_world_objects()
+	load_height_deltas()
 
 
 func ensure_dirs() -> void:
@@ -53,6 +57,10 @@ func _state_file_path() -> String:
 
 func _objects_file_path() -> String:
 	return base_dir.path_join("world_objects.json")
+
+
+func _terrain_deltas_file_path() -> String:
+	return base_dir.path_join("terrain_deltas.json")
 
 
 func load_all_chunk_deltas() -> void:
@@ -245,7 +253,8 @@ func save_dirty_chunks() -> bool:
 	_recompute_totals_locked()
 	_mutex.unlock()
 	var ok_obj := save_world_objects()
-	return ok and ok_obj
+	var ok_ht := save_height_deltas()
+	return ok and ok_obj and ok_ht
 
 
 func save_world_state(state: Dictionary) -> bool:
@@ -459,4 +468,123 @@ func get_object_stats() -> Dictionary:
 	}
 	_mutex.unlock()
 	return d
+
+
+func get_height_delta(wx: int, wz: int) -> float:
+	var cx := int(floor(float(wx) / 16.0))
+	var cz := int(floor(float(wz) / 16.0))
+	var lx := posmod(wx, 16)
+	var lz := posmod(wz, 16)
+	var cell_key := lx + lz * 16
+	var out := 0.0
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	if _height_deltas.has(key):
+		var cells: Dictionary = _height_deltas[key]["cells"]
+		if cells.has(cell_key):
+			out = float(cells[cell_key])
+	_mutex.unlock()
+	return out
+
+
+func set_height_delta(wx: int, wz: int, value: float) -> void:
+	var cx := int(floor(float(wx) / 16.0))
+	var cz := int(floor(float(wz) / 16.0))
+	var lx := posmod(wx, 16)
+	var lz := posmod(wz, 16)
+	var cell_key := lx + lz * 16
+	var clamped := clampf(value, -28.0, 28.0)
+	_mutex.lock()
+	var key := Vector2i(cx, cz)
+	if absf(clamped) < 0.005:
+		if _height_deltas.has(key):
+			(_height_deltas[key]["cells"] as Dictionary).erase(cell_key)
+			_height_deltas[key]["dirty"] = true
+			if (_height_deltas[key]["cells"] as Dictionary).is_empty():
+				_height_deltas.erase(key)
+			_height_deltas_dirty = true
+	else:
+		if not _height_deltas.has(key):
+			_height_deltas[key] = {"dirty": true, "cells": {}}
+		(_height_deltas[key]["cells"] as Dictionary)[cell_key] = clamped
+		_height_deltas[key]["dirty"] = true
+		_height_deltas_dirty = true
+	_mutex.unlock()
+
+
+func add_height_delta(wx: int, wz: int, delta: float) -> void:
+	var cur := get_height_delta(wx, wz)
+	set_height_delta(wx, wz, cur + delta)
+
+
+func get_modified_height_cell_count() -> int:
+	var cnt := 0
+	_mutex.lock()
+	for rec in _height_deltas.values():
+		cnt += (rec["cells"] as Dictionary).size()
+	_mutex.unlock()
+	return cnt
+
+
+func clear_height_deltas() -> void:
+	_mutex.lock()
+	_height_deltas.clear()
+	_height_deltas_dirty = true
+	_mutex.unlock()
+
+
+func load_height_deltas() -> void:
+	_mutex.lock()
+	_height_deltas.clear()
+	_height_deltas_dirty = false
+	var abs_path := ProjectSettings.globalize_path(_terrain_deltas_file_path())
+	if FileAccess.file_exists(abs_path):
+		var file := FileAccess.open(abs_path, FileAccess.READ)
+		if file != null:
+			var parsed = JSON.parse_string(file.get_as_text())
+			file.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				var chunks_d = parsed.get("chunks", {})
+				if typeof(chunks_d) == TYPE_DICTIONARY:
+					for ck in chunks_d.keys():
+						var parts := str(ck).split(",")
+						if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+							var cvec := Vector2i(parts[0].to_int(), parts[1].to_int())
+							var src_cells = chunks_d[ck]
+							if typeof(src_cells) == TYPE_DICTIONARY:
+								var dst_cells: Dictionary = {}
+								for cell_k in src_cells.keys():
+									dst_cells[int(cell_k)] = float(src_cells[cell_k])
+								if not dst_cells.is_empty():
+									_height_deltas[cvec] = {"dirty": false, "cells": dst_cells}
+	_mutex.unlock()
+
+
+func save_height_deltas(force: bool = false) -> bool:
+	_mutex.lock()
+	if not _height_deltas_dirty and not force:
+		_mutex.unlock()
+		return true
+	var out_chunks: Dictionary = {}
+	for key in _height_deltas.keys():
+		var cells: Dictionary = _height_deltas[key]["cells"]
+		if cells.is_empty():
+			continue
+		var c_out: Dictionary = {}
+		for ck in cells.keys():
+			c_out[str(ck)] = snappedf(float(cells[ck]), 0.001)
+		out_chunks["%d,%d" % [key.x, key.y]] = c_out
+		_height_deltas[key]["dirty"] = false
+	_height_deltas_dirty = false
+	_mutex.unlock()
+	ensure_dirs()
+	var abs_path := ProjectSettings.globalize_path(_terrain_deltas_file_path())
+	var file := FileAccess.open(abs_path, FileAccess.WRITE)
+	if file == null:
+		push_error("DeltaStorage: Kann terrain_deltas.json nicht schreiben: " + abs_path)
+		return false
+	file.store_string(JSON.stringify({"schema_version": 1, "chunks": out_chunks}, "\t"))
+	file.close()
+	return true
+
 

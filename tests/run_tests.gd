@@ -36,6 +36,7 @@ func _run_all() -> void:
 	_test_phase3_e5_underworld_ores_treasures()
 	_test_phase3_e6_multi_hit_harvest()
 	_test_phase3_1124_supplement()
+	_test_phase3_terraforming()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -484,7 +485,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.12.0") and status_lbl.text.contains("Phase 3.13"), "E2E: Build-Banner zeigt v0.12.0 und Phase 3.13")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.13.0") and status_lbl.text.contains("Phase 3.14"), "E2E: Build-Banner zeigt v0.13.0 und Phase 3.14")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -1023,6 +1024,56 @@ func _test_phase3_1124_supplement() -> void:
 
 	var mono := HollowRocks.get_archetype_mesh("monolith")
 	_assert(mono != null and mono.get_surface_count() >= 1, "11:24: Gerundeter Monolith-Fels gebaut")
+
+
+func _test_phase3_terraforming() -> void:
+	var gen := TerrainGenerator.new("482917305")
+	var found_fractional := false
+	for x in range(10, 42):
+		var inf := gen.get_column_info(x, 12)
+		_assert(inf.has("surface_y_f"), "Terraforming: surface_y_f vorhanden (x=%d)" % x) if x == 10 else null
+		var syf: float = float(inf.get("surface_y_f", 0.0))
+		if absf(syf - round(syf)) > 0.01:
+			found_fractional = true
+			break
+	_assert(found_fractional, "Terraforming: Kontinuierliches Fliesskomma-Hoehenfeld (keine Integer-Treppen)")
+
+	var a1 := float(gen.get_column_info(123, -87)["surface_y_f"])
+	var gen2 := TerrainGenerator.new("482917305")
+	var a2 := float(gen2.get_column_info(123, -87)["surface_y_f"])
+	_assert(absf(a1 - a2) < 0.0001, "Terraforming: surface_y_f ist 100% seed-deterministisch")
+
+	var tmp_dir := "user://test_terra_roundtrip"
+	_remove_dir_recursive(ProjectSettings.globalize_path(tmp_dir))
+	var ds := DeltaStorage.new("terra_rt", tmp_dir)
+	var cm := ChunkManager.new()
+	cm.generator = gen
+	cm.delta_storage = ds
+	root.add_child(cm)
+	cm._initialized = true
+	cm._commit_chunk_result(cm._generate_and_mesh_chunk(Vector2i(0, 0), false))
+	cm._commit_chunk_result(cm._generate_and_mesh_chunk(Vector2i(1, 0), false))
+
+	var r_raise: Dictionary = cm.apply_terraform_brush(Vector3(15.5, 70.0, 8.0), "raise", 4.5, 2.2)
+	_assert(bool(r_raise.get("ok", false)) and int(r_raise.get("chunks", 0)) >= 2, "Terraforming: raise-Pinsel aktualisiert beide Chunks ueber Grenze x=15..16")
+	var d_left := ds.get_height_delta(15, 8)
+	var d_right := ds.get_height_delta(16, 8)
+	_assert(d_left > 1.0 and d_right > 1.0 and absf(d_left - d_right) < 0.8, "Terraforming: Nahtloser Uebergang an Chunk-Grenze (L=%.2f, R=%.2f)" % [d_left, d_right])
+
+	var r_lower: Dictionary = cm.apply_terraform_brush(Vector3(15.5, 70.0, 8.0), "lower", 3.5, 0.8)
+	_assert(bool(r_lower.get("ok", false)) and ds.get_height_delta(15, 8) < d_left, "Terraforming: lower-Pinsel senkt Hoehe ab")
+
+	var r_smooth: Dictionary = cm.apply_terraform_brush(Vector3(15.5, 70.0, 8.0), "smooth", 4.0, 0.75)
+	_assert(bool(r_smooth.get("ok", false)), "Terraforming: smooth-Pinsel glaettet ohne Fehler")
+
+	_assert(ds.save_dirty_chunks(), "Terraforming: save_dirty_chunks() speichert terrain_deltas.json")
+	var ds_reload := DeltaStorage.new("terra_rt", tmp_dir)
+	_assert(ds_reload.get_modified_height_cell_count() > 0, "Terraforming: Nach Reload sind Hoehen-Deltas erhalten (%d Zellen)" % ds_reload.get_modified_height_cell_count())
+	_assert(absf(ds_reload.get_height_delta(15, 8) - ds.get_height_delta(15, 8)) < 0.01, "Terraforming: Geladenes Delta stimmt exakt ueberein")
+
+	cm.shutdown()
+	cm.queue_free()
+	_remove_dir_recursive(ProjectSettings.globalize_path(tmp_dir))
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
