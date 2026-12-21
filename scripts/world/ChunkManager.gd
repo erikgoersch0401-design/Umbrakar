@@ -28,8 +28,10 @@ const MAX_CACHED_CHUNKS := 400
 const MAX_CACHED_CHUNKS_MITTEL := 220
 const MAX_CACHED_CHUNKS_HOCH := 400
 const MAX_CACHED_CHUNKS_ULTRA := 600
+const UNDERGROUND_SURFACE_RADIUS := 2
+const UNDERGROUND_CAVE_RADIUS := 4
 const ROT_REFRESH_MIN_DOT := 0.65
-const ROT_REFRESH_COOLDOWN_MS := 350
+const ROT_REFRESH_COOLDOWN_MS := 900
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -41,10 +43,15 @@ var _chunks: Dictionary = {}
 var _queued_set: Dictionary = {}
 var _pending_queue: Array[Vector2i] = []
 var _pending_collision_queue: Array[Vector2i] = []
+var _upgrade_queue: Array[Vector2i] = []
+var _upgrade_queued_set: Dictionary = {}
 var _inflight_tasks: Array[int] = []
 var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
+var _player_underground: bool = false
+var _cached_min_radius_m: float = 16.0
+var _min_radius_dirty: bool = true
 var _look_dir_xz := Vector2(0.0, -1.0)
 var _last_refresh_dir := Vector2(0.0, -1.0)
 var _last_rot_refresh_ms: int = 0
@@ -84,6 +91,8 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 
 	var start_chunk := world_to_chunk(spawn_pos)
 	_last_player_chunk = start_chunk
+	_player_underground = (spawn_pos.y < float(TerrainGenerator.SEA_LEVEL - 4))
+	_min_radius_dirty = true
 	_look_dir_xz = Vector2(0.0, -1.0)
 	_last_refresh_dir = _look_dir_xz
 
@@ -92,7 +101,7 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 		# Interaktiver Start: Nur den Center-Chunk synchron bauen (sofort Boden, kein Freeze bei 5 %).
 		# Die restlichen Chunks bis zur 12-Chunk-Regel streamen sofort parallel ueber WorkerThreadPool mit Live-Balken!
 		_load_phase = "Generieren"
-		var center_res := _generate_and_mesh_chunk(start_chunk, true)
+		var center_res := _generate_and_mesh_chunk(start_chunk, true, true)
 		_load_phase = "Mesh"
 		_commit_chunk_result(center_res)
 		_preload_target_count = maxi(1, mini(INTERACTIVE_PRELOAD_CHUNKS, circle_total))
@@ -108,7 +117,8 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 			if not _is_within_streaming_area(next_coord, _last_player_chunk, 2):
 				continue
 			var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
-			var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
+			var want_ug := _wants_underground(next_coord, _last_player_chunk)
+			var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug))
 			_inflight_tasks.append(tid)
 		return
 
@@ -124,8 +134,9 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	var sync_mutex := Mutex.new()
 	var task_ids: Array[int] = []
 	for c in initial_coords:
+		var want_ug := _wants_underground(c, start_chunk)
 		var tid := WorkerThreadPool.add_task(func() -> void:
-			var res := _generate_and_mesh_chunk(c, true)
+			var res := _generate_and_mesh_chunk(c, true, want_ug)
 			sync_mutex.lock()
 			sync_results.append(res)
 			sync_mutex.unlock()
@@ -155,6 +166,8 @@ func shutdown() -> void:
 	_results_mutex.unlock()
 	_pending_queue.clear()
 	_pending_collision_queue.clear()
+	_upgrade_queue.clear()
+	_upgrade_queued_set.clear()
 	_queued_set.clear()
 	for rec in _chunks.values():
 		var root_node: Node3D = rec.get("node", null)
@@ -163,6 +176,7 @@ func shutdown() -> void:
 	_chunks.clear()
 	_evicted_count = 0
 	_preload_complete = false
+	_min_radius_dirty = true
 	_initialized = false
 
 
@@ -173,11 +187,17 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 	if fwd_2d.length_squared() > 0.01:
 		_look_dir_xz = fwd_2d.normalized()
 	var pc := world_to_chunk(player_pos)
+	var now_ug := player_pos.y < float(TerrainGenerator.SEA_LEVEL - 4)
 	if pc != _last_player_chunk:
 		_last_player_chunk = pc
+		_player_underground = now_ug
+		_min_radius_dirty = true
 		_update_collision_bubble(pc)
 		_refresh_chunk_targets(pc)
-	elif _look_dir_xz.dot(_last_refresh_dir) < ROT_REFRESH_MIN_DOT:
+	elif now_ug != _player_underground:
+		_player_underground = now_ug
+		_update_collision_bubble(pc)
+	elif not _pending_queue.is_empty() and _look_dir_xz.dot(_last_refresh_dir) < ROT_REFRESH_MIN_DOT:
 		var now_ms := Time.get_ticks_msec()
 		if now_ms - _last_rot_refresh_ms >= ROT_REFRESH_COOLDOWN_MS:
 			_last_rot_refresh_ms = now_ms
@@ -204,12 +224,13 @@ func _process(_delta: float) -> void:
 			var c_rec: Dictionary = _chunks[c_coord]
 			var c_faces: PackedVector3Array = c_rec.get("col_faces", PackedVector3Array())
 			var c_shape_node: CollisionShape3D = c_rec.get("col_shape", null)
-			if c_shape_node != null and is_instance_valid(c_shape_node) and c_shape_node.shape == null and not c_faces.is_empty() and _coord_in_range(c_coord, _last_player_chunk, COLLISION_RADIUS):
+			if c_shape_node != null and is_instance_valid(c_shape_node) and (c_shape_node.shape == null or bool(c_rec.get("col_dirty", false))) and not c_faces.is_empty() and _coord_in_range(c_coord, _last_player_chunk, COLLISION_RADIUS):
 				var d_shape := ConcavePolygonShape3D.new()
 				d_shape.backface_collision = true
 				d_shape.set_faces(c_faces)
 				c_shape_node.shape = d_shape
 				c_rec["has_collision"] = true
+				c_rec["col_dirty"] = false
 
 	# Frame-Budget gegen Input-Freeze: max 1 Commit (3 beim Preload), gedeckelt bei 2.5 ms
 	var t_start := Time.get_ticks_usec()
@@ -230,6 +251,17 @@ func _process(_delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
+	# Zuerst asynchrone Upgrades (Untergrund/Kollision fuer Nahbereich) abarbeiten, dann neue Oberwelt-Chunks
+	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _upgrade_queue.is_empty():
+		var up_coord: Vector2i = _upgrade_queue.pop_front()
+		_upgrade_queued_set.erase(up_coord)
+		if not _chunks.has(up_coord):
+			continue
+		var need_col_u := _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+		var want_ug_u := _wants_underground(up_coord, _last_player_chunk)
+		var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u))
+		_inflight_tasks.append(tid_u)
+
 	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
 		_queued_set.erase(next_coord)
@@ -239,7 +271,8 @@ func _process(_delta: float) -> void:
 			continue
 		_load_phase = "Generieren"
 		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
-		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
+		var want_ug := _wants_underground(next_coord, _last_player_chunk)
+		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug))
 		_inflight_tasks.append(tid)
 
 	if not _preload_complete and ((_chunks.size() >= _preload_target_count and _is_safety_ring_loaded(_last_player_chunk)) or get_pending_count() == 0):
@@ -249,24 +282,25 @@ func _process(_delta: float) -> void:
 		_load_phase = "Bereit"
 
 
-func _worker_build_chunk(coord: Vector2i, need_col: bool) -> void:
+func _worker_build_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true) -> void:
 	if _shutting_down:
 		return
-	var res := _generate_and_mesh_chunk(coord, need_col)
+	var res := _generate_and_mesh_chunk(coord, need_col, include_ug)
 	_results_mutex.lock()
 	if not _shutting_down:
 		_completed_results.append(res)
 	_results_mutex.unlock()
 
 
-func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool) -> Dictionary:
+func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true) -> Dictionary:
 	var mesh_data := SmoothChunkMesher.build_smooth_chunk(
-		coord.x, coord.y, generator, delta_storage, need_col
+		coord.x, coord.y, generator, delta_storage, need_col, include_ug
 	)
 	return {
 		"coord": coord,
 		"mesh_data": mesh_data,
-		"has_col_data": need_col
+		"has_col_data": need_col,
+		"has_underground": bool(mesh_data.get("has_underground", include_ug))
 	}
 
 
@@ -340,6 +374,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	var has_col_now := false
+	var col_dirty := false
 	if want_col and not col_faces.is_empty():
 		if not _initialized or coord == _last_player_chunk or (not _preload_complete and _coord_in_range(coord, _last_player_chunk, 1)):
 			var shape := ConcavePolygonShape3D.new()
@@ -348,7 +383,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			col_shape.shape = shape
 			has_col_now = true
 		else:
-			col_shape.shape = null
+			# Bestehende Kollision bei Upgrade behalten, bis _pending_collision_queue aktualisiert (kein 1-Frame-Loch!)
+			has_col_now = (col_shape.shape != null)
+			col_dirty = true
 			if not (coord in _pending_collision_queue):
 				_pending_collision_queue.append(coord)
 	else:
@@ -470,12 +507,16 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"props_root": props_root,
 		"col_faces": col_faces,
 		"has_collision": is_vis and has_col_now,
+		"col_dirty": is_vis and col_dirty,
+		"has_underground": bool(res.get("has_underground", true)),
 		"is_visible": is_vis,
 		"last_used_tick": _access_tick,
 		"tree_mmis": tree_mmis,
 		"tree_collider_shapes": tree_collider_shapes,
 		"tree_records": t_recs
 	}
+	_upgrade_queued_set.erase(coord)
+	_min_radius_dirty = true
 	chunk_loaded.emit(coord)
 
 
@@ -723,25 +764,58 @@ func get_pending_queue_snapshot() -> Array[Vector2i]:
 	return _pending_queue.duplicate()
 
 
+func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
+	var ug_r := UNDERGROUND_CAVE_RADIUS if _player_underground else UNDERGROUND_SURFACE_RADIUS
+	if _coord_in_range(coord, center, ug_r):
+		return true
+	if delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y):
+		return true
+	if generator != null:
+		var ent := generator.get_hollow_entrance_pos()
+		var ec := world_to_chunk(ent)
+		if _coord_in_range(coord, ec, 2):
+			return true
+	return false
+
+
+func _enqueue_chunk_upgrade(coord: Vector2i) -> void:
+	if not _chunks.has(coord) or _upgrade_queued_set.has(coord):
+		return
+	_upgrade_queued_set[coord] = true
+	_upgrade_queue.append(coord)
+
+
 func _update_collision_bubble(center: Vector2i) -> void:
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
 		var want_col := _coord_in_range(coord, center, COLLISION_RADIUS)
+		var want_ug := _wants_underground(coord, center)
 		var has_col := bool(rec.get("has_collision", false))
+		var has_ug := bool(rec.get("has_underground", true))
 		var col_shape: CollisionShape3D = rec["col_shape"]
+		if want_ug and not has_ug:
+			_enqueue_chunk_upgrade(coord)
 		if want_col and not has_col:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
-				var shape := ConcavePolygonShape3D.new()
-				shape.backface_collision = true
-				shape.set_faces(faces)
-				col_shape.shape = shape
-				rec["has_collision"] = true
+				if coord == center:
+					var shape := ConcavePolygonShape3D.new()
+					shape.backface_collision = true
+					shape.set_faces(faces)
+					col_shape.shape = shape
+					rec["has_collision"] = true
+					rec["col_dirty"] = false
+				else:
+					rec["col_dirty"] = true
+					if not (coord in _pending_collision_queue):
+						_pending_collision_queue.append(coord)
 			else:
-				_remesh_loaded_chunk(coord, true)
+				# NIE synchron auf dem Main-Thread remeshen -> asynchron im WorkerThreadPool nachladen!
+				_enqueue_chunk_upgrade(coord)
 		elif not want_col and has_col:
 			col_shape.shape = null
 			rec["has_collision"] = false
+			rec["col_dirty"] = false
 
 
 func _remesh_loaded_chunk(coord: Vector2i, need_col: bool) -> void:
@@ -915,6 +989,8 @@ func hit_rock_at(obj_key: String, kind_id: String = "rock", tool_tier: String = 
 func get_loaded_min_radius_meters() -> float:
 	if not _initialized:
 		return float(target_render_distance) * float(CHUNK_SIZE)
+	if not _min_radius_dirty:
+		return _cached_min_radius_m
 	var max_full_ring := 0
 	for r in range(1, target_render_distance + 1):
 		var ring_ok := true
@@ -933,7 +1009,9 @@ func get_loaded_min_radius_meters() -> float:
 			max_full_ring = r
 		else:
 			break
-	return maxf(float(CHUNK_SIZE), float(max_full_ring) * float(CHUNK_SIZE))
+	_cached_min_radius_m = maxf(float(CHUNK_SIZE), float(max_full_ring) * float(CHUNK_SIZE))
+	_min_radius_dirty = false
+	return _cached_min_radius_m
 
 
 func sample_density_world(world_pos: Vector3) -> float:

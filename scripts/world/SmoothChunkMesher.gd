@@ -30,7 +30,8 @@ static func build_smooth_chunk(
 	cz: int,
 	generator: TerrainGenerator,
 	delta_storage: DeltaStorage,
-	build_collision: bool
+	build_collision: bool,
+	include_underground: bool = true
 ) -> Dictionary:
 	var base_wx := cx * CHUNK_SIZE
 	var base_wz := cz * CHUNK_SIZE
@@ -53,9 +54,24 @@ static func build_smooth_chunk(
 	var ore_nodes: Array[Dictionary] = []
 	var treasure_nodes: Array[Dictionary] = []
 
-	var has_deltas := delta_storage != null and delta_storage.has_chunk_deltas(cx, cz)
-	var chunk_deltas: Dictionary = delta_storage.get_chunk_deltas_copy(cx, cz) if has_deltas else {}
 	var ent_pos := generator.get_hollow_entrance_pos()
+
+	# Nachbar-Deltas frueh laden, damit Chunk-Raender und eff_underground konsistent bleiben
+	var delta_cache: Dictionary = {}
+	var any_deltas := false
+	if delta_storage != null:
+		for ndz in range(-1, 2):
+			for ndx in range(-1, 2):
+				var ncx := cx + ndx
+				var ncz := cz + ndz
+				if delta_storage.has_chunk_deltas(ncx, ncz):
+					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
+					any_deltas = true
+
+	var chunk_cx_w := float(base_wx + 8)
+	var chunk_cz_w := float(base_wz + 8)
+	var near_hollow_ent := Vector2(chunk_cx_w - ent_pos.x, chunk_cz_w - ent_pos.z).length() < 44.0
+	var eff_underground := include_underground or any_deltas or near_hollow_ent
 
 	# Erst alle Hoehen inkl. 1-Voxel-Rand & persistenter Terraforming-Deltas berechnen (100 % nahtlos!)
 	for lz in dim:
@@ -245,7 +261,7 @@ static func build_smooth_chunk(
 						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - c_sink, fz), 0.78, cs_slope, crk_key)
 
 			# Leuchtende blaue Hollow-Kristalle (obere Hoehle Y=34..54) & Feuerhoehlen-Felsen/Lichter (Y=8..25)
-			if lx % 5 == 2 and lz % 5 == 2:
+			if eff_underground and lx % 5 == 2 and lz % 5 == 2:
 				var ch := WorldSeed.hash_2d(wx - 7, wz + 19, generator.world_seed.master_hash)
 				if (ch % 3) == 0:
 					for cy_test in [36.0, 42.0, 48.0]:
@@ -282,7 +298,7 @@ static func build_smooth_chunk(
 									treasure_nodes.append({"treasure_id": tid, "pos": Vector3(fx + 1.6, oy_t - 1.35, fz + 1.2), "yaw": float(ch % 180) * 0.017})
 								break
 
-	var min_y := 6
+	var min_y := 6 if eff_underground else maxi(6, int(floor(min_sy)) - 5)
 	var max_y := mini(248, int(ceil(max_sy)) + 3)
 
 	var y_len := max_y - min_y + 2
@@ -290,18 +306,6 @@ static func build_smooth_chunk(
 	density.resize(dim * y_len * dim)
 	var carved_flags := PackedByteArray()
 	carved_flags.resize(dim * y_len * dim)
-
-	# Nachbar-Deltas laden, damit Chunk-Raender beim Graben/Bauen 100% nahtlos bleiben
-	var delta_cache: Dictionary = {}
-	var any_deltas := false
-	if delta_storage != null:
-		for ndz in range(-1, 2):
-			for ndx in range(-1, 2):
-				var ncx := cx + ndx
-				var ncz := cz + ndz
-				if delta_storage.has_chunk_deltas(ncx, ncz):
-					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
-					any_deltas = true
 
 	var has_carved := false
 	for ly in y_len:
@@ -493,7 +497,8 @@ static func build_smooth_chunk(
 		"crystals": prop_crystals,
 		"fire_cave_lights": fire_cave_lights,
 		"ore_nodes": ore_nodes,
-		"treasure_nodes": treasure_nodes
+		"treasure_nodes": treasure_nodes,
+		"has_underground": eff_underground
 	}
 
 

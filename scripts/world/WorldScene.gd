@@ -41,6 +41,8 @@ var _preload_title: String = "Welt & Biome werden geladen…"
 var _preload_target_chunk := Vector2i.ZERO
 var _is_region_load: bool = false
 var _skip_preload_btn: Button = null
+var _last_compass_chunk := Vector2i(999999, 999999)
+var _cached_nearest_gigant: Dictionary = {}
 
 
 func _ready() -> void:
@@ -223,6 +225,8 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_console_open = false
 	_preload_elapsed = 0.0
 	_preload_start_ms = 0
+	_last_compass_chunk = Vector2i(999999, 999999)
+	_cached_nearest_gigant = {}
 	if dev_console != null:
 		dev_console.close_console()
 	pause_menu.close_menu()
@@ -439,7 +443,10 @@ func _update_compass_bar() -> void:
 		return
 	var ppos := player.global_position
 	var pc := ChunkManager.world_to_chunk(ppos)
-	var nearest := chunk_manager.generator.gigant_mountain.find_nearest(pc, 2)
+	if pc != _last_compass_chunk:
+		_last_compass_chunk = pc
+		_cached_nearest_gigant = chunk_manager.generator.gigant_mountain.find_nearest(pc, 2)
+	var nearest := _cached_nearest_gigant
 	var has_g := not nearest.is_empty()
 	var g_bearing := 0.0
 	var g_dist := 0

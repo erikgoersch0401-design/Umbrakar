@@ -223,7 +223,15 @@ static func get_cached_standard_material(key: String, albedo: Color, rough: floa
 	mat.metallic = metallic
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if alpha < 0.99:
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		# Kein unsortiertes TRANSPARENCY_ALPHA auf MultiMeshInstance3D (verhindert Z-Sortier-Flackern bei Glimmer-Glasbaeumen!)
+		mat.albedo_color = Color(albedo.r, albedo.g, albedo.b, 1.0)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 0.85
+		mat.clearcoat_roughness = 0.14
+		mat.rim_enabled = true
+		mat.rim = 0.52
+		mat.rim_tint = 0.65
 	if em_energy > 0.01:
 		mat.emission_enabled = true
 		mat.emission = emissive

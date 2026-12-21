@@ -42,6 +42,7 @@ func _run_all() -> void:
 	_test_phase3_17_chunks_and_loader()
 	_test_phase3_18_underground_layers()
 	await _test_cold_start_and_world_create_e2e()
+	_test_v0173_glimmer_stutter_walls()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -1276,6 +1277,71 @@ func _test_cold_start_and_world_create_e2e() -> void:
 	_assert(conns.size() >= 1, "v0.17.2: CreateWorldDialog.world_created ist in MainMenu verbunden")
 	menu.queue_free()
 	await process_frame
+
+
+func _test_v0173_glimmer_stutter_walls() -> void:
+	# 1) Glimmer-Kristall-/Glaspflanzen nutzen festes Z-Buffering statt unsortiertem TRANSPARENCY_ALPHA
+	HollowFoliage.get_tree_mesh("glass_tree")
+	HollowFoliage.get_ground_mesh("glass_lotus")
+	HollowFoliage.get_tree_mesh("crystal_spire_shore")
+	for mat_key in ["glass_trunk", "glass_petals", "glass_lotus_base", "glass_lotus_petals", "crystal_shore_prism"]:
+		var mat := HollowMaterials._simple_mats.get(mat_key, null) as StandardMaterial3D
+		_assert(mat != null and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED, "v0.17.3: %s nutzt kein flackerndes TRANSPARENCY_ALPHA" % mat_key)
+
+	# 2) Seed 32052940: Keine senkrechten Abbruchkanten (>= 3.5 m/m) um (15,2)..(16,3) und (24,15)..(26,17)
+	var gen := TerrainGenerator.new("32052940")
+	var max_sl_shore := 0.0
+	for cz in range(2, 4):
+		for cx in range(15, 17):
+			for lz in 16:
+				for lx in 16:
+					var wx: int = cx * 16 + lx
+					var wz: int = cz * 16 + lz
+					var sy := float(gen.get_column_info(wx, wz)["surface_y_f"])
+					var spx := float(gen.get_column_info(wx + 1, wz)["surface_y_f"])
+					var spz := float(gen.get_column_info(wx, wz + 1)["surface_y_f"])
+					max_sl_shore = maxf(max_sl_shore, maxf(absf(sy - spx), absf(sy - spz)))
+	_assert(max_sl_shore < 3.5, "v0.17.3: Keine senkrechte Wand am Naturstrand (15,2..16,3) (max=%.2f)" % max_sl_shore)
+
+	var max_sl_sand := 0.0
+	for cz in range(15, 18):
+		for cx in range(24, 27):
+			for lz in 16:
+				for lx in 16:
+					var wx: int = cx * 16 + lx
+					var wz: int = cz * 16 + lz
+					var sy := float(gen.get_column_info(wx, wz)["surface_y_f"])
+					var spx := float(gen.get_column_info(wx + 1, wz)["surface_y_f"])
+					var spz := float(gen.get_column_info(wx, wz + 1)["surface_y_f"])
+					max_sl_sand = maxf(max_sl_sand, maxf(absf(sy - spx), absf(sy - spz)))
+	_assert(max_sl_sand < 3.5, "v0.17.3: Keine steile Sandwand bei Sandgebirge/Kristallstrand (24,15..26,17) (max=%.2f)" % max_sl_sand)
+
+	# 3) Surface-only Chunks sparen > 50 % Dreiecke gegenueber Voll-Untergrund
+	var md_full := SmoothChunkMesher.build_smooth_chunk(15, 2, gen, null, false, true)
+	var md_surf := SmoothChunkMesher.build_smooth_chunk(15, 2, gen, null, false, false)
+	var idx_full: PackedInt32Array = (md_full["solid_arrays"] as Array)[Mesh.ARRAY_INDEX]
+	var idx_surf: PackedInt32Array = (md_surf["solid_arrays"] as Array)[Mesh.ARRAY_INDEX]
+	_assert(not bool(md_surf.get("has_underground", true)), "v0.17.3: Surface-only Chunk meldet has_underground=false")
+	_assert(idx_surf.size() * 2 < idx_full.size(), "v0.17.3: Surface-only Chunk < 50%% Dreiecke (surf=%d vs full=%d)" % [idx_surf.size() / 3, idx_full.size() / 3])
+
+	# 4) Crossing von Chunks ohne col_faces blockiert Main-Thread NICHT (async Upgrade-Queue statt Sync-Remesh)
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("32052940", null, Vector3(15 * 16 + 8, 72.0, 2 * 16 + 8), 10, false)
+	for dz in range(-1, 2):
+		var c_out := Vector2i(18, 2 + dz)
+		var res_out := cm._generate_and_mesh_chunk(c_out, false, false)
+		cm._commit_chunk_result(res_out)
+	var t_max_ms := 0.0
+	for step in 3:
+		var px := float((15 + step + 1) * 16 + 8)
+		var t0 := Time.get_ticks_usec()
+		cm.update_player_position(Vector3(px, 72.0, 2 * 16 + 8), Vector3(1.0, 0.0, 0.0))
+		t_max_ms = maxf(t_max_ms, float(Time.get_ticks_usec() - t0) / 1000.0)
+	_assert(t_max_ms < 80.0, "v0.17.3: Chunk-Wechsel ohne Sync-Remesh-Freeze (< 80 ms, max=%.1f ms)" % t_max_ms)
+	_assert(cm._upgrade_queue.size() >= 1, "v0.17.3: Fehlender Untergrund/Kollision wird asynchron in _upgrade_queue eingereiht")
+	cm.shutdown()
+	cm.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

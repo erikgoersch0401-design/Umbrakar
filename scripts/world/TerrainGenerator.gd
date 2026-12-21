@@ -339,18 +339,20 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	# Sandgebirge: weiche windgeformte Duenen-Kaemme (keine steilen V-Knicke!)
 	var spawn_fade_e := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
 	var sand_m_blend := (
-		clampf((reg + 0.29) / 0.06, 0.0, 1.0)
-		* clampf((-reg - 0.10) / 0.06, 0.0, 1.0)
-		* clampf((var_n - 0.04) / 0.08, 0.0, 1.0)
+		clampf((reg + 0.31) / 0.09, 0.0, 1.0)
+		* clampf((-reg - 0.08) / 0.09, 0.0, 1.0)
+		* clampf((var_n - 0.02) / 0.14, 0.0, 1.0)
 		* spawn_fade_e
 	)
-	var sand_m_zone := sand_m_blend > 0.35
+	var sand_m_zone := sand_m_blend > 0.30
 	var dune_boost := 0.0
 	if sand_m_blend > 0.001:
 		var dune_phase := float(wx) * 0.036 + float(wz) * 0.020 + _detail_noise.get_noise_2d(float(wx) * 0.45, float(wz) * 0.45) * 1.9
 		var ridge_wave := clampf(0.5 + 0.44 * cos(dune_phase) + 0.12 * sin(2.0 * dune_phase), 0.0, 1.0)
 		var smooth_sb := sand_m_blend * sand_m_blend * (3.0 - 2.0 * sand_m_blend)
-		dune_boost = (pow(ridge_wave, 1.15) * 16.0 + maxf(0.0, ridged - 0.34) * 10.0) * smooth_sb
+		var shore_damp_t := clampf((cont + 0.04) / 0.24, 0.0, 1.0)
+		var shore_damp := shore_damp_t * shore_damp_t * (3.0 - 2.0 * shore_damp_t)
+		dune_boost = (pow(ridge_wave, 1.15) * 11.0 + maxf(0.0, ridged - 0.34) * 6.5) * smooth_sb * shore_damp
 
 	var base_elev := maxf(maxf(mount_boost, gigant_boost), dune_boost)
 	var h_float := float(SEA_LEVEL) + cont * 12.5 + base_elev + detail + micro + 3.0
@@ -359,14 +361,20 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	h_float += (gully - 0.46) * 3.2 * (0.25 + slope_weight * 0.75)
 	h_float += sin(h_float * 0.24 + erosion * 1.1) * 0.85 * slope_weight
 
-	# Flussbett-/Tal-Erosion (sanfte, deterministische Rinnen ausserhalb des Spawn-Kerns)
+	# Flussbett-/Tal-Erosion mit weicher C1-Smoothstep-Huellkurve (keine senkrechten 7-8m-Kanten an Y=60/90 oder Gigant-Rand!)
 	var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
-	if r_fade > 0.001 and not is_gigant and h_float > float(SEA_LEVEL - 4) and h_float < float(SEA_LEVEL + 26):
+	var r_lo_t := clampf((h_float - float(SEA_LEVEL - 8)) / 10.0, 0.0, 1.0)
+	var r_lo := r_lo_t * r_lo_t * (3.0 - 2.0 * r_lo_t)
+	var r_hi_t := clampf((float(SEA_LEVEL + 30) - h_float) / 14.0, 0.0, 1.0)
+	var r_hi := r_hi_t * r_hi_t * (3.0 - 2.0 * r_hi_t)
+	var r_gig := clampf(1.0 - gigant_boost / 14.0, 0.0, 1.0)
+	var r_env := r_fade * r_lo * r_hi * r_gig
+	if r_env > 0.001:
 		var river_band := absf(_biome_region_noise.get_noise_2d(float(wx) * 1.45 - 97.0, float(wz) * 1.45 + 63.0))
 		if river_band < 0.092:
 			var r_t := 1.0 - river_band / 0.092
 			var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
-			h_float -= r_carve * 7.8 * r_fade
+			h_float -= r_carve * 6.5 * r_env
 
 	# Weiches Auslaufen der Uferlinie ins Wasser (keine abrupte 1m-Kante)
 	var shore_d := h_float - float(SEA_LEVEL)
@@ -389,7 +397,7 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 			biome = BIOME_CRYSTAL_SHORE
 		else:
 			biome = BIOME_SHORE
-	elif sand_m_zone and surface_y >= SEA_LEVEL + 6:
+	elif sand_m_zone and surface_y >= SEA_LEVEL + 3:
 		biome = BIOME_SAND_MOUNTAIN
 	elif is_mountain:
 		biome = BIOME_MOUNTAIN

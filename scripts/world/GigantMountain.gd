@@ -105,8 +105,11 @@ func sample_column(wx: int, wz: int) -> Dictionary:
 			var shoulder_a := exp(-pow((t - 0.35) / 0.12, 2.0)) * 0.055
 			var shoulder_b := exp(-pow((t - 0.62) / 0.10, 2.0)) * 0.048
 			var shoulder_c := exp(-pow((t - 0.82) / 0.09, 2.0)) * 0.032
-			var profile := t_smooth * (0.82 + 0.18 * arete) + (shoulder_a + shoulder_b + shoulder_c) * t
-			var crag := (ridge - 0.46) * 0.14 * pow(t, 0.70)
+			var peak_damp_t := clampf(d / 28.0, 0.0, 1.0)
+			var peak_damp := peak_damp_t * peak_damp_t * (3.0 - 2.0 * peak_damp_t)
+			var eff_arete := lerpf(0.75, arete, peak_damp)
+			var profile := t_smooth * (0.82 + 0.18 * eff_arete) + (shoulder_a + shoulder_b + shoulder_c) * t
+			var crag := (ridge - 0.46) * 0.09 * pow(t, 0.70)
 			# Breiter Nebengipfel-Ruecken statt isoliertem Kegel
 			var sub_dx := rel_x - cos(base_phase + 2.1) * (r * 0.44)
 			var sub_dz := rel_z - sin(base_phase + 2.1) * (r * 0.44)

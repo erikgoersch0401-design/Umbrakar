@@ -17,9 +17,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 21:55 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 22:35 Uhr MEZ)
 
-> **Status (ehrlich): Teilweise erledigt** — **Teil 1 von Phase 3 gilt als „passt, aber nicht final“**. Aktueller Fix **`v0.17.2`** behebt den Hänger beim Welterstellen/Laden (Mutex + lock-freie `_cave_ranges` in `UndergroundLayerSystem.gd`, `data/*.json` im Windows-Export, `CreateWorldDialog.world_created` direkt verbunden, interaktiver Async-Preload `1 → 12` Chunks mit Fail-Safe-Timeout, **3×3-Startring-Priorisierung vor Fern-Vorausschau** & sofortige 3×3-Preload-Kollision). Zudem liegen die **7 Berg-Zielreferenzen** (`c2d01d4`) und die **3D-Asset-Wunschliste** (`.glb`, Drive `1XCzwwTLJ9xeSmtMoPXKD4ZmSGUJuMIVP`) bereit.  
+> **Status (ehrlich): Teilweise erledigt** — **Teil 1 von Phase 3 gilt als „passt, aber nicht final“**. Aktueller Fix **`v0.17.3`** behebt: (1) **Glimmer-Hain-Flackern** (`glass_tree`, `glass_lotus`, `crystal_spire_shore` von unsortiertem `TRANSPARENCY_ALPHA` auf festes Z-Buffering mit Clearcoat & Fresnel-Rim), (2) **Bewegungs-Ruckler** (ferne Oberwelt-Chunks als Surface-Only: **−84,1 % Dreiecke `712` statt `4.484`**, **`2,2×` schneller**, Untergrund `5×5`/`9×9` + Kollisionen asynchron über `_upgrade_queue`, kein Main-Thread-Freeze mehr: Chunk-Wechsel **`5.377 ms → 29–36 ms`** VM-CPU), (3) **Gelände-Wände auf Seed `32052940`** (C1-Fluss-Hüllkurve: Naturstrand `(15,2..16,3)` `maxSlope 7,75 → 0,90`; Sandgebirge→Kristallstrand `(24,16)` `3,98 → 1,08` ohne Buchenwald-Streifen; Gigant-Berg-Gipfel `(8,18)` `atan2`-Sprung `18,57 → 0,18`). Zuvor **`v0.17.2`** (`6fb7979`, CI `50898075802`): Welterstellung/Laden-Fix & 3D-Asset-Wunschliste (`.glb`, Drive `1XCzwwTLJ9xeSmtMoPXKD4ZmSGUJuMIVP`).  
 > **Letzter Vollbericht:** [`Umbrakar-Bericht-Hoehlen-Ebenen-v017-2026-12-21-1909.pdf`](docs/berichte/Umbrakar-Bericht-Hoehlen-Ebenen-v017-2026-12-21-1909.pdf)
 
 | Phase | Bereich | Status | Hinweis |
