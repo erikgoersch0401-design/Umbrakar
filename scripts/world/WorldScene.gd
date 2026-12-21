@@ -706,7 +706,7 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
-				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, feuerhoehle")
+				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, feuerhoehle")
 			var bname := str(parts[1]).to_lower()
 			var target_id := -1
 			if bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
@@ -717,6 +717,8 @@ func execute_console_command(cmd_line: String) -> String:
 			elif bname.begins_with("fich"): target_id = TerrainGenerator.BIOME_FOREST
 			elif bname.begins_with("str"): target_id = TerrainGenerator.BIOME_SHORE
 			elif bname.begins_with("wie") or bname.begins_with("pla"): target_id = TerrainGenerator.BIOME_PLAINS
+			elif bname.begins_with("sand"): target_id = TerrainGenerator.BIOME_SAND_MOUNTAIN
+			elif bname.begins_with("zwer"): target_id = TerrainGenerator.BIOME_DWARF_FOREST
 			elif bname.begins_with("berg") or bname.begins_with("geb"): target_id = TerrainGenerator.BIOME_MOUNTAIN
 			elif bname.begins_with("gig"): target_id = TerrainGenerator.BIOME_GIGANT
 			elif bname.begins_with("feu") or bname.begins_with("lava"): target_id = TerrainGenerator.BIOME_FIRE_CAVE

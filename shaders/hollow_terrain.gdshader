@@ -21,7 +21,8 @@ varying vec3 v_world_pos;
 varying vec3 v_world_norm;
 varying vec3 v_vcol;
 varying vec2 v_bio1; // x=glimmer, y=futuro
-varying vec2 v_bio2; // x=crystal_shore, y=ash_forest
+varying vec2 v_bio2; // x=crystal_shore, y=ash_forest (>0) / dwarf_forest (<0)
+varying float v_sand_m;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -90,6 +91,7 @@ void vertex() {
 	v_vcol = COLOR.rgb;
 	v_bio1 = UV;
 	v_bio2 = UV2;
+	v_sand_m = clamp(COLOR.a, 0.0, 1.0);
 }
 
 void fragment() {
@@ -132,6 +134,8 @@ void fragment() {
 	float w_futuro = clamp(v_bio1.y, 0.0, 1.0) * (1.0 - cave_mask);
 	float w_crystal = clamp(v_bio2.x, 0.0, 1.0) * (1.0 - cave_mask);
 	float w_ash = clamp(v_bio2.y, 0.0, 1.0) * (1.0 - cave_mask);
+	float w_dwarf = clamp(-v_bio2.y, 0.0, 1.0) * (1.0 - cave_mask);
+	float w_sand_m = clamp(v_sand_m, 0.0, 1.0) * (1.0 - cave_mask);
 
 	// Basis: echter zerkluefteter Fels
 	vec3 col = rock_col;
@@ -204,6 +208,22 @@ void fragment() {
 		col = mix(col, burned, w_ash * 0.92);
 		float ember_crack = smoothstep(0.76, 0.92, vnoise2(wp.xz * 0.42)) * smoothstep(0.55, 0.82, slope);
 		emissive_out += vec3(0.95, 0.28, 0.06) * ember_crack * w_ash * 0.42;
+	}
+	// Sandgebirge: windgerippte gold-ocker Duenen & geschichteter Sandstein
+	if (w_sand_m > 0.01) {
+		float ripple = sin(wp.x * 1.45 + wp.z * 0.72 + n_patch * 3.8) * 0.5 + 0.5;
+		vec3 dune_gold = mix(vec3(0.76, 0.58, 0.34), vec3(0.88, 0.72, 0.46), ripple * 0.65 + n_macro * 0.35);
+		vec3 cliff_ochre = mix(vec3(0.62, 0.38, 0.22), vec3(0.76, 0.52, 0.30), strata);
+		vec3 sm_col = mix(cliff_ochre, dune_gold, smoothstep(0.45, 0.78, slope));
+		col = mix(col, sm_col, w_sand_m * 0.90);
+		norm_mix = mix(norm_mix, mix(rock_n, sand_n, smoothstep(0.45, 0.78, slope)), w_sand_m * 0.85);
+	}
+	// Zwergenwald: tiefer, feuchter Moos- und Humusboden
+	if (w_dwarf > 0.01) {
+		vec3 d_moss = mix(vec3(0.14, 0.24, 0.12), vec3(0.24, 0.34, 0.17), n_patch);
+		vec3 d_loam = vec3(0.22, 0.18, 0.13);
+		vec3 df_col = mix(d_loam, d_moss, smoothstep(0.48, 0.78, slope));
+		col = mix(col, df_col, w_dwarf * 0.82);
 	}
 
 	// Hollow-Hoehlenfels, Feuerhoehlen-Basalt/Magma & frisch ausgegrabene Erdschichten

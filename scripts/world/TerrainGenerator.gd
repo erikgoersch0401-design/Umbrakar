@@ -19,6 +19,8 @@ const BIOME_CRYSTAL_SHORE := 7
 const BIOME_ASH_FOREST := 8
 const BIOME_BEECH_FOREST := 9
 const BIOME_FIRE_CAVE := 10
+const BIOME_SAND_MOUNTAIN := 11
+const BIOME_DWARF_FOREST := 12
 
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
@@ -53,6 +55,8 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_ASH_FOREST: return "Ascheforst"
 		BIOME_BEECH_FOREST: return "Buchenwald"
 		BIOME_FIRE_CAVE: return "Feuerhöhle"
+		BIOME_SAND_MOUNTAIN: return "Sandgebirge"
+		BIOME_DWARF_FOREST: return "Zwergenwald"
 		_: return "Fichtenwald"
 
 
@@ -69,6 +73,8 @@ static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 		BIOME_ASH_FOREST: return "ascheforst"
 		BIOME_BEECH_FOREST: return "buchenwald"
 		BIOME_FIRE_CAVE: return "feuerhoehle"
+		BIOME_SAND_MOUNTAIN: return "sandgebirge"
+		BIOME_DWARF_FOREST: return "zwergenwald"
 		_: return "fichtenwald"
 
 
@@ -270,15 +276,31 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var gigant_boost := float(gigant_info["boost"])
 	var is_gigant := bool(gigant_info["is_gigant"])
 
-	var h_float := float(SEA_LEVEL) + cont * 17.5 + maxf(mount_boost, gigant_boost) + detail + 3.0
-	var surface_y := clampi(int(round(h_float)), 24, 240)
-
-	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
-	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
 	var reg := _biome_region_noise.get_noise_2d(float(wx), float(wz))
 	var var_n := _biome_variant_noise.get_noise_2d(float(wx), float(wz))
 	var dist_sq := float(wx * wx + wz * wz)
 	var outside_spawn := dist_sq >= 55.0 * 55.0
+
+	# Sandgebirge: windgeformte Duenen-Kaemme und Sandsteingrate (weich eingeblendet, kein harter Sprung!)
+	var spawn_fade_e := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
+	var sand_m_blend := (
+		clampf((reg + 0.29) / 0.06, 0.0, 1.0)
+		* clampf((-reg - 0.10) / 0.06, 0.0, 1.0)
+		* clampf((var_n - 0.04) / 0.08, 0.0, 1.0)
+		* spawn_fade_e
+	)
+	var sand_m_zone := sand_m_blend > 0.35
+	var dune_boost := 0.0
+	if sand_m_blend > 0.001:
+		var dune_phase := float(wx) * 0.045 + float(wz) * 0.022 + _detail_noise.get_noise_2d(float(wx) * 0.5, float(wz) * 0.5) * 1.9
+		var ridge_wave := 1.0 - absf(sin(dune_phase))
+		dune_boost = (pow(ridge_wave, 1.45) * 24.0 + maxf(0.0, ridged - 0.35) * 18.0) * sand_m_blend
+
+	var h_float := float(SEA_LEVEL) + cont * 17.5 + maxf(maxf(mount_boost, gigant_boost), dune_boost) + detail + 3.0
+	var surface_y := clampi(int(round(h_float)), 24, 240)
+
+	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
+	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
 
 	var biome := BIOME_PLAINS
 	if is_gigant:
@@ -288,14 +310,18 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 			biome = BIOME_CRYSTAL_SHORE
 		else:
 			biome = BIOME_SHORE
+	elif sand_m_zone and surface_y >= SEA_LEVEL + 6:
+		biome = BIOME_SAND_MOUNTAIN
 	elif is_mountain:
 		biome = BIOME_MOUNTAIN
 	elif outside_spawn:
-		if reg < -0.30:
+		if reg < -0.32:
 			biome = BIOME_ASH_FOREST
-		elif reg > 0.30 and var_n >= -0.05:
+		elif reg >= -0.29 and reg < -0.10 and var_n < 0.04:
+			biome = BIOME_DWARF_FOREST
+		elif reg > 0.32 and var_n >= -0.05:
 			biome = BIOME_GLIMMER
-		elif reg > 0.30 and var_n < -0.05:
+		elif reg > 0.32 and var_n < -0.05:
 			biome = BIOME_FUTURO
 		elif forest_val > -0.04:
 			biome = BIOME_BEECH_FOREST if var_n > 0.04 else BIOME_FOREST
@@ -309,6 +335,7 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var allows_trees := (
 		biome == BIOME_FOREST
 		or biome == BIOME_BEECH_FOREST
+		or biome == BIOME_DWARF_FOREST
 		or biome == BIOME_GLIMMER
 		or biome == BIOME_ASH_FOREST
 		or biome == BIOME_FUTURO
@@ -321,11 +348,13 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 			var chance_mod := 13 if forest_val > 0.14 else 17
 			if biome == BIOME_FUTURO:
 				chance_mod = 29
+			elif biome == BIOME_DWARF_FOREST:
+				chance_mod = 11
 			elif biome == BIOME_GLIMMER or biome == BIOME_ASH_FOREST:
 				chance_mod = 15
 			if (th % chance_mod) == 0 and (lx % 3 == 0 or lz % 3 == 0):
 				has_tree = true
-				tree_height = 5 + (th % 3)
+				tree_height = 4 if biome == BIOME_DWARF_FOREST else (5 + (th % 3))
 
 	return {
 		"surface_y": surface_y,
@@ -337,25 +366,45 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	}
 
 
-## Weiche 0..1 Biom-Uebergangsgewichte fuer den Terrain-Shader (UV / UV2).
+## Sub-Zonen innerhalb der Biome (Lichtung, Dickicht, Geröll, Moos/Sumpf, Felsabsatz).
+func get_subzone_type(wx: int, wz: int) -> String:
+	var n := _detail_noise.get_noise_2d(float(wx) * 0.45, float(wz) * 0.45)
+	var v := _forest_noise.get_noise_2d(float(wx) * 0.8 + 41.0, float(wz) * 0.8 - 27.0)
+	if n > 0.34:
+		return "rock_ledge"
+	if n < -0.32:
+		return "bog"
+	if v > 0.25:
+		return "thicket"
+	if v < -0.25:
+		return "clearing"
+	return "scree"
+
+
+## Weiche 0..1 Biom-Uebergangsgewichte fuer den Terrain-Shader (UV / UV2 / COLOR.a).
 func get_biome_weights(wx: float, wz: float) -> Dictionary:
 	var dist_sq := wx * wx + wz * wz
 	if dist_sq < 42.0 * 42.0:
-		return {"glimmer": 0.0, "futuro": 0.0, "crystal_shore": 0.0, "ash_forest": 0.0}
+		return {"glimmer": 0.0, "futuro": 0.0, "crystal_shore": 0.0, "ash_forest": 0.0, "sand_mountain": 0.0, "dwarf_forest": 0.0}
 	var spawn_fade := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
 	var reg := _biome_region_noise.get_noise_2d(wx, wz)
 	var var_n := _biome_variant_noise.get_noise_2d(wx, wz)
-	var w_a := clampf((-reg - 0.22) / 0.14, 0.0, 1.0) * spawn_fade
-	var hi_reg := clampf((reg - 0.22) / 0.14, 0.0, 1.0) * spawn_fade
+	var w_a := clampf((-reg - 0.24) / 0.14, 0.0, 1.0) * spawn_fade
+	var hi_reg := clampf((reg - 0.24) / 0.14, 0.0, 1.0) * spawn_fade
 	var split_g := clampf((var_n + 0.12) / 0.14, 0.0, 1.0)
 	var w_g := hi_reg * split_g
 	var w_f := hi_reg * (1.0 - split_g)
 	var w_c := clampf((var_n - 0.10) / 0.12, 0.0, 1.0) * spawn_fade
+	var mid_neg := clampf((reg + 0.31) / 0.06, 0.0, 1.0) * clampf((-reg - 0.08) / 0.08, 0.0, 1.0) * spawn_fade
+	var w_sm := mid_neg * clampf((var_n - 0.01) / 0.08, 0.0, 1.0)
+	var w_df := mid_neg * clampf((0.06 - var_n) / 0.08, 0.0, 1.0)
 	return {
 		"glimmer": w_g,
 		"futuro": w_f,
 		"crystal_shore": w_c,
-		"ash_forest": w_a
+		"ash_forest": w_a,
+		"sand_mountain": w_sm,
+		"dwarf_forest": w_df
 	}
 
 

@@ -14,9 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:29 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:38 Uhr MEZ)
 
-> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0` & **`Etappe 1`** erledigt: Chunk-Randnormalen, `DistantOcean`-Versatz `-0,06 m`, preset-basiertes Cache-Limit, `world_objects.json`, 4-Nachbarn-Hangschutz, **Ladefortschritt überall wo sinnvoll**, **347/347 Tests grün**, Live-Screenshot `Umbrakar_Phase3_E1_Chunk-Stabilitaet.png`; weiter mit `Etappe 2–7`).
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`, `Etappe 1` & **`Etappe 2`** erledigt: **12 Oberflächen-Biome** inkl. **`Sandgebirge`** & **`Zwergenwald`**, 5 Sub-Zonen, **`11 × 40 = 440` Gesteine**, weiche Shader-Übergänge, **352/352 Tests grün**, Live-PNGs `Umbrakar_Phase3_E2_Sandgebirge.png` & `Umbrakar_Phase3_E2_Zwergenwald.png`; weiter mit `Etappe 3–7`).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |

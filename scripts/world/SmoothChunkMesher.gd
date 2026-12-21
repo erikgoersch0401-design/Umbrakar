@@ -117,12 +117,17 @@ static func build_smooth_chunk(
 					var bsc := 0.85 + float(r_hash % 30) * 0.015
 					_append_tr(ground_by_type, "crystal_blossom", Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.14, fz)))
 
-			# Buesche & Setzlinge nur in natuerlichen Biomen (NIEMALS in Glimmer-Hain / Ascheforst / Futuro / Kristallstrand!)
-			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0 and (r_hash % 37) == 0:
-				var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
-				var bsc := 0.75 + float(r_hash % 35) * 0.015
-				var byaw := float(r_hash % 360) * (PI / 180.0)
-				_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.35, fz)))
+			# Buesche & Setzlinge nur in natuerlichen Biomen (NIEMALS in Glimmer-Hain / Ascheforst / Futuro / Kristallstrand / Steilhang!)
+			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_DWARF_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0 and (r_hash % 37) == 0:
+				var b_max_s := maxf(
+					maxf(absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"])), absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))),
+					maxf(absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"])), absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"])))
+				)
+				if b_max_s <= 1.0:
+					var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
+					var bsc := 0.75 + float(r_hash % 35) * 0.015
+					var byaw := float(r_hash % 360) * (PI / 180.0)
+					_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
 
 			# Schilf & Treibholz streng am flachen Natur-Ufer (nicht auf VIP-Kristallstrand!)
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 1.3:
@@ -356,8 +361,11 @@ static func build_smooth_chunk(
 				norms.append(norm)
 				is_border.append(1 if (cx_i <= 1 or cx_i >= grid_w - 2 or cz_i <= 1 or cz_i >= grid_w - 2) else 0)
 				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
-				uv2s.append(Vector2(float(bw["crystal_shore"]), float(bw["ash_forest"])))
-				cols.append(Color(cave_mask, fire_cave_mask, carved_val, 1.0))
+				var w_ash_f := float(bw["ash_forest"])
+				var w_df_f := float(bw.get("dwarf_forest", 0.0))
+				var w_sm_f := float(bw.get("sand_mountain", 0.0))
+				uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
+				cols.append(Color(cave_mask, fire_cave_mask, carved_val, w_sm_f))
 				cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
 
 	for cy_i in range(1, grid_h):

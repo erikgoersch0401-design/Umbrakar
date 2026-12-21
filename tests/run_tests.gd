@@ -558,7 +558,7 @@ func _test_singleplayer_start_e2e() -> void:
 			_assert(str(current_scene.execute_console_command("fly off")).contains("AUS"), "E2E Konsole: fly off")
 			_assert(str(current_scene.execute_console_command("weather Aschenregen")).contains("Aschenregen"), "E2E Konsole: weather Aschenregen")
 			_assert(str(current_scene.execute_console_command("time 14")).contains("14.00"), "E2E Konsole: time 14")
-			_assert(str(current_scene.execute_console_command("rocks")).contains("360"), "E2E Konsole: rocks zeigt 360 Gesteine")
+			_assert(str(current_scene.execute_console_command("rocks")).contains("440"), "E2E Konsole: rocks zeigt 440 Gesteine")
 			_assert(str(current_scene.execute_console_command("trees")).contains("14 echte Baumarten"), "E2E Konsole: trees")
 			_assert(str(current_scene.execute_console_command("decay 60")).contains("60.0x"), "E2E Konsole: decay 60")
 			_assert(str(current_scene.execute_console_command("chop")).contains("6-Stufen-Verrottung"), "E2E Konsole: chop spawnt FallenTree")
@@ -581,10 +581,10 @@ func _test_singleplayer_start_e2e() -> void:
 
 
 func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
-	# 1) 360 Biom-Gesteine (9 x 40 eindeutige Namen inkl. Feuerhöhle) + 10 weisse Archetypen (kein Schwarz!)
-	_assert(BiomeRockCatalog.get_total_rock_count() == 360, "v0.10: Genau 360 Biom-Gesteine definiert (9x40)")
+	# 1) 440 Biom-Gesteine (11 x 40 eindeutige Namen inkl. Feuerhöhle, Sandgebirge & Zwergenwald) + 10 weisse Archetypen
+	_assert(BiomeRockCatalog.get_total_rock_count() == 440, "E2: Genau 440 Biom-Gesteine definiert (11x40)")
 	var all_keys := BiomeRockCatalog.get_all_biome_keys()
-	_assert(all_keys.size() == 9, "v0.10: 9 Gesteins-Biomkataloge vorhanden (inkl. feuerhoehle)")
+	_assert(all_keys.size() == 11, "E2: 11 Gesteins-Biomkataloge vorhanden (inkl. sandgebirge, zwergenwald, feuerhoehle)")
 	for bk in all_keys:
 		var arr := BiomeRockCatalog.get_biome_rocks(bk)
 		var seen: Dictionary = {}
@@ -641,10 +641,16 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 	var test_biomes := [
 		TerrainGenerator.BIOME_SHORE, TerrainGenerator.BIOME_PLAINS, TerrainGenerator.BIOME_FOREST,
 		TerrainGenerator.BIOME_MOUNTAIN, TerrainGenerator.BIOME_GLIMMER, TerrainGenerator.BIOME_FUTURO,
-		TerrainGenerator.BIOME_CRYSTAL_SHORE, TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_BEECH_FOREST
+		TerrainGenerator.BIOME_CRYSTAL_SHORE, TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_BEECH_FOREST,
+		TerrainGenerator.BIOME_SAND_MOUNTAIN, TerrainGenerator.BIOME_DWARF_FOREST
 	]
+	var sz_seen: Dictionary = {}
+	for sy_i in range(-20, 21, 5):
+		for sx_i in range(-20, 21, 5):
+			sz_seen[gen.get_subzone_type(sx_i * 8, sy_i * 8)] = true
+	_assert(sz_seen.size() >= 3, "E2: Mehrere Sub-Zonen aktiv (%d)" % sz_seen.size())
 	for b_id in test_biomes:
-		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 1800)
+		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 2200)
 		_assert(bool(found_b.get("found", false)), "v0.8: Biom erreichbar auf Seed 482917305: " + TerrainGenerator.get_biome_name(b_id))
 		if b_id == TerrainGenerator.BIOME_GLIMMER and bool(found_b.get("found", false)):
 			var gp: Vector3 = found_b["pos"]

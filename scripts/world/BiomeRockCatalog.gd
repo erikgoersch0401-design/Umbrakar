@@ -1,14 +1,14 @@
 class_name BiomeRockCatalog
 extends RefCounted
 
-## Katalog mit 8 Biom-Katalogen x 40 eindeutig benannten Gesteinen = 320 Gesteine (v0.8.0).
-## Alle 320 Gesteine teilen sich 10 effiziente 3D-Archetypen (GPU-Instancing per MultiMesh),
+## Katalog mit 11 Biom-Katalogen x 40 eindeutig benannten Gesteinen = 440 Gesteine (Phase 3 Etappe 2).
+## Alle 440 Gesteine teilen sich 10 effiziente 3D-Archetypen (GPU-Instancing per MultiMesh),
 ## unterscheiden sich aber klar in Form, Farbe, Rauheit, Ueberzug (Moos/Quarz/Asche/Metall) und Glimmer.
 
 const ALL_BIOME_KEYS := [
 	"fichtenwald", "buchenwald", "strand", "berg",
 	"glimmer", "futuro", "kristallstrand", "ascheforst",
-	"feuerhoehle"
+	"feuerhoehle", "sandgebirge", "zwergenwald"
 ]
 
 const SHAPES := [
@@ -106,6 +106,26 @@ const ROCK_NAMES := {
 		"Glut-Findling", "Magmarippe", "Vulkan-Porphyr", "Feuerhornstein", "Rauch-Obsidian",
 		"Schlackenkern", "Lavastrom-Platte", "Tiefenglut-Fels", "Schwefel-Zacke", "Glüh-Tuff",
 		"Basalt-Monolith", "Kohlenglut-Stein", "Pyro-Quarzit", "Höllenschiefer", "Feuerhöhlen-Kern"
+	],
+	"sandgebirge": [
+		"Dünensandstein", "Wüstenquarz", "Ocker-Fels", "Windgrat-Stein", "Gold-Sandstein",
+		"Rost-Schiefer", "Rotfels-Block", "Tafel-Sandstein", "Sahara-Quarzit", "Seng-Kalk",
+		"Bernstein-Fels", "Dünen-Findling", "Hitzebasalt", "Kamm-Sandstein", "Kupfer-Sandfels",
+		"Staub-Mergel", "Sonnen-Porphyr", "Riff-Sandstein", "Trocken-Schiefer", "Sand-Diorit",
+		"Ocker-Platte", "Gelbquarzit", "Salz-Sandstein", "Erosions-Zacke", "Canyon-Granit",
+		"Wüsten-Konglomerat", "Kluft-Sandstein", "Lehm-Platte", "Sandrippe", "Warm-Kalkstein",
+		"Terrakotta-Fels", "Dünen-Kern", "Gips-Sandstein", "Ocker-Monolith", "Windschliff-Stein",
+		"Rotquarz", "Sand-Feldspat", "Trocken-Granit", "Gratsand-Block", "Sonnengrat-Fels"
+	],
+	"zwergenwald": [
+		"Zwergen-Granit", "Moos-Basalt", "Wurzel-Schiefer", "Uralt-Gneis", "Nebel-Kalk",
+		"Pilz-Findling", "Modersandstein", "Tiefmoos-Fels", "Knorren-Quarz", "Eichen-Dolomit",
+		"Dunkeltorf-Stein", "Sumpf-Schiefer", "Flechten-Granit", "Altwald-Platte", "Bach-Findling",
+		"Humus-Kalk", "Zwergen-Quarzit", "Grün-Basalt", "Wurzel-Monolith", "Nebel-Findling",
+		"Moor-Granit", "Tann-Gneis", "Krusten-Schiefer", "Wald-Serpentin", "Modrig-Kalk",
+		"Farn-Platte", "Dunkelmoos-Quarz", "Baumstumpf-Fels", "Altmoor-Block", "Urfels-Zwerg",
+		"Schatten-Dolomit", "Tau-Schiefer", "Wald-Diorit", "Moosader-Stein", "Gnarl-Granit",
+		"Kiefer-Basalt", "Rinden-Findling", "Sattgrün-Gneis", "Tiefwurz-Platte", "Zwergenwald-Kern"
 	]
 }
 
@@ -234,6 +254,23 @@ static func _make_entry(biome_key: String, idx: int, rock_name: String) -> Dicti
 			coat_type = 0.66 # Schlacke/Asche
 			em_hue = 0.82 if (idx % 2 == 0) else 0.90 # Glutrot / Magma-Orange
 			em_str = lerpf(0.85, 1.65, f2)
+		"sandgebirge":
+			var pool := ["sandstone", "slab_flat", "boulder", "spire", "monolith", "slate"]
+			shape = pool[idx % pool.size()]
+			var lum := lerpf(0.54, 0.82, f0)
+			var warm := lerpf(0.06, 0.16, f1)
+			base_col = Color(lum + warm, lum + warm * 0.38, lum - warm * 0.85)
+			rough = lerpf(0.76, 0.95, f3)
+			coat = lerpf(0.06, 0.22, f1)
+			coat_type = 0.33
+		"zwergenwald":
+			var pool := ["boulder", "granite", "slate", "slab_flat", "basalt", "pebble"]
+			shape = pool[idx % pool.size()]
+			var lum := lerpf(0.24, 0.48, f0)
+			base_col = Color(lum * 0.88, lum * 1.06, lum * 0.82)
+			rough = lerpf(0.82, 0.97, f3)
+			coat = lerpf(0.52, 0.88, f1)
+			coat_type = 0.0
 
 	var sx := lerpf(0.68, 1.42, f0)
 	var sy := lerpf(0.62, 1.36, f1)
