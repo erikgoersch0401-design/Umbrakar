@@ -1,6 +1,6 @@
 # Umbrakar: Hollow — Strukturierter Masterplan
 
-**Stand:** 20.12.2026, 23:31 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
+**Stand:** 21.12.2026, 01:08 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
 **Grundprinzip:** Prozedurale Welt im Code (Seed + Noise + Threaded Chunks + Delta-Speicherung) — **kein Welteditor zuerst**.  
 **Fokus (Erik, 20.12.2026):** **Singleplayer zuerst** — Online/Multiplayer folgt in Zukunft nach Vorgrath.
 
@@ -23,9 +23,9 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Fundament, Trennung & Godot-4-Setup | **Erledigt & abgenommen** | Hauptmenü-Mockup | Eigenes Repo + Drive, Godot 4.8 Standard, Regeln & Masterplan |
 | **Phase 1** | Hauptmenü, Weltauswahl & Persistenz | **Erledigt & abgenommen** | `docs/Umbrakar-Hollow-Mockup.png` | Blau/Grau-Menü, 4-Bögen-Logo, Welten-Liste persistent, Events-Schalter, 53/53 Tests, Win64-Build |
-| **Phase 2** | Prozeduraler Weltkern (Singleplayer, Code) | **Erledigt & abgenommen** | `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png` | Erik: „passt welt lädt und übernimmt änderungen“ (20.12.2026) · **101/101 Tests grün** (inkl. E2E), Win64-CI `50693578774` (`19d1dcf`) |
-| **Phase 3** | Weltregeln vertiefen & Performance | **Nächster Schritt** | **Pflicht vor Start:** Gigant-Berg, Gezeiten & Debug-Ansicht | Gigant-Berg deterministisch & mit Spawn-Mindestabstand; Flut/Ebbe (`24 Min`, `±2 Blöcke`) überflutet Flachzonen; Performance-Stufen stabil |
-| **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | Geplant | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
+| **Phase 2** | Prozeduraler Weltkern (Singleplayer, Code) | **Erledigt & abgenommen** | `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png` | Erik: „passt welt lädt und übernimmt änderungen“ (20.12.2026) · 101/101 Tests grün, Win64-CI `50693578774` (`19d1dcf`) |
+| **Phase 3** | Weltregeln vertiefen & Performance | **Fertig — bereit zum Test** | `docs/mockups/Phase-3-Gigant-Berg-Debug-Mockup.png` & `Phase-3-Flut-Ebbe-Mockup.png` | `v0.3.0` (`d396aa7`) · **126/126 Tests grün** (inkl. E2E & Phase 3), 3 echte 3D-Screenshots geprüft, Win64-CI `50698633221` (`Umbrakar-Hollow-Win64`, 35,8 MiB ZIP) |
+| **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | **Nächster Schritt** | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
 | **Phase 5** | Unangekündigte Events & Mob-Bossfights *(vorgezogen)* | Geplant | **Pflicht vor Start:** Event-Atmosphäre & Boss-Konzept | Unangekündigte Events/Bossfights (Souls-Stil) aktiv; bei deaktiviertem Schalter in Einstellungen 100 % aus |
 | **Phase 6** | Superboss Vorgrath (`Hollow`-Finale) *(vorgezogen)* | Geplant | **Pflicht vor Start:** Vorgrath-Visual, Ausbruch & Nest | ~30.000 HP vs. 10 HP, keine Regeneration, ~40-Min-Graben, meidet bebaute Chunks, durchbricht unzerstörbaren Block, Jagd/Rückzug (je 100 Schaden)/Nest, steigende Aggression |
 | **Zukunft / Später** | Online/Multiplayer & Post-Hollow | Backlog | Je Feature | **Multiplayer** (`Spiel hosten` lokal + 24/7-Server mit Einladungen), Erdbeben, optionale **RPG-Elemente** *(erst nach Vorgrath)*, weitere Welten (z. B. `Neon`), ggf. interner Struktur-Editor |
@@ -42,7 +42,7 @@
 - **Abnahme:** Erik bestätigt auf Windows: „passt welt lädt und übernimmt änderungen“.
 - **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Phase-2-2026-12-20.pdf`
 - **Vorab-Vorschau (von Erik freigegeben):** `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png`
-- **Build-Kennung & E2E-Absicherung (`19d1dcf`):** `build_info.json` + Banner im Hauptmenü, `3D-Welt generieren & starten`, Fehlerdialog bei Szenenwechsel, automatische EXE-Inhaltsprüfung in CI (`50693578774`) und **101/101 Tests grün** (inkl. E2E `MainMenu` → `Einzelspieler` → `WorldScene`).
+- **Build-Kennung & E2E-Absicherung (`19d1dcf`):** `build_info.json` + Banner im Hauptmenü, `3D-Welt generieren & starten`, Fehlerdialog bei Szenenwechsel, automatische EXE-Inhaltsprüfung in CI (`50693578774`) und 101/101 Tests grün (inkl. E2E `MainMenu` → `Einzelspieler` → `WorldScene`).
 - **Real umgesetzte Module (`scripts/world/`, `scenes/world/`):**
   - `BlockRegistry.gd`, `BlockAtlas.gd` (prozeduraler 64×64-Atlas im Code, 11 Block-Texturen, `NEAREST_WITH_MIPMAPS`).
   - `WorldSeed.gd` (plattformunabhängiger FNV-1a-Hash + Sub-Seeds), `TerrainGenerator.gd` (`FastNoiseLite`, Ebenen, Nadelwälder, Felsberge, Schnee, Wasser `Y=64`, flacher offener Spawn).
@@ -52,10 +52,17 @@
   - `DayNightCycle.gd` (20-Min-Zyklus, Sonne/Mond/Nebel), `PlayerController.gd` (`WASD`, Sprung, Schwimmen, `LMB`/`RMB`, `1–6`, Auswahlbox).
   - `WorldHUD.tscn`, `WorldPauseMenu.tscn` (inkl. `SettingsDialog`), `WorldScene.tscn` (direkt aus Hauptmenü `Einzelspieler` gestartet, 60-s-Autosave).
 
-### Phase 3 — Weltregeln vertiefen & Performance
-- **Gigant-Berg (Sonder-Chunk):** Deterministische Prüfung je Region/Chunk mit niedriger Wahrscheinlichkeit und Mindestabstand zum Spawnpunkt.
-- **Flut & Ebbe (Festgelegt, Erik: „passt alles“):** Vollzyklus `24 Minuten` (12 Min auflaufend / 12 Min ablaufend), versetzt zum 20-Min-Tag/Nacht-Zyklus; Tidenhub `±2 Blöcke` (4 Blöcke gesamt: Ebbe `Y=62`, Normal `Y=64`, Flut `Y=66`); natürliche Warnzeichen ohne UI-Spam (nasser dunkler Uferrand, Schaumkante, ansteigendes Meeresrauschen, ca. 1 Block Pegeländerung alle 3 Min).
-- **Performance-Stufen & Debug-Overlay:** Live umschaltbare Sichtweite (`Mittel`/`Hoch`/`Ultra`), optionales internes 2D-Seed-/Biom-/Chunk-Debug-Werkzeug (kein Spieler-Welteditor).
+### Phase 3 — Weltregeln vertiefen & Performance — Fertig (`v0.3.0` / `d396aa7`, CI `50698633221`)
+- **Abnahme-Bericht:** `docs/berichte/Umbrakar-Bericht-Phase-3-2026-12-21.pdf`
+- **Vorab-Vorschau (von Erik freigegeben: „ja“):** `docs/mockups/Phase-3-Gigant-Berg-Debug-Mockup.png` & `Phase-3-Flut-Ebbe-Mockup.png`
+- **Real umgesetzte Module (`scripts/world/`, `scenes/world/`):**
+  - `GigantMountain.gd`: Deterministischer Sonder-Chunk (`32×32`-Chunk-Regionen, Mindestabstand `12 Chunks` zum Spawn, Gipfelhöhe `Y=215..238`, garantiert in Region `(0,0)`).
+  - `BlockRegistry.gd` & `BlockAtlas.gd`: Neuer solider Block **Kies** (`GRAVEL = 10`, prozedurale Kiesel-Textur).
+  - `TerrainGenerator.gd`: Integration von `GigantMountain` (`BIOME_GIGANT = 4`), Sand/Kies-Uferzone bis `Y=66` (Spawn trocken `>= Y=67`), Schneegrenze `Y >= 114`.
+  - `TideCycle.gd` & `ChunkMesher.gd` / `ChunkManager.gd`: **Flut & Ebbe** (`24 Min` / `1440 s`, `±2 Blöcke`, `Ebbe Y=62` / `Normal Y=64` / `Flut Y=66`), dynamischer Wasser-Layer ohne Chunk-Remeshing, nasser dunkler Uferrand & Schaumkante, Persistenz von `tide_phase` in `world_state.json`.
+  - `DebugOverlay.gd` & `DebugOverlay.tscn`: Read-only **`F3` Debug-Overlay** (`Kein Editor`) mit 16×16-Biom-Minimap, Gigant-Berg-Markierung/Distanz, Pegel und Chunk-Zählern.
+  - `WorldScene.gd`: Dynamisches Nebel-Tuning gekoppelt an `target_render_distance`.
+- **Verifiziert:** **126/126 Headless-Tests grün** (inkl. E2E `v0.3.0`), 3 echte 3D-Screenshots geprüft (`Gigant-Berg` + `F3`, `Ebbe Y=62`, `Flut Y=66`), CI `50698633221` grün mit EXE-Inhaltsprüfung.
 
 ### Phase 4 — Normale Mobs, Survival & unzerstörbarer Block
 - Exakt `10` Spieler-Leben, keine automatische Regeneration **(auch auf `Sanft`!)**; Schaden, Tod, Respawn, Ressourcen & grundlegendes Inventar.
