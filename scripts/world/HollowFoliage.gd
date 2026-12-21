@@ -1,11 +1,11 @@
 class_name HollowFoliage
 extends RefCounted
 
-## Prozedurale 3D-Vegetation fuer Umbrakar: Hollow (v0.5.0).
-## KEINE einfachen Kegel-Baeume mehr! Echte verjuengte Staemme mit Wurzeln,
-## Aesten und geschichteten Blatt-/Nadelclustern mit Lichtluecken.
-## 6+ Baumarten: Fichte, Tanne, Kiefer, Eiche, Birke, Weide + Toter Baum, Setzling, Busch.
-## Bodenbewuchs: Grasbueschel, Farn, Wildblumen, Schilf, Treibholz.
+## Prozedurale 3D-Vegetation fuer Umbrakar: Hollow (v0.6.0).
+## Echte 2-Surface-Meshes:
+##   Surface 0: verjuengte, gebogene 8-seitige Staemme, Wurzeln & Aeste mit 1K CC0-Rinden-PBR
+##   Surface 1: geschichtete, leicht gebogene Alpha-Cutout-Blatt-/Nadelkarten (KEINE Kegel/Kugeln!)
+## 9 Baum-/Buscharten + 5 Bodenbewuchs-Typen.
 
 const TREE_SPECIES := [
 	"spruce", "fir", "pine", "oak", "birch", "willow", "dead_tree", "sapling", "bush"
@@ -27,6 +27,10 @@ const GROUND_TYPES := ["grass_tuft", "fern", "wildflower", "reeds", "driftwood"]
 static var _cache: Dictionary = {}
 
 
+static func clear_cache() -> void:
+	_cache.clear()
+
+
 static func get_tree_mesh(species: String) -> ArrayMesh:
 	if _cache.has("tree_" + species):
 		return _cache["tree_" + species]
@@ -42,7 +46,6 @@ static func get_tree_mesh(species: String) -> ArrayMesh:
 		"sapling": mesh = _build_sapling()
 		"bush": mesh = _build_bush()
 		_: mesh = _build_spruce()
-	mesh.surface_set_material(0, HollowMaterials.get_foliage_material())
 	_cache["tree_" + species] = mesh
 	return mesh
 
@@ -58,413 +61,384 @@ static func get_ground_mesh(kind: String) -> ArrayMesh:
 		"reeds": mesh = _build_reeds()
 		"driftwood": mesh = _build_driftwood()
 		_: mesh = _build_grass_tuft()
-	mesh.surface_set_material(0, HollowMaterials.get_grass_material())
 	_cache["ground_" + kind] = mesh
 	return mesh
 
 
-## --- Nadelbaeume (mit echten Aesten & geschichteten Nadel-Polstern) ---
+## --- Nadelbaeume (echte Rinde + gekreuzte Alpha-Cutout-Nadelkarten) ---
 
 static func _build_spruce() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#3D2E22")
-	_add_flared_trunk(st, 0.34, 0.08, 10.6, 6, bark, 0.14)
-	_add_roots(st, 4, 0.95, 0.18, bark.darkened(0.15))
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.34, 0.06, 11.4, 8, 0.16, 0.10)
+	_add_roots(st_bark, 5, 1.05, 0.18)
 
-	# Etagen aus einzelnen haengenden Ast-Faechern (Luft & Lichtluecken!)
-	var tiers := 7
+	var tiers := 9
 	for t in tiers:
 		var frac := float(t) / float(tiers - 1)
-		var y := lerpf(2.5, 9.2, frac)
-		var branch_len := lerpf(2.45, 0.65, frac)
-		var count := 6 if t < 4 else (5 if t < 6 else 4)
-		var angle_off := float(t) * 0.65
+		var y := lerpf(2.2, 10.1, frac)
+		var span := lerpf(2.95, 0.78, pow(frac, 0.92))
+		var count := 6 if t < 5 else (5 if t < 7 else 4)
+		var ang_off := float(t) * 0.73
 		for b in count:
-			var ang := angle_off + TAU * float(b) / float(count)
-			var dir := Vector3(cos(ang), -0.28 + frac * 0.12, sin(ang)).normalized()
+			var ang := ang_off + TAU * float(b) / float(count) + sin(float(b * 3 + t)) * 0.12
+			var dir := Vector3(cos(ang), -0.34 + frac * 0.16, sin(ang)).normalized()
 			var start := Vector3(0.0, y, 0.0)
-			var tip := start + dir * branch_len
-			_add_branch(st, start, tip, 0.08 * (1.0 - frac * 0.5), 0.025, bark)
-			var col := Color("#1E3B2C").lerp(Color("#32583C"), frac * 0.6 + float(b % 2) * 0.2)
-			_add_bough_fan(st, start.lerp(tip, 0.42), dir, branch_len * 0.72, branch_len * 0.48, col)
-	_add_needle_cluster(st, Vector3(0.0, 10.1, 0.0), 0.65, 1.3, Color("#2F5A3D"), 5)
-	st.generate_normals()
-	return st.commit()
+			var tip := start + dir * (span * 0.72)
+			_add_branch(st_bark, start, tip, 0.08 * (1.0 - frac * 0.55), 0.022)
+			# Haupt-Nadelkarte + schraeg gekreuzte Zusatzkarte fuer echte 3D-Dichte
+			_add_card(st_leaf, start, dir, span * 0.78, span * 1.08, -0.18, 0.18)
+			var side_roll := 0.58 if ((b + t) % 2 == 0) else -0.58
+			_add_card(st_leaf, start.lerp(tip, 0.22), dir, span * 0.62, span * 0.88, side_roll, 0.14)
+	# Feine weiche Spitze aus 3 gekreuzten Alpha-Karten (KEIN Kegel!)
+	for k in 3:
+		var ang := float(k) * (PI / 3.0)
+		_add_upright_card(st_leaf, Vector3(0.0, 9.8, 0.0), ang, 1.35, 2.35, 0.08)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("spruce_bough", Color(0.95, 0.98, 0.92), 0.14, 2.0))
 
 
 static func _build_fir() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#4A443E")
-	_add_flared_trunk(st, 0.36, 0.10, 10.2, 6, bark, 0.08)
-	_add_roots(st, 4, 0.90, 0.18, bark.darkened(0.12))
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.36, 0.07, 10.8, 8, 0.10, 0.06)
+	_add_roots(st_bark, 5, 1.02, 0.19)
 
-	# Waagerechte, dichtere dunkle Tannen-Etagen
-	var tiers := 6
+	var tiers := 8
 	for t in tiers:
 		var frac := float(t) / float(tiers - 1)
-		var y := lerpf(2.2, 8.7, frac)
-		var b_len := lerpf(2.65, 0.85, frac)
+		var y := lerpf(2.0, 9.5, frac)
+		var span := lerpf(3.15, 0.95, pow(frac, 0.88))
 		var count := 6 if t < 4 else 5
-		var off := float(t) * 0.52
+		var off := float(t) * 0.61
 		for b in count:
 			var ang := off + TAU * float(b) / float(count)
-			var dir := Vector3(cos(ang), -0.05 + frac * 0.10, sin(ang)).normalized()
+			var dir := Vector3(cos(ang), -0.14 + frac * 0.12, sin(ang)).normalized()
 			var start := Vector3(0.0, y, 0.0)
-			var tip := start + dir * b_len
-			_add_branch(st, start, tip, 0.09 * (1.0 - frac * 0.4), 0.03, bark)
-			var col := Color("#17332A").lerp(Color("#264C3F"), frac * 0.45 + float((b + t) % 2) * 0.18)
-			_add_bough_fan(st, start.lerp(tip, 0.48), dir, b_len * 0.78, b_len * 0.56, col)
-	_add_needle_cluster(st, Vector3(0.0, 9.5, 0.0), 0.72, 1.15, Color("#214739"), 5)
-	st.generate_normals()
-	return st.commit()
+			_add_branch(st_bark, start, start + dir * (span * 0.70), 0.085 * (1.0 - frac * 0.5), 0.024)
+			_add_card(st_leaf, start, dir, span * 0.84, span * 1.12, 0.12, 0.16)
+			_add_card(st_leaf, start + Vector3(0.0, 0.18, 0.0), dir, span * 0.68, span * 0.92, -0.45, 0.14)
+	for k in 3:
+		_add_upright_card(st_leaf, Vector3(0.0, 9.1, 0.0), float(k) * (PI / 3.0), 1.45, 2.15, 0.06)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("fir_bough", Color(0.92, 0.96, 0.95), 0.13, 2.0))
 
 
 static func _build_pine() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark_low := Color("#3E3229")
-	var bark_high := Color("#8B5232") # Typische rotbraune Kiefern-Rinde oben!
-	_add_flared_trunk(st, 0.34, 0.14, 9.4, 6, bark_low, 0.55, bark_high)
-	_add_roots(st, 4, 0.92, 0.16, bark_low)
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.31, 0.09, 11.2, 8, 0.42, 0.24)
+	_add_roots(st_bark, 4, 0.90, 0.17)
 
-	# Offene, geschwungene Krone mit deutlichen Lichtluecken
-	var limb_specs := [
-		[Vector3(0.0, 5.8, 0.0), Vector3(2.1, 6.9, 0.8), 1.45],
-		[Vector3(0.0, 6.2, 0.0), Vector3(-1.9, 7.3, 1.2), 1.40],
-		[Vector3(0.0, 6.6, 0.0), Vector3(0.4, 7.8, -2.2), 1.50],
-		[Vector3(0.0, 7.2, 0.0), Vector3(-1.4, 8.6, -1.0), 1.35],
-		[Vector3(0.0, 7.8, 0.0), Vector3(1.4, 9.1, -0.5), 1.25],
-		[Vector3(0.0, 8.5, 0.0), Vector3(0.1, 9.8, 0.2), 1.55]
-	]
-	for i in limb_specs.size():
-		var s: Vector3 = limb_specs[i][0]
-		var e: Vector3 = limb_specs[i][1]
-		var rad: float = limb_specs[i][2]
-		_add_branch(st, s, e, 0.11, 0.04, bark_high)
-		var col := Color("#2B4F3B").lerp(Color("#446E4B"), float(i % 3) * 0.25)
-		_add_leaf_puff(st, e + Vector3(0.0, 0.25, 0.0), rad, rad * 0.52, col)
-		_add_leaf_puff(st, e.lerp(s, 0.35) + Vector3(0.2, 0.45, -0.15), rad * 0.72, rad * 0.42, col.lightened(0.08))
-	st.generate_normals()
-	return st.commit()
+	# Schirmkrone oben (hoher freier Stamm wie echte Wald-Kiefer)
+	var boughs := 7
+	for i in boughs:
+		var ang := TAU * float(i) / float(boughs) + sin(float(i * 5)) * 0.18
+		var y0 := lerpf(6.8, 9.4, float(i % 3) * 0.48)
+		var blen := lerpf(2.5, 3.6, float((i * 7) % 5) / 4.0)
+		var start := Vector3(0.18, y0, 0.10)
+		var dir := Vector3(cos(ang), 0.30, sin(ang)).normalized()
+		var tip := start + dir * blen
+		_add_branch(st_bark, start, tip, 0.13, 0.04)
+		for k in 3:
+			var ka := ang + float(k - 1) * 0.55
+			var kdir := Vector3(cos(ka), 0.16 + float(k % 2) * 0.18, sin(ka)).normalized()
+			_add_card(st_leaf, start.lerp(tip, 0.45 + float(k) * 0.16), kdir, 2.55, 2.45, (float(k) - 1.0) * 0.48, 0.22)
+	for k in 4:
+		_add_upright_card(st_leaf, Vector3(0.22, 9.6, 0.12), float(k) * (PI / 4.0), 3.1, 2.4, 0.18)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("pine_bough", Color(1.0, 0.98, 0.90), 0.15, 3.0))
 
 
-## --- Laubbaeume (Eiche, Birke, Weide) ---
+## --- Laubbaeume (verzweigte Staemme + luftige Alpha-Cutout-Blattkarten) ---
 
 static func _build_oak() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#3F342A")
-	_add_flared_trunk(st, 0.52, 0.22, 5.2, 7, bark, 0.32)
-	_add_roots(st, 5, 1.35, 0.24, bark.darkened(0.12))
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.44, 0.16, 6.2, 8, 0.24, -0.14)
+	_add_roots(st_bark, 6, 1.30, 0.26)
 
-	var limbs := [
-		[Vector3(0.0, 3.8, 0.0), Vector3(2.8, 5.9, 0.9), 1.85],
-		[Vector3(0.0, 3.9, 0.0), Vector3(-2.6, 5.7, 1.4), 1.90],
-		[Vector3(0.0, 4.1, 0.0), Vector3(0.6, 6.2, -2.7), 1.80],
-		[Vector3(0.0, 4.4, 0.0), Vector3(-1.5, 7.1, -1.5), 1.75],
-		[Vector3(0.0, 4.6, 0.0), Vector3(1.6, 7.4, -0.8), 1.70],
-		[Vector3(0.0, 4.9, 0.0), Vector3(0.0, 8.2, 0.4), 2.10]
-	]
-	for i in limbs.size():
-		var s: Vector3 = limbs[i][0]
-		var e: Vector3 = limbs[i][1]
-		var rad: float = limbs[i][2]
-		_add_branch(st, s, e, 0.19, 0.06, bark)
-		var col := Color("#2C512A").lerp(Color("#4F7638"), float(i % 3) * 0.28)
-		_add_leaf_puff(st, e, rad, rad * 0.68, col)
-		_add_leaf_puff(st, e + Vector3(rad * 0.45, -0.3, -rad * 0.25), rad * 0.68, rad * 0.55, col.darkened(0.12))
-	st.generate_normals()
-	return st.commit()
+	var limbs := 6
+	for i in limbs:
+		var ang := TAU * float(i) / float(limbs) + sin(float(i * 3)) * 0.22
+		var start := Vector3(0.10, lerpf(3.4, 5.2, float(i % 2) * 0.7), -0.05)
+		var dir := Vector3(cos(ang), lerpf(0.38, 0.68, float(i % 3) * 0.42), sin(ang)).normalized()
+		var blen := lerpf(2.8, 3.9, float((i * 5) % 4) / 3.0)
+		var tip := start + dir * blen
+		_add_branch(st_bark, start, tip, 0.20, 0.055)
+		# Sekundaere Aeste + Blattkarten-Cluster
+		for sub in 4:
+			var sa := ang + (float(sub) - 1.5) * 0.65
+			var sdir := Vector3(cos(sa), lerpf(0.08, 0.55, float(sub % 2)), sin(sa)).normalized()
+			var sbase := start.lerp(tip, 0.42 + float(sub) * 0.18)
+			_add_card(st_leaf, sbase, sdir, 2.75, 2.75, (float(sub) - 1.5) * 0.45, 0.28)
+			_add_upright_card(st_leaf, sbase + Vector3(0.0, -0.35, 0.0), sa + 0.4, 2.45, 2.45, 0.22)
+	for k in 5:
+		_add_upright_card(st_leaf, Vector3(0.0, 5.8, 0.0), float(k) * (TAU / 5.0), 3.3, 2.95, 0.26)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("oak_leaves", Color(0.96, 1.0, 0.90), 0.16, 2.4))
 
 
 static func _build_birch() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#D8D3C8") # Charakteristische weisse Birkenrinde
-	var bark_spot := Color("#302E2B")
-	_add_flared_trunk(st, 0.21, 0.07, 8.8, 6, bark, 0.22, bark, bark_spot)
-	_add_roots(st, 3, 0.58, 0.11, Color("#7A746A"))
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.21, 0.05, 10.6, 8, 0.34, 0.16)
+	_add_roots(st_bark, 4, 0.62, 0.13)
 
-	var branches := [
-		[Vector3(0.0, 4.2, 0.0), Vector3(1.5, 5.5, 0.6), 1.25],
-		[Vector3(0.0, 4.8, 0.0), Vector3(-1.4, 6.2, -0.8), 1.20],
-		[Vector3(0.0, 5.5, 0.0), Vector3(0.5, 7.1, 1.3), 1.25],
-		[Vector3(0.0, 6.3, 0.0), Vector3(-0.8, 7.9, 0.5), 1.15],
-		[Vector3(0.0, 7.0, 0.0), Vector3(0.2, 8.9, -0.2), 1.30]
-	]
-	for i in branches.size():
-		var s: Vector3 = branches[i][0]
-		var e: Vector3 = branches[i][1]
-		var rad: float = branches[i][2]
-		_add_branch(st, s, e, 0.06, 0.02, bark)
-		var col := Color("#6D8E38").lerp(Color("#9AA947"), float(i % 2) * 0.45)
-		_add_leaf_puff(st, e, rad, rad * 0.62, col)
-	st.generate_normals()
-	return st.commit()
+	var branches := 10
+	for i in branches:
+		var frac := float(i) / float(branches - 1)
+		var ang := float(i) * 2.39996
+		var y := lerpf(4.0, 9.2, frac)
+		var start := Vector3(0.18 * frac, y, 0.08 * frac)
+		var dir := Vector3(cos(ang), lerpf(0.32, 0.56, frac), sin(ang)).normalized()
+		var blen := lerpf(2.3, 1.25, frac)
+		var tip := start + dir * blen
+		_add_branch(st_bark, start, tip, 0.06, 0.018)
+		_add_card(st_leaf, start.lerp(tip, 0.35), dir, 2.15, 2.25, 0.35, 0.20)
+		_add_upright_card(st_leaf, tip + Vector3(0.0, -0.55, 0.0), ang, 2.05, 2.15, 0.16)
+	for k in 3:
+		_add_upright_card(st_leaf, Vector3(0.28, 9.2, 0.12), float(k) * (PI / 3.0), 2.15, 2.45, 0.18)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(true), st_leaf, HollowMaterials.get_foliage_card_material("birch_leaves", Color(1.02, 1.04, 0.94), 0.20, 2.6))
 
 
 static func _build_willow() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#4B4236")
-	_add_flared_trunk(st, 0.44, 0.18, 4.6, 6, bark, 0.42)
-	_add_roots(st, 4, 1.15, 0.20, bark.darkened(0.1))
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.40, 0.14, 5.8, 8, 0.72, 0.20)
+	_add_roots(st_bark, 5, 1.18, 0.22)
 
-	var crown_pts := [
-		Vector3(2.1, 5.8, 0.8), Vector3(-2.0, 5.6, 0.9),
-		Vector3(0.5, 6.1, -2.1), Vector3(-0.9, 6.6, -1.0), Vector3(0.1, 7.1, 0.2)
-	]
-	for i in crown_pts.size():
-		var e: Vector3 = crown_pts[i]
-		_add_branch(st, Vector3(0.0, 3.6, 0.0), e, 0.14, 0.04, bark)
-		var col := Color("#4D6F3D").lerp(Color("#698B4E"), float(i % 2) * 0.35)
-		_add_leaf_puff(st, e, 1.55, 0.85, col)
-		# Haengende Weiden-Vorhaenge
-		for d in 5:
-			var ang := TAU * float(d) / 5.0 + float(i) * 0.4
-			var top := e + Vector3(cos(ang) * 1.15, -0.2, sin(ang) * 1.15)
-			var bot := top + Vector3(cos(ang) * 0.28, -3.4 - float(d % 2) * 0.7, sin(ang) * 0.28)
-			_add_hanging_ribbon(st, top, bot, 0.38, col.darkened(0.08))
-	st.generate_normals()
-	return st.commit()
+	var limbs := 7
+	for i in limbs:
+		var ang := TAU * float(i) / float(limbs)
+		var start := Vector3(0.45, 4.4, 0.12)
+		var dir := Vector3(cos(ang), 0.42, sin(ang)).normalized()
+		var tip := start + dir * 3.1
+		_add_branch(st_bark, start, tip, 0.16, 0.04)
+		# Haengende Weiden-Vorhaenge (willow_fronds Alpha-Karten)
+		for d in 3:
+			var hang_top := start.lerp(tip, 0.45 + float(d) * 0.26) + Vector3(0.0, 0.25, 0.0)
+			_add_hanging_card(st_leaf, hang_top, ang + float(d) * 0.55, 2.25, lerpf(3.4, 4.8, float(d % 2)))
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(true), st_leaf, HollowMaterials.get_foliage_card_material("willow_fronds", Color(0.94, 1.02, 0.88), 0.24, 1.8))
 
 
 static func _build_dead_tree() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#5D5852")
-	_add_flared_trunk(st, 0.34, 0.09, 6.8, 6, bark, 0.45)
-	_add_roots(st, 4, 1.0, 0.18, Color("#3B472E")) # bemooster Fuss!
-	_add_branch(st, Vector3(0.0, 3.2, 0.0), Vector3(1.8, 4.9, 0.4), 0.11, 0.025, bark)
-	_add_branch(st, Vector3(0.8, 4.0, 0.2), Vector3(1.3, 5.4, 0.9), 0.06, 0.015, bark)
-	_add_branch(st, Vector3(0.0, 4.1, 0.0), Vector3(-1.9, 5.8, -0.7), 0.10, 0.025, bark)
-	_add_branch(st, Vector3(0.0, 5.3, 0.0), Vector3(0.7, 7.2, -1.1), 0.08, 0.02, bark)
-	_add_branch(st, Vector3(0.0, 5.8, 0.0), Vector3(-0.6, 7.6, 0.6), 0.07, 0.018, bark)
-	st.generate_normals()
-	return st.commit()
+	var st_bark := _new_st()
+	_add_trunk(st_bark, 0.29, 0.07, 7.6, 8, 0.48, -0.22)
+	_add_roots(st_bark, 5, 1.05, 0.19)
+	for i in 5:
+		var ang := float(i) * 1.38 + 0.3
+		var y := lerpf(2.8, 6.2, float(i) / 4.0)
+		var start := Vector3(0.24, y, -0.10)
+		var dir := Vector3(cos(ang), lerpf(0.18, 0.52, float(i % 2)), sin(ang)).normalized()
+		_add_branch(st_bark, start, start + dir * lerpf(1.9, 1.0, float(i) / 4.0), 0.085, 0.018)
+	st_bark.generate_normals()
+	var mesh := st_bark.commit()
+	mesh.surface_set_material(0, HollowMaterials.get_bark_material(false))
+	return mesh
 
 
 static func _build_sapling() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color("#4B3A2C")
-	_add_flared_trunk(st, 0.07, 0.025, 1.85, 5, bark, 0.10)
-	_add_leaf_puff(st, Vector3(0.0, 1.55, 0.0), 0.58, 0.52, Color("#3F6B3A"))
-	_add_leaf_puff(st, Vector3(0.22, 1.15, 0.15), 0.42, 0.35, Color("#335A31"))
-	st.generate_normals()
-	return st.commit()
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.07, 0.02, 2.4, 6, 0.05, 0.02)
+	for k in 4:
+		var ang := float(k) * (TAU / 4.0)
+		_add_card(st_leaf, Vector3(0.0, 0.85 + float(k % 2) * 0.45, 0.0), Vector3(cos(ang), 0.25, sin(ang)).normalized(), 1.15, 1.25, 0.0, 0.12)
+	_add_upright_card(st_leaf, Vector3(0.0, 1.45, 0.0), 0.0, 0.95, 1.35, 0.06)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("spruce_bough", Color(1.04, 1.06, 0.95), 0.18, 0.6))
 
 
 static func _build_bush() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_leaf_puff(st, Vector3(0.0, 0.45, 0.0), 0.85, 0.55, Color("#2E522B"))
-	_add_leaf_puff(st, Vector3(0.42, 0.36, 0.25), 0.58, 0.44, Color("#3C6534"))
-	_add_leaf_puff(st, Vector3(-0.38, 0.34, -0.22), 0.62, 0.46, Color("#274725"))
-	st.generate_normals()
-	return st.commit()
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	for i in 4:
+		var ang := float(i) * (TAU / 4.0)
+		_add_branch(st_bark, Vector3(0.0, 0.0, 0.0), Vector3(cos(ang) * 0.45, 0.65, sin(ang) * 0.45), 0.05, 0.018)
+	for i in 8:
+		var ang := float(i) * (TAU / 8.0) + 0.2
+		_add_upright_card(st_leaf, Vector3(cos(ang) * 0.18, 0.0, sin(ang) * 0.18), ang, 1.55, 1.32, 0.28)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("oak_leaves", Color(0.88, 0.98, 0.84), 0.16, 0.1))
 
 
-## --- Bodenbewuchs ---
+## --- Bodenbewuchs (Alpha-Cutout-Karten + Treibholz mit echter Rinde) ---
 
 static func _build_grass_tuft() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var blades := 6
-	for i in blades:
-		var ang := TAU * float(i) / float(blades) + float(i % 2) * 0.22
-		var dir := Vector3(cos(ang), 0.0, sin(ang))
-		var side := Vector3(-sin(ang), 0.0, cos(ang)) * 0.055
-		var h := 0.42 + float(i % 3) * 0.14
-		var base := dir * 0.12
-		var lean := dir * (0.16 + float(i % 2) * 0.10)
-		var c_bot := Color("#274024")
-		var c_top := Color("#5F8442").lerp(Color("#7C994C"), float(i % 2) * 0.45)
-		_emit_tri(st, base - side, base + side, base + lean + Vector3(0.0, h, 0.0), c_bot, c_bot, c_top)
+	var st := _new_st()
+	for i in 4:
+		var ang := float(i) * (PI / 4.0) + 0.15
+		_add_upright_card(st, Vector3(0.0, 0.0, 0.0), ang, 1.05, 0.92, 0.16)
 	st.generate_normals()
-	return st.commit()
+	var m := st.commit()
+	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("grass_blades", Color(0.96, 1.0, 0.88), 0.22, 0.05))
+	return m
 
 
 static func _build_fern() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var fronds := 6
-	for i in fronds:
-		var ang := TAU * float(i) / float(fronds)
-		var dir := Vector3(cos(ang), 0.0, sin(ang))
-		var side := Vector3(-sin(ang), 0.0, cos(ang)) * 0.16
-		var mid := dir * 0.42 + Vector3(0.0, 0.38, 0.0)
-		var tip := dir * 0.86 + Vector3(0.0, 0.14, 0.0)
-		var c0 := Color("#234725")
-		var c1 := Color("#467537")
-		_emit_tri(st, Vector3.ZERO, mid - side, mid + side, c0, c1, c1)
-		_emit_tri(st, mid - side, tip, mid + side, c1, c1.lightened(0.08), c1)
+	var st := _new_st()
+	for i in 7:
+		var ang := float(i) * (TAU / 7.0)
+		var dir := Vector3(cos(ang), 0.52, sin(ang)).normalized()
+		_add_card(st, Vector3(0.0, 0.05, 0.0), dir, 0.88, 1.32, 0.0, 0.28)
 	st.generate_normals()
-	return st.commit()
+	var m := st.commit()
+	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("fern_frond", Color(0.95, 1.02, 0.90), 0.18, 0.05))
+	return m
 
 
 static func _build_wildflower() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var colors := [Color("#E8EEF5"), Color("#89A8F2"), Color("#D6C66A")]
+	var st := _new_st()
 	for i in 3:
-		var ang := TAU * float(i) / 3.0
-		var base := Vector3(cos(ang) * 0.16, 0.0, sin(ang) * 0.16)
-		var top := base + Vector3(cos(ang) * 0.06, 0.42 + float(i) * 0.06, sin(ang) * 0.06)
-		_add_branch(st, base, top, 0.015, 0.01, Color("#355B2E"))
-		_add_needle_cluster(st, top, 0.10, 0.06, colors[i], 4)
+		_add_upright_card(st, Vector3(0.0, 0.0, 0.0), float(i) * (PI / 3.0), 1.08, 0.98, 0.12)
 	st.generate_normals()
-	return st.commit()
+	var m := st.commit()
+	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("reeds_flowers", Color(1.0, 1.0, 0.96), 0.20, 0.05))
+	return m
 
 
 static func _build_reeds() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 7:
-		var ang := TAU * float(i) / 7.0
-		var r := 0.10 + float(i % 3) * 0.11
-		var base := Vector3(cos(ang) * r, -0.1, sin(ang) * r)
-		var top := base + Vector3(cos(ang) * 0.14, 1.35 + float(i % 3) * 0.35, sin(ang) * 0.14)
-		var side := Vector3(-sin(ang), 0.0, cos(ang)) * 0.035
-		_emit_tri(st, base - side, base + side, top, Color("#3A4F2B"), Color("#3A4F2B"), Color("#7E874B"))
-		if i % 2 == 0:
-			_add_needle_cluster(st, top - Vector3(0.0, 0.14, 0.0), 0.045, 0.24, Color("#4D3520"), 4)
+	var st := _new_st()
+	for i in 4:
+		_add_upright_card(st, Vector3(0.0, 0.0, 0.0), float(i) * (PI / 4.0), 1.25, 1.85, 0.14)
 	st.generate_normals()
-	return st.commit()
+	var m := st.commit()
+	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("reeds_flowers", Color(0.92, 0.96, 0.86), 0.24, 0.1))
+	return m
 
 
 static func _build_driftwood() -> ArrayMesh:
+	var st := _new_st()
+	_add_branch(st, Vector3(-1.05, 0.10, -0.18), Vector3(1.12, 0.14, 0.22), 0.14, 0.07)
+	_add_branch(st, Vector3(-0.20, 0.11, -0.05), Vector3(0.45, 0.30, -0.62), 0.08, 0.03)
+	st.generate_normals()
+	var m := st.commit()
+	m.surface_set_material(0, HollowMaterials.get_bark_material(true))
+	return m
+
+
+## --- Geometrie-Helfer mit sauberen UVs ---
+
+static func _new_st() -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col := Color("#7C7263")
-	_add_branch(st, Vector3(-1.2, 0.08, 0.0), Vector3(1.1, 0.16, 0.18), 0.14, 0.08, col)
-	_add_branch(st, Vector3(0.2, 0.12, 0.06), Vector3(0.85, 0.42, -0.35), 0.06, 0.02, col.lightened(0.08))
-	st.generate_normals()
-	return st.commit()
+	return st
 
 
-## --- Geometrie-Helfer ---
+static func _commit_two_surface(st_bark: SurfaceTool, bark_mat: Material, st_leaf: SurfaceTool, leaf_mat: Material) -> ArrayMesh:
+	st_bark.generate_normals()
+	st_leaf.generate_normals()
+	var mesh := st_bark.commit()
+	mesh.surface_set_material(0, bark_mat)
+	st_leaf.commit(mesh)
+	mesh.surface_set_material(1, leaf_mat)
+	return mesh
 
-static func _add_flared_trunk(st: SurfaceTool, r_bot: float, r_top: float, height: float, segs: int, col_low: Color, bend: float, col_high: Color = Color(-1, 0, 0), spot_col: Color = Color(-1, 0, 0)) -> void:
-	var use_high := col_high.r >= 0.0
-	var use_spot := spot_col.r >= 0.0
-	var rings := 5
-	for r in rings:
-		var t0 := float(r) / float(rings)
-		var t1 := float(r + 1) / float(rings)
+
+static func _add_trunk(st: SurfaceTool, r_bot: float, r_top: float, height: float, sides: int, bend_x: float, bend_z: float) -> void:
+	var rings := 6
+	for ry in rings:
+		var t0 := float(ry) / float(rings)
+		var t1 := float(ry + 1) / float(rings)
 		var y0 := t0 * height
 		var y1 := t1 * height
-		var rad0 := lerpf(r_bot, r_top, t0) * (1.28 if r == 0 else 1.0)
-		var rad1 := lerpf(r_bot, r_top, t1)
-		var off0 := Vector3(sin(t0 * PI) * bend, y0, cos(t0 * PI * 0.7) * bend * 0.4)
-		var off1 := Vector3(sin(t1 * PI) * bend, y1, cos(t1 * PI * 0.7) * bend * 0.4)
-		var c0 := col_low.lerp(col_high, smoothstep(0.4, 0.85, t0)) if use_high else col_low
-		var c1 := col_low.lerp(col_high, smoothstep(0.4, 0.85, t1)) if use_high else col_low
-		for s in segs:
-			var a0 := TAU * float(s) / float(segs)
-			var a1 := TAU * float(s + 1) / float(segs)
-			var p00 := off0 + Vector3(cos(a0) * rad0, 0.0, sin(a0) * rad0)
-			var p01 := off0 + Vector3(cos(a1) * rad0, 0.0, sin(a1) * rad0)
-			var p10 := off1 + Vector3(cos(a0) * rad1, 0.0, sin(a0) * rad1)
-			var p11 := off1 + Vector3(cos(a1) * rad1, 0.0, sin(a1) * rad1)
-			var cc := c0
-			if use_spot and ((r + s) % 3 == 0):
-				cc = c0.lerp(spot_col, 0.65)
-			_emit_tri(st, p00, p01, p11, cc, cc, c1)
-			_emit_tri(st, p00, p11, p10, cc, c1, c1)
+		var rr0 := lerpf(r_bot, r_top, pow(t0, 0.85))
+		var rr1 := lerpf(r_bot, r_top, pow(t1, 0.85))
+		var cx0 := bend_x * t0 * t0
+		var cz0 := bend_z * t0 * t0
+		var cx1 := bend_x * t1 * t1
+		var cz1 := bend_z * t1 * t1
+		var v0 := t0 * 2.5
+		var v1 := t1 * 2.5
+		for i in sides:
+			var u0 := float(i) / float(sides)
+			var u1 := float(i + 1) / float(sides)
+			var a0 := TAU * u0
+			var a1 := TAU * u1
+			var p00 := Vector3(cx0 + cos(a0) * rr0, y0, cz0 + sin(a0) * rr0)
+			var p10 := Vector3(cx0 + cos(a1) * rr0, y0, cz0 + sin(a1) * rr0)
+			var p01 := Vector3(cx1 + cos(a0) * rr1, y1, cz1 + sin(a0) * rr1)
+			var p11 := Vector3(cx1 + cos(a1) * rr1, y1, cz1 + sin(a1) * rr1)
+			_emit_uv_quad(st, p00, p10, p11, p01, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1))
 
 
-static func _add_roots(st: SurfaceTool, count: int, length: float, r_base: float, col: Color) -> void:
+static func _add_roots(st: SurfaceTool, count: int, reach: float, r_base: float) -> void:
 	for i in count:
-		var ang := TAU * float(i) / float(count) + 0.3
-		var start := Vector3(cos(ang) * r_base * 0.7, 0.38, sin(ang) * r_base * 0.7)
-		var end := Vector3(cos(ang) * length, -0.22, sin(ang) * length)
-		_add_branch(st, start, end, r_base * 0.65, 0.04, col)
+		var ang := TAU * float(i) / float(count)
+		var p_in := Vector3(cos(ang) * 0.14, 0.52, sin(ang) * 0.14)
+		var p_out := Vector3(cos(ang) * reach, -0.06, sin(ang) * reach)
+		_add_branch(st, p_in, p_out, r_base, 0.04)
 
 
-static func _add_branch(st: SurfaceTool, a: Vector3, b: Vector3, r_a: float, r_b: float, col: Color) -> void:
-	var axis := (b - a)
-	if axis.length_squared() < 0.0001:
+static func _add_branch(st: SurfaceTool, a: Vector3, b: Vector3, r0: float, r1: float) -> void:
+	var dir := b - a
+	if dir.length_squared() < 0.0001:
 		return
-	var up := axis.normalized()
-	var side := up.cross(Vector3.FORWARD)
-	if side.length_squared() < 0.01:
-		side = up.cross(Vector3.RIGHT)
-	side = side.normalized()
+	var up := dir.normalized()
+	var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 	var fwd := side.cross(up).normalized()
-	var segs := 5
-	for s in segs:
-		var a0 := TAU * float(s) / float(segs)
-		var a1 := TAU * float(s + 1) / float(segs)
+	var sides := 5
+	for i in sides:
+		var u0 := float(i) / float(sides)
+		var u1 := float(i + 1) / float(sides)
+		var a0 := TAU * u0
+		var a1 := TAU * u1
 		var d0 := side * cos(a0) + fwd * sin(a0)
 		var d1 := side * cos(a1) + fwd * sin(a1)
-		_emit_tri(st, a + d0 * r_a, a + d1 * r_a, b + d1 * r_b, col, col, col)
-		_emit_tri(st, a + d0 * r_a, b + d1 * r_b, b + d0 * r_b, col, col, col)
+		_emit_uv_quad(st, a + d0 * r0, a + d1 * r0, b + d1 * r1, b + d0 * r1,
+			Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 1.0), Vector2(u0, 1.0))
 
 
-static func _add_bough_fan(st: SurfaceTool, center: Vector3, dir: Vector3, length: float, width: float, col: Color) -> void:
-	var fwd := Vector3(dir.x, 0.0, dir.z).normalized()
-	var side := Vector3(-fwd.z, 0.0, fwd.x)
-	var p_back := center - fwd * (length * 0.32) + Vector3(0.0, 0.14, 0.0)
-	var p_tip := center + fwd * (length * 0.68) + Vector3(0.0, -0.22, 0.0)
-	var p_l := center + side * (width * 0.62) + Vector3(0.0, -0.18, 0.0)
-	var p_r := center - side * (width * 0.62) + Vector3(0.0, -0.18, 0.0)
-	var c_hi := col.lightened(0.12)
-	var c_lo := col.darkened(0.14)
-	_emit_tri(st, p_back, p_l, p_tip, c_hi, c_lo, col)
-	_emit_tri(st, p_back, p_tip, p_r, c_hi, col, c_lo)
-	# Quergekreuzter leicht angehobener Faecher fuer 3D-Volumen aus jedem Winkel
-	var p_top := center + Vector3(0.0, width * 0.32, 0.0)
-	_emit_tri(st, p_back, p_top, p_tip, c_hi, c_hi, col)
+## Gebogene Ast-/Blatt-Karte mit Basis bei `origin` und Ausrichtung entlang `dir` (UV y=1 unten -> y=0 Spitze)
+static func _add_card(st: SurfaceTool, origin: Vector3, dir: Vector3, width: float, length: float, roll: float, arch: float) -> void:
+	var fwd := dir.normalized()
+	var right := fwd.cross(Vector3.UP if absf(fwd.y) < 0.92 else Vector3.RIGHT).normalized()
+	var up := right.cross(fwd).normalized()
+	if absf(roll) > 0.001:
+		var cr := cos(roll)
+		var sr := sin(roll)
+		var nr := right * cr + up * sr
+		up = up * cr - right * sr
+		right = nr
+	var hw := width * 0.5
+	var p00 := origin - right * hw
+	var p10 := origin + right * hw
+	var mid := origin + fwd * (length * 0.52) + up * arch
+	var pm0 := mid - right * hw
+	var pm1 := mid + right * hw
+	var tip := origin + fwd * length - up * (arch * 0.5)
+	var pt0 := tip - right * hw
+	var pt1 := tip + right * hw
+	_emit_uv_quad(st, p00, p10, pm1, pm0, Vector2(0.0, 1.0), Vector2(1.0, 1.0), Vector2(1.0, 0.48), Vector2(0.0, 0.48))
+	_emit_uv_quad(st, pm0, pm1, pt1, pt0, Vector2(0.0, 0.48), Vector2(1.0, 0.48), Vector2(1.0, 0.0), Vector2(0.0, 0.0))
 
 
-static func _add_leaf_puff(st: SurfaceTool, center: Vector3, radius_xz: float, radius_y: float, col: Color) -> void:
-	var rings := 5
-	var segs := 10
-	for r in rings:
-		var phi0 := float(r) / float(rings) * PI
-		var phi1 := float(r + 1) / float(rings) * PI
-		for s in segs:
-			var t0 := float(s) / float(segs) * TAU
-			var t1 := float(s + 1) / float(segs) * TAU
-			var p00 := center + _puff_pt(phi0, t0, radius_xz, radius_y, s + r)
-			var p01 := center + _puff_pt(phi0, t1, radius_xz, radius_y, s + 1 + r)
-			var p10 := center + _puff_pt(phi1, t0, radius_xz, radius_y, s + r + 1)
-			var p11 := center + _puff_pt(phi1, t1, radius_xz, radius_y, s + 1 + r + 1)
-			var shade := lerpf(0.76, 1.12, cos(phi0) * 0.5 + 0.5)
-			var cc := col * Color(shade, shade, shade, 1.0)
-			_emit_tri(st, p00, p01, p11, cc, cc, cc)
-			_emit_tri(st, p00, p11, p10, cc, cc, cc)
+## Aufrechte, leicht gewoelbte Alpha-Karte (Basis unten bei `base_pos`)
+static func _add_upright_card(st: SurfaceTool, base_pos: Vector3, yaw: float, width: float, height: float, bend: float) -> void:
+	var right := Vector3(cos(yaw), 0.0, sin(yaw))
+	var out := Vector3(-sin(yaw), 0.0, cos(yaw))
+	var hw := width * 0.5
+	var b0 := base_pos - right * hw
+	var b1 := base_pos + right * hw
+	var m0 := base_pos + Vector3(0.0, height * 0.5, 0.0) - right * hw + out * bend
+	var m1 := base_pos + Vector3(0.0, height * 0.5, 0.0) + right * hw + out * bend
+	var t0 := base_pos + Vector3(0.0, height, 0.0) - right * hw + out * (bend * 1.4)
+	var t1 := base_pos + Vector3(0.0, height, 0.0) + right * hw + out * (bend * 1.4)
+	_emit_uv_quad(st, b0, b1, m1, m0, Vector2(0.0, 1.0), Vector2(1.0, 1.0), Vector2(1.0, 0.5), Vector2(0.0, 0.5))
+	_emit_uv_quad(st, m0, m1, t1, t0, Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(1.0, 0.0), Vector2(0.0, 0.0))
 
 
-static func _puff_pt(phi: float, theta: float, rxz: float, ry: float, seed_i: int) -> Vector3:
-	var wob := 0.84 + 0.28 * sin(float(seed_i) * 2.31 + theta * 2.0)
-	return Vector3(sin(phi) * cos(theta) * rxz * wob, cos(phi) * ry * wob, sin(phi) * sin(theta) * rxz * wob)
+## Haengende Karte (fuer Trauerweide, UV y=0 oben -> y=1 unten)
+static func _add_hanging_card(st: SurfaceTool, top_pos: Vector3, yaw: float, width: float, height: float) -> void:
+	var right := Vector3(cos(yaw), 0.0, sin(yaw))
+	var hw := width * 0.5
+	var t0 := top_pos - right * hw
+	var t1 := top_pos + right * hw
+	var b0 := top_pos + Vector3(0.0, -height, 0.0) - right * hw
+	var b1 := top_pos + Vector3(0.0, -height, 0.0) + right * hw
+	_emit_uv_quad(st, b0, b1, t1, t0, Vector2(0.0, 1.0), Vector2(1.0, 1.0), Vector2(1.0, 0.0), Vector2(0.0, 0.0))
 
 
-static func _add_needle_cluster(st: SurfaceTool, center: Vector3, r: float, h: float, col: Color, segs: int) -> void:
-	var apex := center + Vector3(0.0, h, 0.0)
-	var base := center - Vector3(0.0, h * 0.35, 0.0)
-	for s in segs:
-		var a0 := TAU * float(s) / float(segs)
-		var a1 := TAU * float(s + 1) / float(segs)
-		var p0 := center + Vector3(cos(a0) * r, 0.0, sin(a0) * r)
-		var p1 := center + Vector3(cos(a1) * r, 0.0, sin(a1) * r)
-		_emit_tri(st, p0, p1, apex, col.darkened(0.08), col.darkened(0.08), col.lightened(0.14))
-		_emit_tri(st, p1, p0, base, col.darkened(0.12), col.darkened(0.12), col.darkened(0.24))
-
-
-static func _add_hanging_ribbon(st: SurfaceTool, top: Vector3, bot: Vector3, w: float, col: Color) -> void:
-	var side := Vector3(w * 0.5, 0.0, w * 0.35)
-	_emit_tri(st, top - side, top + side, bot, col.lightened(0.06), col.lightened(0.06), col.darkened(0.16))
-
-
-static func _emit_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color) -> void:
-	st.set_color(ca)
-	st.add_vertex(a)
-	st.set_color(cb)
-	st.add_vertex(b)
-	st.set_color(cc)
-	st.add_vertex(c)
+static func _emit_uv_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+		uva: Vector2, uvb: Vector2, uvc: Vector2, uvd: Vector2) -> void:
+	st.set_uv(uva); st.add_vertex(a)
+	st.set_uv(uvb); st.add_vertex(b)
+	st.set_uv(uvc); st.add_vertex(c)
+	st.set_uv(uva); st.add_vertex(a)
+	st.set_uv(uvc); st.add_vertex(c)
+	st.set_uv(uvd); st.add_vertex(d)

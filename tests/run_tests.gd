@@ -292,14 +292,19 @@ func _test_grafik_rework_v05() -> void:
 	_assert(HollowMaterials.get_foliage_material() != null, "HollowMaterials Foliage-ShaderMaterial erzeugt")
 
 	_assert(HollowFoliage.TREE_SPECIES.size() >= 6, "Mindestens 6 Baumarten definiert")
+	_assert(HollowMaterials.has_pbr_textures_loaded(), "Alle 27 CC0-1K-PBR-Texturen geladen")
 	for sp in HollowFoliage.TREE_SPECIES:
-		_assert(HollowFoliage.get_tree_mesh(sp) != null, "Baumart Mesh erzeugt: " + sp)
+		var tm := HollowFoliage.get_tree_mesh(sp)
+		_assert(tm != null, "Baumart Mesh erzeugt: " + sp)
+		if sp != "dead_tree":
+			_assert(tm.get_surface_count() == 2, "Baumart nutzt 2 Surfaces (Rinde + Alpha-Laub): " + sp)
 	for gk in HollowFoliage.GROUND_TYPES:
 		_assert(HollowFoliage.get_ground_mesh(gk) != null, "Bodenbewuchs Mesh erzeugt: " + gk)
 
 	_assert(HollowRocks.ROCK_TYPES.size() >= 9, "Alle 9 Steinarten (7 natuerlich + 2 Hollow) definiert")
 	for rt in HollowRocks.ROCK_TYPES:
-		_assert(HollowRocks.get_rock_mesh(rt) != null, "Steinart Mesh erzeugt: " + rt)
+		var rm := HollowRocks.get_rock_mesh(rt)
+		_assert(rm != null and HollowMaterials.get_rock_material(rt) is ShaderMaterial, "Steinart PBR-Mesh erzeugt: " + rt)
 
 	var ws := WeatherSystem.new()
 	_assert(WeatherSystem.WEATHER_ORDER.size() == 6, "6 Wetterzustaende definiert")
@@ -445,7 +450,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.5.0") and status_lbl.text.contains("Phase 3.6"), "E2E: Build-Banner zeigt v0.5.0 und Phase 3.6")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.6.0") and status_lbl.text.contains("Phase 3.7"), "E2E: Build-Banner zeigt v0.6.0 und Phase 3.7")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

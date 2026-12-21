@@ -70,8 +70,8 @@ jobs:
           BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
           cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
           {
-            "version": "v0.5.0",
-            "phase": "Phase 3.6 · Grafik-Rework",
+            "version": "v0.6.0",
+            "phase": "Phase 3.7 · Real-PBR & Alpha-Foliage",
             "commit": "${SHORT_SHA}",
             "built_at": "${BUILD_TIME}"
           }
@@ -98,12 +98,13 @@ jobs:
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/SmoothChunkMesher.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_terrain.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_water.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_foliage.gdshader"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_rock.gdshader"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_foliage_card.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.5.0"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.6.0"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
           ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: HollowMaterials, HollowFoliage, HollowRocks, WeatherSystem, v0.5.0 und Commit ${GITHUB_SHA::7} enthalten."
+          echo "Export-Verifikation OK: Real-PBR, Alpha-Foliage, DistantOcean, v0.6.0 und Commit ${GITHUB_SHA::7} enthalten."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

@@ -27,9 +27,15 @@ ambient_light_source = 2
 ambient_light_color = Color(0.66, 0.77, 0.87, 1)
 ambient_light_energy = 0.56
 tonemap_mode = 3
+ssao_enabled = true
+ssao_radius = 1.6
+ssao_intensity = 1.35
+glow_enabled = true
+glow_intensity = 0.28
+glow_bloom = 0.05
 fog_enabled = true
 fog_light_color = Color(0.61, 0.77, 0.89, 1)
-fog_density = 0.0024
+fog_density = 0.0022
 fog_sky_affect = 0.30
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
@@ -76,7 +82,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.54, 0)
 current = true
 fov = 72.0
 near = 0.08
-far = 750.0
+far = 1600.0
 
 [node name="UILayer" type="CanvasLayer" parent="."]
 

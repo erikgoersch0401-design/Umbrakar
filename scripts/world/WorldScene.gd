@@ -12,6 +12,7 @@ var _autosave_timer: float = 0.0
 var _hud_timer: float = 0.0
 var _is_paused: bool = false
 var _initialized: bool = false
+var _distant_ocean: MeshInstance3D = null
 
 @onready var chunk_manager: ChunkManager = $ChunkManager
 @onready var day_night: DayNightCycle = $DayNightCycle
@@ -27,6 +28,7 @@ var _initialized: bool = false
 
 
 func _ready() -> void:
+	_setup_distant_ocean()
 	day_night.setup(sun_moon_light, world_env)
 	tide_cycle.tide_changed.connect(_on_tide_changed)
 	weather_system.weather_changed.connect(_on_weather_changed)
@@ -157,6 +159,7 @@ func save_current_world() -> bool:
 func _process(delta: float) -> void:
 	if not _initialized:
 		return
+	_update_distant_ocean()
 	_update_compass_bar()
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
@@ -175,9 +178,38 @@ func _notification(what: int) -> void:
 		save_current_world()
 
 
+func _setup_distant_ocean() -> void:
+	_distant_ocean = MeshInstance3D.new()
+	_distant_ocean.name = "DistantOcean"
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2400.0, 2400.0)
+	plane.subdivide_width = 24
+	plane.subdivide_depth = 24
+	_distant_ocean.mesh = plane
+	_distant_ocean.material_override = HollowMaterials.get_distant_water_material()
+	_distant_ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_distant_ocean.position = Vector3(0.0, float(TerrainGenerator.SEA_LEVEL) - 0.10, 0.0)
+	add_child(_distant_ocean)
+
+
+func _update_distant_ocean() -> void:
+	if _distant_ocean == null or player == null:
+		return
+	var px := floorf(player.global_position.x / 16.0) * 16.0
+	var pz := floorf(player.global_position.z / 16.0) * 16.0
+	var wy := float(TerrainGenerator.SEA_LEVEL) + tide_cycle.get_tide_offset() - 0.10
+	_distant_ocean.position = Vector3(px, wy, pz)
+	var mat := _distant_ocean.material_override as ShaderMaterial
+	if mat != null and chunk_manager != null:
+		mat.set_shader_parameter("u_ocean_center", Vector2(player.global_position.x, player.global_position.z))
+		var inner_r := maxf(24.0, float(chunk_manager.target_render_distance) * 16.0 - 10.0)
+		mat.set_shader_parameter("u_ocean_inner_radius", inner_r)
+
+
 func _on_tide_changed(_water_level: float, _label: String) -> void:
 	if chunk_manager != null:
 		chunk_manager.set_water_level_offset(tide_cycle.get_tide_offset())
+	_update_distant_ocean()
 
 
 func _on_weather_changed(state_name: String) -> void:
