@@ -77,6 +77,16 @@ const GROUND_TYPES := [
 	"mushroom_cluster", "moss_patch", "fallen_leaves", "twigs", "dry_shrub"
 ]
 
+const GLB_TREE_ASSETS := {
+	"spruce": "res://assets/models/trees/tree_fichte_01.glb",
+	"spruce_felled_fresh": "res://assets/models/trees/tree_fichte_gefaellt_gesund.glb",
+	"spruce_stump_fresh": "res://assets/models/trees/stump_fichte_gesund.glb",
+	"decayed_tree": "res://assets/models/trees/tree_fichte_verottet.glb",
+	"spruce_felled_rotten": "res://assets/models/trees/tree_fichte_gefaellt_verottet.glb",
+	"stump": "res://assets/models/trees/stump_fichte_verottet.glb",
+	"fallen_log": "res://assets/models/trees/log_fichte_liegend_verottet.glb"
+}
+
 static var _cache: Dictionary = {}
 
 
@@ -84,12 +94,62 @@ static func clear_cache() -> void:
 	_cache.clear()
 
 
+static func has_glb_tree_asset(species: String) -> bool:
+	return GLB_TREE_ASSETS.has(species) and ResourceLoader.exists(str(GLB_TREE_ASSETS[species]))
+
+
+static func _find_first_mesh_instance(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return node as MeshInstance3D
+	for ch in node.get_children():
+		var found := _find_first_mesh_instance(ch)
+		if found != null:
+			return found
+	return null
+
+
+static func _load_glb_mesh(res_path: String) -> ArrayMesh:
+	if not ResourceLoader.exists(res_path):
+		return null
+	var packed := ResourceLoader.load(res_path) as PackedScene
+	if packed == null:
+		return null
+	var inst := packed.instantiate()
+	if inst == null:
+		return null
+	var mi := _find_first_mesh_instance(inst)
+	var out_mesh: ArrayMesh = null
+	if mi != null and mi.mesh != null:
+		var src_mesh := mi.mesh
+		if src_mesh is ArrayMesh:
+			out_mesh = (src_mesh as ArrayMesh).duplicate() as ArrayMesh
+		else:
+			out_mesh = ArrayMesh.new()
+			for s in src_mesh.get_surface_count():
+				out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src_mesh.surface_get_arrays(s))
+		if out_mesh != null:
+			for s in out_mesh.get_surface_count():
+				var act_mat := mi.get_active_material(s)
+				if act_mat != null:
+					out_mesh.surface_set_material(s, act_mat)
+	inst.free()
+	return out_mesh
+
+
 static func get_tree_mesh(species: String) -> ArrayMesh:
 	if _cache.has("tree_" + species):
 		return _cache["tree_" + species]
-	var mesh: ArrayMesh
+	var mesh: ArrayMesh = null
+	if GLB_TREE_ASSETS.has(species):
+		mesh = _load_glb_mesh(str(GLB_TREE_ASSETS[species]))
+		if mesh != null:
+			_cache["tree_" + species] = mesh
+			return mesh
 	match species:
 		"spruce": mesh = _build_spruce()
+		"spruce_felled_fresh": mesh = _build_spruce()
+		"spruce_felled_rotten": mesh = _build_spruce()
+		"spruce_stump_fresh": mesh = _build_stump()
 		"fir": mesh = _build_fir()
 		"pine": mesh = _build_pine()
 		"larch": mesh = _build_larch()

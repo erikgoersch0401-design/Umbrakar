@@ -24,6 +24,8 @@ var _bark_mat_copy: BaseMaterial3D = null
 var _leaf_mat_copy: ShaderMaterial = null
 var _leaf_std_mat_copy: BaseMaterial3D = null
 var _dust: CPUParticles3D = null
+var _using_glb_stump: bool = false
+var _active_log_key: String = ""
 
 
 func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: float, p_fall_dir: Vector3, instant_fallen: bool = false, p_generator: TerrainGenerator = null) -> void:
@@ -41,23 +43,29 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 	dir = dir.normalized()
 	rotation.y = atan2(dir.x, dir.z)
 
-	# Kurzer Baumstumpf buendig auf dem Boden
+	# Kurzer Baumstumpf buendig auf dem Boden (bei Fichte echtes 3D-GLB ohne material_override)
 	_stump_mi = MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.28 * p_scale.x
-	cyl.bottom_radius = 0.36 * p_scale.x
-	cyl.height = 0.72
-	cyl.radial_segments = 8
-	_stump_mi.mesh = cyl
-	_stump_mi.position = Vector3(0.0, 0.36, 0.0)
-	if species == "glass_tree":
-		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.28, 0.86, 0.96), 0.12, 0.15, Color(0.18, 0.85, 1.0), 0.95, 0.78)
-	elif species == "crystal_spire_shore":
-		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("crystal_shore_base", Color(0.92, 0.94, 0.92), 0.25, 0.05)
-	elif species == "charred_tree":
-		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("charred_bark", Color(0.09, 0.08, 0.09), 0.96, 0.0)
+	if species == "spruce" and HollowFoliage.has_glb_tree_asset("spruce_stump_fresh"):
+		_stump_mi.mesh = HollowFoliage.get_tree_mesh("spruce_stump_fresh")
+		_stump_mi.position = Vector3.ZERO
+		_stump_mi.scale = Vector3(p_scale.x, p_scale.y, p_scale.z)
+		_using_glb_stump = true
 	else:
-		_stump_mi.material_override = HollowMaterials.get_bark_material(species == "birch" or species == "beech" or species == "willow" or species == "linden" or species == "ash_tree")
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.28 * p_scale.x
+		cyl.bottom_radius = 0.36 * p_scale.x
+		cyl.height = 0.72
+		cyl.radial_segments = 8
+		_stump_mi.mesh = cyl
+		_stump_mi.position = Vector3(0.0, 0.36, 0.0)
+		if species == "glass_tree":
+			_stump_mi.material_override = HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.28, 0.86, 0.96), 0.12, 0.15, Color(0.18, 0.85, 1.0), 0.95, 0.78)
+		elif species == "crystal_spire_shore":
+			_stump_mi.material_override = HollowMaterials.get_cached_standard_material("crystal_shore_base", Color(0.92, 0.94, 0.92), 0.25, 0.05)
+		elif species == "charred_tree":
+			_stump_mi.material_override = HollowMaterials.get_cached_standard_material("charred_bark", Color(0.09, 0.08, 0.09), 0.96, 0.0)
+		else:
+			_stump_mi.material_override = HollowMaterials.get_bark_material(species == "birch" or species == "beech" or species == "willow" or species == "linden" or species == "ash_tree")
 	add_child(_stump_mi)
 
 	# Scharnier-Knoten exakt oben auf dem Stumpf -> kein Eintauchen beim Kippen
@@ -87,7 +95,12 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 		_target_fall_angle_deg = clampf(best_deg, 54.0, 102.0)
 
 	_log_mi = MeshInstance3D.new()
-	_base_mesh = HollowFoliage.get_tree_mesh(species)
+	if species == "spruce" and HollowFoliage.has_glb_tree_asset("spruce_felled_fresh"):
+		_base_mesh = HollowFoliage.get_tree_mesh("spruce_felled_fresh")
+		_active_log_key = "spruce_felled_fresh"
+	else:
+		_base_mesh = HollowFoliage.get_tree_mesh(species)
+		_active_log_key = species
 	_log_mi.mesh = _base_mesh
 	_log_mi.scale = p_scale
 	_log_mi.rotation.y = p_yaw
@@ -215,10 +228,38 @@ func _apply_decay_visuals() -> void:
 	var len_sc: float = float(info["len_scale"])
 	var decay_frac := float(decay_stage) / float(maxi(1, TreeDecayCatalog.STAGE_COUNT - 1))
 
+	if species == "spruce" and _log_mi != null:
+		var want_stump := "spruce_stump_fresh" if decay_stage <= 1 else "stump"
+		if _using_glb_stump and _stump_mi != null and HollowFoliage.has_glb_tree_asset(want_stump):
+			var st_mesh := HollowFoliage.get_tree_mesh(want_stump)
+			if _stump_mi.mesh != st_mesh:
+				_stump_mi.mesh = st_mesh
+
+		var want_log := "spruce_felled_fresh" if decay_stage <= 1 else ("spruce_felled_rotten" if decay_stage <= 3 else "fallen_log")
+		if HollowFoliage.has_glb_tree_asset(want_log) and _active_log_key != want_log:
+			_active_log_key = want_log
+			_base_mesh = HollowFoliage.get_tree_mesh(want_log)
+			_log_mi.mesh = _base_mesh
+			for s_i in _log_mi.get_surface_override_material_count():
+				_log_mi.set_surface_override_material(s_i, null)
+			_bark_mat_copy = null
+			_leaf_mat_copy = null
+			_leaf_std_mat_copy = null
+			_clone_materials_for_decay()
+		if _active_log_key == "fallen_log":
+			_log_mi.rotation = Vector3(0.0, 0.0, PI * 0.5)
+			_log_mi.position = Vector3(0.0, 3.0 * _base_scale.y, 0.0)
+		else:
+			_log_mi.rotation = Vector3.ZERO
+			_log_mi.position = Vector3.ZERO
+
 	if _pivot != null:
 		_pivot.position.y = 0.55 + sink_y
 	if _log_mi != null:
-		_log_mi.scale = Vector3(_base_scale.x * flat_y, _base_scale.y * len_sc, _base_scale.z * flat_y)
+		if _active_log_key == "fallen_log":
+			_log_mi.scale = Vector3(_base_scale.x * len_sc, _base_scale.y * flat_y, _base_scale.z * flat_y)
+		else:
+			_log_mi.scale = Vector3(_base_scale.x * flat_y, _base_scale.y * len_sc, _base_scale.z * flat_y)
 	if _bark_mat_copy != null:
 		_bark_mat_copy.albedo_color = b_tint
 		if _bark_mat_copy.emission_enabled:
@@ -232,4 +273,7 @@ func _apply_decay_visuals() -> void:
 		if _leaf_std_mat_copy.emission_enabled:
 			_leaf_std_mat_copy.emission_energy_multiplier = lerpf(1.1, 0.05, decay_frac)
 	if _stump_mi != null:
-		_stump_mi.scale = Vector3(1.0, lerpf(1.0, 0.30, decay_frac), 1.0)
+		if _using_glb_stump:
+			_stump_mi.scale = Vector3(_base_scale.x, _base_scale.y * lerpf(1.0, 0.45, decay_frac), _base_scale.z)
+		else:
+			_stump_mi.scale = Vector3(1.0, lerpf(1.0, 0.30, decay_frac), 1.0)

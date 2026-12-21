@@ -43,6 +43,7 @@ func _run_all() -> void:
 	_test_phase3_18_underground_layers()
 	await _test_cold_start_and_world_create_e2e()
 	_test_v0173_glimmer_stutter_walls()
+	_test_v018_meshy_spruce_assets()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -316,7 +317,10 @@ func _test_grafik_rework_v05() -> void:
 		var tm := HollowFoliage.get_tree_mesh(sp)
 		_assert(tm != null, "Baumart Mesh erzeugt: " + sp)
 		if sp != "dead_tree":
-			_assert(tm.get_surface_count() == 2, "Baumart nutzt 2 Surfaces (Rinde + Alpha-Laub): " + sp)
+			if HollowFoliage.has_glb_tree_asset(sp):
+				_assert(tm.get_surface_count() >= 1, "Baumart nutzt echtes 3D-GLB PBR-Mesh: " + sp)
+			else:
+				_assert(tm.get_surface_count() == 2, "Baumart nutzt 2 Surfaces (Rinde + Alpha-Laub): " + sp)
 	for gk in HollowFoliage.GROUND_TYPES:
 		_assert(HollowFoliage.get_ground_mesh(gk) != null, "Bodenbewuchs Mesh erzeugt: " + gk)
 
@@ -1342,6 +1346,40 @@ func _test_v0173_glimmer_stutter_walls() -> void:
 	_assert(cm._upgrade_queue.size() >= 1, "v0.17.3: Fehlender Untergrund/Kollision wird asynchron in _upgrade_queue eingereiht")
 	cm.shutdown()
 	cm.queue_free()
+
+
+func _test_v018_meshy_spruce_assets() -> void:
+	HollowFoliage.clear_cache()
+	var keys := [
+		"spruce", "spruce_felled_fresh", "spruce_stump_fresh",
+		"decayed_tree", "spruce_felled_rotten", "stump", "fallen_log"
+	]
+	for k in keys:
+		_assert(HollowFoliage.has_glb_tree_asset(k), "v0.18.0: GLB-Asset vorhanden: " + k)
+		var m := HollowFoliage.get_tree_mesh(k)
+		_assert(m != null and m.get_surface_count() >= 1 and m.get_aabb().size.length() > 0.5, "v0.18.0: GLB-Mesh ladbar & gueltig: " + k)
+
+	var spruce_m := HollowFoliage.get_tree_mesh("spruce")
+	var bb := spruce_m.get_aabb()
+	_assert(bb.size.y >= 11.0 and bb.size.y <= 14.0, "v0.18.0: Fichte Hoehe realistisch (%.2f m)" % bb.size.y)
+	_assert(bb.position.y >= -0.25 and bb.position.y <= 0.25, "v0.18.0: Fichte Pivot am Boden (min_y=%.3f)" % bb.position.y)
+
+	var ft := FallenTree.new()
+	root.add_child(ft)
+	var orig_ts := TreeDecayCatalog.decay_time_scale
+	TreeDecayCatalog.decay_time_scale = 1.0
+	ft.setup("spruce", Vector3(0, 70, 0), Vector3.ONE, 0.0, Vector3.RIGHT, true, null)
+	_assert(ft._active_log_key == "spruce_felled_fresh", "v0.18.0: FallenTree Stufe 1 nutzt spruce_felled_fresh")
+	var dur := TreeDecayCatalog.get_stage_duration("spruce")
+	ft.advance_decay(dur * 2.1)
+	_assert(ft.decay_stage == 2 and ft._active_log_key == "spruce_felled_rotten", "v0.18.0: FallenTree Stufe 3 wechselt zu spruce_felled_rotten")
+	ft.advance_decay(dur * 2.0)
+	_assert(ft.decay_stage == 4 and ft._active_log_key == "fallen_log", "v0.18.0: FallenTree Stufe 5 wechselt zu fallen_log")
+	ft.advance_decay(dur * 2.5)
+	_assert(ft.is_fully_decayed, "v0.18.0: FallenTree loest sich nach Stufe 6 vollstaendig auf")
+	TreeDecayCatalog.decay_time_scale = orig_ts
+	if is_instance_valid(ft):
+		ft.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
