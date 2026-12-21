@@ -1,13 +1,13 @@
 extends Node
 
-## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 3.5).
+## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 3.10).
 ## Der Untertitel gilt pro Welt/Teil (zuerst "Hollow", spaeter z. B. "Neon").
 
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.8.0"
-const BUILD_PHASE := "Phase 3.9 · Biome, 14 Bäume, Verrottung, 320 Gesteine & Flugmodus"
+const BUILD_VERSION := "v0.9.0"
+const BUILD_PHASE := "Phase 3.10 · Neues Hauptmenü, 12+-Chunk-Vorablader & Futuro-Netz"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 
@@ -55,9 +55,9 @@ const DIFFICULTY_DESCRIPTIONS := {
 const PERFORMANCE_PRESETS := ["Mittel", "Hoch", "Ultra"]
 
 const PERFORMANCE_CHUNK_RADIUS := {
-	"Mittel": 6,
-	"Hoch": 10,
-	"Ultra": 14
+	"Mittel": 8,
+	"Hoch": 12,
+	"Ultra": 16
 }
 
 const COLOR_NAVY := Color("#0B2545")

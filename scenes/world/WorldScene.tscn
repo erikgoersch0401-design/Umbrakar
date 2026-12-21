@@ -110,3 +110,66 @@ visible = false
 [node name="SettingsDialog" parent="UILayer" instance=ExtResource("9_st")]
 unique_name_in_owner = true
 visible = false
+
+[node name="WorldLoadingOverlay" type="ColorRect" parent="UILayer"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.027, 0.051, 0.078, 0.94)
+
+[node name="Center" type="CenterContainer" parent="UILayer/WorldLoadingOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="UILayer/WorldLoadingOverlay/Center"]
+custom_minimum_size = Vector2(460, 156)
+layout_mode = 2
+
+[node name="Pad" type="MarginContainer" parent="UILayer/WorldLoadingOverlay/Center/Card"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 22
+
+[node name="VBox" type="VBoxContainer" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Title" type="Label" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.93, 0.98, 1)
+theme_override_font_sizes/font_size = 24
+text = "UMBRAKAR: HOLLOW"
+horizontal_alignment = 1
+
+[node name="LoadingStatusLabel" type="Label" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.82, 0.69, 0.44, 1)
+theme_override_font_sizes/font_size = 14
+text = "Welt wird generiert… 0 / 37 Chunks"
+horizontal_alignment = 1
+
+[node name="LoadingProgressBar" type="ProgressBar" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+max_value = 100.0
+show_percentage = false
+
+[node name="Hint" type="Label" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.60, 0.72, 0.82, 0.9)
+theme_override_font_sizes/font_size = 11
+text = "Vorausschau-Streaming wird vorbereitet (mind. 12 Chunks vor Start)"
+horizontal_alignment = 1

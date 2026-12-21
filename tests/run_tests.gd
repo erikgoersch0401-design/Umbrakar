@@ -25,6 +25,7 @@ func _run_all() -> void:
 	_test_delta_storage_roundtrip()
 	_test_world_scenes_load()
 	_test_v08_biomes_trees_rocks_fly_and_fixes()
+	_test_v09_menu_streaming_and_futuro_web()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -135,7 +136,7 @@ func _test_settings_store() -> void:
 
 	_assert(ss.events_without_warning == false, "Events-Toggle false bleibt nach Reload erhalten")
 	_assert(ss.performance_preset == "Ultra", "Performance-Stufe Ultra bleibt nach Reload erhalten")
-	_assert(ss.render_distance_chunks == 14, "Render-Distanz fuer Ultra ist 14 Chunks (Ruckel-Fix)")
+	_assert(ss.render_distance_chunks == 16, "Render-Distanz fuer Ultra ist 16 Chunks")
 	_assert(absf(ss.master_volume - 0.35) < 0.01, "Lautstaerke 0.35 bleibt nach Reload erhalten")
 
 	ss.reset_defaults()
@@ -473,7 +474,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.8.0") and status_lbl.text.contains("Phase 3.9"), "E2E: Build-Banner zeigt v0.8.0 und Phase 3.9")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.9.0") and status_lbl.text.contains("Phase 3.10"), "E2E: Build-Banner zeigt v0.9.0 und Phase 3.10")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -488,7 +489,9 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(current_scene != null and current_scene.name == "WorldScene", "E2E: Klick auf Einzelspieler wechselt zu WorldScene")
 	if current_scene != null and current_scene.name == "WorldScene":
 		var cm := current_scene.find_child("ChunkManager", true, false)
-		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat >= 9 generierte Chunks (3x3 Startzone)")
+		_assert(cm != null and cm.get_loaded_chunk_count() >= 12, "E2E: WorldScene hat >= 12 Chunks vor Spielstart geladen")
+		_assert(cm != null and cm.get_loaded_chunk_count() >= 21, "E2E: WorldScene Vorablader liefert >= 21 parallele Start-Chunks")
+		_assert(current_scene.find_child("WorldLoadingOverlay", true, false) != null, "E2E: WorldLoadingOverlay vorhanden")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
 		var hotbar_panel := current_scene.find_child("HotbarPanel", true, false) as Control
 		_assert(hotbar_panel != null and not hotbar_panel.visible, "E2E: HotbarPanel (Inventarliste) ist ausgeblendet")
@@ -663,6 +666,57 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 			if d < min_nest_dist:
 				min_nest_dist = d
 	_assert(min_nest_dist >= float(TerrainGenerator.VORGRATH_NEST_EXCLUSION_CHUNKS), "v0.8: Alle Vorgrath-Nester halten >= 70 Chunks Abstand (min=" + str(int(round(min_nest_dist))) + ")")
+
+
+func _test_v09_menu_streaming_and_futuro_web() -> void:
+	# 1) Neues Hauptmenue + Backdrop-Asset pruefen
+	_assert(FileAccess.file_exists("res://assets/ui/main_menu_backdrop.png"), "v0.9: Hintergrundbild assets/ui/main_menu_backdrop.png vorhanden")
+	var menu_packed := ResourceLoader.load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	_assert(menu_packed != null, "v0.9: Neues MainMenu.tscn ladbar")
+	if menu_packed != null:
+		var menu := menu_packed.instantiate()
+		root.add_child(menu)
+		for req in ["WorldsMenuButton", "CreditsButton", "StartWorldButton", "DeleteWorldButton", "WorldPanel", "SelectedWorldTitle", "SelectedWorldMeta"]:
+			_assert(menu.find_child(req, true, false) != null, "v0.9: Neues MainMenu Node vorhanden: " + req)
+		menu.queue_free()
+
+	# 2) WorldScene LoadingOverlay pruefen
+	var ws_packed := ResourceLoader.load("res://scenes/world/WorldScene.tscn") as PackedScene
+	if ws_packed != null:
+		var ws_inst := ws_packed.instantiate()
+		_assert(ws_inst.find_child("WorldLoadingOverlay", true, false) != null, "v0.9: WorldLoadingOverlay in WorldScene vorhanden")
+		ws_inst.free()
+
+	# 3) ChunkManager 21-Chunk-Vorablader (>= 12) + Vorausschau-Richtungspriorisierung pruefen
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 8)
+	_assert(cm.get_loaded_chunk_count() >= 12, "v0.9: ChunkManager laedt >= 12 Chunks vor Frame 1")
+	_assert(cm.get_loaded_chunk_count() >= 21, "v0.9: ChunkManager Parallel-Vorablader laedt >= 21 Start-Chunks (ist=" + str(cm.get_loaded_chunk_count()) + ")")
+	cm.update_player_position(Vector3(8.0, 72.0, 8.0), Vector3(0.0, 0.0, -1.0))
+	var q_snap: Array[Vector2i] = cm.get_pending_queue_snapshot()
+	var idx_fwd := q_snap.find(Vector2i(0, -6))
+	var idx_back := q_snap.find(Vector2i(0, 6))
+	_assert(idx_fwd >= 0 and idx_back >= 0 and idx_fwd < idx_back, "v0.9: Vorausschau-Streaming priorisiert Chunk voraus (z=-6 idx=" + str(idx_fwd) + ") vor rueckwaerts (z=+6 idx=" + str(idx_back) + ")")
+	var idx_far_lead := q_snap.find(Vector2i(0, -9))
+	_assert(idx_far_lead >= 0, "v0.9: Vorausschau-Bereich erweitert Zielzone in Blickrichtung (z=-9 eingereiht)")
+	cm.shutdown()
+	cm.queue_free()
+
+	# 4) Futuro-Sektor Shader: organisches Voronoi-Netz statt eckigem Raster & kein Drahtgitter auf Felsen
+	var tf := FileAccess.open("res://shaders/hollow_terrain.gdshader", FileAccess.READ)
+	var t_src := tf.get_as_text() if tf != null else ""
+	if tf != null:
+		tf.close()
+	_assert(t_src.contains("voronoi_web("), "v0.9: hollow_terrain.gdshader nutzt organisches voronoi_web()")
+	_assert(not t_src.contains("fract(wp.x"), "v0.9: hollow_terrain.gdshader enthaelt kein eckiges fract(wp.x)-Raster mehr")
+	_assert(not t_src.contains("fract(wp.z"), "v0.9: hollow_terrain.gdshader enthaelt kein eckiges fract(wp.z)-Raster mehr")
+
+	var rf := FileAccess.open("res://shaders/hollow_rock.gdshader", FileAccess.READ)
+	var r_src := rf.get_as_text() if rf != null else ""
+	if rf != null:
+		rf.close()
+	_assert(not r_src.contains("hex_l"), "v0.9: hollow_rock.gdshader enthaelt kein hex_l-Drahtgitter mehr")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

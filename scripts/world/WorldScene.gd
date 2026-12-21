@@ -27,8 +27,12 @@ var _distant_ocean: MeshInstance3D = null
 @onready var dev_console: DevConsole = %DevConsole
 @onready var pause_menu: Control = %WorldPauseMenu
 @onready var settings_dialog: Control = %SettingsDialog
+@onready var loading_overlay: Control = %WorldLoadingOverlay
+@onready var loading_status_label: Label = %LoadingStatusLabel
+@onready var loading_progress_bar: ProgressBar = %LoadingProgressBar
 
 var _console_open: bool = false
+var _preloading_world: bool = false
 
 
 func _ready() -> void:
@@ -59,6 +63,7 @@ func _ready() -> void:
 	if ss != null:
 		ss.settings_changed.connect(_apply_performance_tuning)
 
+	_setup_loading_overlay_style()
 	if not _initialized:
 		var selected := WorldStore.get_selected_world()
 		if selected.is_empty():
@@ -67,7 +72,42 @@ func _ready() -> void:
 		load_world(selected)
 
 
+func _setup_loading_overlay_style() -> void:
+	if loading_overlay == null:
+		return
+	var card := loading_overlay.get_node_or_null("Center/Card") as PanelContainer
+	if card != null:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.043, 0.067, 0.098, 0.94)
+		box.border_width_left = 1
+		box.border_width_right = 1
+		box.border_width_top = 1
+		box.border_width_bottom = 1
+		box.border_color = Color(0.68, 0.56, 0.34, 0.85)
+		box.corner_radius_top_left = 4
+		box.corner_radius_top_right = 4
+		box.corner_radius_bottom_left = 4
+		box.corner_radius_bottom_right = 4
+		card.add_theme_stylebox_override("panel", box)
+	if loading_progress_bar != null:
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.08, 0.12, 0.17, 0.95)
+		bg.border_width_left = 1
+		bg.border_width_right = 1
+		bg.border_width_top = 1
+		bg.border_width_bottom = 1
+		bg.border_color = Color(0.28, 0.38, 0.48, 0.8)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = Color(0.14, 0.46, 0.56, 1.0)
+		fill.border_width_top = 1
+		fill.border_color = Color(0.84, 0.65, 0.32, 0.95)
+		loading_progress_bar.add_theme_stylebox_override("background", bg)
+		loading_progress_bar.add_theme_stylebox_override("fill", fill)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if _preloading_world:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F1:
 			_toggle_console()
@@ -156,11 +196,43 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_console_open = false
 	if dev_console != null:
 		dev_console.close_console()
+	pause_menu.close_menu()
+
+	var interactive_preload := (DisplayServer.get_name() != "headless") and (not chunk_manager.is_preload_complete())
+	if interactive_preload and loading_overlay != null:
+		_preloading_world = true
+		loading_overlay.visible = true
+		world_hud.visible = false
+		day_night.paused = true
+		tide_cycle.paused = true
+		player.set_paused(true)
+		_update_loading_overlay()
+	else:
+		_finish_world_preload()
+
+
+func _update_loading_overlay() -> void:
+	var st := chunk_manager.get_preload_status()
+	var loaded := int(st.get("loaded", 0))
+	var target := maxi(1, int(st.get("target", 37)))
+	if loading_status_label != null:
+		loading_status_label.text = "Welt wird generiert… %d / %d Chunks" % [mini(loaded, target), target]
+	if loading_progress_bar != null:
+		loading_progress_bar.value = clampf(float(loaded) / float(target) * 100.0, 0.0, 100.0)
+
+
+func _finish_world_preload() -> void:
+	_preloading_world = false
+	if loading_overlay != null:
+		loading_overlay.visible = false
 	day_night.paused = false
 	tide_cycle.paused = false
 	player.set_paused(false)
 	world_hud.visible = true
-	pause_menu.close_menu()
+
+
+func is_world_preloading() -> bool:
+	return _preloading_world
 
 
 func save_current_world() -> bool:
@@ -187,6 +259,11 @@ func save_current_world() -> bool:
 
 func _process(delta: float) -> void:
 	if not _initialized:
+		return
+	if _preloading_world:
+		_update_loading_overlay()
+		if chunk_manager.is_preload_complete():
+			_finish_world_preload()
 		return
 	_update_distant_ocean()
 	_update_underwater_mood()

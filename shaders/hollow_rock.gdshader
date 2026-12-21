@@ -84,8 +84,7 @@ void fragment() {
 	float crack = 1.0 - smoothstep(0.0, 0.16, abs(v1 * 0.55 + v2 * 0.45));
 	float vein_mask = is_inst ? crack * (0.35 + 0.65 * smoothstep(0.2, 0.8, nor.r)) : (clamp(v_inst_col.r, 0.0, 1.0) * crack * (0.45 + 0.55 * smoothstep(0.2, 0.8, nor.r)));
 	if (is_inst && coat_type > 0.85) {
-		float hex_l = step(0.92, fract(wp.y * 1.6)) + step(0.92, fract((wp.x + wp.z) * 0.9));
-		vein_mask = max(vein_mask * 0.5, clamp(hex_l, 0.0, 1.0) * 0.85);
+		vein_mask *= 0.45;
 	}
 	EMISSION = em_col * em_str * vein_mask;
 

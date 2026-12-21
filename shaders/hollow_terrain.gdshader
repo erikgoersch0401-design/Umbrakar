@@ -40,6 +40,37 @@ float vnoise2(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+vec2 hash22(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+vec2 voronoi_web(vec2 p) {
+	vec2 n = floor(p);
+	vec2 f = fract(p);
+	float d1 = 8.0;
+	float d2 = 8.0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 g = vec2(float(i), float(j));
+			vec2 o = hash22(n + g);
+			o = 0.18 + 0.64 * o;
+			vec2 r = g + o - f;
+			float d = dot(r, r);
+			if (d < d1) {
+				d2 = d1;
+				d1 = d;
+			} else if (d < d2) {
+				d2 = d;
+			}
+		}
+	}
+	float s1 = sqrt(d1);
+	float s2 = sqrt(d2);
+	return vec2(s2 - s1, s1);
+}
+
 vec3 sample_triplanar(sampler2D tex, vec3 wp, vec3 w_blend, float scale) {
 	vec3 cx = texture(tex, wp.zy * scale).rgb;
 	vec3 cy = texture(tex, wp.xz * scale).rgb;
@@ -148,14 +179,19 @@ void fragment() {
 		float glow_p = smoothstep(0.56, 0.86, vnoise2(wp.xz * 0.22 + vec2(3.1, -4.7)));
 		emissive_out += mix(vec3(0.10, 0.62, 0.78), vec3(0.46, 0.24, 0.72), n_patch) * glow_p * w_glimmer * 0.42;
 	}
-	// Futuro-Sektor: dunkler Graphit-Schiefer + feine kalte Cyan-Geometrielinien
+	// Futuro-Sektor: dunkler Graphit-Schiefer + organisches Voronoi-Netz NUR auf flachem Boden
 	if (w_futuro > 0.01) {
 		vec3 f_col = mix(vec3(0.14, 0.17, 0.22), vec3(0.24, 0.29, 0.35), n_patch);
-		float grid_x = step(0.972, fract(wp.x * 0.22));
-		float grid_z = step(0.972, fract(wp.z * 0.22));
-		float line_m = max(grid_x, grid_z) * smoothstep(0.76, 0.94, slope);
+		vec2 warp = vec2(vnoise2(wp.xz * 0.14), vnoise2(wp.xz * 0.14 + vec2(9.2, -5.7))) - 0.5;
+		vec2 net = voronoi_web(wp.xz * 0.19 + warp * 0.68);
+		float web_line = 1.0 - smoothstep(0.022, 0.088, net.x);
+		float node_glow = (1.0 - smoothstep(0.03, 0.13, net.y)) * 0.35;
+		float weather_m = smoothstep(0.26, 0.72, n_macro);
+		float ground_only = smoothstep(0.74, 0.92, slope) * (1.0 - cave_mask);
+		float net_m = clamp(web_line * 0.85 + node_glow, 0.0, 1.0) * weather_m * ground_only;
 		col = mix(col, f_col, w_futuro * 0.78);
-		emissive_out += vec3(0.10, 0.72, 0.95) * line_m * w_futuro * 0.52;
+		col = mix(col, vec3(0.08, 0.20, 0.26), net_m * w_futuro * 0.45);
+		emissive_out += vec3(0.10, 0.74, 0.95) * net_m * w_futuro * 0.50;
 	}
 	// Kristallstrand: feines Quarz-Glitzern im hellen VIP-Sand
 	if (w_crystal > 0.01) {

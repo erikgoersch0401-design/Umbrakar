@@ -1,7 +1,8 @@
 extends Control
 
-## Hauptmenue fuer Umbrakar: Hollow (Phase 2).
-## Blau/Grau gemaess Mockup mit 4-Boegen-Logo, Weltauswahl, Schwierigkeit, Einstellungen & Beenden.
+## Hauptmenue fuer Umbrakar: Hollow (v0.9.0).
+## Dunkler nordischer Survival-Stil nach Eriks Referenz:
+## Vollhoehen-Sidebar links, schwebende Karte "WELT & SCHWIERIGKEIT", animierte Sturm-Kueste rechts.
 
 const WORLD_SCENE_PATH := "res://scenes/world/WorldScene.tscn"
 const WORLD_CARD_SCENE := preload("res://scenes/main_menu/WorldCard.tscn")
@@ -15,12 +16,20 @@ var _difficulty_buttons: Dictionary = {}
 @onready var singleplayer_button: Button = %SingleplayerButton
 @onready var host_button: Button = %HostButton
 @onready var server_button: Button = %ServerButton
+@onready var worlds_menu_button: Button = %WorldsMenuButton
+@onready var worlds_menu_sub_label: Label = %WorldsMenuSubLabel
+@onready var credits_button: Button = %CreditsButton
 @onready var events_status_label: Label = %EventsStatusLabel
 
+@onready var world_panel: Control = %WorldPanel
+@onready var selected_world_title: Label = %SelectedWorldTitle
+@onready var selected_world_meta: Label = %SelectedWorldMeta
 @onready var preview_banner: Control = %WorldPreviewBanner
 @onready var world_list_container: VBoxContainer = %WorldListContainer
 @onready var empty_worlds_label: Label = %EmptyWorldsLabel
+@onready var start_world_button: Button = %StartWorldButton
 @onready var new_world_button: Button = %NewWorldButton
+@onready var delete_world_button: Button = %DeleteWorldButton
 @onready var difficulty_row: HBoxContainer = %DifficultyRow
 @onready var difficulty_hint_label: Label = %DifficultyHintLabel
 
@@ -33,14 +42,30 @@ var _difficulty_buttons: Dictionary = {}
 
 
 func _ready() -> void:
-	status_label.text = GameConfig.get_build_banner()
-	footer_label.text = "Spieler %d Leben  ·  %s ca. 30.000 Leben  ·  keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
+	var full_banner := GameConfig.get_build_banner()
+	var ver_part := GameConfig.BUILD_VERSION
+	var commit_part := "local"
+	if FileAccess.file_exists(GameConfig.BUILD_INFO_PATH):
+		var bf := FileAccess.open(GameConfig.BUILD_INFO_PATH, FileAccess.READ)
+		if bf != null:
+			var parsed = JSON.parse_string(bf.get_as_text())
+			bf.close()
+			if typeof(parsed) == TYPE_DICTIONARY:
+				ver_part = str(parsed.get("version", ver_part))
+				commit_part = str(parsed.get("commit", commit_part))
+	status_label.text = "%s · %s · Phase 3.10 · Build %s · %s" % [GameConfig.FULL_TITLE, ver_part, commit_part, GameConfig.ENGINE_LABEL]
+	status_label.tooltip_text = full_banner
+	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · Keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
 
 	settings_button.pressed.connect(func(): settings_dialog.open_dialog())
 	singleplayer_button.pressed.connect(_on_singleplayer_pressed)
+	start_world_button.pressed.connect(_on_singleplayer_pressed)
 	host_button.pressed.connect(_on_host_pressed)
 	server_button.pressed.connect(_on_server_pressed)
+	worlds_menu_button.pressed.connect(_on_worlds_menu_pressed)
+	credits_button.pressed.connect(_on_credits_pressed)
 	new_world_button.pressed.connect(_on_new_world_pressed)
+	delete_world_button.pressed.connect(_on_delete_selected_pressed)
 	quit_button.pressed.connect(_on_quit_pressed)
 
 	mode_preview_dialog.confirmed.connect(_on_delete_confirmed)
@@ -60,12 +85,12 @@ func _build_difficulty_buttons() -> void:
 	_difficulty_buttons.clear()
 	for diff in GameConfig.DIFFICULTIES:
 		var btn := Button.new()
-		btn.text = diff
+		btn.text = diff.to_upper()
 		btn.name = "Difficulty_" + diff
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 38)
+		btn.custom_minimum_size = Vector2(0, 32)
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_difficulty_pressed.bind(diff))
 		difficulty_row.add_child(btn)
 		_difficulty_buttons[diff] = btn
@@ -76,30 +101,30 @@ func _refresh_difficulty_buttons(active_diff: String) -> void:
 		var btn: Button = _difficulty_buttons[diff]
 		var is_active: bool = (diff == active_diff)
 		var box := StyleBoxFlat.new()
-		box.corner_radius_top_left = 8
-		box.corner_radius_top_right = 8
-		box.corner_radius_bottom_left = 8
-		box.corner_radius_bottom_right = 8
+		box.corner_radius_top_left = 3
+		box.corner_radius_top_right = 3
+		box.corner_radius_bottom_left = 3
+		box.corner_radius_bottom_right = 3
 		box.border_width_left = 1
 		box.border_width_right = 1
 		box.border_width_top = 1
 		box.border_width_bottom = 1
 		if is_active:
-			box.bg_color = GameConfig.COLOR_ICE_WHITE
-			box.border_color = GameConfig.COLOR_ICE_WHITE
-			btn.add_theme_color_override("font_color", GameConfig.COLOR_TEXT_DARK)
-			btn.add_theme_color_override("font_hover_color", GameConfig.COLOR_TEXT_DARK)
-			btn.add_theme_color_override("font_pressed_color", GameConfig.COLOR_TEXT_DARK)
-		else:
-			box.bg_color = Color("#122D46")
-			box.border_color = Color("#466D8E")
-			btn.add_theme_color_override("font_color", Color("#E6F4FF"))
+			box.bg_color = Color("#4B381B")
+			box.border_color = Color("#D8A24A")
+			btn.add_theme_color_override("font_color", Color("#F7E6C4"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
+			btn.add_theme_color_override("font_pressed_color", Color("#FFFFFF"))
+		else:
+			box.bg_color = Color("#0F1822")
+			box.border_color = Color("#2E3E4E")
+			btn.add_theme_color_override("font_color", Color("#AEBAC5"))
+			btn.add_theme_color_override("font_hover_color", Color("#EEF4F8"))
 			btn.add_theme_color_override("font_pressed_color", Color("#FFFFFF"))
 		var hover_box := box.duplicate()
 		if not is_active:
-			hover_box.bg_color = Color("#1B3F60")
-			hover_box.border_color = Color("#6BA8D6")
+			hover_box.bg_color = Color("#182532")
+			hover_box.border_color = Color("#61788D")
 		btn.add_theme_stylebox_override("normal", box)
 		btn.add_theme_stylebox_override("hover", hover_box)
 		btn.add_theme_stylebox_override("pressed", box)
@@ -127,12 +152,22 @@ func _on_world_card_selected(world_id: String) -> void:
 
 func _on_selected_world_changed(world: Dictionary) -> void:
 	if world.is_empty():
+		selected_world_title.text = "Keine Welt gewählt"
+		selected_world_meta.text = "Lege unten eine neue prozedurale Welt an."
+		worlds_menu_sub_label.text = "Keine Welt · " + _pending_difficulty
+		delete_world_button.disabled = true
 		preview_banner.set_world_preview("000000000", _pending_difficulty)
 		_refresh_difficulty_buttons(_pending_difficulty)
 		return
 	var diff := str(world.get("difficulty", "Normal"))
+	var wname := str(world.get("name", "Hollow - Erste Welt"))
+	var seed_str := str(world.get("seed", "482917305"))
 	_pending_difficulty = diff
-	preview_banner.set_world_preview(str(world.get("seed", "482917305")), diff)
+	selected_world_title.text = wname
+	selected_world_meta.text = "Seed: %s  ·  %s: ca. 30.000 Leben" % [seed_str, GameConfig.BOSS_NAME]
+	worlds_menu_sub_label.text = "%s · %s" % [wname, diff]
+	delete_world_button.disabled = false
+	preview_banner.set_world_preview(seed_str, diff)
 	_refresh_difficulty_buttons(diff)
 
 
@@ -142,21 +177,44 @@ func _on_difficulty_pressed(diff: String) -> void:
 	if not selected.is_empty():
 		WorldStore.update_world_difficulty(str(selected["id"]), diff)
 	else:
+		worlds_menu_sub_label.text = "Keine Welt · " + diff
 		preview_banner.set_world_preview("000000000", diff)
 		_refresh_difficulty_buttons(diff)
 
 
 func _refresh_events_status() -> void:
 	if SettingsStore.events_without_warning:
-		events_status_label.text = "Events/Bossfights ohne Ankündigung: Aktiv (in Einstellungen abschaltbar)."
-		events_status_label.add_theme_color_override("font_color", Color("#BFE0F7"))
+		events_status_label.text = "Events/Bossfights ohne Ankündigung: Aktiv"
+		events_status_label.add_theme_color_override("font_color", Color("#A7BDCB"))
 	else:
-		events_status_label.text = "Events/Bossfights ohne Ankündigung: Deaktiviert (in Einstellungen)."
-		events_status_label.add_theme_color_override("font_color", Color("#91ADC5"))
+		events_status_label.text = "Events/Bossfights ohne Ankündigung: Aus"
+		events_status_label.add_theme_color_override("font_color", Color("#6E8292"))
+
+
+func _on_worlds_menu_pressed() -> void:
+	world_panel.visible = not world_panel.visible
+
+
+func _on_credits_pressed() -> void:
+	var msg := (
+		"Umbrakar: Hollow\n"
+		+ "Konzept, Spielwelt & Direktion: Erik\n"
+		+ "Engine: Godot 4.8 Standard (Forward+)\n\n"
+		+ "PBR-Texturen & Assets: CC0 (siehe assets/LICENSES.md)\n"
+		+ "Build: " + GameConfig.get_build_banner()
+	)
+	mode_preview_dialog.open_info("Mitwirkende", GameConfig.BUILD_VERSION, msg, "Schließen")
 
 
 func _on_new_world_pressed() -> void:
 	create_world_dialog.open_dialog(_pending_difficulty)
+
+
+func _on_delete_selected_pressed() -> void:
+	var selected := WorldStore.get_selected_world()
+	if selected.is_empty():
+		return
+	_on_world_delete_requested(str(selected.get("id", "")), str(selected.get("name", "Welt")))
 
 
 func _on_singleplayer_pressed() -> void:

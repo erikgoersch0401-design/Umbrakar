@@ -189,7 +189,7 @@ func _physics_process(delta: float) -> void:
 		var fspd := fly_speed * (2.4 if Input.is_action_pressed("sprint") else 1.0)
 		global_position += dir * fspd * delta
 		velocity = Vector3.ZERO
-		chunk_manager.update_player_position(global_position)
+		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir))
 		_update_target_ray()
 		return
 
@@ -238,8 +238,19 @@ func _physics_process(delta: float) -> void:
 		global_position = chunk_manager.generator.find_spawn_position()
 		velocity = Vector3.ZERO
 
-	chunk_manager.update_player_position(global_position)
+	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir))
 	_update_target_ray()
+
+
+func _get_stream_forward_dir(move_dir: Vector3 = Vector3.ZERO) -> Vector3:
+	var mh := Vector3(move_dir.x, 0.0, move_dir.z)
+	if mh.length_squared() > 0.01:
+		return mh.normalized()
+	var cam_fwd := -_camera.global_transform.basis.z if _camera != null else -transform.basis.z
+	cam_fwd.y = 0.0
+	if cam_fwd.length_squared() > 0.01:
+		return cam_fwd.normalized()
+	return Vector3(0.0, 0.0, -1.0)
 
 
 func _anti_stuck_depenetrate() -> void:

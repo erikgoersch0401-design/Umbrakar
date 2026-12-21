@@ -12,13 +12,16 @@ signal chunk_loaded(coord: Vector2i)
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
-const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 8
-const MAX_COMMITS_PER_FRAME := 4
+const PRECOMPUTE_COL_RADIUS := 6
+const MAX_CONCURRENT_JOBS := 12
+const MAX_COMMITS_PER_FRAME := 6
+const PRELOAD_COMMITS_PER_FRAME := 10
+const MIN_INITIAL_SYNC_CHUNKS := 12
+const INTERACTIVE_PRELOAD_CHUNKS := 37
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
-var target_render_distance: int = 10
+var target_render_distance: int = 12
 var override_render_distance: int = -1
 var water_level_offset: float = 0.0
 
@@ -29,6 +32,10 @@ var _inflight_tasks: Array[int] = []
 var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
+var _look_dir_xz := Vector2(0.0, -1.0)
+var _last_refresh_dir := Vector2(0.0, -1.0)
+var _preload_target_count: int = 21
+var _preload_complete: bool = false
 var _shutting_down: bool = false
 var _initialized: bool = false
 
@@ -52,17 +59,40 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	delta_storage = p_delta_storage
 	override_render_distance = custom_radius
 	var ss := get_node_or_null("/root/SettingsStore")
-	var default_dist := int(ss.render_distance_chunks) if ss != null else 10
+	var default_dist := int(ss.render_distance_chunks) if ss != null else 12
 	target_render_distance = custom_radius if custom_radius > 0 else default_dist
 
 	var start_chunk := world_to_chunk(spawn_pos)
 	_last_player_chunk = start_chunk
+	_look_dir_xz = Vector2(0.0, -1.0)
+	_last_refresh_dir = _look_dir_xz
 
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			var c := Vector2i(start_chunk.x + dx, start_chunk.y + dz)
+	# Parallel 21-Chunk-Vorablader (dx^2 + dz^2 <= 5 -> deutlich >= 12 Chunks vor Frame 1!)
+	var initial_coords: Array[Vector2i] = []
+	for dz in range(-2, 3):
+		for dx in range(-2, 3):
+			if dx * dx + dz * dz <= 5:
+				initial_coords.append(Vector2i(start_chunk.x + dx, start_chunk.y + dz))
+
+	var sync_results: Array[Dictionary] = []
+	var sync_mutex := Mutex.new()
+	var task_ids: Array[int] = []
+	for c in initial_coords:
+		var tid := WorkerThreadPool.add_task(func() -> void:
 			var res := _generate_and_mesh_chunk(c, true)
-			_commit_chunk_result(res)
+			sync_mutex.lock()
+			sync_results.append(res)
+			sync_mutex.unlock()
+		)
+		task_ids.append(tid)
+	for tid in task_ids:
+		WorkerThreadPool.wait_for_task_completion(tid)
+	for res in sync_results:
+		_commit_chunk_result(res)
+
+	var circle_total := _count_circle_chunks(target_render_distance)
+	_preload_target_count = maxi(initial_coords.size(), mini(INTERACTIVE_PRELOAD_CHUNKS, circle_total))
+	_preload_complete = (_chunks.size() >= _preload_target_count)
 
 	_initialized = true
 	_refresh_chunk_targets(start_chunk)
@@ -83,16 +113,22 @@ func shutdown() -> void:
 		if root_node != null and is_instance_valid(root_node):
 			root_node.queue_free()
 	_chunks.clear()
+	_preload_complete = false
 	_initialized = false
 
 
-func update_player_position(player_pos: Vector3) -> void:
+func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.ZERO) -> void:
 	if not _initialized or _shutting_down:
 		return
+	var fwd_2d := Vector2(forward_dir.x, forward_dir.z)
+	if fwd_2d.length_squared() > 0.01:
+		_look_dir_xz = fwd_2d.normalized()
 	var pc := world_to_chunk(player_pos)
 	if pc != _last_player_chunk:
 		_last_player_chunk = pc
 		_update_collision_bubble(pc)
+		_refresh_chunk_targets(pc)
+	elif _look_dir_xz.dot(_last_refresh_dir) < 0.80:
 		_refresh_chunk_targets(pc)
 
 
@@ -108,8 +144,9 @@ func _process(_delta: float) -> void:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
 
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else MAX_COMMITS_PER_FRAME
 	var committed := 0
-	while committed < MAX_COMMITS_PER_FRAME:
+	while committed < max_commits:
 		var item: Dictionary = {}
 		_results_mutex.lock()
 		if not _completed_results.is_empty():
@@ -118,7 +155,7 @@ func _process(_delta: float) -> void:
 		if item.is_empty():
 			break
 		var coord: Vector2i = item["coord"]
-		if _coord_in_range(coord, _last_player_chunk, target_render_distance + 1):
+		if _is_within_streaming_area(coord, _last_player_chunk, 2):
 			_commit_chunk_result(item)
 			committed += 1
 
@@ -127,11 +164,14 @@ func _process(_delta: float) -> void:
 		_queued_set.erase(next_coord)
 		if _chunks.has(next_coord):
 			continue
-		if not _coord_in_range(next_coord, _last_player_chunk, target_render_distance):
+		if not _is_within_streaming_area(next_coord, _last_player_chunk, 2):
 			continue
 		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
 		_inflight_tasks.append(tid)
+
+	if not _preload_complete and (_chunks.size() >= _preload_target_count or get_pending_count() == 0):
+		_preload_complete = true
 
 
 func _worker_build_chunk(coord: Vector2i, need_col: bool) -> void:
@@ -355,10 +395,32 @@ func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shad
 	return mmi
 
 
+func _get_look_ahead_distance() -> int:
+	return mini(4, maxi(2, int(target_render_distance / 3)))
+
+
+func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int = 0) -> bool:
+	var r := target_render_distance + extra_margin
+	var r_sq := float(r * r + 2)
+	var dx := float(c.x - center.x)
+	var dz := float(c.y - center.y)
+	if dx * dx + dz * dz <= r_sq:
+		return true
+	var look_ahead := float(_get_look_ahead_distance())
+	var max_r := float(r) + look_ahead
+	if dx * dx + dz * dz > max_r * max_r:
+		return false
+	var lead := Vector2(float(center.x) + _look_dir_xz.x * look_ahead, float(center.y) + _look_dir_xz.y * look_ahead)
+	var ldx := float(c.x) - lead.x
+	var ldz := float(c.y) - lead.y
+	return (ldx * ldx + ldz * ldz) <= r_sq
+
+
 func _refresh_chunk_targets(center: Vector2i) -> void:
+	_last_refresh_dir = _look_dir_xz
 	var unload_list: Array[Vector2i] = []
 	for coord in _chunks.keys():
-		if not _coord_in_range(coord, center, target_render_distance + 1):
+		if not _is_within_streaming_area(coord, center, 3):
 			unload_list.append(coord)
 	for coord in unload_list:
 		var rec: Dictionary = _chunks[coord]
@@ -369,27 +431,61 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 
 	var pruned: Array[Vector2i] = []
 	for q_c in _pending_queue:
-		if _coord_in_range(q_c, center, target_render_distance) and not _chunks.has(q_c):
+		if _is_within_streaming_area(q_c, center, 0) and not _chunks.has(q_c):
 			pruned.append(q_c)
 		else:
 			_queued_set.erase(q_c)
 	_pending_queue = pruned
 
-	for dz in range(-target_render_distance, target_render_distance + 1):
-		for dx in range(-target_render_distance, target_render_distance + 1):
-			if dx * dx + dz * dz > target_render_distance * target_render_distance + 2:
-				continue
+	var scan_r := target_render_distance + _get_look_ahead_distance()
+	for dz in range(-scan_r, scan_r + 1):
+		for dx in range(-scan_r, scan_r + 1):
 			var c := Vector2i(center.x + dx, center.y + dz)
+			if not _is_within_streaming_area(c, center, 0):
+				continue
 			if _chunks.has(c) or _queued_set.has(c):
 				continue
 			_queued_set[c] = true
 			_pending_queue.append(c)
 
+	var fwd := _look_dir_xz
 	_pending_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var da := (a.x - center.x) * (a.x - center.x) + (a.y - center.y) * (a.y - center.y)
-		var db := (b.x - center.x) * (b.x - center.x) + (b.y - center.y) * (b.y - center.y)
-		return da < db
+		var ra := Vector2(float(a.x - center.x), float(a.y - center.y))
+		var rb := Vector2(float(b.x - center.x), float(b.y - center.y))
+		var d2a := ra.length_squared()
+		var d2b := rb.length_squared()
+		var pa := ra.dot(fwd)
+		var pb := rb.dot(fwd)
+		var sa := d2a if d2a <= 10.0 else (d2a - maxf(0.0, pa) * 7.5 + maxf(0.0, -pa) * 2.5)
+		var sb := d2b if d2b <= 10.0 else (d2b - maxf(0.0, pb) * 7.5 + maxf(0.0, -pb) * 2.5)
+		return sa < sb
 	)
+
+
+static func _count_circle_chunks(r: int) -> int:
+	var count := 0
+	var r_sq := r * r + 2
+	for dz in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			if dx * dx + dz * dz <= r_sq:
+				count += 1
+	return count
+
+
+func is_preload_complete() -> bool:
+	return _preload_complete
+
+
+func get_preload_status() -> Dictionary:
+	return {
+		"loaded": _chunks.size(),
+		"target": _preload_target_count,
+		"done": _preload_complete
+	}
+
+
+func get_pending_queue_snapshot() -> Array[Vector2i]:
+	return _pending_queue.duplicate()
 
 
 func _update_collision_bubble(center: Vector2i) -> void:

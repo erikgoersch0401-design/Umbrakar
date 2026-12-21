@@ -1,68 +1,61 @@
 extends Control
 
-## Renault-inspiriertes 4-Boegen-Logo fuer Umbrakar: Hollow.
-## Oben: Gruen (aussen) und Blau (innen) — friedlich.
-## Unten: Schwarz (aussen) und Grau (innen) — gefaehrlich.
+## Kompaktes nordisches UMBRAKAR / HOLLOW Sidebar-Logo mit dezentem 4-Boegen-Wappen (v0.9.0).
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(560, 172)
+	custom_minimum_size = Vector2(288, 128)
 	resized.connect(queue_redraw)
 
 
 func _draw() -> void:
-	var cx := size.x * 0.5
-	var cy := size.y * 0.455
-	var scale_f := minf(size.x / 620.0, size.y / 236.0)
-	if scale_f <= 0.1:
+	var w := size.x
+	var h := size.y
+	if w <= 10.0 or h <= 10.0:
 		return
+	var cx := w * 0.5
+	var scale_f := minf(w / 296.0, h / 128.0)
 
-	# Dunkler Ellipsen-Hintergrund fuer maximalen Kontrast
-	_draw_filled_ellipse(Vector2(cx, cy), 220.0 * scale_f, 78.0 * scale_f, Color(0.04, 0.12, 0.22, 0.90), 72)
-
-	# Obere Boegen (friedlich): Gruen aussen, Blau innen
-	_draw_arc_band(Vector2(cx, cy), 236.0 * scale_f, 92.0 * scale_f, 15.0 * scale_f, PI, TAU, GameConfig.COLOR_ARC_GREEN, 72)
-	_draw_arc_band(Vector2(cx, cy), 214.0 * scale_f, 74.0 * scale_f, 13.0 * scale_f, PI, TAU, GameConfig.COLOR_ARC_BLUE, 72)
-
-	# Untere Boegen (gefaehrlich): Schwarz aussen, Grau innen
-	_draw_arc_band(Vector2(cx, cy), 236.0 * scale_f, 92.0 * scale_f, 15.0 * scale_f, 0.0, PI, GameConfig.COLOR_ARC_BLACK, 72)
-	_draw_arc_band(Vector2(cx, cy), 214.0 * scale_f, 74.0 * scale_f, 13.0 * scale_f, 0.0, PI, GameConfig.COLOR_ARC_GRAY, 72)
+	# Dezentes 4-Boegen-Umbrakar-Wappen oben mittig
+	var emblem_c := Vector2(cx, 24.0 * scale_f)
+	_draw_arc_band(emblem_c, 34.0 * scale_f, 13.0 * scale_f, 3.0 * scale_f, PI, TAU, Color(0.17, 0.83, 0.47, 0.85), 36)
+	_draw_arc_band(emblem_c, 28.0 * scale_f, 9.5 * scale_f, 2.6 * scale_f, PI, TAU, Color(0.20, 0.60, 0.94, 0.90), 36)
+	_draw_arc_band(emblem_c, 34.0 * scale_f, 13.0 * scale_f, 3.0 * scale_f, 0.0, PI, Color(0.05, 0.08, 0.11, 0.95), 36)
+	_draw_arc_band(emblem_c, 28.0 * scale_f, 9.5 * scale_f, 2.6 * scale_f, 0.0, PI, Color(0.55, 0.62, 0.68, 0.80), 36)
 
 	var font: Font = get_theme_default_font()
 	if font == null:
 		return
 
-	# Haupttitel "UMBRAKAR"
+	# Haupttitel "UMBRAKAR" (kaltes Silber-Cyan mit subtiler Schattenkontur)
 	var title_text := "UMBRAKAR"
-	var title_size := int(round(62.0 * scale_f))
-	var title_width := font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
-	var title_pos := Vector2(cx - title_width * 0.5, cy + 8.0 * scale_f)
-	draw_string_outline(font, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, int(round(8.0 * scale_f)), Color("#050B14"))
-	draw_string(font, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Color("#FFFFFF"))
+	var title_size := maxi(16, int(round(38.0 * scale_f)))
+	var title_w := font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	var title_pos := Vector2(cx - title_w * 0.5, 68.0 * scale_f)
+	draw_string_outline(font, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, maxi(2, int(round(6.0 * scale_f))), Color(0.02, 0.06, 0.10, 0.96))
+	draw_string(font, title_pos + Vector2(0, 1.5), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Color(0.18, 0.52, 0.68, 0.45))
+	draw_string(font, title_pos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, Color("#D9ECF7"))
 
-	# Welt-Untertitel "H O L L O W"
-	var sub_text := "H  O  L  L  O  W"
-	var sub_size := int(round(26.0 * scale_f))
-	var sub_width := font.get_string_size(sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size).x
-	var sub_pos := Vector2(cx - sub_width * 0.5, cy + 43.0 * scale_f)
-	draw_string_outline(font, sub_pos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size, int(round(5.0 * scale_f)), Color("#050B14"))
-	draw_string(font, sub_pos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size, Color("#E6F4FF"))
+	# Untertitel "HOLLOW" mit zierlichen Linien
+	var sub_text := "HOLLOW"
+	var sub_size := maxi(11, int(round(19.0 * scale_f)))
+	var sub_w := font.get_string_size(sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size).x
+	var sub_y := 93.0 * scale_f
+	var sub_pos := Vector2(cx - sub_w * 0.5, sub_y)
+	var line_y := sub_y - 6.0 * scale_f
+	var line_col := Color(0.46, 0.62, 0.72, 0.65)
+	draw_line(Vector2(cx - sub_w * 0.5 - 44.0 * scale_f, line_y), Vector2(cx - sub_w * 0.5 - 10.0 * scale_f, line_y), line_col, 1.2)
+	draw_line(Vector2(cx + sub_w * 0.5 + 10.0 * scale_f, line_y), Vector2(cx + sub_w * 0.5 + 44.0 * scale_f, line_y), line_col, 1.2)
+	draw_circle(Vector2(cx - sub_w * 0.5 - 10.0 * scale_f, line_y), 2.0 * scale_f, Color(0.76, 0.64, 0.40, 0.85))
+	draw_circle(Vector2(cx + sub_w * 0.5 + 10.0 * scale_f, line_y), 2.0 * scale_f, Color(0.76, 0.64, 0.40, 0.85))
+	draw_string_outline(font, sub_pos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size, 3, Color(0.02, 0.04, 0.06, 0.95))
+	draw_string(font, sub_pos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_size, Color("#C6D9E8"))
 
-	# Tagline direkt unter dem Emblem
-	var tag_text := "Open-World Survival Sandbox  ·  prozedurale Welt  ·  Superboss Vorgrath"
-	var tag_size := int(round(18.0 * scale_f))
-	var tag_width := font.get_string_size(tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size).x
-	var tag_pos := Vector2(cx - tag_width * 0.5, cy + 114.0 * scale_f)
-	draw_string_outline(font, tag_pos, tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size, 3, Color(0.02, 0.06, 0.12, 0.85))
-	draw_string(font, tag_pos, tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size, Color("#CBE4FA"))
-
-
-func _draw_filled_ellipse(center: Vector2, rx: float, ry: float, color: Color, segments: int) -> void:
-	var pts := PackedVector2Array()
-	for i in segments:
-		var angle := TAU * float(i) / float(segments)
-		pts.append(center + Vector2(cos(angle) * rx, sin(angle) * ry))
-	draw_colored_polygon(pts, color)
+	# Tagline
+	var tag_text := "Open-World Survival Sandbox"
+	var tag_size := maxi(9, int(round(12.0 * scale_f)))
+	var tag_w := font.get_string_size(tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size).x
+	draw_string(font, Vector2(cx - tag_w * 0.5, 114.0 * scale_f), tag_text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag_size, Color(0.68, 0.77, 0.84, 0.86))
 
 
 func _draw_arc_band(center: Vector2, rx: float, ry: float, thickness: float, a_start: float, a_end: float, color: Color, segments: int) -> void:

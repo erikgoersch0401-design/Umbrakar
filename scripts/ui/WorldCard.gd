@@ -36,24 +36,24 @@ func setup(world: Dictionary, selected_state: bool) -> void:
 
 func _apply_style() -> void:
 	var box := StyleBoxFlat.new()
-	box.corner_radius_top_left = 10
-	box.corner_radius_top_right = 10
-	box.corner_radius_bottom_left = 10
-	box.corner_radius_bottom_right = 10
-	box.content_margin_left = 12
-	box.content_margin_right = 10
-	box.content_margin_top = 8
-	box.content_margin_bottom = 8
+	box.corner_radius_top_left = 3
+	box.corner_radius_top_right = 3
+	box.corner_radius_bottom_left = 3
+	box.corner_radius_bottom_right = 3
+	box.content_margin_left = 10
+	box.content_margin_right = 8
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
 	if is_selected:
-		box.bg_color = GameConfig.COLOR_BUTTON_SELECTED
-		box.border_color = GameConfig.COLOR_BUTTON_SELECTED_BORDER
+		box.bg_color = Color("#152936")
+		box.border_color = Color("#C89B54")
 		box.border_width_left = 2
-		box.border_width_right = 2
-		box.border_width_top = 2
-		box.border_width_bottom = 2
+		box.border_width_right = 1
+		box.border_width_top = 1
+		box.border_width_bottom = 1
 	else:
-		box.bg_color = Color("#16324A")
-		box.border_color = Color("#3F6380")
+		box.bg_color = Color("#0F1822")
+		box.border_color = Color("#2E3E4E")
 		box.border_width_left = 1
 		box.border_width_right = 1
 		box.border_width_top = 1

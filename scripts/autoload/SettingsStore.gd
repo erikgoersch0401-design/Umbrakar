@@ -13,7 +13,7 @@ var storage_path: String = DEFAULT_PATH
 var events_without_warning: bool = true
 var weather_enabled: bool = true
 var performance_preset: String = "Hoch"
-var render_distance_chunks: int = 10
+var render_distance_chunks: int = 12
 var master_volume: float = 0.8
 var fullscreen: bool = false
 
@@ -43,7 +43,7 @@ func load_settings() -> void:
 		performance_preset = preset
 	else:
 		performance_preset = "Hoch"
-	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(performance_preset, 10))
+	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(performance_preset, 12))
 	master_volume = clampf(float(parsed.get("master_volume", 0.8)), 0.0, 1.0)
 	fullscreen = bool(parsed.get("fullscreen", false))
 	settings_changed.emit()
@@ -84,7 +84,7 @@ func set_performance_preset(preset: String) -> void:
 	if not (preset in GameConfig.PERFORMANCE_PRESETS):
 		return
 	performance_preset = preset
-	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 16))
+	render_distance_chunks = int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 12))
 	save_settings()
 	settings_changed.emit()
 
