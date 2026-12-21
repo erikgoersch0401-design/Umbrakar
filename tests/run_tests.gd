@@ -29,6 +29,7 @@ func _run_all() -> void:
 	await _test_v010_character_firecave_cache_and_trees()
 	_test_phase3_e1_chunks_and_progress()
 	_test_phase3_e4_weather()
+	_test_phase3_e5_underworld_ores_treasures()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -915,6 +916,31 @@ func _test_phase3_e4_weather() -> void:
 	ws.apply_weather("Klar", true)
 	_assert(ws.get_transition_progress() >= 0.99, "E4: Sofortwechsel schliesst Uebergang ab")
 	ws.queue_free()
+
+
+func _test_phase3_e5_underworld_ores_treasures() -> void:
+	var ores := OreCatalog.get_all_ores()
+	_assert(ores.size() == 7, "E5: Exakt 7 Erze in OreCatalog definiert")
+	for oid in ores:
+		var m := OreCatalog.build_ore_vein_mesh(oid)
+		_assert(m != null and m.get_surface_count() >= 1, "E5: Erz-Mesh gebaut: " + oid)
+	_assert(OreCatalog.can_spawn_in("umbrakit", 20, "orvex"), "E5: Umbrakit spawnt tief in Orvex-Kaverne")
+	_assert(not OreCatalog.can_spawn_in("umbrakit", 20, "faust"), "E5: Umbrakit ist Orvex-exklusiv (nicht Faust)")
+	_assert(not OreCatalog.can_spawn_in("umbrakit", 50, "orvex"), "E5: Umbrakit spawnt nicht an der Oberflaeche")
+
+	var trs := CaveTreasureCatalog.get_all_treasures()
+	_assert(trs.size() == 6, "E5: Exakt 6 Hoehlenschaetze definiert")
+	for tid in trs:
+		var tm := CaveTreasureCatalog.build_treasure_mesh(tid)
+		_assert(tm != null and tm.get_surface_count() >= 1, "E5: Schatz-Mesh gebaut: " + tid)
+
+	var gen := TerrainGenerator.new("482917305")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_FAUST_CAVE) == "Faust-Höhle", "E5: Biom Faust-Höhle registriert")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_ORVEX_CAVERN) == "Orvex-Kaverne", "E5: Biom Orvex-Kaverne registriert")
+	var fa := gen.find_faust_cave(0.0, 0.0, 600)
+	_assert(bool(fa.get("found", false)), "E5: Faust-Höhle auf Seed 482917305 erreichbar")
+	var ov := gen.find_orvex_cavern(0.0, 0.0, 900)
+	_assert(bool(ov.get("found", false)), "E5: Orvex-Kaverne auf Seed 482917305 erreichbar")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

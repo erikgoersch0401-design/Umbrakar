@@ -21,6 +21,8 @@ const BIOME_BEECH_FOREST := 9
 const BIOME_FIRE_CAVE := 10
 const BIOME_SAND_MOUNTAIN := 11
 const BIOME_DWARF_FOREST := 12
+const BIOME_FAUST_CAVE := 13
+const BIOME_ORVEX_CAVERN := 14
 
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
@@ -57,6 +59,8 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_FIRE_CAVE: return "Feuerhöhle"
 		BIOME_SAND_MOUNTAIN: return "Sandgebirge"
 		BIOME_DWARF_FOREST: return "Zwergenwald"
+		BIOME_FAUST_CAVE: return "Faust-Höhle"
+		BIOME_ORVEX_CAVERN: return "Orvex-Kaverne"
 		_: return "Fichtenwald"
 
 
@@ -75,6 +79,8 @@ static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 		BIOME_FIRE_CAVE: return "feuerhoehle"
 		BIOME_SAND_MOUNTAIN: return "sandgebirge"
 		BIOME_DWARF_FOREST: return "zwergenwald"
+		BIOME_FAUST_CAVE: return "berg"
+		BIOME_ORVEX_CAVERN: return "glimmer"
 		_: return "fichtenwald"
 
 
@@ -233,10 +239,21 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 
 	# Schicht 3: Komplett massiv gefuellte Fels-Trennschicht (Y = 26..33)
 	if wy >= 26.0 and wy <= 33.0:
-		if e_dist_sq > 24.0 * 24.0:
+		if e_dist_sq > 24.0 * 24.0 and not _is_orvex_pocket(wx, wz):
 			d = maxf(d, 4.8)
 
-	# Schicht 2: Obere Hollow-Hoehlen (Y = 34..min(surface_y-8, 54))
+	# Orvex-Kaverne: gewaltige gewoelbte Tiefenhallen mit Saeulen (nur in eigenen Tiefen-Taschen ausserhalb (0,0)!)
+	if wy > 13.5 and wy < 42.5 and _is_orvex_pocket(wx, wz):
+		var o_floor := clampf((wy - 13.5) / 4.0, 0.0, 1.0)
+		var o_ceil := clampf((42.5 - wy) / 6.0, 0.0, 1.0)
+		var o_mask := o_floor * o_ceil
+		var o_cav := _cavern_noise.get_noise_3d(wx * 0.65 - 117.0, wy * 0.85, wz * 0.65 + 89.0)
+		if o_cav > -0.10 and o_mask > 0.08:
+			d = minf(d, -((o_cav + 0.10) * 16.0 * o_mask))
+		if wy < 16.5 and d < 0.0:
+			d = maxf(d, (16.5 - wy) * 2.4)
+
+	# Schicht 2: Obere Hollow- / Faust-Hoehlen (Y = 34..min(surface_y-8, 54))
 	var max_cave_y := minf(surface_y - 8.0, 54.0)
 	if surface_y <= float(SEA_LEVEL + 3):
 		max_cave_y = minf(max_cave_y, float(SEA_LEVEL - 6))
@@ -470,6 +487,79 @@ func find_fire_cave_chamber(origin_wx: float, origin_wz: float, max_radius: int 
 					if d_floor >= 0.0 and d_body < -0.5 and d_head < -0.5 and d_high < -0.2:
 						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_FIRE_CAVE}
 	return {"found": false, "pos": Vector3(origin_wx, 14.0, origin_wz), "biome": BIOME_FIRE_CAVE}
+
+
+## Deterministische Tiefen-Taschen fuer Orvex-Kavernen (ausserhalb des Spawn-Trennschicht-Bereichs).
+func _is_orvex_pocket(wx: float, wz: float) -> bool:
+	var dist_sq := wx * wx + wz * wz
+	if dist_sq < 180.0 * 180.0:
+		return false
+	var r := _biome_region_noise.get_noise_2d(wx * 1.15 + 211.0, wz * 1.15 - 173.0)
+	return r > 0.22
+
+
+func get_cave_type_at(wx: float, wy: float, wz: float) -> String:
+	if wy >= 13.5 and wy <= 42.5 and _is_orvex_pocket(wx, wz):
+		return "orvex"
+	if wy < 26.5:
+		return "feuerhoehle"
+	if wy >= 33.5 and wy <= 55.0:
+		return "faust"
+	return ""
+
+
+func find_faust_cave(origin_wx: float, origin_wz: float, max_radius: int = 600) -> Dictionary:
+	var ox := int(round(origin_wx))
+	var oz := int(round(origin_wz))
+	var step := 12
+	for r in range(0, max_radius + 1, step):
+		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
+		for i in range(sides + 1):
+			var cands: Array[Vector2i] = []
+			if r == 0:
+				cands.append(Vector2i(ox, oz))
+			else:
+				var off := -r + i * step
+				cands.append(Vector2i(ox + off, oz - r))
+				cands.append(Vector2i(ox + off, oz + r))
+				cands.append(Vector2i(ox - r, oz + off))
+				cands.append(Vector2i(ox + r, oz + off))
+			for p in cands:
+				if _is_orvex_pocket(float(p.x), float(p.y)):
+					continue
+				var sy := float(get_column_info(p.x, p.y)["surface_y"])
+				if sy < float(SEA_LEVEL + 4):
+					continue
+				for y_t in range(36, 48):
+					var wy := float(y_t)
+					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.2, float(p.y) + 0.5, sy)
+					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.5, float(p.y) + 0.5, sy)
+					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 2.2, float(p.y) + 0.5, sy)
+					if d_floor >= 0.0 and d_body < -0.45 and d_head < -0.45:
+						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_FAUST_CAVE}
+	return {"found": false, "pos": get_hollow_entrance_pos() + Vector3(0.0, -34.0, 0.0), "biome": BIOME_FAUST_CAVE}
+
+
+func find_orvex_cavern(origin_wx: float, origin_wz: float, max_radius: int = 900) -> Dictionary:
+	var ox := int(round(origin_wx))
+	var oz := int(round(origin_wz))
+	var step := 20
+	for r in range(80, max_radius + 1, step):
+		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
+		for i in range(sides + 1):
+			var off := -r + i * step
+			for p in [Vector2i(ox + off, oz - r), Vector2i(ox + off, oz + r), Vector2i(ox - r, oz + off), Vector2i(ox + r, oz + off)]:
+				if not _is_orvex_pocket(float(p.x), float(p.y)):
+					continue
+				var sy := float(get_column_info(p.x, p.y)["surface_y"])
+				for y_t in range(18, 34):
+					var wy := float(y_t)
+					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.4, float(p.y) + 0.5, sy)
+					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5, sy)
+					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 3.2, float(p.y) + 0.5, sy)
+					if d_floor >= 0.0 and d_body < -0.5 and d_head < -0.5:
+						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_ORVEX_CAVERN}
+	return {"found": false, "pos": Vector3(origin_wx + 120.0, 22.0, origin_wz + 120.0), "biome": BIOME_ORVEX_CAVERN}
 
 
 ## Deterministische O(1)-Regel fuer den biom-uebergreifenden Sonder-Ort "Vorgraths Nest" (Phase 6 Vorbereitung).

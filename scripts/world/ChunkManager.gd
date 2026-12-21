@@ -370,6 +370,23 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		fl.distance_fade_length = 15.0
 		props_root.add_child(fl)
 
+	# Erzadern (7 Erze) & Hoehlenschaetze (6 Welt-Assets) in Faust / Orvex
+	var ore_nodes: Array = mesh_data.get("ore_nodes", [])
+	for o_rec in ore_nodes:
+		var omi := MeshInstance3D.new()
+		omi.mesh = OreCatalog.build_ore_vein_mesh(str(o_rec["ore_id"]))
+		omi.position = o_rec["pos"]
+		omi.rotation.y = float(o_rec["yaw"])
+		props_root.add_child(omi)
+
+	var treasure_nodes: Array = mesh_data.get("treasure_nodes", [])
+	for t_rec in treasure_nodes:
+		var tmi := MeshInstance3D.new()
+		tmi.mesh = CaveTreasureCatalog.build_treasure_mesh(str(t_rec["treasure_id"]))
+		tmi.position = t_rec["pos"]
+		tmi.rotation.y = float(t_rec["yaw"])
+		props_root.add_child(tmi)
+
 	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
 	node.visible = is_vis
 	if not is_vis:

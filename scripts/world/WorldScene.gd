@@ -446,9 +446,11 @@ func _refresh_hud_meta() -> void:
 		var sy := float(info["surface_y"])
 		var eye_y := player.get_eye_position().y
 		if eye_y < 27.0:
-			biome_lbl = "Feuerhöhle"
+			var ct_hud := chunk_manager.generator.get_cave_type_at(player.global_position.x, eye_y, player.global_position.z)
+			biome_lbl = "Orvex-Kaverne" if ct_hud == "orvex" else "Feuerhöhle"
 		elif eye_y < sy - 6.0 and eye_y <= 55.0:
-			biome_lbl = "Hollow-Höhle"
+			var ct_hud2 := chunk_manager.generator.get_cave_type_at(player.global_position.x, eye_y, player.global_position.z)
+			biome_lbl = "Orvex-Kaverne" if ct_hud2 == "orvex" else "Faust-Höhle"
 		else:
 			biome_lbl = TerrainGenerator.get_biome_name(bid)
 	world_hud.update_meta(
@@ -706,7 +708,7 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
-				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, feuerhoehle")
+				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
 			var bname := str(parts[1]).to_lower()
 			var target_id := -1
 			if bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
@@ -719,6 +721,8 @@ func execute_console_command(cmd_line: String) -> String:
 			elif bname.begins_with("wie") or bname.begins_with("pla"): target_id = TerrainGenerator.BIOME_PLAINS
 			elif bname.begins_with("sand"): target_id = TerrainGenerator.BIOME_SAND_MOUNTAIN
 			elif bname.begins_with("zwer"): target_id = TerrainGenerator.BIOME_DWARF_FOREST
+			elif bname.begins_with("faus"): target_id = TerrainGenerator.BIOME_FAUST_CAVE
+			elif bname.begins_with("orv"): target_id = TerrainGenerator.BIOME_ORVEX_CAVERN
 			elif bname.begins_with("berg") or bname.begins_with("geb"): target_id = TerrainGenerator.BIOME_MOUNTAIN
 			elif bname.begins_with("gig"): target_id = TerrainGenerator.BIOME_GIGANT
 			elif bname.begins_with("feu") or bname.begins_with("lava"): target_id = TerrainGenerator.BIOME_FIRE_CAVE
@@ -730,6 +734,14 @@ func execute_console_command(cmd_line: String) -> String:
 				var fc_res := chunk_manager.generator.find_fire_cave_chamber(player.global_position.x, player.global_position.z, 900)
 				found = bool(fc_res.get("found", false))
 				dest = fc_res.get("pos", Vector3.ZERO)
+			elif target_id == TerrainGenerator.BIOME_FAUST_CAVE:
+				var fa_res := chunk_manager.generator.find_faust_cave(player.global_position.x, player.global_position.z, 600)
+				found = bool(fa_res.get("found", false))
+				dest = fa_res.get("pos", Vector3.ZERO)
+			elif target_id == TerrainGenerator.BIOME_ORVEX_CAVERN:
+				var ov_res := chunk_manager.generator.find_orvex_cavern(player.global_position.x, player.global_position.z, 900)
+				found = bool(ov_res.get("found", false))
+				dest = ov_res.get("pos", Vector3.ZERO)
 			elif target_id == TerrainGenerator.BIOME_GIGANT:
 				var near_g := chunk_manager.generator.gigant_mountain.find_nearest(ChunkManager.world_to_chunk(player.global_position), 3)
 				if not near_g.is_empty():
@@ -756,6 +768,17 @@ func execute_console_command(cmd_line: String) -> String:
 			_update_underwater_mood()
 			_refresh_hud_meta()
 			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
+		"ores":
+			var o_names: Array[String] = []
+			for oid in OreCatalog.get_all_ores():
+				var oi := OreCatalog.get_ore_info(oid)
+				o_names.append("%s (%s, Y=%d..%d)" % [str(oi["name"]), str(oi["rarity"]), int(oi["min_y"]), int(oi["max_y"])])
+			return _log_con("7 Erze: " + " | ".join(o_names))
+		"treasures":
+			var t_names: Array[String] = []
+			for tid in CaveTreasureCatalog.get_all_treasures():
+				t_names.append(str(CaveTreasureCatalog.get_treasure_info(tid)["name"]))
+			return _log_con("6 Hoehlenschaetze: " + ", ".join(t_names))
 		"time":
 			if parts.size() < 2:
 				return _log_con("Zeit: %s (Tag %d)" % [day_night.get_time_string(), day_night.day_count])

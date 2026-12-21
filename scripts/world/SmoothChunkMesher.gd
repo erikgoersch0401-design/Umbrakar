@@ -45,6 +45,8 @@ static func build_smooth_chunk(
 	var tree_records: Array[Dictionary] = []
 	var prop_crystals: Array[Vector3] = []
 	var fire_cave_lights: Array[Vector3] = []
+	var ore_nodes: Array[Dictionary] = []
+	var treasure_nodes: Array[Dictionary] = []
 
 	var has_deltas := delta_storage != null and delta_storage.has_chunk_deltas(cx, cz)
 	var chunk_deltas: Dictionary = delta_storage.get_chunk_deltas_copy(cx, cz) if has_deltas else {}
@@ -242,6 +244,20 @@ static func build_smooth_chunk(
 					var d_fr_floor := generator.sample_density_with_surface(fwx, 11.2, fwz, sy)
 					if d_fr_air < -0.35 and d_fr_floor >= 0.0:
 						_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch + 13, Vector3(fx, 11.0, fz), 0.85)
+				# Erze & Hoehlenschaetze (Faust / Orvex)
+				if ore_nodes.size() < 4 and (ch % 3) == 1:
+					for oy_t in [20.0, 26.0, 38.0, 44.0]:
+						var d_oa := generator.sample_density_with_surface(fwx, oy_t, fwz, sy)
+						var d_ob := generator.sample_density_with_surface(fwx, oy_t - 1.8, fwz, sy)
+						if d_oa < -0.45 and d_ob >= 0.0:
+							var ctype := generator.get_cave_type_at(fwx, oy_t, fwz)
+							var oid := OreCatalog.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t))
+							if not oid.is_empty():
+								ore_nodes.append({"ore_id": oid, "pos": Vector3(fx, oy_t - 1.35, fz), "yaw": float(ch % 360) * 0.017})
+								if treasure_nodes.is_empty() and (ch % 7) == 0:
+									var tid := CaveTreasureCatalog.pick_treasure_for_cave(ctype, ch)
+									treasure_nodes.append({"treasure_id": tid, "pos": Vector3(fx + 1.6, oy_t - 1.35, fz + 1.2), "yaw": float(ch % 180) * 0.017})
+								break
 
 	var min_y := 6
 	var max_y := mini(248, int(ceil(max_sy)) + 3)
@@ -452,7 +468,9 @@ static func build_smooth_chunk(
 		"tree_colliders": tree_colliders,
 		"tree_records": tree_records,
 		"crystals": prop_crystals,
-		"fire_cave_lights": fire_cave_lights
+		"fire_cave_lights": fire_cave_lights,
+		"ore_nodes": ore_nodes,
+		"treasure_nodes": treasure_nodes
 	}
 
 

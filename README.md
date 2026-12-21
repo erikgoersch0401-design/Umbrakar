@@ -14,9 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:47 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:52 Uhr MEZ)
 
-> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 4`** erledigt: **alle 9 PDF-Wetterarten** + `Schnee`/`Aschenregen`, `6,0 s`-Übergänge, 3D-Blitze, Wind-Schub & **Tornado ohne Bauzerstörung**, **405/405 Tests grün**, Live-PNG `Umbrakar_Phase3_E4_Wetter-Gewitter-Tornado.png`; weiter mit `Etappe 5–7`).
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 5`** erledigt: Unterwelt **`Faust-Höhle`** & **`Orvex-Kaverne`**, **`7 Erze`** inkl. tief-`Orvex`-exklusivem **`Umbrakit`**, **`6 Höhlenschätze`**, **427/427 Tests grün**, Live-PNGs `Umbrakar_Phase3_E5_Orvex-Hoehle.png` & `Umbrakar_Phase3_E5_Faust-Erze.png`; weiter mit `Etappe 6–7`).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |
