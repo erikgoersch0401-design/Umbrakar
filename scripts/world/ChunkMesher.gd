@@ -103,24 +103,6 @@ static func build_chunk_mesh_data(
 					var wz := base_wz + lz
 
 					if bid == BlockRegistry.WATER:
-						var above := _sample_block(lx, y + 1, lz, wx, y + 1, wz, voxels, generator, neighbor_deltas)
-						if above == BlockRegistry.AIR:
-							var w_base := w_verts.size()
-							var uv_rect := _tile_uv_rect(BlockRegistry.get_face_tile(bid, 0))
-							var w_col := Color(1, 1, 1, 1)
-							for k in 4:
-								var fv: Vector3 = FACE_VERTS[0][k]
-								w_verts.append(Vector3(float(lx) + fv.x, float(y) + fv.y - WATER_DROP, float(lz) + fv.z))
-								w_norms.append(FACE_NORMALS[0])
-								var fu: Vector2 = FACE_UVS[k]
-								w_uvs.append(Vector2(lerpf(uv_rect.position.x, uv_rect.end.x, fu.x), lerpf(uv_rect.position.y, uv_rect.end.y, fu.y)))
-								w_cols.append(w_col)
-							w_idx.append(w_base)
-							w_idx.append(w_base + 1)
-							w_idx.append(w_base + 2)
-							w_idx.append(w_base)
-							w_idx.append(w_base + 2)
-							w_idx.append(w_base + 3)
 						continue
 
 					for f in 6:
@@ -138,6 +120,14 @@ static func build_chunk_mesh_data(
 						var shade: float = FACE_SHADE[f]
 						var norm: Vector3 = FACE_NORMALS[f]
 
+						# Natuerliches Warnzeichen: feuchte, leicht abgedunkelte Uferbloecke
+						var damp := 1.0
+						if bid == BlockRegistry.SAND or bid == BlockRegistry.GRAVEL or bid == BlockRegistry.DIRT:
+							if y <= TerrainGenerator.SEA_LEVEL + 1:
+								damp = 0.80
+							elif y == TerrainGenerator.SEA_LEVEL + 2:
+								damp = 0.89
+
 						var p0: Vector3
 						var p1: Vector3
 						var p2: Vector3
@@ -150,7 +140,7 @@ static func build_chunk_mesh_data(
 							var fu: Vector2 = FACE_UVS[k]
 							s_uvs.append(Vector2(lerpf(uv_rect.position.x, uv_rect.end.x, fu.x), lerpf(uv_rect.position.y, uv_rect.end.y, fu.y)))
 							var ao := _vertex_ao(f, k, lx, y, lz, wx, wz, voxels, generator, neighbor_deltas)
-							var lit := shade * ao
+							var lit := shade * ao * damp
 							s_cols.append(Color(lit, lit, lit, 1.0))
 							if k == 0:
 								p0 = vp
@@ -175,6 +165,43 @@ static func build_chunk_mesh_data(
 							col_faces.append(p0)
 							col_faces.append(p2)
 							col_faces.append(p3)
+
+	# Dynamischer Gezeiten-Wasserlayer (einmal pro Chunk bei Y=64.88, wird per Node-Y um +-2 Bloecke verschoben)
+	if min_surface_y <= TerrainGenerator.SEA_LEVEL + 2:
+		var water_y := float(TerrainGenerator.SEA_LEVEL) + 1.0 - WATER_DROP
+		var uv_w := _tile_uv_rect(BlockRegistry.get_face_tile(BlockRegistry.WATER, 0))
+		for lz in CHUNK_SIZE:
+			for lx in CHUNK_SIZE:
+				var wx := base_wx + lx
+				var wz := base_wz + lz
+				# Nur dort erzeugen, wo der Pegel bei Flut (Y=66) hinreichen kann
+				var sy := int(generator.get_column_info(wx, wz)["surface_y"])
+				if sy > TerrainGenerator.SEA_LEVEL + 2:
+					continue
+				var near_land := false
+				if sy >= TerrainGenerator.SEA_LEVEL - 1:
+					near_land = true
+				else:
+					for dd in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+						var nsy := int(generator.get_column_info(wx + dd.x, wz + dd.y)["surface_y"])
+						if nsy >= TerrainGenerator.SEA_LEVEL:
+							near_land = true
+							break
+				var w_col := Color(0.95, 1.0, 1.0, 1.0) if near_land else Color(0.76, 0.90, 0.98, 1.0)
+				var w_base := w_verts.size()
+				for k in 4:
+					var fv: Vector3 = FACE_VERTS[0][k]
+					w_verts.append(Vector3(float(lx) + fv.x, water_y, float(lz) + fv.z))
+					w_norms.append(FACE_NORMALS[0])
+					var fu: Vector2 = FACE_UVS[k]
+					w_uvs.append(Vector2(lerpf(uv_w.position.x, uv_w.end.x, fu.x), lerpf(uv_w.position.y, uv_w.end.y, fu.y)))
+					w_cols.append(w_col)
+				w_idx.append(w_base)
+				w_idx.append(w_base + 1)
+				w_idx.append(w_base + 2)
+				w_idx.append(w_base)
+				w_idx.append(w_base + 2)
+				w_idx.append(w_base + 3)
 
 	var solid_arrays: Array = []
 	if not s_verts.is_empty():

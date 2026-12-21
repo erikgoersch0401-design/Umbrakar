@@ -1,12 +1,14 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/WorldScene.gd" id="1_ws"]
 [ext_resource type="Script" path="res://scripts/world/ChunkManager.gd" id="2_cm"]
 [ext_resource type="Script" path="res://scripts/world/DayNightCycle.gd" id="3_dn"]
-[ext_resource type="Script" path="res://scripts/world/PlayerController.gd" id="4_pc"]
-[ext_resource type="PackedScene" path="res://scenes/world/WorldHUD.tscn" id="5_hud"]
-[ext_resource type="PackedScene" path="res://scenes/world/WorldPauseMenu.tscn" id="6_pm"]
-[ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="7_st"]
+[ext_resource type="Script" path="res://scripts/world/TideCycle.gd" id="4_tc"]
+[ext_resource type="Script" path="res://scripts/world/PlayerController.gd" id="5_pc"]
+[ext_resource type="PackedScene" path="res://scenes/world/WorldHUD.tscn" id="6_hud"]
+[ext_resource type="PackedScene" path="res://scenes/world/DebugOverlay.tscn" id="7_dbg"]
+[ext_resource type="PackedScene" path="res://scenes/world/WorldPauseMenu.tscn" id="8_pm"]
+[ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="9_st"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_umb"]
 sky_top_color = Color(0.24, 0.49, 0.72, 1)
@@ -25,7 +27,7 @@ ambient_light_color = Color(0.62, 0.77, 0.90, 1)
 ambient_light_energy = 0.6
 fog_enabled = true
 fog_light_color = Color(0.61, 0.80, 0.91, 1)
-fog_density = 0.003
+fog_density = 0.0028
 fog_sky_affect = 0.35
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
@@ -41,7 +43,7 @@ environment = SubResource("Environment_umb")
 [node name="SunMoonLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866, -0.353, 0.353, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 140, 0)
 light_color = Color(1, 0.96, 0.90, 1)
-light_energy = 1.45
+light_energy = 1.32
 shadow_enabled = true
 
 [node name="ChunkManager" type="Node3D" parent="."]
@@ -50,8 +52,11 @@ script = ExtResource("2_cm")
 [node name="DayNightCycle" type="Node" parent="."]
 script = ExtResource("3_dn")
 
+[node name="TideCycle" type="Node" parent="."]
+script = ExtResource("4_tc")
+
 [node name="PlayerController" type="CharacterBody3D" parent="."]
-script = ExtResource("4_pc")
+script = ExtResource("5_pc")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="PlayerController"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.86, 0)
@@ -61,17 +66,21 @@ shape = SubResource("CapsuleShape3D_player")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.54, 0)
 current = true
 fov = 72.0
-far = 650.0
+far = 750.0
 
 [node name="UILayer" type="CanvasLayer" parent="."]
 
-[node name="WorldHUD" parent="UILayer" instance=ExtResource("5_hud")]
+[node name="WorldHUD" parent="UILayer" instance=ExtResource("6_hud")]
 unique_name_in_owner = true
 
-[node name="WorldPauseMenu" parent="UILayer" instance=ExtResource("6_pm")]
+[node name="DebugOverlay" parent="UILayer" instance=ExtResource("7_dbg")]
 unique_name_in_owner = true
 visible = false
 
-[node name="SettingsDialog" parent="UILayer" instance=ExtResource("7_st")]
+[node name="WorldPauseMenu" parent="UILayer" instance=ExtResource("8_pm")]
+unique_name_in_owner = true
+visible = false
+
+[node name="SettingsDialog" parent="UILayer" instance=ExtResource("9_st")]
 unique_name_in_owner = true
 visible = false

@@ -46,6 +46,7 @@ static func _build_resources() -> void:
 	_paint_water(img, 8)
 	_paint_snow(img, 9)
 	_paint_bedrock(img, 10)
+	_paint_gravel(img, 11)
 
 	img.generate_mipmaps()
 	_cached_texture = ImageTexture.create_from_image(img)
@@ -207,4 +208,18 @@ static func _paint_bedrock(img: Image, tile_idx: int) -> void:
 		for x in TILE_SIZE:
 			var n := _pixel_noise(x, y, 113)
 			var c := Color("#121A24").lerp(Color("#334152"), n)
+			img.set_pixel(o.x + x, o.y + y, c)
+
+
+static func _paint_gravel(img: Image, tile_idx: int) -> void:
+	var o := _tile_origin(tile_idx)
+	for y in TILE_SIZE:
+		for x in TILE_SIZE:
+			var n := _pixel_noise(x, y, 127)
+			var pebble := _pixel_noise(x / 2, y / 2, 131)
+			var c := Color("#5F6368").lerp(Color("#8E9194"), n * 0.5 + pebble * 0.5)
+			if pebble > 0.78:
+				c = c.lightened(0.10)
+			elif pebble < 0.22:
+				c = c.darkened(0.16)
 			img.set_pixel(o.x + x, o.y + y, c)

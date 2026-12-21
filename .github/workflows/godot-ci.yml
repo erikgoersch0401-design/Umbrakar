@@ -70,8 +70,8 @@ jobs:
           BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
           cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
           {
-            "version": "v0.2.0",
-            "phase": "Phase 2 · 3D-Weltkern",
+            "version": "v0.3.0",
+            "phase": "Phase 3 · Weltregeln",
             "commit": "${SHORT_SHA}",
             "built_at": "${BUILD_TIME}"
           }
@@ -90,11 +90,15 @@ jobs:
           ls -lh "${GITHUB_WORKSPACE}/builds/windows/"
           test -s "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/WorldScene.tscn.remap"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/DebugOverlay.tscn.remap"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/ChunkManager.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/GigantMountain.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/TideCycle.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.3.0"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
           ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: WorldScene, ChunkManager, build_info.json und Commit ${GITHUB_SHA::7} enthalten, kein Platzhalter."
+          echo "Export-Verifikation OK: WorldScene, DebugOverlay, ChunkManager, GigantMountain, TideCycle, build_info.json (v0.3.0) und Commit ${GITHUB_SHA::7} enthalten, kein Platzhalter."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

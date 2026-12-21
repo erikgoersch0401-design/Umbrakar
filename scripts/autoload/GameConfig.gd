@@ -1,13 +1,13 @@
 extends Node
 
-## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 2).
+## Zentrale Konstanten fuer Umbrakar: Hollow (Phase 3).
 ## Der Untertitel gilt pro Welt/Teil (zuerst "Hollow", spaeter z. B. "Neon").
 
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.2.0"
-const BUILD_PHASE := "Phase 2 · 3D-Weltkern"
+const BUILD_VERSION := "v0.3.0"
+const BUILD_PHASE := "Phase 3 · Weltregeln"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

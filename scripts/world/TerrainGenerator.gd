@@ -12,8 +12,10 @@ const BIOME_SHORE := 0
 const BIOME_PLAINS := 1
 const BIOME_FOREST := 2
 const BIOME_MOUNTAIN := 3
+const BIOME_GIGANT := 4
 
 var world_seed: WorldSeed
+var gigant_mountain: GigantMountain
 var _continent_noise: FastNoiseLite
 var _mountain_noise: FastNoiseLite
 var _forest_noise: FastNoiseLite
@@ -22,6 +24,7 @@ var _detail_noise: FastNoiseLite
 
 func _init(seed_str: String = "482917305") -> void:
 	world_seed = WorldSeed.new(seed_str)
+	gigant_mountain = GigantMountain.new(world_seed)
 
 	_continent_noise = FastNoiseLite.new()
 	_continent_noise.seed = world_seed.elevation_seed
@@ -64,28 +67,35 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var mount_boost := pow(clampf((ridged - 0.42) / 0.58, 0.0, 1.0), 1.65) * 68.0 * mount_mask
 	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 3.8
 
-	var h_float := float(SEA_LEVEL) + cont * 17.5 + mount_boost + detail + 3.0
-	var surface_y := clampi(int(round(h_float)), 24, 152)
+	var gigant_info := gigant_mountain.sample_column(wx, wz)
+	var gigant_boost := float(gigant_info["boost"])
+	var is_gigant := bool(gigant_info["is_gigant"])
 
-	var is_mountain := surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
+	var h_float := float(SEA_LEVEL) + cont * 17.5 + maxf(mount_boost, gigant_boost) + detail + 3.0
+	var surface_y := clampi(int(round(h_float)), 24, 240)
+
+	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
 	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
 
 	var biome := BIOME_PLAINS
-	if surface_y <= SEA_LEVEL + 1:
+	if is_gigant:
+		biome = BIOME_GIGANT
+	elif surface_y <= SEA_LEVEL + 2:
 		biome = BIOME_SHORE
 	elif is_mountain:
 		biome = BIOME_MOUNTAIN
-	elif forest_val > -0.02:
+	elif forest_val > -0.04:
 		biome = BIOME_FOREST
 
 	var has_tree := false
 	var tree_height := 0
-	if biome == BIOME_FOREST and surface_y >= SEA_LEVEL + 2 and surface_y <= SEA_LEVEL + 28:
+	if biome == BIOME_FOREST and surface_y >= SEA_LEVEL + 3 and surface_y <= SEA_LEVEL + 28:
 		var lx := posmod(wx, CHUNK_SIZE)
 		var lz := posmod(wz, CHUNK_SIZE)
 		if lx >= 2 and lx <= 13 and lz >= 2 and lz <= 13:
 			var th := WorldSeed.hash_2d(wx, wz, world_seed.tree_seed)
-			if (th % 17) == 0 and (lx % 3 == 0 or lz % 3 == 0):
+			var chance_mod := 13 if forest_val > 0.14 else 17
+			if (th % chance_mod) == 0 and (lx % 3 == 0 or lz % 3 == 0):
 				has_tree = true
 				tree_height = 5 + (th % 3)
 
@@ -93,9 +103,15 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		"surface_y": surface_y,
 		"biome": biome,
 		"is_mountain": is_mountain,
+		"is_gigant": is_gigant,
 		"has_tree": has_tree,
 		"tree_height": tree_height
 	}
+
+
+func _shore_block_for(wx: int, wz: int) -> int:
+	var n := _detail_noise.get_noise_2d(float(wx) * 1.8, float(wz) * 1.8)
+	return BlockRegistry.GRAVEL if n > 0.24 else BlockRegistry.SAND
 
 
 func get_base_block(wx: int, y: int, wz: int) -> int:
@@ -110,17 +126,17 @@ func get_base_block(wx: int, y: int, wz: int) -> int:
 			return BlockRegistry.WATER
 		return BlockRegistry.AIR
 	if y == sy:
-		if sy <= SEA_LEVEL + 1:
-			return BlockRegistry.SAND
-		if sy >= 112:
+		if sy <= SEA_LEVEL + 2:
+			return _shore_block_for(wx, wz)
+		if sy >= 114:
 			return BlockRegistry.SNOW
-		if sy >= SEA_LEVEL + 28:
+		if sy >= SEA_LEVEL + 26 or bool(info["is_gigant"]):
 			return BlockRegistry.STONE
 		return BlockRegistry.GRASS
 	if y >= sy - 3:
-		if sy <= SEA_LEVEL + 1:
-			return BlockRegistry.SAND
-		if sy >= SEA_LEVEL + 28:
+		if sy <= SEA_LEVEL + 2:
+			return _shore_block_for(wx, wz)
+		if sy >= SEA_LEVEL + 26 or bool(info["is_gigant"]):
 			return BlockRegistry.STONE
 		return BlockRegistry.DIRT
 	return BlockRegistry.STONE
@@ -149,13 +165,14 @@ func generate_chunk_voxels(cx: int, cz: int) -> Dictionary:
 
 			var top_block := BlockRegistry.GRASS
 			var filler_block := BlockRegistry.DIRT
-			if sy <= SEA_LEVEL + 1:
-				top_block = BlockRegistry.SAND
-				filler_block = BlockRegistry.SAND
-			elif sy >= 112:
+			if sy <= SEA_LEVEL + 2:
+				var sb := _shore_block_for(wx, wz)
+				top_block = sb
+				filler_block = sb
+			elif sy >= 114:
 				top_block = BlockRegistry.SNOW
 				filler_block = BlockRegistry.STONE
-			elif sy >= SEA_LEVEL + 28:
+			elif sy >= SEA_LEVEL + 26 or bool(info["is_gigant"]):
 				top_block = BlockRegistry.STONE
 				filler_block = BlockRegistry.STONE
 

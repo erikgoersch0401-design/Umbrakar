@@ -14,7 +14,7 @@ var _slot_panels: Array[PanelContainer] = []
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  Phase 2"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  Phase 3"
 	target_hint_panel.visible = false
 	_build_hotbar()
 

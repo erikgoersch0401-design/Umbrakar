@@ -1,8 +1,8 @@
 extends SceneTree
 
-## Automatisierte Headless-Tests fuer Umbrakar: Hollow (Phase 1 & Phase 2).
+## Automatisierte Headless-Tests fuer Umbrakar: Hollow (Phase 1, 2 & 3).
 ## Prueft WorldStore, SettingsStore, UI-Szenen, WorldSeed, TerrainGenerator,
-## ChunkMesher, DeltaStorage-Roundtrip (inkl. Vorgrath-Bebauungszaehler) und WorldScene.
+## GigantMountain, TideCycle, DebugOverlay, ChunkMesher, DeltaStorage-Roundtrip und WorldScene.
 
 var _passed := 0
 var _failed := 0
@@ -13,12 +13,14 @@ func _init() -> void:
 
 
 func _run_all() -> void:
-	print("=== Umbrakar: Hollow - Headless Tests (Phase 1 + 2) ===")
+	print("=== Umbrakar: Hollow - Headless Tests (Phase 1 + 2 + 3) ===")
 	_test_game_config()
 	_test_world_store()
 	_test_settings_store()
 	_test_scenes_load_and_nodes()
 	_test_world_seed_and_terrain()
+	_test_phase3_gigant_and_gravel()
+	_test_phase3_tide_cycle()
 	_test_chunk_mesher()
 	_test_delta_storage_roundtrip()
 	_test_world_scenes_load()
@@ -199,6 +201,59 @@ func _test_world_seed_and_terrain() -> void:
 	_assert(gen1.get_base_block(sx, sy + 1, sz) == BlockRegistry.AIR, "Spawn-Kopfposition ist frei (Luft)")
 
 
+func _test_phase3_gigant_and_gravel() -> void:
+	_assert(BlockRegistry.GRAVEL == 10, "BlockRegistry.GRAVEL ist ID 10")
+	_assert(BlockRegistry.is_solid(BlockRegistry.GRAVEL), "Kies ist solider Block")
+
+	var ws1 := WorldSeed.new("482917305")
+	var ws2 := WorldSeed.new("482917305")
+	var gm1 := GigantMountain.new(ws1)
+	var gm2 := GigantMountain.new(ws2)
+
+	var m1 := gm1.get_mountain_in_region(0, 0)
+	var m2 := gm2.get_mountain_in_region(0, 0)
+	_assert(not m1.is_empty(), "Zentrale Region (0,0) hat deterministischen Gigant-Berg")
+	_assert(m1 == m2, "Gigant-Berg ist deterministisch fuer gleichen Seed")
+
+	var mc: Vector2i = m1["chunk"]
+	var dist_chunks := Vector2(float(mc.x), float(mc.y)).length()
+	_assert(dist_chunks >= float(GigantMountain.MIN_SPAWN_CHUNKS) - 0.01, "Gigant-Berg haelt Mindestabstand zum Spawn ein")
+
+	var peak_y := int(m1.get("peak_y", 0))
+	_assert(peak_y >= GigantMountain.MIN_PEAK_HEIGHT and peak_y <= GigantMountain.MAX_PEAK_HEIGHT, "Gigant-Berg Gipfel liegt in Y=215..238")
+
+	var cwx := int(floor(float(m1.get("center_wx", 0.0))))
+	var cwz := int(floor(float(m1.get("center_wz", 0.0))))
+	var sample := gm1.sample_column(cwx, cwz)
+	_assert(bool(sample.get("is_gigant", false)) and float(sample.get("boost", 0.0)) > 80.0, "Gigant-Berg sample_column liefert starken Hoehen-Boost")
+
+	var nearest := gm1.find_nearest(Vector2i(0, 0), 2)
+	_assert(not nearest.is_empty() and int(nearest.get("distance_m", 0)) >= GigantMountain.MIN_SPAWN_CHUNKS * 16 - 2, "find_nearest findet Gigant-Berg mit Distanz in Metern")
+
+
+func _test_phase3_tide_cycle() -> void:
+	var tc := TideCycle.new()
+	_assert(absf(TideCycle.CYCLE_SECONDS - 1440.0) < 0.01, "TideCycle hat 24-Minuten-Zyklus (1440 s)")
+	_assert(absf(TideCycle.AMPLITUDE - 2.0) < 0.01, "TideCycle Tidenhub ist +-2 Bloecke")
+
+	tc.set_tide_phase(0.0)
+	_assert(absf(tc.get_water_level() - 64.0) < 0.05, "TideCycle Normalstand bei Phase 0.0 ist Y=64")
+	_assert(tc.get_tide_label() == "Auflaufend", "TideCycle Label bei Phase 0.0 ist Auflaufend")
+
+	tc.set_tide_phase(0.25)
+	_assert(absf(tc.get_water_level() - 66.0) < 0.05, "TideCycle Flut bei Phase 0.25 ist Y=66")
+	_assert(tc.get_tide_label() == "Flut", "TideCycle Label bei Phase 0.25 ist Flut")
+
+	tc.set_tide_phase(0.50)
+	_assert(absf(tc.get_water_level() - 64.0) < 0.05, "TideCycle Normalstand bei Phase 0.50 ist Y=64")
+	_assert(tc.get_tide_label() == "Ablaufend", "TideCycle Label bei Phase 0.50 ist Ablaufend")
+
+	tc.set_tide_phase(0.75)
+	_assert(absf(tc.get_water_level() - 62.0) < 0.05, "TideCycle Ebbe bei Phase 0.75 ist Y=62")
+	_assert(tc.get_tide_label() == "Ebbe", "TideCycle Label bei Phase 0.75 ist Ebbe")
+	tc.free()
+
+
 func _test_chunk_mesher() -> void:
 	var gen := TerrainGenerator.new("482917305")
 	var chunk_res: Dictionary = gen.generate_chunk_voxels(0, 0)
@@ -253,7 +308,8 @@ func _test_delta_storage_roundtrip() -> void:
 		"player_pitch": -0.18,
 		"selected_hotbar_slot": 2,
 		"time_of_day": 0.91,
-		"day_count": 3
+		"day_count": 3,
+		"tide_phase": 0.25
 	}), "world_state.json erfolgreich gespeichert")
 
 	# Simuliere Neustart: neue Instanzen aus Seed + Disk
@@ -272,6 +328,7 @@ func _test_delta_storage_roundtrip() -> void:
 	_assert(int(loaded_state.get("day_count", 0)) == 3, "Tag bleibt nach Reload erhalten")
 	_assert(int(loaded_state.get("selected_hotbar_slot", -1)) == 2, "Hotbar-Slot bleibt nach Reload erhalten")
 	_assert(absf(float(loaded_state.get("time_of_day", 0.0)) - 0.91) < 0.001, "Tageszeit bleibt nach Reload erhalten")
+	_assert(absf(float(loaded_state.get("tide_phase", -1.0)) - 0.25) < 0.001, "Tidenphase bleibt nach Reload erhalten")
 
 	_remove_dir_recursive(ProjectSettings.globalize_path(test_dir))
 
@@ -280,16 +337,20 @@ func _test_world_scenes_load() -> void:
 	for p in [
 		"res://scenes/world/WorldHUD.tscn",
 		"res://scenes/world/WorldPauseMenu.tscn",
+		"res://scenes/world/DebugOverlay.tscn",
 		"res://scenes/world/WorldScene.tscn"
 	]:
 		var packed := ResourceLoader.load(p) as PackedScene
-		_assert(packed != null, "Phase-2-Szene ladbar: " + p)
+		_assert(packed != null, "Welt-Szene ladbar: " + p)
 		if packed == null:
 			continue
 		var inst := packed.instantiate()
-		_assert(inst != null, "Phase-2-Szene instanziierbar: " + p)
-		if p.ends_with("WorldScene.tscn"):
-			for req in ["ChunkManager", "DayNightCycle", "PlayerController", "WorldHUD", "WorldPauseMenu", "SettingsDialog"]:
+		_assert(inst != null, "Welt-Szene instanziierbar: " + p)
+		if p.ends_with("DebugOverlay.tscn"):
+			for req in ["DebugStatsLabel", "MapCanvas"]:
+				_assert(inst.find_child(req, true, false) != null, "DebugOverlay Pflicht-Node vorhanden: " + req)
+		elif p.ends_with("WorldScene.tscn"):
+			for req in ["ChunkManager", "DayNightCycle", "TideCycle", "DebugOverlay", "PlayerController", "WorldHUD", "WorldPauseMenu", "SettingsDialog"]:
 				_assert(inst.find_child(req, true, false) != null, "WorldScene Pflicht-Node vorhanden: " + req)
 		inst.free()
 
@@ -325,7 +386,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.2.0") and status_lbl.text.contains("Phase 2"), "E2E: Build-Banner zeigt v0.2.0 und Phase 2")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.3.0") and status_lbl.text.contains("Phase 3"), "E2E: Build-Banner zeigt v0.3.0 und Phase 3")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

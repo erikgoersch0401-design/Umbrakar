@@ -14,6 +14,7 @@ const SAND := 6
 const WATER := 7
 const SNOW := 8
 const BEDROCK := 9
+const GRAVEL := 10
 
 ## Normal-Indizes (passend zu ChunkMesher):
 ## 0 = +Y (oben), 1 = -Y (unten), 2 = +X, 3 = -X, 4 = +Z, 5 = -Z
@@ -32,7 +33,8 @@ const NAMES := {
 	SAND: "Sand",
 	WATER: "Wasser",
 	SNOW: "Schnee",
-	BEDROCK: "Grundgestein"
+	BEDROCK: "Grundgestein",
+	GRAVEL: "Kies"
 }
 
 const SWATCH_TOP := {
@@ -76,7 +78,7 @@ static func is_water(block_id: int) -> bool:
 
 ## Atlas-Kachel-Index (4x4 Grid in BlockAtlas):
 ## 0=Gras oben, 1=Gras Seite, 2=Erde, 3=Stein, 4=Holz Seite, 5=Holz Schnitt,
-## 6=Laub, 7=Sand, 8=Wasser, 9=Schnee, 10=Bedrock
+## 6=Laub, 7=Sand, 8=Wasser, 9=Schnee, 10=Bedrock, 11=Kies
 static func get_face_tile(block_id: int, normal_idx: int) -> int:
 	match block_id:
 		GRASS:
@@ -105,5 +107,7 @@ static func get_face_tile(block_id: int, normal_idx: int) -> int:
 			return 9
 		BEDROCK:
 			return 10
+		GRAVEL:
+			return 11
 		_:
 			return 3

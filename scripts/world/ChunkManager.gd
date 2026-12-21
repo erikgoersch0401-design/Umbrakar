@@ -16,6 +16,7 @@ var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
 var target_render_distance: int = 16
 var override_render_distance: int = -1
+var water_level_offset: float = 0.0
 
 var _chunks: Dictionary = {} # Vector2i -> Dictionary
 var _queued_set: Dictionary = {}
@@ -217,6 +218,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		water_mi.mesh = w_mesh
 	else:
 		water_mi.mesh = null
+	water_mi.position.y = water_level_offset
 
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
@@ -318,6 +320,14 @@ func _on_settings_changed() -> void:
 		target_render_distance = next_r
 		if _initialized:
 			_refresh_chunk_targets(_last_player_chunk)
+
+
+func set_water_level_offset(offset: float) -> void:
+	water_level_offset = offset
+	for rec in _chunks.values():
+		var wmi: MeshInstance3D = rec.get("water_mi", null)
+		if wmi != null and is_instance_valid(wmi):
+			wmi.position.y = offset
 
 
 static func world_to_chunk(pos: Vector3) -> Vector2i:

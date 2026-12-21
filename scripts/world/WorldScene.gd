@@ -1,7 +1,8 @@
 extends Node3D
 
-## Hauptszene der prozeduralen 3D-Welt (Umbrakar: Hollow, Phase 2).
-## Verbindet ChunkManager, DayNightCycle, PlayerController, DeltaStorage, WorldHUD & PauseMenu.
+## Hauptszene der prozeduralen 3D-Welt (Umbrakar: Hollow, Phase 3).
+## Verbindet ChunkManager, DayNightCycle, TideCycle, PlayerController,
+## DeltaStorage, WorldHUD, DebugOverlay (F3) & PauseMenu.
 
 const AUTOSAVE_INTERVAL := 60.0
 
@@ -14,16 +15,19 @@ var _initialized: bool = false
 
 @onready var chunk_manager: ChunkManager = $ChunkManager
 @onready var day_night: DayNightCycle = $DayNightCycle
+@onready var tide_cycle: TideCycle = $TideCycle
 @onready var sun_moon_light: DirectionalLight3D = $SunMoonLight
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var player: PlayerController = $PlayerController
 @onready var world_hud: Control = %WorldHUD
+@onready var debug_overlay: Control = %DebugOverlay
 @onready var pause_menu: Control = %WorldPauseMenu
 @onready var settings_dialog: Control = %SettingsDialog
 
 
 func _ready() -> void:
 	day_night.setup(sun_moon_light, world_env)
+	tide_cycle.tide_changed.connect(_on_tide_changed)
 	player.chunk_manager = chunk_manager
 	player.target_block_changed.connect(world_hud.set_target_block)
 	player.hotbar_changed.connect(world_hud.set_active_slot)
@@ -35,12 +39,23 @@ func _ready() -> void:
 	pause_menu.settings_requested.connect(func(): settings_dialog.open_dialog())
 	pause_menu.save_and_quit_requested.connect(_save_and_return_to_menu)
 
+	var ss := get_node_or_null("/root/SettingsStore")
+	if ss != null:
+		ss.settings_changed.connect(_apply_performance_tuning)
+
 	if not _initialized:
 		var selected := WorldStore.get_selected_world()
 		if selected.is_empty():
 			WorldStore.load_worlds()
 			selected = WorldStore.get_selected_world()
 		load_world(selected)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
+		debug_overlay.toggle_overlay()
+		_refresh_hud_meta()
+		get_viewport().set_input_as_handled()
 
 
 func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
@@ -58,6 +73,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	var hotbar_slot := 0
 	var tod := 10.5 / 24.0
 	var day_num := 1
+	var tide_phase := 0.0
 
 	var temp_gen := TerrainGenerator.new(world_seed)
 	if not state.is_empty():
@@ -71,19 +87,24 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		hotbar_slot = int(state.get("selected_hotbar_slot", 0))
 		tod = float(state.get("time_of_day", 10.5 / 24.0))
 		day_num = int(state.get("day_count", 1))
+		tide_phase = float(state.get("tide_phase", 0.0))
 	else:
 		spawn_pos = temp_gen.find_spawn_position()
 
 	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius)
 	day_night.set_time_state(tod, day_num)
+	tide_cycle.set_tide_phase(tide_phase)
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
 	world_hud.set_world_header(world_name, world_seed)
+	_apply_performance_tuning()
 	_refresh_hud_meta()
 
 	_initialized = true
 	_is_paused = false
 	day_night.paused = false
+	tide_cycle.paused = false
 	player.set_paused(false)
+	world_hud.visible = true
 	pause_menu.close_menu()
 
 
@@ -99,7 +120,8 @@ func save_current_world() -> bool:
 		"player_pitch": player.get_pitch(),
 		"selected_hotbar_slot": player.selected_slot,
 		"time_of_day": day_night.time_of_day,
-		"day_count": day_night.day_count
+		"day_count": day_night.day_count,
+		"tide_phase": tide_cycle.phase_normalized
 	})
 	WorldStore.update_world_play_stats(
 		str(world_data.get("id", "")),
@@ -128,9 +150,24 @@ func _notification(what: int) -> void:
 		save_current_world()
 
 
+func _on_tide_changed(_water_level: float, _label: String) -> void:
+	if chunk_manager != null:
+		chunk_manager.set_water_level_offset(tide_cycle.get_tide_offset())
+
+
+func _apply_performance_tuning() -> void:
+	if world_env == null or world_env.environment == null:
+		return
+	var r := chunk_manager.target_render_distance
+	# Nebel sauber an Sichtweite koppeln, damit der Rand harmonisch im blauen Dunst verschwindet
+	var target_fog := clampf(1.0 / maxf(48.0, float(r) * 18.0), 0.0014, 0.0046)
+	world_env.environment.fog_density = target_fog
+
+
 func _refresh_hud_meta() -> void:
 	var c := ChunkManager.world_to_chunk(player.global_position)
-	var preset_lbl := SettingsStore.performance_preset
+	var ss := get_node_or_null("/root/SettingsStore")
+	var preset_lbl := str(ss.performance_preset) if ss != null else "Hoch"
 	if chunk_manager.override_render_distance > 0:
 		preset_lbl = "Sichtweite"
 	world_hud.update_meta(
@@ -139,6 +176,16 @@ func _refresh_hud_meta() -> void:
 		day_night.get_period_label(),
 		c,
 		int(floor(player.global_position.y)),
+		preset_lbl,
+		chunk_manager.target_render_distance
+	)
+	debug_overlay.update_state(
+		chunk_manager.generator,
+		c,
+		tide_cycle.get_water_level(),
+		tide_cycle.get_tide_label(),
+		chunk_manager.get_loaded_chunk_count(),
+		chunk_manager.get_pending_count(),
 		preset_lbl,
 		chunk_manager.target_render_distance
 	)
@@ -161,6 +208,7 @@ func _toggle_pause() -> void:
 func _open_pause() -> void:
 	_is_paused = true
 	day_night.paused = true
+	tide_cycle.paused = true
 	player.set_paused(true)
 	world_hud.visible = false
 	pause_menu.open_menu(
@@ -176,6 +224,7 @@ func _resume_game() -> void:
 	pause_menu.close_menu()
 	world_hud.visible = true
 	day_night.paused = false
+	tide_cycle.paused = false
 	player.set_paused(false)
 
 
