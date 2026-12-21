@@ -70,8 +70,8 @@ jobs:
           BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
           cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
           {
-            "version": "v0.9.0",
-            "phase": "Phase 3.10 · Neues Hauptmenü, 12+-Chunk-Vorablader & Futuro-Netz",
+            "version": "v0.10.0",
+            "phase": "Phase 3.11 · 3D-Spielfigur, Feuerhöhle, Chunk-Cache & Einheitliches Menü",
             "commit": "${SHORT_SHA}",
             "built_at": "${BUILD_TIME}"
           }
@@ -98,6 +98,7 @@ jobs:
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/BiomeRockCatalog.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/TreeDecayCatalog.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/FallenTree.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/PlayerAvatar.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/DevConsole.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/WeatherSystem.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/SmoothChunkMesher.gdc"
@@ -107,11 +108,12 @@ jobs:
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_foliage_card.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_sky.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "main_menu_backdrop"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "player_umbrakar"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.9.0"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.10.0"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
           ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: Neues Hauptmenue, Vorablader, Futuro-Netz, v0.9.0 und Commit ${GITHUB_SHA::7} enthalten."
+          echo "Export-Verifikation OK: 3D-Spielfigur, Feuerhoehle, Chunk-Cache, einheitliche Menues, v0.10.0 und Commit ${GITHUB_SHA::7} enthalten."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

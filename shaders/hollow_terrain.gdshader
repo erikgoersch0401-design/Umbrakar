@@ -206,10 +206,31 @@ void fragment() {
 		emissive_out += vec3(0.95, 0.28, 0.06) * ember_crack * w_ash * 0.42;
 	}
 
-	// Hollow-Hoehlenfels & frisch ausgegrabene Erdschichten
+	// Hollow-Hoehlenfels, Feuerhoehlen-Basalt/Magma & frisch ausgegrabene Erdschichten
+	float fire_mask = clamp(v_vcol.g, 0.0, 1.0) * cave_mask;
 	vec3 hollow_rock = rock_col * vec3(0.44, 0.52, 0.64);
+	vec3 basalt_rock = rock_col * vec3(0.40, 0.28, 0.25);
+	hollow_rock = mix(hollow_rock, basalt_rock, fire_mask);
 	col = mix(col, hollow_rock, cave_mask * 0.88);
 	col = mix(col, mix(earth_col, clay_tint, 0.45), carved_mask * 0.68);
+	if (fire_mask > 0.01) {
+		vec2 mw = vec2(vnoise2(wp.xz * 0.16 + wp.y * 0.13), vnoise2(wp.zx * 0.16 - wp.y * 0.13 + vec2(4.2, -3.1))) - 0.5;
+		vec2 m_net = voronoi_web(wp.xz * 0.22 + wp.xy * 0.11 + mw * 0.95);
+		float vein_raw = 1.0 - smoothstep(0.012, 0.072, m_net.x);
+		float vein_break = smoothstep(0.28, 0.68, vnoise2(wp.xz * 0.25 + wp.y * 0.20));
+		float magma_vein = vein_raw * vein_break * (0.62 + 0.38 * sin(TIME * 1.4 + wp.x * 0.3 + wp.z * 0.25));
+		vec3 vein_col = mix(vec3(0.86, 0.16, 0.02), vec3(1.0, 0.50, 0.08), smoothstep(0.35, 0.90, magma_vein));
+		emissive_out += vein_col * magma_vein * fire_mask * 0.96;
+		float lava_floor = (1.0 - smoothstep(11.1, 12.6, wp.y)) * smoothstep(0.55, 0.86, slope) * fire_mask;
+		if (lava_floor > 0.01) {
+			vec2 lw = vec2(vnoise2(wp.xz * 0.26 + vec2(TIME * 0.03, -TIME * 0.02)), vnoise2(wp.zx * 0.28 + vec2(-TIME * 0.02, TIME * 0.03))) - 0.5;
+			float crust = smoothstep(0.28, 0.66, vnoise2(wp.xz * 0.34 + lw * 1.35 + vec2(TIME * 0.025, -TIME * 0.02)));
+			float pulse = 0.82 + 0.18 * sin(TIME * 1.6 + wp.x * 0.45 + wp.z * 0.35);
+			vec3 lava_col = mix(vec3(0.84, 0.16, 0.015), vec3(1.0, 0.58, 0.09), (1.0 - crust) * pulse);
+			col = mix(col, vec3(0.11, 0.08, 0.08), lava_floor * crust);
+			emissive_out = mix(emissive_out, lava_col * 1.24, lava_floor * (1.0 - crust * 0.82));
+		}
+	}
 
 	// Dynamischer nasser Uferstreifen (folgt Flut & Ebbe) + Regen-Naesse
 	// Wichtig: Unterwasser-Seeboden bleibt dunkel, aber MATT (keine direkte Sonnen-Spiegelung unter Wasser!)

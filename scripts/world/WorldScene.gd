@@ -33,6 +33,8 @@ var _distant_ocean: MeshInstance3D = null
 
 var _console_open: bool = false
 var _preloading_world: bool = false
+var _preload_elapsed: float = 0.0
+var _skip_preload_btn: Button = null
 
 
 func _ready() -> void:
@@ -52,6 +54,11 @@ func _ready() -> void:
 	if dev_console != null:
 		dev_console.command_submitted.connect(execute_console_command)
 		dev_console.close_requested.connect(_close_console)
+
+	if loading_overlay != null:
+		_skip_preload_btn = loading_overlay.get_node_or_null("Center/Card/Pad/VBox/SkipPreloadButton") as Button
+		if _skip_preload_btn != null:
+			_skip_preload_btn.pressed.connect(_finish_world_preload)
 
 	pause_menu.resume_requested.connect(_resume_game)
 	pause_menu.rescue_requested.connect(rescue_player_to_surface)
@@ -78,12 +85,12 @@ func _setup_loading_overlay_style() -> void:
 	var card := loading_overlay.get_node_or_null("Center/Card") as PanelContainer
 	if card != null:
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color(0.043, 0.067, 0.098, 0.94)
+		box.bg_color = Color(0.043, 0.071, 0.102, 0.94)
 		box.border_width_left = 1
 		box.border_width_right = 1
 		box.border_width_top = 1
 		box.border_width_bottom = 1
-		box.border_color = Color(0.68, 0.56, 0.34, 0.85)
+		box.border_color = Color(0.79, 0.62, 0.33, 0.90)
 		box.corner_radius_top_left = 4
 		box.corner_radius_top_right = 4
 		box.corner_radius_bottom_left = 4
@@ -91,21 +98,21 @@ func _setup_loading_overlay_style() -> void:
 		card.add_theme_stylebox_override("panel", box)
 	if loading_progress_bar != null:
 		var bg := StyleBoxFlat.new()
-		bg.bg_color = Color(0.08, 0.12, 0.17, 0.95)
+		bg.bg_color = Color(0.063, 0.098, 0.133, 0.95)
 		bg.border_width_left = 1
 		bg.border_width_right = 1
 		bg.border_width_top = 1
 		bg.border_width_bottom = 1
-		bg.border_color = Color(0.28, 0.38, 0.48, 0.8)
+		bg.border_color = Color(0.27, 0.35, 0.43, 0.92)
 		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color(0.14, 0.46, 0.56, 1.0)
+		fill.bg_color = Color(0.082, 0.310, 0.376, 1.0)
 		fill.border_width_top = 1
-		fill.border_color = Color(0.84, 0.65, 0.32, 0.95)
+		fill.border_color = Color(0.79, 0.62, 0.33, 0.95)
 		loading_progress_bar.add_theme_stylebox_override("background", bg)
 		loading_progress_bar.add_theme_stylebox_override("fill", fill)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if _preloading_world:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -125,6 +132,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_F4:
 			rescue_player_to_surface()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_V and not _is_paused:
+			player.toggle_camera_mode()
+			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_F6:
 			tide_cycle.set_tide_phase(0.75) # Ebbe Y=62
@@ -194,6 +205,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_initialized = true
 	_is_paused = false
 	_console_open = false
+	_preload_elapsed = 0.0
 	if dev_console != null:
 		dev_console.close_console()
 	pause_menu.close_menu()
@@ -202,6 +214,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	if interactive_preload and loading_overlay != null:
 		_preloading_world = true
 		loading_overlay.visible = true
+		loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 		world_hud.visible = false
 		day_night.paused = true
 		tide_cycle.paused = true
@@ -214,7 +227,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 func _update_loading_overlay() -> void:
 	var st := chunk_manager.get_preload_status()
 	var loaded := int(st.get("loaded", 0))
-	var target := maxi(1, int(st.get("target", 37)))
+	var target := maxi(1, int(st.get("target", 25)))
 	if loading_status_label != null:
 		loading_status_label.text = "Welt wird generiert… %d / %d Chunks" % [mini(loaded, target), target]
 	if loading_progress_bar != null:
@@ -223,12 +236,17 @@ func _update_loading_overlay() -> void:
 
 func _finish_world_preload() -> void:
 	_preloading_world = false
+	_preload_elapsed = 0.0
 	if loading_overlay != null:
 		loading_overlay.visible = false
+		loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if get_viewport() != null:
+		get_viewport().gui_release_focus()
 	day_night.paused = false
 	tide_cycle.paused = false
 	player.set_paused(false)
 	world_hud.visible = true
+	_refresh_hud_meta()
 
 
 func is_world_preloading() -> bool:
@@ -261,8 +279,9 @@ func _process(delta: float) -> void:
 	if not _initialized:
 		return
 	if _preloading_world:
+		_preload_elapsed += delta
 		_update_loading_overlay()
-		if chunk_manager.is_preload_complete():
+		if chunk_manager.is_preload_complete() or _preload_elapsed >= 4.0:
 			_finish_world_preload()
 		return
 	_update_distant_ocean()
@@ -322,6 +341,7 @@ func _update_underwater_mood() -> void:
 	var col_sy := int(chunk_manager.generator.get_column_info(int(floor(eye.x)), int(floor(eye.z)))["surface_y"])
 	var submerged := (eye.y < water_lvl - 0.05) and (float(col_sy) < water_lvl + 0.2)
 	day_night.set_underwater(submerged, maxf(0.0, water_lvl - eye.y))
+	day_night.set_fire_cave((eye.y < 27.0) and (not submerged))
 
 
 func _on_tide_changed(_water_level: float, _label: String) -> void:
@@ -384,8 +404,16 @@ func _refresh_hud_meta() -> void:
 		preset_lbl = "Sichtweite"
 	var biome_lbl := ""
 	if chunk_manager.generator != null:
-		var bid := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
-		biome_lbl = TerrainGenerator.get_biome_name(bid)
+		var info := chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))
+		var bid := int(info["biome"])
+		var sy := float(info["surface_y"])
+		var eye_y := player.get_eye_position().y
+		if eye_y < 27.0:
+			biome_lbl = "Feuerhöhle"
+		elif eye_y < sy - 6.0 and eye_y <= 55.0:
+			biome_lbl = "Hollow-Höhle"
+		else:
+			biome_lbl = TerrainGenerator.get_biome_name(bid)
 	world_hud.update_meta(
 		day_night.day_count,
 		day_night.get_time_string(),
@@ -419,6 +447,8 @@ func _on_block_modified() -> void:
 
 
 func _toggle_pause() -> void:
+	if _preloading_world:
+		return
 	if _console_open:
 		_close_console()
 		return
@@ -448,6 +478,8 @@ func _resume_game() -> void:
 	_is_paused = false
 	settings_dialog.close_dialog()
 	pause_menu.close_menu()
+	if get_viewport() != null:
+		get_viewport().gui_release_focus()
 	world_hud.visible = true
 	day_night.paused = false
 	tide_cycle.paused = false
@@ -554,6 +586,8 @@ func _close_console() -> void:
 	if dev_console != null:
 		dev_console.close_console()
 	if not _is_paused:
+		if get_viewport() != null:
+			get_viewport().gui_release_focus()
 		player.set_paused(false)
 
 
@@ -562,7 +596,7 @@ func _on_tree_chopped(tree_info: Dictionary, fall_dir: Vector3) -> void:
 		return
 	var ft := FallenTree.new()
 	fallen_trees_root.add_child(ft)
-	ft.setup(str(tree_info["species"]), tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir)
+	ft.setup(str(tree_info["species"]), tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir, false, chunk_manager.generator)
 
 
 func _log_con(msg: String) -> String:
@@ -579,7 +613,10 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | vorgrath")
+			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | vorgrath")
+		"cam":
+			player.toggle_camera_mode()
+			return _log_con("Kamera: %s (Taste V)" % ("3rd-Person" if player.third_person else "1st-Person"))
 		"fly":
 			if parts.size() >= 2:
 				var arg := str(parts[1]).to_lower()
@@ -613,7 +650,7 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
-				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant")
+				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, feuerhoehle")
 			var bname := str(parts[1]).to_lower()
 			var target_id := -1
 			if bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
@@ -626,11 +663,16 @@ func execute_console_command(cmd_line: String) -> String:
 			elif bname.begins_with("wie") or bname.begins_with("pla"): target_id = TerrainGenerator.BIOME_PLAINS
 			elif bname.begins_with("berg") or bname.begins_with("geb"): target_id = TerrainGenerator.BIOME_MOUNTAIN
 			elif bname.begins_with("gig"): target_id = TerrainGenerator.BIOME_GIGANT
+			elif bname.begins_with("feu") or bname.begins_with("lava"): target_id = TerrainGenerator.BIOME_FIRE_CAVE
 			if target_id < 0:
 				return _log_con("Unbekanntes Biom: %s" % bname)
 			var dest := Vector3.ZERO
 			var found := false
-			if target_id == TerrainGenerator.BIOME_GIGANT:
+			if target_id == TerrainGenerator.BIOME_FIRE_CAVE:
+				var fc_res := chunk_manager.generator.find_fire_cave_chamber(player.global_position.x, player.global_position.z, 900)
+				found = bool(fc_res.get("found", false))
+				dest = fc_res.get("pos", Vector3.ZERO)
+			elif target_id == TerrainGenerator.BIOME_GIGANT:
 				var near_g := chunk_manager.generator.gigant_mountain.find_nearest(ChunkManager.world_to_chunk(player.global_position), 3)
 				if not near_g.is_empty():
 					var gwx := float(near_g.get("center_wx", 0.0))
@@ -649,6 +691,7 @@ func execute_console_command(cmd_line: String) -> String:
 			player.global_position = dest
 			player.velocity = Vector3.ZERO
 			chunk_manager.update_player_position(dest)
+			_update_underwater_mood()
 			_refresh_hud_meta()
 			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
 		"time":

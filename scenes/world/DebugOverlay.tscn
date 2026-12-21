@@ -3,32 +3,32 @@
 [ext_resource type="Script" path="res://scripts/world/DebugOverlay.gd" id="1_dbg"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dbg"]
-bg_color = Color(0.043, 0.145, 0.271, 0.90)
+bg_color = Color(0.043, 0.071, 0.102, 0.94)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.302, 0.522, 0.729, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+border_color = Color(0.79, 0.62, 0.33, 0.80)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 content_margin_left = 12.0
 content_margin_top = 10.0
 content_margin_right = 12.0
 content_margin_bottom = 10.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tag"]
-bg_color = Color(0.078, 0.227, 0.380, 1)
+bg_color = Color(0.294, 0.220, 0.106, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.302, 0.522, 0.729, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
+border_color = Color(0.847, 0.635, 0.290, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 content_margin_left = 6.0
 content_margin_top = 2.0
 content_margin_right = 6.0
@@ -61,14 +61,14 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.95, 0.97, 0.99, 1)
 theme_override_font_sizes/font_size = 12
 text = "Debug-Overlay (F3)"
 
 [node name="Tag" type="Label" parent="VBox/Header"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.39, 0.77, 0.92, 1)
+theme_override_colors/font_color = Color(0.97, 0.90, 0.77, 1)
 theme_override_font_sizes/font_size = 9
 theme_override_styles/normal = SubResource("StyleBoxFlat_tag")
 text = "Kein Editor"
@@ -90,7 +90,7 @@ mouse_filter = 2
 [node name="Legend" type="Label" parent="VBox"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.75, 0.87, 0.97, 1)
+theme_override_colors/font_color = Color(0.72, 0.80, 0.87, 1)
 theme_override_font_sizes/font_size = 9
 text = "Ebene · Wald · Wasser · Berg · Gigant-Berg"
 horizontal_alignment = 1
@@ -99,7 +99,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.84, 0.92, 0.99, 1)
+theme_override_colors/font_color = Color(0.86, 0.90, 0.94, 1)
 theme_override_font_sizes/font_size = 10
 text = "Gigant-Berg: -\nGipfelhöhe: - · Pegel: Y 64.0\nChunks: 0"
 autowrap_mode = 2

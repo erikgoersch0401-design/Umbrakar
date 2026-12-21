@@ -3,88 +3,88 @@
 [ext_resource type="Script" path="res://scripts/world/WorldPauseMenu.gd" id="1_pm"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
-bg_color = Color(0.043, 0.145, 0.271, 0.94)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.302, 0.522, 0.729, 1)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+bg_color = Color(0.043, 0.071, 0.102, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.79, 0.62, 0.33, 0.85)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 content_margin_left = 26.0
 content_margin_top = 24.0
 content_margin_right = 26.0
 content_margin_bottom = 24.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_badge"]
-bg_color = Color(0.078, 0.227, 0.380, 1)
+bg_color = Color(0.294, 0.220, 0.106, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.302, 0.522, 0.729, 1)
-corner_radius_top_left = 99
-corner_radius_top_right = 99
-corner_radius_bottom_right = 99
-corner_radius_bottom_left = 99
+border_color = Color(0.847, 0.635, 0.290, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 content_margin_left = 12.0
 content_margin_top = 3.0
 content_margin_right = 12.0
 content_margin_bottom = 3.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_info"]
-bg_color = Color(0.063, 0.180, 0.310, 0.78)
+bg_color = Color(0.063, 0.098, 0.133, 0.94)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.302, 0.522, 0.729, 0.50)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
+border_color = Color(0.27, 0.35, 0.43, 0.92)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 content_margin_left = 12.0
 content_margin_top = 8.0
 content_margin_right = 12.0
 content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_primary"]
-bg_color = Color(0.114, 0.388, 0.722, 1)
+bg_color = Color(0.082, 0.255, 0.310, 0.96)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.388, 0.773, 0.918, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
+border_color = Color(0.79, 0.62, 0.33, 0.95)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_blue"]
-bg_color = Color(0.102, 0.294, 0.459, 1)
+bg_color = Color(0.094, 0.137, 0.180, 0.96)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.357, 0.573, 0.769, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
+border_color = Color(0.28, 0.36, 0.44, 0.92)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_slate"]
-bg_color = Color(0.137, 0.220, 0.298, 1)
+bg_color = Color(0.075, 0.106, 0.137, 0.96)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.302, 0.424, 0.529, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
+border_color = Color(0.24, 0.31, 0.38, 0.92)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
 
 [node name="WorldPauseMenu" type="Control"]
 layout_mode = 3
@@ -102,7 +102,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.06, 0.12, 0.42)
+color = Color(0.015, 0.028, 0.045, 0.65)
 
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
@@ -126,14 +126,14 @@ layout_mode = 2
 
 [node name="Badge" type="Label" parent="Center/Panel/VBox/BadgeCenter"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.80, 0.89, 0.98, 1)
+theme_override_colors/font_color = Color(0.97, 0.90, 0.77, 1)
 theme_override_font_sizes/font_size = 10
 theme_override_styles/normal = SubResource("StyleBoxFlat_badge")
 text = "DELTA-SPEICHERUNG AKTIV"
 
 [node name="Title" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.95, 0.97, 0.99, 1)
 theme_override_font_sizes/font_size = 22
 text = "Pausiert — Umbrakar: Hollow"
 horizontal_alignment = 1
@@ -145,7 +145,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_info")
 [node name="DeltaInfoLabel" type="Label" parent="Center/Panel/VBox/InfoPanel"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.75, 0.87, 0.97, 1)
+theme_override_colors/font_color = Color(0.72, 0.80, 0.87, 1)
 theme_override_font_sizes/font_size = 12
 text = "Seed: 482917305  ·  Terrain: aus Seed reproduziert\nDelta-Speicherung: 0 geänderte Blöcke in 0 Chunks"
 horizontal_alignment = 1
@@ -155,7 +155,7 @@ autowrap_mode = 2
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(0.39, 0.77, 0.92, 1)
+theme_override_colors/font_color = Color(0.86, 0.70, 0.42, 1)
 theme_override_font_sizes/font_size = 12
 text = "Gespeichert."
 horizontal_alignment = 1
@@ -164,45 +164,50 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.97, 0.90, 0.77, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_primary")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Weiterspielen"
 
 [node name="RescueButton" type="Button" parent="Center/Panel/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.90, 0.94, 0.97, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_blue")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Zur Oberfläche / Startpunkt (F4)"
 
 [node name="SaveButton" type="Button" parent="Center/Panel/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.90, 0.94, 0.97, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_blue")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Welt jetzt speichern"
 
 [node name="SettingsButton" type="Button" parent="Center/Panel/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(0.90, 0.94, 0.97, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_blue")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Einstellungen"
 
 [node name="SaveAndMenuButton" type="Button" parent="Center/Panel/VBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.90, 0.96, 1, 1)
+theme_override_colors/font_color = Color(0.82, 0.87, 0.91, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_slate")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Speichern & Hauptmenü"
 
 [node name="FooterHint" type="Label" parent="."]
@@ -218,7 +223,7 @@ offset_right = 280.0
 offset_bottom = -10.0
 grow_horizontal = 2
 grow_vertical = 0
-theme_override_colors/font_color = Color(0.80, 0.89, 0.98, 0.92)
+theme_override_colors/font_color = Color(0.76, 0.82, 0.88, 0.92)
 theme_override_font_sizes/font_size = 11
 text = "Vorgrath-Vorbereitung: Bebaute Chunks werden im Delta-Speicher markiert und später gemieden."
 horizontal_alignment = 1

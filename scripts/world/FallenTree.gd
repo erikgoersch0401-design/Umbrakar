@@ -13,6 +13,7 @@ var elapsed_in_stage: float = 0.0
 var is_fully_decayed: bool = false
 var _fall_progress: float = 0.0
 var _falling: bool = true
+var _target_fall_angle_deg: float = 86.0
 var _base_scale := Vector3.ONE
 var _base_mesh: Mesh = null
 var _pivot: Node3D = null
@@ -25,10 +26,14 @@ var _leaf_std_mat_copy: BaseMaterial3D = null
 var _dust: CPUParticles3D = null
 
 
-func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: float, p_fall_dir: Vector3, instant_fallen: bool = false) -> void:
+func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: float, p_fall_dir: Vector3, instant_fallen: bool = false, p_generator: TerrainGenerator = null) -> void:
 	species = p_species
 	_base_scale = p_scale
-	global_position = p_world_pos
+	var base_y := p_world_pos.y
+	if p_generator != null:
+		var base_sy := float(p_generator.get_column_info(int(floor(p_world_pos.x)), int(floor(p_world_pos.z)))["surface_y"])
+		base_y = maxf(base_y, base_sy - 0.10)
+	global_position = Vector3(p_world_pos.x, base_y, p_world_pos.z)
 
 	var dir := Vector3(p_fall_dir.x, 0.0, p_fall_dir.z)
 	if dir.length_squared() < 0.001:
@@ -36,15 +41,15 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 	dir = dir.normalized()
 	rotation.y = atan2(dir.x, dir.z)
 
-	# Kurzer Baumstumpf am Boden
+	# Kurzer Baumstumpf buendig auf dem Boden
 	_stump_mi = MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.28 * p_scale.x
 	cyl.bottom_radius = 0.36 * p_scale.x
-	cyl.height = 0.65
+	cyl.height = 0.72
 	cyl.radial_segments = 8
 	_stump_mi.mesh = cyl
-	_stump_mi.position = Vector3(0.0, 0.32, 0.0)
+	_stump_mi.position = Vector3(0.0, 0.36, 0.0)
 	if species == "glass_tree":
 		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.28, 0.86, 0.96), 0.12, 0.15, Color(0.18, 0.85, 1.0), 0.95, 0.78)
 	elif species == "crystal_spire_shore":
@@ -55,11 +60,31 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 		_stump_mi.material_override = HollowMaterials.get_bark_material(species == "birch" or species == "beech" or species == "willow" or species == "linden" or species == "ash_tree")
 	add_child(_stump_mi)
 
-	# Scharnier-Knoten fuer die Umsturz-Animation
+	# Scharnier-Knoten exakt oben auf dem Stumpf -> kein Eintauchen beim Kippen
 	_pivot = Node3D.new()
 	_pivot.name = "FallPivot"
-	_pivot.position = Vector3(0.0, 0.55, 0.0)
+	_pivot.position = Vector3(0.0, 0.72, 0.0)
 	add_child(_pivot)
+
+	# Gelaende-Profil entlang Fallrichtung abtasten, damit der Stamm exakt AUF dem Hang aufliegt
+	_target_fall_angle_deg = 88.0
+	var dust_y := 0.35
+	if p_generator != null:
+		var pivot_wy := base_y + 0.72
+		var best_deg := 102.0
+		var sample_dists := [3.5, 5.0, 6.5, 8.0, 10.0]
+		for d_val in sample_dists:
+			var dist := float(d_val)
+			var sx := global_position.x + dir.x * dist
+			var sz := global_position.z + dir.z * dist
+			var sy_at_d := float(p_generator.get_column_info(int(floor(sx)), int(floor(sz)))["surface_y"])
+			var target_top_y := sy_at_d + 0.30 * clampf(p_scale.x, 0.85, 1.35)
+			var dy := target_top_y - pivot_wy
+			var deg := rad_to_deg(atan2(dist, dy))
+			if deg < best_deg:
+				best_deg = deg
+				dust_y = maxf(0.25, sy_at_d - base_y + 0.20)
+		_target_fall_angle_deg = clampf(best_deg, 54.0, 102.0)
 
 	_log_mi = MeshInstance3D.new()
 	_base_mesh = HollowFoliage.get_tree_mesh(species)
@@ -74,8 +99,8 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 	_collider_body.set_meta("fallen_tree", self)
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.42
-	cap.height = 5.0 * clampf(p_scale.y, 0.7, 1.4)
+	cap.radius = 0.44
+	cap.height = 5.4 * clampf(p_scale.y, 0.7, 1.4)
 	cs.shape = cap
 	cs.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	_collider_body.add_child(cs)
@@ -88,7 +113,7 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 	_dust.amount = 20
 	_dust.lifetime = 0.75
 	_dust.explosiveness = 0.85
-	_dust.position = Vector3(0.0, 0.4, 3.2)
+	_dust.position = Vector3(0.0, dust_y, 3.6)
 	_dust.spread = 70.0
 	_dust.direction = Vector3.UP
 	_dust.initial_velocity_min = 1.6
@@ -102,7 +127,7 @@ func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: flo
 	if instant_fallen:
 		_fall_progress = 1.0
 		_falling = false
-		_pivot.rotation.x = deg_to_rad(88.0)
+		_pivot.rotation.x = deg_to_rad(_target_fall_angle_deg)
 	else:
 		_fall_progress = 0.0
 		_falling = true
@@ -117,7 +142,7 @@ func _process(delta: float) -> void:
 	if _falling:
 		_fall_progress = minf(1.0, _fall_progress + delta / 1.35)
 		var eased := _fall_progress * _fall_progress
-		var angle_deg := eased * 88.0
+		var angle_deg := eased * _target_fall_angle_deg
 		if _fall_progress >= 0.999:
 			_falling = false
 			if _dust != null:
@@ -156,6 +181,10 @@ func get_status_text() -> String:
 
 func get_pivot_angle_deg() -> float:
 	return rad_to_deg(_pivot.rotation.x) if _pivot != null else 0.0
+
+
+func get_target_fall_angle_deg() -> float:
+	return _target_fall_angle_deg
 
 
 func _clone_materials_for_decay() -> void:

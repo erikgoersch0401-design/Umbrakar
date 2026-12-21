@@ -1,0 +1,205 @@
+class_name PlayerAvatar
+extends Node3D
+
+## Geriggte 3D-Spielfigur (Umbrakar_Spielfigur_Meshy -> player_umbrakar.glb, v0.10.0).
+## Laedt die optimierte 19-Knochen-Humanoid-GLB und animiert Idle, Laufen, Sprinten,
+## Springen/Fallen und sanftes Gleiten im Flugmodus (F2) direkt ueber Skeleton3D!
+
+const CHAR_GLB_PATH := "res://assets/characters/player_umbrakar.glb"
+const TARGET_HEIGHT := 1.80
+
+var _model_root: Node3D = null
+var _skeleton: Skeleton3D = null
+var _mesh_instances: Array[MeshInstance3D] = []
+var _bone_idx: Dictionary = {}
+var _rest_rot: Dictionary = {}
+var _global_rest_rot: Dictionary = {}
+var _rest_pos: Dictionary = {}
+var _anim_phase: float = 0.0
+var _facing_yaw: float = 0.0
+var _first_person_hidden: bool = false
+var _loaded: bool = false
+
+
+func _ready() -> void:
+	_load_character()
+
+
+func _load_character() -> void:
+	if _loaded:
+		return
+	if not ResourceLoader.exists(CHAR_GLB_PATH):
+		return
+	var packed := load(CHAR_GLB_PATH) as PackedScene
+	if packed == null:
+		return
+	_model_root = packed.instantiate() as Node3D
+	if _model_root == null:
+		return
+	_model_root.name = "CharacterModel"
+	add_child(_model_root)
+	_collect_nodes(_model_root)
+
+	# Modell-Vorwaertsrichtung auf Godot -Z drehen (GLB aus Blender -Y zeigt nach +Z in Y-up!)
+	_model_root.rotation.y = PI
+
+	if _skeleton != null:
+		for i in _skeleton.get_bone_count():
+			var bname := _skeleton.get_bone_name(i)
+			_bone_idx[bname] = i
+			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
+			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
+			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
+	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0)
+	set_first_person_hidden(_first_person_hidden)
+	_loaded = true
+
+
+func _collect_nodes(node: Node) -> void:
+	if node is Skeleton3D and _skeleton == null:
+		_skeleton = node as Skeleton3D
+	if node is MeshInstance3D:
+		_mesh_instances.append(node as MeshInstance3D)
+	for ch in node.get_children():
+		_collect_nodes(ch)
+
+
+func is_loaded() -> bool:
+	return _loaded
+
+
+func get_bone_count() -> int:
+	return _skeleton.get_bone_count() if _skeleton != null else 0
+
+
+func set_first_person_hidden(hidden: bool) -> void:
+	_first_person_hidden = hidden
+	for mi in _mesh_instances:
+		if mi != null and is_instance_valid(mi):
+			mi.visible = not hidden
+
+
+func update_motion(
+	delta: float,
+	horizontal_vel: Vector3,
+	vertical_vel: float,
+	is_grounded: bool,
+	is_flying: bool,
+	is_sprinting: bool,
+	look_pitch: float,
+	turn_bank: float
+) -> void:
+	if not _loaded:
+		return
+	var h_speed := Vector2(horizontal_vel.x, horizontal_vel.z).length()
+	if is_flying:
+		_anim_phase += delta * (3.2 + h_speed * 0.06)
+	elif h_speed > 0.25:
+		_anim_phase += delta * clampf(h_speed * 1.45, 4.0, 14.5)
+	else:
+		_anim_phase += delta * 1.7
+
+	# Sanfte Modell-Neigung beim Laufen/Sprinten/Fliegen
+	var target_pitch := 0.0
+	var target_roll := clampf(turn_bank, -0.28, 0.28)
+	if is_flying:
+		var spd_t := clampf(h_speed / 24.0, 0.0, 1.0)
+		target_pitch = lerpf(-0.08, -0.46, spd_t) + clampf(vertical_vel * 0.015, -0.22, 0.22)
+	elif h_speed > 0.3:
+		target_pitch = -0.14 if is_sprinting else -0.06
+	if _model_root != null:
+		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, 1.0 - exp(-9.0 * delta))
+		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, 1.0 - exp(-9.0 * delta))
+
+	_apply_relaxed_pose(h_speed, _anim_phase, is_grounded, is_flying, is_sprinting, look_pitch, turn_bank)
+
+
+func _set_bone_rot(bname: String, euler_rad: Vector3) -> void:
+	if _skeleton == null or not _bone_idx.has(bname):
+		return
+	var idx: int = int(_bone_idx[bname])
+	var rest_q: Quaternion = _rest_rot[bname]
+	var g_rest: Quaternion = _global_rest_rot[bname]
+	# Modellraum-Rotation sauber in den lokalen Knochenraum uebertragen!
+	var local_delta := g_rest.inverse() * Quaternion.from_euler(euler_rad) * g_rest
+	_skeleton.set_bone_pose_rotation(idx, rest_q * local_delta)
+
+
+func _set_bone_pos_offset(bname: String, offset: Vector3) -> void:
+	if _skeleton == null or not _bone_idx.has(bname):
+		return
+	var idx: int = int(_bone_idx[bname])
+	var rest_p: Vector3 = _rest_pos[bname]
+	_skeleton.set_bone_pose_position(idx, rest_p + offset)
+
+
+func _apply_relaxed_pose(
+	h_speed: float,
+	phase: float,
+	is_grounded: bool,
+	is_flying: bool,
+	is_sprinting: bool,
+	look_pitch: float,
+	turn_bank: float
+) -> void:
+	if _skeleton == null:
+		return
+
+	var breath := sin(phase) * 0.024
+	var move_blend := clampf(h_speed / 6.0, 0.0, 1.0)
+	var swing := sin(phase) * (0.68 if is_sprinting else 0.46) * move_blend
+	var bob := absf(cos(phase)) * (0.048 if is_sprinting else 0.026) * move_blend
+
+	# Im Skelett-Modellraum: Forward = +Z, Up = +Y, Left (+X), Right (-X).
+	# UpperArm.L (+X) senkt sich mit NEGATIVER Z-Rotation (-1.30 rad ~ 74.5°)!
+	# UpperArm.R (-X) senkt sich mit POSITIVER Z-Rotation (+1.30 rad ~ 74.5°)!
+	var arm_drop := 1.30
+	if is_flying:
+		var hover_sway := sin(phase * 0.85) * 0.05
+		_set_bone_pos_offset("Hips", Vector3(0.0, hover_sway * 0.5, 0.0))
+		_set_bone_rot("Spine", Vector3(0.06, 0.0, -turn_bank * 0.25))
+		_set_bone_rot("Chest", Vector3(0.05, 0.0, 0.0))
+		_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.30 - 0.10, -0.45, 0.45), 0.0, 0.0))
+		_set_bone_rot("UpperArm.L", Vector3(0.28, 0.0, -(arm_drop - 0.28 + hover_sway)))
+		_set_bone_rot("UpperArm.R", Vector3(0.28, 0.0, (arm_drop - 0.28 + hover_sway)))
+		_set_bone_rot("LowerArm.L", Vector3(-0.22, 0.0, 0.08))
+		_set_bone_rot("LowerArm.R", Vector3(-0.22, 0.0, -0.08))
+		_set_bone_rot("UpperLeg.L", Vector3(0.18 + hover_sway, 0.0, 0.04))
+		_set_bone_rot("UpperLeg.R", Vector3(0.08 - hover_sway, 0.0, -0.04))
+		_set_bone_rot("LowerLeg.L", Vector3(0.28, 0.0, 0.0))
+		_set_bone_rot("LowerLeg.R", Vector3(0.16, 0.0, 0.0))
+		return
+
+	if not is_grounded:
+		_set_bone_pos_offset("Hips", Vector3(0.0, 0.02, 0.0))
+		_set_bone_rot("Spine", Vector3(0.05, 0.0, 0.0))
+		_set_bone_rot("Chest", Vector3(0.04, 0.0, 0.0))
+		_set_bone_rot("UpperArm.L", Vector3(-0.18, 0.0, -(arm_drop - 0.38)))
+		_set_bone_rot("UpperArm.R", Vector3(-0.18, 0.0, (arm_drop - 0.38)))
+		_set_bone_rot("LowerArm.L", Vector3(-0.35, 0.0, 0.06))
+		_set_bone_rot("LowerArm.R", Vector3(-0.35, 0.0, -0.06))
+		_set_bone_rot("UpperLeg.L", Vector3(-0.34, 0.0, 0.03))
+		_set_bone_rot("UpperLeg.R", Vector3(0.22, 0.0, -0.03))
+		_set_bone_rot("LowerLeg.L", Vector3(0.58, 0.0, 0.0))
+		_set_bone_rot("LowerLeg.R", Vector3(0.32, 0.0, 0.0))
+		return
+
+	# Idle / Walk / Sprint — entspannte haengende Arme entlang des Koerpers
+	_set_bone_pos_offset("Hips", Vector3(0.0, bob + breath * 0.12, 0.0))
+	_set_bone_rot("Spine", Vector3(0.03 * move_blend + breath * 0.4, -swing * 0.10, 0.0))
+	_set_bone_rot("Chest", Vector3(0.02 + breath * 0.5, swing * 0.12, 0.0))
+	_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.30, -0.35, 0.35) - breath * 0.2, 0.0, 0.0))
+
+	_set_bone_rot("UpperArm.L", Vector3(-swing * 0.65 - 0.06, 0.0, -(arm_drop + breath * 0.35)))
+	_set_bone_rot("UpperArm.R", Vector3(swing * 0.65 - 0.06, 0.0, (arm_drop + breath * 0.35)))
+	_set_bone_rot("LowerArm.L", Vector3(-0.20 - maxf(0.0, -swing) * 0.35, 0.0, -0.08))
+	_set_bone_rot("LowerArm.R", Vector3(-0.20 - maxf(0.0, swing) * 0.35, 0.0, 0.08))
+
+	var leg_l_bend := maxf(0.0, -swing) * 0.80 + 0.03
+	var leg_r_bend := maxf(0.0, swing) * 0.80 + 0.03
+	_set_bone_rot("UpperLeg.L", Vector3(swing, 0.0, 0.02))
+	_set_bone_rot("UpperLeg.R", Vector3(-swing, 0.0, -0.02))
+	_set_bone_rot("LowerLeg.L", Vector3(leg_l_bend, 0.0, 0.0))
+	_set_bone_rot("LowerLeg.R", Vector3(leg_r_bend, 0.0, 0.0))
+	_set_bone_rot("Foot.L", Vector3(-leg_l_bend * 0.30, 0.0, 0.0))
+	_set_bone_rot("Foot.R", Vector3(-leg_r_bend * 0.30, 0.0, 0.0))

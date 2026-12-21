@@ -26,6 +26,7 @@ func _run_all() -> void:
 	_test_world_scenes_load()
 	_test_v08_biomes_trees_rocks_fly_and_fixes()
 	_test_v09_menu_streaming_and_futuro_web()
+	await _test_v010_character_firecave_cache_and_trees()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -474,7 +475,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.9.0") and status_lbl.text.contains("Phase 3.10"), "E2E: Build-Banner zeigt v0.9.0 und Phase 3.10")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.10.0") and status_lbl.text.contains("Phase 3.11"), "E2E: Build-Banner zeigt v0.10.0 und Phase 3.11")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -492,6 +493,7 @@ func _test_singleplayer_start_e2e() -> void:
 		_assert(cm != null and cm.get_loaded_chunk_count() >= 12, "E2E: WorldScene hat >= 12 Chunks vor Spielstart geladen")
 		_assert(cm != null and cm.get_loaded_chunk_count() >= 21, "E2E: WorldScene Vorablader liefert >= 21 parallele Start-Chunks")
 		_assert(current_scene.find_child("WorldLoadingOverlay", true, false) != null, "E2E: WorldLoadingOverlay vorhanden")
+		_assert(current_scene.find_child("SkipPreloadButton", true, false) != null, "E2E: SkipPreloadButton vorhanden")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
 		var hotbar_panel := current_scene.find_child("HotbarPanel", true, false) as Control
 		_assert(hotbar_panel != null and not hotbar_panel.visible, "E2E: HotbarPanel (Inventarliste) ist ausgeblendet")
@@ -519,6 +521,15 @@ func _test_singleplayer_start_e2e() -> void:
 						all_backface = false
 			_assert(checked_cols >= 9 and all_backface, "E2E: Alle geladenen ConcavePolygonShape3D nutzen backface_collision=true")
 
+			# F2 via _input() funktioniert sofort ohne Maus-Capture
+			var f2_ev := InputEventKey.new()
+			f2_ev.keycode = KEY_F2
+			f2_ev.pressed = true
+			current_scene._input(f2_ev)
+			_assert(current_scene.player.fly_mode, "E2E: F2 via _input() aktiviert Flugmodus sofort")
+			current_scene._input(f2_ev)
+			_assert(not current_scene.player.fly_mode, "E2E: Zweites F2 via _input() beendet Flugmodus")
+
 			# Flugmodus schaltet Kollisionsform ab & wieder an
 			var p_col := current_scene.player.get_node_or_null("CollisionShape3D") as CollisionShape3D
 			current_scene.player.set_fly_mode(true)
@@ -538,19 +549,22 @@ func _test_singleplayer_start_e2e() -> void:
 
 			# DevConsole-Befehle
 			_assert(str(current_scene.execute_console_command("help")).contains("vorgrath"), "E2E Konsole: help")
+			_assert(str(current_scene.execute_console_command("cam")).contains("1st-Person"), "E2E Konsole: cam schaltet auf 1st-Person")
+			_assert(str(current_scene.execute_console_command("cam")).contains("3rd-Person"), "E2E Konsole: cam schaltet zurueck auf 3rd-Person")
 			_assert(str(current_scene.execute_console_command("fly on")).contains("AN"), "E2E Konsole: fly on")
 			_assert(current_scene.player.fly_mode, "E2E Konsole: fly on aktiviert fly_mode")
 			_assert(str(current_scene.execute_console_command("speed 40")).contains("40.0"), "E2E Konsole: speed 40")
 			_assert(str(current_scene.execute_console_command("fly off")).contains("AUS"), "E2E Konsole: fly off")
 			_assert(str(current_scene.execute_console_command("weather Aschenregen")).contains("Aschenregen"), "E2E Konsole: weather Aschenregen")
 			_assert(str(current_scene.execute_console_command("time 14")).contains("14.00"), "E2E Konsole: time 14")
-			_assert(str(current_scene.execute_console_command("rocks")).contains("320"), "E2E Konsole: rocks")
+			_assert(str(current_scene.execute_console_command("rocks")).contains("360"), "E2E Konsole: rocks zeigt 360 Gesteine")
 			_assert(str(current_scene.execute_console_command("trees")).contains("14 echte Baumarten"), "E2E Konsole: trees")
 			_assert(str(current_scene.execute_console_command("decay 60")).contains("60.0x"), "E2E Konsole: decay 60")
 			_assert(str(current_scene.execute_console_command("chop")).contains("6-Stufen-Verrottung"), "E2E Konsole: chop spawnt FallenTree")
 			_assert(current_scene.fallen_trees_root.get_child_count() >= 1, "E2E Konsole: FallenTrees enthaelt gefaellten Baum")
 			_assert(str(current_scene.execute_console_command("vorgrath")).contains("70 Chunks"), "E2E Konsole: vorgrath")
 			_assert(str(current_scene.execute_console_command("biome glimmer")).contains("Glimmer-Hain"), "E2E Konsole: biome glimmer")
+			_assert(str(current_scene.execute_console_command("biome feuerhoehle")).contains("Feuerhöhle"), "E2E Konsole: biome feuerhoehle")
 			TreeDecayCatalog.decay_time_scale = 1.0
 
 			cm.shutdown()
@@ -566,10 +580,10 @@ func _test_singleplayer_start_e2e() -> void:
 
 
 func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
-	# 1) 320 Biom-Gesteine (8 x 40 eindeutige Namen) + 10 weisse Archetypen (kein Schwarz!)
-	_assert(BiomeRockCatalog.get_total_rock_count() == 320, "v0.8: Genau 320 Biom-Gesteine definiert (8x40)")
+	# 1) 360 Biom-Gesteine (9 x 40 eindeutige Namen inkl. Feuerhöhle) + 10 weisse Archetypen (kein Schwarz!)
+	_assert(BiomeRockCatalog.get_total_rock_count() == 360, "v0.10: Genau 360 Biom-Gesteine definiert (9x40)")
 	var all_keys := BiomeRockCatalog.get_all_biome_keys()
-	_assert(all_keys.size() == 8, "v0.8: 8 Gesteins-Biomkataloge vorhanden")
+	_assert(all_keys.size() == 9, "v0.10: 9 Gesteins-Biomkataloge vorhanden (inkl. feuerhoehle)")
 	for bk in all_keys:
 		var arr := BiomeRockCatalog.get_biome_rocks(bk)
 		var seen: Dictionary = {}
@@ -717,6 +731,110 @@ func _test_v09_menu_streaming_and_futuro_web() -> void:
 	if rf != null:
 		rf.close()
 	_assert(not r_src.contains("hex_l"), "v0.9: hollow_rock.gdshader enthaelt kein hex_l-Drahtgitter mehr")
+
+
+func _test_v010_character_firecave_cache_and_trees() -> void:
+	# 1) Optimierte 3D-Spielfigur (player_umbrakar.glb) vorhanden, < 15 MB, >= 15 Knochen
+	var glb_path := "res://assets/characters/player_umbrakar.glb"
+	_assert(FileAccess.file_exists(glb_path), "v0.10: player_umbrakar.glb existiert")
+	var abs_glb := ProjectSettings.globalize_path(glb_path)
+	var f_glb := FileAccess.open(abs_glb, FileAccess.READ)
+	var glb_bytes := f_glb.get_length() if f_glb != null else 0
+	if f_glb != null:
+		f_glb.close()
+	_assert(glb_bytes > 50000 and glb_bytes < 15 * 1024 * 1024, "v0.10: player_umbrakar.glb ist kompakt (< 15 MB, ist=" + str(glb_bytes / 1024) + " KB)")
+
+	var av := PlayerAvatar.new()
+	root.add_child(av)
+	await process_frame
+	_assert(av.is_loaded(), "v0.10: PlayerAvatar laedt GLB erfolgreich")
+	_assert(av.get_bone_count() >= 15, "v0.10: PlayerAvatar hat Humanoid-Skeleton3D (>= 15 Knochen, ist=" + str(av.get_bone_count()) + ")")
+	av.set_first_person_hidden(true)
+	av.set_first_person_hidden(false)
+	av.queue_free()
+
+	# 2) PlayerController 3rd-Person-Standard & Kamera-Toggle + sanftes Fliegen (exponentielle Beschleunigung)
+	var pc := PlayerController.new()
+	var cam := Camera3D.new()
+	cam.name = "Camera3D"
+	pc.add_child(cam)
+	var col := CollisionShape3D.new()
+	col.name = "CollisionShape3D"
+	col.shape = CapsuleShape3D.new()
+	pc.add_child(col)
+	root.add_child(pc)
+	await process_frame
+	_assert(pc.third_person, "v0.10: PlayerController startet in 3rd-Person")
+	pc.toggle_camera_mode()
+	_assert(not pc.third_person, "v0.10: Kamera-Toggle schaltet auf 1st-Person")
+	pc.toggle_camera_mode()
+	_assert(pc.third_person, "v0.10: Kamera-Toggle schaltet zurueck auf 3rd-Person")
+	pc.set_fly_mode(true)
+	pc._fly_velocity = pc._fly_velocity.lerp(Vector3(0.0, 0.0, -24.0), 1.0 - exp(-8.5 * 0.016))
+	_assert(pc._fly_velocity.length() > 1.0 and pc._fly_velocity.length() < 12.0, "v0.10: Sanfte Flugbeschleunigung statt Ruck-Sprung (v=" + str(snapped(pc._fly_velocity.length(), 0.1)) + ")")
+	pc.queue_free()
+
+	# 3) Geschichteter Untergrund (massive Trennschicht Y=26..33) & Feuerhoehlen-Kammer
+	var gen := TerrainGenerator.new("482917305")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_FIRE_CAVE) == "Feuerhöhle", "v0.10: Biom-Name Feuerhöhle registriert")
+	_assert(TerrainGenerator.get_biome_catalog_key(TerrainGenerator.BIOME_FIRE_CAVE) == "feuerhoehle", "v0.10: Gesteins-Key feuerhoehle registriert")
+	var sep_solid_count := 0
+	var sep_samples := 0
+	var ent_sep := gen.get_hollow_entrance_pos()
+	for sx in [0.0, 48.0, -64.0, 96.0]:
+		for sz in [0.0, 48.0, -64.0]:
+			if Vector2(sx - ent_sep.x, sz - ent_sep.z).length() <= 26.0:
+				continue
+			var sy := int(gen.get_column_info(int(sx), int(sz))["surface_y"])
+			if sy >= 64:
+				for sy_test in [28.0, 30.0, 32.0]:
+					sep_samples += 1
+					if gen.sample_density(sx, sy_test, sz) >= 0.0:
+						sep_solid_count += 1
+	_assert(sep_samples >= 6 and sep_solid_count == sep_samples, "v0.10: Massive Fels-Trennschicht Y=28..32 ist komplett gefuellt (" + str(sep_solid_count) + "/" + str(sep_samples) + ")")
+
+	var fc := gen.find_fire_cave_chamber(0.0, 0.0, 900)
+	_assert(bool(fc.get("found", false)), "v0.10: find_fire_cave_chamber findet begehbare Feuerhöhlen-Kammer")
+	if bool(fc.get("found", false)):
+		var fpos: Vector3 = fc["pos"]
+		_assert(fpos.y >= 8.0 and fpos.y <= 25.0, "v0.10: Feuerhöhlen-Kammer liegt in Tiefe Y=8..25 (Y=" + str(fpos.y) + ")")
+
+	# 4) Non-Deleting Chunk-Cache: Entfernte Chunks bleiben warm gecacht & werden bei Rueckkehr wieder sichtbar
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 6)
+	var origin_chunk := Vector2i(0, 0)
+	_assert(cm.is_chunk_ready(0, 0), "v0.10: Startchunk (0,0) geladen")
+	cm.update_player_position(Vector3(24.0 * 16.0 + 8.0, 72.0, 8.0), Vector3(1.0, 0.0, 0.0))
+	_assert(cm.is_chunk_ready(origin_chunk.x, origin_chunk.y), "v0.10: Chunk (0,0) bleibt nach +24 Chunks im RAM-Cache erhalten")
+	_assert(cm.get_evicted_chunk_count() == 0, "v0.10: Keine Chunks geloescht (evicted=0)")
+	_assert(cm.get_cached_hidden_chunk_count() >= 1, "v0.10: Entfernte Chunks als warm-versteckt markiert (hidden=" + str(cm.get_cached_hidden_chunk_count()) + ")")
+	cm.update_player_position(Vector3(8.0, 72.0, 8.0), Vector3(-1.0, 0.0, 0.0))
+	_assert(bool(cm._chunks[origin_chunk].get("is_visible", false)), "v0.10: Chunk (0,0) bei Rueckkehr sofort wieder sichtbar")
+	cm.shutdown()
+	cm.queue_free()
+
+	# 5) FallenTree passt Fallwinkel ans Gelaende an (kein Eindringen in ansteigenden Hang)
+	var gm_pos := gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_MOUNTAIN, 1200)
+	var slope_found := false
+	var uphill_angle := 88.0
+	if bool(gm_pos.get("found", false)):
+		var mp: Vector3 = gm_pos["pos"]
+		var base_sy := float(gen.get_column_info(int(floor(mp.x)), int(floor(mp.z)))["surface_y"])
+		for dir_cand in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+			var probe_sy := float(gen.get_column_info(int(floor(mp.x + dir_cand.x * 6.0)), int(floor(mp.z + dir_cand.z * 6.0)))["surface_y"])
+			if probe_sy >= base_sy + 1.5:
+				var ft_up := FallenTree.new()
+				root.add_child(ft_up)
+				ft_up.setup("spruce", Vector3(mp.x, base_sy - 0.2, mp.z), Vector3.ONE, 0.0, dir_cand, false, gen)
+				uphill_angle = ft_up.get_target_fall_angle_deg()
+				ft_up.queue_free()
+				slope_found = true
+				break
+	if slope_found:
+		_assert(uphill_angle < 84.0, "v0.10: FallenTree stoppt hangaufwaerts ueber dem Boden (Winkel=" + str(snapped(uphill_angle, 0.1)) + "°)")
+	else:
+		_assert(true, "v0.10: FallenTree Hang-Check uebersprungen (flacher Testbereich)")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

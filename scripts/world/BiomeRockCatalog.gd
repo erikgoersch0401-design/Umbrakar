@@ -7,7 +7,8 @@ extends RefCounted
 
 const ALL_BIOME_KEYS := [
 	"fichtenwald", "buchenwald", "strand", "berg",
-	"glimmer", "futuro", "kristallstrand", "ascheforst"
+	"glimmer", "futuro", "kristallstrand", "ascheforst",
+	"feuerhoehle"
 ]
 
 const SHAPES := [
@@ -95,6 +96,16 @@ const ROCK_NAMES := {
 		"Pech-Granit", "Magma-Rissfels", "Verbrannter Quarz", "Ascherippe", "Vulkan-Zacke",
 		"Glutkern-Brocken", "Hütten-Schlacke", "Schwarztuff", "Rost-Obsidian", "Schmiedefels",
 		"Hitzekluft-Platte", "Grauasche-Findling", "Feuerstein-Schwarz", "Brand-Basalt", "Seng-Gneis"
+	],
+	"feuerhoehle": [
+		"Magma-Basalt", "Obsidian-Zacke", "Glutkern-Fels", "Lava-Schiefer", "Schwefel-Druse",
+		"Pyroklast-Block", "Feuerkrusten-Stein", "Krater-Obsidian", "Schlacken-Zacke", "Glut-Diorit",
+		"Vulkanglas-Platte", "Caldera-Granit", "Magmaader-Fels", "Aschen-Tuff", "Basaltsäule-Rot",
+		"Schmelz-Gneis", "Fumarolen-Stein", "Feuerspath", "Glutquarz", "Lavabombe-Groß",
+		"Dunkelmagma-Block", "Schwefelkruste", "Obsidian-Scherbe", "Hitzefels", "Krusten-Basalt",
+		"Glut-Findling", "Magmarippe", "Vulkan-Porphyr", "Feuerhornstein", "Rauch-Obsidian",
+		"Schlackenkern", "Lavastrom-Platte", "Tiefenglut-Fels", "Schwefel-Zacke", "Glüh-Tuff",
+		"Basalt-Monolith", "Kohlenglut-Stein", "Pyro-Quarzit", "Höllenschiefer", "Feuerhöhlen-Kern"
 	]
 }
 
@@ -213,6 +224,16 @@ static func _make_entry(biome_key: String, idx: int, rock_name: String) -> Dicti
 			coat_type = 0.66 # Graue Asche
 			em_hue = 0.85 # Warmes Glut-Orange
 			em_str = lerpf(0.55, 1.25, f2) if (idx % 4 == 0) else 0.0
+		"feuerhoehle":
+			var pool := ["basalt", "spire", "crystal_cluster", "slab_flat", "monolith", "boulder"]
+			shape = pool[idx % pool.size()]
+			var lum := lerpf(0.09, 0.24, f0)
+			base_col = Color(lum * 1.18, lum * 0.78, lum * 0.72)
+			rough = lerpf(0.52, 0.92, f3)
+			coat = lerpf(0.10, 0.36, f1)
+			coat_type = 0.66 # Schlacke/Asche
+			em_hue = 0.82 if (idx % 2 == 0) else 0.90 # Glutrot / Magma-Orange
+			em_str = lerpf(0.85, 1.65, f2)
 
 	var sx := lerpf(0.68, 1.42, f0)
 	var sy := lerpf(0.62, 1.36, f1)

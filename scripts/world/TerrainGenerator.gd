@@ -18,6 +18,7 @@ const BIOME_FUTURO := 6
 const BIOME_CRYSTAL_SHORE := 7
 const BIOME_ASH_FOREST := 8
 const BIOME_BEECH_FOREST := 9
+const BIOME_FIRE_CAVE := 10
 
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
@@ -51,6 +52,7 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_CRYSTAL_SHORE: return "Kristallstrand"
 		BIOME_ASH_FOREST: return "Ascheforst"
 		BIOME_BEECH_FOREST: return "Buchenwald"
+		BIOME_FIRE_CAVE: return "Feuerhöhle"
 		_: return "Fichtenwald"
 
 
@@ -66,6 +68,7 @@ static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 		BIOME_CRYSTAL_SHORE: return "kristallstrand"
 		BIOME_ASH_FOREST: return "ascheforst"
 		BIOME_BEECH_FOREST: return "buchenwald"
+		BIOME_FIRE_CAVE: return "feuerhoehle"
 		_: return "fichtenwald"
 
 
@@ -201,15 +204,40 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 				var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
 				d = minf(d, c_carve)
 
-	# Prozedurale 3D-Hollow-Hoehlen & Tunnel unter der Oberwelt (Y = 12..56)
-	# Niemals Seeboden oder Meeresgrund aufbrechen!
-	var max_cave_y := minf(surface_y - 6.0, 58.0)
+	# Geschichteter 4-Zonen-Untergrund ("halbe Loesung"):
+	#   1) Bedrock (Y <= 7): komplett massiv
+	#   2) Feuerhoehle (Y = 8..25): grosse vulkanische Hallen & Lavagaenge mit flachem Basaltboden
+	#   3) Massive Fels-Trennschicht (Y = 26..33): 8 m komplett gefuellte Gesteinsschicht!
+	#   4) Obere Hollow-Hoehlen (Y = 34..min(surface_y-8, 54)): sicher unter massiver Oberkruste & Seeboden
+
+	# Schicht 4: Tiefe Feuerhoehle (Y = 8..25)
+	if wy > 7.5 and wy < 25.5:
+		var fc_floor_fade := clampf((wy - 7.5) / 3.0, 0.0, 1.0)
+		var fc_ceil_fade := clampf((25.5 - wy) / 3.5, 0.0, 1.0)
+		var fc_mask := fc_floor_fade * fc_ceil_fade
+		var fc_cavern := _cavern_noise.get_noise_3d(wx * 0.92 + 73.0, wy * 1.15, wz * 0.92 - 41.0)
+		var fc_tunnel := absf(_cave_noise.get_noise_3d(wx * 0.85 - 29.0, wy * 0.95, wz * 0.85 + 63.0))
+		if fc_cavern > 0.14 and fc_mask > 0.05:
+			d = minf(d, -((fc_cavern - 0.14) * 18.0 * fc_mask))
+		if fc_tunnel < 0.115 and fc_mask > 0.05:
+			d = minf(d, -((0.115 - fc_tunnel) * 32.0 * fc_mask))
+		# Flacher vulkanischer Magma-/Basaltboden bei Y ~ 10.5..11.5 in offenen Kammern
+		if wy < 11.2 and d < 0.0:
+			d = maxf(d, (11.2 - wy) * 2.2)
+
+	# Schicht 3: Komplett massiv gefuellte Fels-Trennschicht (Y = 26..33)
+	if wy >= 26.0 and wy <= 33.0:
+		if e_dist_sq > 24.0 * 24.0:
+			d = maxf(d, 4.8)
+
+	# Schicht 2: Obere Hollow-Hoehlen (Y = 34..min(surface_y-8, 54))
+	var max_cave_y := minf(surface_y - 8.0, 54.0)
 	if surface_y <= float(SEA_LEVEL + 3):
 		max_cave_y = minf(max_cave_y, float(SEA_LEVEL - 6))
-	if wy > 10.0 and wy < max_cave_y:
+	if wy > 33.5 and wy < max_cave_y:
 		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 10.0:
-			var depth_fade := clampf((max_cave_y - wy) / 7.0, 0.0, 1.0)
-			var floor_fade := clampf((wy - 10.0) / 7.0, 0.0, 1.0)
+			var depth_fade := clampf((max_cave_y - wy) / 6.0, 0.0, 1.0)
+			var floor_fade := clampf((wy - 33.5) / 4.5, 0.0, 1.0)
 			var cavern_val := _cavern_noise.get_noise_3d(wx, wy * 1.35, wz)
 			var worm_val := absf(_cave_noise.get_noise_3d(wx, wy, wz))
 			var mask := depth_fade * floor_fade
@@ -361,6 +389,38 @@ func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, m
 			if r == 0:
 				break
 	return {"found": false, "pos": Vector3.ZERO, "biome": target_biome}
+
+
+## Findet deterministisch eine begehbare Feuerhoehlen-Kammer (Y=12..21 Luft, solider Basaltboden darunter).
+func find_fire_cave_chamber(origin_wx: float, origin_wz: float, max_radius: int = 900) -> Dictionary:
+	var ox := int(round(origin_wx))
+	var oz := int(round(origin_wz))
+	var step := 12
+	for r in range(0, max_radius + 1, step):
+		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
+		for i in range(sides + 1):
+			var cands: Array[Vector2i] = []
+			if r == 0:
+				cands.append(Vector2i(ox, oz))
+			else:
+				var off := -r + i * step
+				cands.append(Vector2i(ox + off, oz - r))
+				cands.append(Vector2i(ox + off, oz + r))
+				cands.append(Vector2i(ox - r, oz + off))
+				cands.append(Vector2i(ox + r, oz + off))
+			for p in cands:
+				var sy := float(get_column_info(p.x, p.y)["surface_y"])
+				if sy < float(SEA_LEVEL - 4):
+					continue
+				for y_t in range(12, 18):
+					var wy := float(y_t)
+					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.2, float(p.y) + 0.5, sy)
+					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.5, float(p.y) + 0.5, sy)
+					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 2.2, float(p.y) + 0.5, sy)
+					var d_high := sample_density_with_surface(float(p.x) + 0.5, wy + 4.8, float(p.y) + 0.5, sy)
+					if d_floor >= 0.0 and d_body < -0.5 and d_head < -0.5 and d_high < -0.2:
+						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_FIRE_CAVE}
+	return {"found": false, "pos": Vector3(origin_wx, 14.0, origin_wz), "biome": BIOME_FIRE_CAVE}
 
 
 ## Deterministische O(1)-Regel fuer den biom-uebergreifenden Sonder-Ort "Vorgraths Nest" (Phase 6 Vorbereitung).

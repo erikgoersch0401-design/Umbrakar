@@ -44,6 +44,7 @@ static func build_smooth_chunk(
 	var tree_colliders: Array[Vector3] = []
 	var tree_records: Array[Dictionary] = []
 	var prop_crystals: Array[Vector3] = []
+	var fire_cave_lights: Array[Vector3] = []
 
 	var has_deltas := delta_storage != null and delta_storage.has_chunk_deltas(cx, cz)
 	var chunk_deltas: Dictionary = delta_storage.get_chunk_deltas_copy(cx, cz) if has_deltas else {}
@@ -182,18 +183,29 @@ static func build_smooth_chunk(
 				if cs_slope <= 1.8:
 					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.45 - cs_slope * 0.22, fz), 0.78)
 
-			# Leuchtende blaue Hollow-Kristalle & seltene Nachtglanz/Glutader-Steine unter Tage
+			# Leuchtende blaue Hollow-Kristalle (obere Hoehle Y=34..54) & Feuerhoehlen-Felsen/Lichter (Y=8..25)
 			if lx % 5 == 2 and lz % 5 == 2:
 				var ch := WorldSeed.hash_2d(wx - 7, wz + 19, generator.world_seed.master_hash)
 				if (ch % 3) == 0:
-					for cy_test in [26.0, 34.0, 42.0]:
+					for cy_test in [36.0, 42.0, 48.0]:
 						var d_here := generator.sample_density_with_surface(fwx, cy_test, fwz, sy)
 						var d_below := generator.sample_density_with_surface(fwx, cy_test - 2.0, fwz, sy)
 						if d_here < -0.5 and d_below >= 0.0:
 							prop_crystals.append(Vector3(fx, cy_test - 1.2, fz))
-							var sub_rt := "nachtglanz" if cy_test > 30.0 else "glutader"
+							var sub_rt := "nachtglanz" if cy_test > 40.0 else "glutader"
 							_append_tr(rocks_by_type, sub_rt, Transform3D(Basis(Vector3.UP, float(ch % 360) * 0.017), Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8)))
 							break
+				if fire_cave_lights.size() < 2 and (ch % 2) == 0:
+					var d_fc_air := generator.sample_density_with_surface(fwx, 13.0, fwz, sy)
+					var d_fc_floor := generator.sample_density_with_surface(fwx, 10.6, fwz, sy)
+					if d_fc_air < -0.35 and d_fc_floor >= -0.1:
+						fire_cave_lights.append(Vector3(fx, 13.8, fz))
+						_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch, Vector3(fx + 1.4, 10.4, fz - 1.1), 0.92)
+				elif (ch % 5) == 0:
+					var d_fr_air := generator.sample_density_with_surface(fwx, 14.5, fwz, sy)
+					var d_fr_floor := generator.sample_density_with_surface(fwx, 11.2, fwz, sy)
+					if d_fr_air < -0.35 and d_fr_floor >= 0.0:
+						_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch + 13, Vector3(fx, 11.0, fz), 0.85)
 
 	var min_y := 6
 	var max_y := mini(248, int(ceil(max_sy)) + 3)
@@ -311,6 +323,7 @@ static func build_smooth_chunk(
 				var cave_mask := clampf((col_sy - vy - 2.5) / 7.5, 0.0, 1.0)
 				if vy < 58.0 and col_sy > 60.0:
 					cave_mask = maxf(cave_mask, clampf((58.0 - vy) / 10.0, 0.0, 1.0))
+				var fire_cave_mask := clampf((27.5 - vy) / 4.5, 0.0, 1.0) * cave_mask
 				var carved_val := 0.0
 				if has_carved:
 					var cf_idx := y0 + z0 + cx_i
@@ -323,7 +336,7 @@ static func build_smooth_chunk(
 				norms.append(norm)
 				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
 				uv2s.append(Vector2(float(bw["crystal_shore"]), float(bw["ash_forest"])))
-				cols.append(Color(cave_mask, 0.0, carved_val, 1.0))
+				cols.append(Color(cave_mask, fire_cave_mask, carved_val, 1.0))
 				cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
 
 	for cy_i in range(1, grid_h):
@@ -394,7 +407,8 @@ static func build_smooth_chunk(
 		"rocks_instanced": rocks_instanced,
 		"tree_colliders": tree_colliders,
 		"tree_records": tree_records,
-		"crystals": prop_crystals
+		"crystals": prop_crystals,
+		"fire_cave_lights": fire_cave_lights
 	}
 
 

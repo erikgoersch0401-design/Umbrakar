@@ -64,24 +64,24 @@ func _refresh_difficulty_buttons() -> void:
 		var btn: Button = _diff_buttons[diff]
 		var active: bool = (diff == selected_difficulty)
 		var box := StyleBoxFlat.new()
-		box.corner_radius_top_left = 7
-		box.corner_radius_top_right = 7
-		box.corner_radius_bottom_left = 7
-		box.corner_radius_bottom_right = 7
+		box.corner_radius_top_left = 3
+		box.corner_radius_top_right = 3
+		box.corner_radius_bottom_left = 3
+		box.corner_radius_bottom_right = 3
 		box.border_width_left = 1
 		box.border_width_right = 1
 		box.border_width_top = 1
 		box.border_width_bottom = 1
 		if active:
-			box.bg_color = GameConfig.COLOR_ICE_WHITE
-			box.border_color = GameConfig.COLOR_ICE_WHITE
-			btn.add_theme_color_override("font_color", GameConfig.COLOR_TEXT_DARK)
-			btn.add_theme_color_override("font_hover_color", GameConfig.COLOR_TEXT_DARK)
-		else:
-			box.bg_color = Color("#132F4A")
-			box.border_color = Color("#456A8A")
-			btn.add_theme_color_override("font_color", Color("#E6F4FF"))
+			box.bg_color = Color("#4B381B")
+			box.border_color = Color("#D8A24A")
+			btn.add_theme_color_override("font_color", Color("#F7E6C4"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
+		else:
+			box.bg_color = Color("#18232E")
+			box.border_color = Color("#475C70")
+			btn.add_theme_color_override("font_color", Color("#D8E2EB"))
+			btn.add_theme_color_override("font_hover_color", Color("#F7E6C4"))
 		btn.add_theme_stylebox_override("normal", box)
 		btn.add_theme_stylebox_override("hover", box)
 		btn.add_theme_stylebox_override("pressed", box)

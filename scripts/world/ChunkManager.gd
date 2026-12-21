@@ -12,12 +12,15 @@ signal chunk_loaded(coord: Vector2i)
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
-const PRECOMPUTE_COL_RADIUS := 6
-const MAX_CONCURRENT_JOBS := 12
-const MAX_COMMITS_PER_FRAME := 6
-const PRELOAD_COMMITS_PER_FRAME := 10
+const PRECOMPUTE_COL_RADIUS := 5
+const MAX_CONCURRENT_JOBS := 6
+const MAX_COMMITS_PER_FRAME := 2
+const PRELOAD_COMMITS_PER_FRAME := 4
+const COMMIT_TIME_BUDGET_USEC := 4500
 const MIN_INITIAL_SYNC_CHUNKS := 12
-const INTERACTIVE_PRELOAD_CHUNKS := 37
+const INTERACTIVE_PRELOAD_CHUNKS := 25
+const KEEP_VISIBLE_MARGIN := 6
+const MAX_CACHED_CHUNKS := 900
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -34,6 +37,8 @@ var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
 var _look_dir_xz := Vector2(0.0, -1.0)
 var _last_refresh_dir := Vector2(0.0, -1.0)
+var _access_tick: int = 0
+var _evicted_count: int = 0
 var _preload_target_count: int = 21
 var _preload_complete: bool = false
 var _shutting_down: bool = false
@@ -53,6 +58,8 @@ func _exit_tree() -> void:
 func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1) -> void:
 	shutdown()
 	_shutting_down = false
+	_access_tick = 1
+	_evicted_count = 0
 	HollowMaterials.ensure_initialized()
 	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
 	generator = TerrainGenerator.new(seed_str)
@@ -113,6 +120,7 @@ func shutdown() -> void:
 		if root_node != null and is_instance_valid(root_node):
 			root_node.queue_free()
 	_chunks.clear()
+	_evicted_count = 0
 	_preload_complete = false
 	_initialized = false
 
@@ -144,9 +152,13 @@ func _process(_delta: float) -> void:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
 
+	# Frame-Budget gegen Input-Freeze: max 2 Commits (4 beim Preload), gedeckelt bei 4.5 ms
+	var t_start := Time.get_ticks_usec()
 	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else MAX_COMMITS_PER_FRAME
 	var committed := 0
 	while committed < max_commits:
+		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
+			break
 		var item: Dictionary = {}
 		_results_mutex.lock()
 		if not _completed_results.is_empty():
@@ -154,10 +166,9 @@ func _process(_delta: float) -> void:
 		_results_mutex.unlock()
 		if item.is_empty():
 			break
-		var coord: Vector2i = item["coord"]
-		if _is_within_streaming_area(coord, _last_player_chunk, 2):
-			_commit_chunk_result(item)
-			committed += 1
+		# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
+		_commit_chunk_result(item)
+		committed += 1
 
 	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
@@ -337,6 +348,26 @@ func _commit_chunk_result(res: Dictionary) -> void:
 				props_root.add_child(light)
 		_spawn_multimesh(props_root, HollowProps.get_crystal_mesh(), c_trs, false, 95.0, 15.0)
 
+	# Warme Lava-/Glut-Lichter in der Feuerhoehle (Y=8..25)
+	var fc_lights: Array = mesh_data.get("fire_cave_lights", [])
+	for i in mini(2, fc_lights.size()):
+		var lp: Vector3 = fc_lights[i]
+		var fl := OmniLight3D.new()
+		fl.position = lp
+		fl.light_color = Color(1.0, 0.42, 0.14)
+		fl.light_energy = 2.6
+		fl.omni_range = 24.0
+		fl.shadow_enabled = false
+		fl.distance_fade_enabled = true
+		fl.distance_fade_begin = 55.0
+		fl.distance_fade_length = 15.0
+		props_root.add_child(fl)
+
+	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
+	node.visible = is_vis
+	if not is_vis:
+		col_shape.shape = null
+
 	var t_recs: Array = mesh_data.get("tree_records", [])
 	_chunks[coord] = {
 		"node": node,
@@ -346,7 +377,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"col_shape": col_shape,
 		"props_root": props_root,
 		"col_faces": col_faces,
-		"has_collision": want_col and not col_faces.is_empty(),
+		"has_collision": is_vis and want_col and not col_faces.is_empty(),
+		"is_visible": is_vis,
+		"last_used_tick": _access_tick,
 		"tree_mmis": tree_mmis,
 		"tree_collider_shapes": tree_collider_shapes,
 		"tree_records": t_recs
@@ -418,16 +451,47 @@ func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int 
 
 func _refresh_chunk_targets(center: Vector2i) -> void:
 	_last_refresh_dir = _look_dir_xz
-	var unload_list: Array[Vector2i] = []
+	_access_tick += 1
+
+	# Non-Deleting Chunk-Cache: entfernte Chunks werden ausgeblendet (node.visible=false + Kollision frei),
+	# bleiben aber warm im RAM, damit beim Zuruecklaufen nichts verschwindet oder neu berechnet werden muss!
+	var hidden_candidates: Array = []
 	for coord in _chunks.keys():
-		if not _is_within_streaming_area(coord, center, 3):
-			unload_list.append(coord)
-	for coord in unload_list:
 		var rec: Dictionary = _chunks[coord]
 		var n: Node3D = rec.get("node", null)
-		if n != null and is_instance_valid(n):
-			n.queue_free()
-		_chunks.erase(coord)
+		var should_vis := _is_within_streaming_area(coord, center, KEEP_VISIBLE_MARGIN)
+		var cur_vis := bool(rec.get("is_visible", true))
+		if should_vis:
+			rec["last_used_tick"] = _access_tick
+			if not cur_vis:
+				rec["is_visible"] = true
+				if n != null and is_instance_valid(n):
+					n.visible = true
+		else:
+			if cur_vis:
+				rec["is_visible"] = false
+				if n != null and is_instance_valid(n):
+					n.visible = false
+				var col_s: CollisionShape3D = rec.get("col_shape", null)
+				if col_s != null:
+					col_s.shape = null
+				rec["has_collision"] = false
+			hidden_candidates.append({"coord": coord, "tick": int(rec.get("last_used_tick", 0))})
+
+	# Nur wenn MAX_CACHED_CHUNKS ueberschritten wird, aelteste versteckte Chunks freigeben (LRU)
+	if _chunks.size() > MAX_CACHED_CHUNKS and not hidden_candidates.is_empty():
+		hidden_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a["tick"]) < int(b["tick"])
+		)
+		var excess := _chunks.size() - MAX_CACHED_CHUNKS
+		for i in mini(excess, hidden_candidates.size()):
+			var ev_coord: Vector2i = hidden_candidates[i]["coord"]
+			var ev_rec: Dictionary = _chunks[ev_coord]
+			var ev_node: Node3D = ev_rec.get("node", null)
+			if ev_node != null and is_instance_valid(ev_node):
+				ev_node.queue_free()
+			_chunks.erase(ev_coord)
+			_evicted_count += 1
 
 	var pruned: Array[Vector2i] = []
 	for q_c in _pending_queue:
@@ -482,6 +546,26 @@ func get_preload_status() -> Dictionary:
 		"target": _preload_target_count,
 		"done": _preload_complete
 	}
+
+
+func get_visible_chunk_count() -> int:
+	var cnt := 0
+	for rec in _chunks.values():
+		if bool(rec.get("is_visible", true)):
+			cnt += 1
+	return cnt
+
+
+func get_cached_hidden_chunk_count() -> int:
+	var cnt := 0
+	for rec in _chunks.values():
+		if not bool(rec.get("is_visible", true)):
+			cnt += 1
+	return cnt
+
+
+func get_evicted_chunk_count() -> int:
+	return _evicted_count
 
 
 func get_pending_queue_snapshot() -> Array[Vector2i]:

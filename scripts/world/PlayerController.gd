@@ -32,10 +32,17 @@ var mouse_captured_enabled: bool = true
 var headlamp_enabled: bool = false
 var fly_mode: bool = false
 var fly_speed: float = 24.0
+var third_person: bool = true
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
 var _camera: Camera3D = null
+var _camera_pivot: Node3D = null
+var _spring_arm: SpringArm3D = null
+var _avatar: PlayerAvatar = null
+var _fly_velocity: Vector3 = Vector3.ZERO
+var _turn_bank: float = 0.0
+var _target_fov: float = 72.0
 var _col_shape: CollisionShape3D = null
 var _selection_ring: MeshInstance3D = null
 var _sculpt_dust: CPUParticles3D = null
@@ -53,15 +60,64 @@ func _ready() -> void:
 	safe_margin = 0.025
 	_camera = get_node_or_null("Camera3D") as Camera3D
 	_col_shape = get_node_or_null("CollisionShape3D") as CollisionShape3D
+	_setup_camera_rig()
+	_setup_avatar()
 	_build_selection_ring()
 	_build_sculpt_dust()
 	_build_headlamp()
+	set_third_person(third_person)
 	_apply_look_rotation()
+
+
+func _setup_camera_rig() -> void:
+	_camera_pivot = Node3D.new()
+	_camera_pivot.name = "CameraPivot"
+	_camera_pivot.position = Vector3(0.0, 1.76, 0.0)
+	add_child(_camera_pivot)
+
+	_spring_arm = SpringArm3D.new()
+	_spring_arm.name = "SpringArm3D"
+	_spring_arm.spring_length = 4.2
+	_spring_arm.collision_mask = 1
+	_spring_arm.margin = 0.25
+	_spring_arm.add_excluded_object(get_rid())
+	_camera_pivot.add_child(_spring_arm)
+
+	if _camera != null:
+		if _camera.get_parent() != _spring_arm:
+			remove_child(_camera)
+			_spring_arm.add_child(_camera)
+		_camera.position = Vector3.ZERO
+		_camera.rotation = Vector3.ZERO
+		_camera.fov = _target_fov
+
+
+func _setup_avatar() -> void:
+	_avatar = PlayerAvatar.new()
+	_avatar.name = "PlayerAvatar"
+	add_child(_avatar)
+
+
+func set_third_person(enabled: bool) -> void:
+	third_person = enabled
+	if _spring_arm != null:
+		_spring_arm.spring_length = 4.2 if third_person else 0.0
+	if _avatar != null:
+		_avatar.set_first_person_hidden(not third_person)
+	if _camera != null and not third_person:
+		_camera.position = Vector3.ZERO
+
+
+func toggle_camera_mode() -> void:
+	set_third_person(not third_person)
 
 
 func set_fly_mode(enabled: bool) -> void:
 	fly_mode = enabled
 	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
+	if not enabled:
+		_target_fov = 72.0
 	if _col_shape != null:
 		_col_shape.disabled = enabled
 	fly_mode_changed.emit(fly_mode)
@@ -72,9 +128,11 @@ func toggle_fly_mode() -> void:
 
 
 func get_eye_position() -> Vector3:
+	if _camera_pivot != null:
+		return _camera_pivot.global_position
 	if _camera != null:
 		return _camera.global_position
-	return global_position + Vector3(0.0, 1.54, 0.0)
+	return global_position + Vector3(0.0, 1.56, 0.0)
 
 
 func is_in_open_water() -> bool:
@@ -98,6 +156,7 @@ func set_paused(is_paused: bool) -> void:
 func set_spawn_state(pos: Vector3, yaw: float, pitch: float, hotbar_slot: int) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
 	_yaw = yaw
 	_pitch = clampf(pitch, -1.48, 1.48)
 	_apply_look_rotation()
@@ -137,6 +196,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_yaw -= event.relative.x * MOUSE_SENSITIVITY
 		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENSITIVITY, -1.48, 1.48)
+		_turn_bank = clampf(_turn_bank + event.relative.x * 0.008, -0.28, 0.28)
 		_apply_look_rotation()
 		return
 
@@ -146,6 +206,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.keycode == KEY_L:
 			toggle_headlamp()
+			return
+		if event.keycode == KEY_V:
+			toggle_camera_mode()
 			return
 
 	if event is InputEventMouseButton and event.pressed:
@@ -168,9 +231,10 @@ func _physics_process(delta: float) -> void:
 	if paused or chunk_manager == null:
 		return
 
+	var sprinting := Input.is_action_pressed("sprint")
 	if fly_mode:
-		var fwd := -_camera.global_transform.basis.z if _camera != null else -transform.basis.z
-		var right := _camera.global_transform.basis.x if _camera != null else transform.basis.x
+		var fwd := -_camera_pivot.global_transform.basis.z if _camera_pivot != null else -transform.basis.z
+		var right := _camera_pivot.global_transform.basis.x if _camera_pivot != null else transform.basis.x
 		var dir := Vector3.ZERO
 		if Input.is_action_pressed("move_forward"):
 			dir += fwd
@@ -186,9 +250,15 @@ func _physics_process(delta: float) -> void:
 			dir.y -= 1.0
 		if dir.length_squared() > 0.001:
 			dir = dir.normalized()
-		var fspd := fly_speed * (2.4 if Input.is_action_pressed("sprint") else 1.0)
-		global_position += dir * fspd * delta
-		velocity = Vector3.ZERO
+		var fspd := fly_speed * (2.2 if sprinting else 1.0)
+		var target_vel := dir * fspd
+		var rate := 8.5 if dir.length_squared() > 0.001 else 6.0
+		_fly_velocity = _fly_velocity.lerp(target_vel, 1.0 - exp(-rate * delta))
+		global_position += _fly_velocity * delta
+		velocity = _fly_velocity
+		var spd_ratio := clampf(_fly_velocity.length() / maxf(1.0, fly_speed * 2.2), 0.0, 1.0)
+		_target_fov = lerpf(72.0, 80.0, spd_ratio)
+		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting)
 		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir))
 		_update_target_ray()
 		return
@@ -224,7 +294,7 @@ func _physics_process(delta: float) -> void:
 	if move_dir.length_squared() > 0.001:
 		move_dir = move_dir.normalized()
 
-	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else MOVE_SPEED
+	var speed := SPRINT_SPEED if sprinting else MOVE_SPEED
 	if in_water:
 		speed *= 0.68
 	velocity.x = move_dir.x * speed
@@ -238,15 +308,26 @@ func _physics_process(delta: float) -> void:
 		global_position = chunk_manager.generator.find_spawn_position()
 		velocity = Vector3.ZERO
 
+	_target_fov = 76.0 if (sprinting and move_dir.length_squared() > 0.01) else 72.0
+	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting)
 	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir))
 	_update_target_ray()
+
+
+func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool) -> void:
+	_turn_bank = lerpf(_turn_bank, 0.0, 1.0 - exp(-8.0 * delta))
+	if _camera != null:
+		_camera.fov = lerpf(_camera.fov, _target_fov, 1.0 - exp(-7.0 * delta))
+	if _avatar != null:
+		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
+		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank)
 
 
 func _get_stream_forward_dir(move_dir: Vector3 = Vector3.ZERO) -> Vector3:
 	var mh := Vector3(move_dir.x, 0.0, move_dir.z)
 	if mh.length_squared() > 0.01:
 		return mh.normalized()
-	var cam_fwd := -_camera.global_transform.basis.z if _camera != null else -transform.basis.z
+	var cam_fwd := -_camera_pivot.global_transform.basis.z if _camera_pivot != null else -transform.basis.z
 	cam_fwd.y = 0.0
 	if cam_fwd.length_squared() > 0.01:
 		return cam_fwd.normalized()
@@ -370,8 +451,10 @@ func _try_sculpt(carve: bool) -> void:
 
 func _apply_look_rotation() -> void:
 	rotation.y = _yaw
+	if _camera_pivot != null:
+		_camera_pivot.rotation.x = _pitch
 	if _camera != null:
-		_camera.rotation.x = _pitch
+		_camera.rotation.x = 0.0
 
 
 func _build_selection_ring() -> void:

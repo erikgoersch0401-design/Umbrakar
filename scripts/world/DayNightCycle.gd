@@ -14,6 +14,7 @@ var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
 var base_fog_density: float = 0.0024
 var is_underwater: bool = false
 var underwater_depth: float = 0.0
+var is_fire_cave: bool = false
 
 var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
@@ -48,6 +49,13 @@ func set_underwater(active: bool, depth: float = 0.0) -> void:
 		return
 	is_underwater = active
 	underwater_depth = maxf(0.0, depth)
+	_apply_lighting()
+
+
+func set_fire_cave(active: bool) -> void:
+	if is_fire_cave == active:
+		return
+	is_fire_cave = active
 	_apply_lighting()
 
 
@@ -147,6 +155,12 @@ func _apply_lighting() -> void:
 		_env.fog_light_color = uw_col
 		_env.fog_density = lerpf(0.062, 0.115, uw_t)
 		_env.fog_sky_affect = 0.94
+	elif is_fire_cave:
+		_env.ambient_light_color = Color("#9E4D2D")
+		_env.ambient_light_energy = 0.86
+		_env.fog_light_color = Color("#42180C")
+		_env.fog_density = 0.018
+		_env.fog_sky_affect = 0.92
 	else:
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
 		_env.ambient_light_energy = lerpf(0.32, 0.44, day_factor) * weather_ambient_mult

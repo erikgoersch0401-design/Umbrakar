@@ -32,7 +32,7 @@ var _hollow_dist_m: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.9.0"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.10.0"
 	target_hint_panel.visible = false
 	if hotbar_panel != null:
 		hotbar_panel.visible = false
@@ -78,24 +78,24 @@ func set_active_slot(active_idx: int) -> void:
 	for i in _slot_panels.size():
 		var panel := _slot_panels[i]
 		var box := StyleBoxFlat.new()
-		box.corner_radius_top_left = 8
-		box.corner_radius_top_right = 8
-		box.corner_radius_bottom_left = 8
-		box.corner_radius_bottom_right = 8
+		box.corner_radius_top_left = 3
+		box.corner_radius_top_right = 3
+		box.corner_radius_bottom_left = 3
+		box.corner_radius_bottom_right = 3
 		box.content_margin_left = 10
 		box.content_margin_right = 10
 		box.content_margin_top = 6
 		box.content_margin_bottom = 5
 		if i == active_idx:
-			box.bg_color = Color(0.118, 0.376, 0.510, 0.94)
-			box.border_color = Color("#63C5EA")
+			box.bg_color = Color(0.082, 0.255, 0.310, 0.94)
+			box.border_color = Color("#C99E54")
 			box.border_width_left = 2
 			box.border_width_right = 2
 			box.border_width_top = 2
 			box.border_width_bottom = 2
 		else:
-			box.bg_color = Color(0.055, 0.145, 0.245, 0.84)
-			box.border_color = Color(0.28, 0.45, 0.62, 0.72)
+			box.bg_color = Color(0.043, 0.071, 0.102, 0.86)
+			box.border_color = Color(0.27, 0.35, 0.43, 0.78)
 			box.border_width_left = 1
 			box.border_width_right = 1
 			box.border_width_top = 1
@@ -122,10 +122,10 @@ func _draw_compass() -> void:
 	var cx := w * 0.5
 	var fov_rad := PI * 0.85
 
-	# Dezenter dunkler Kompass-Streifen
-	_compass_canvas.draw_rect(Rect2(0, 0, w, 24), Color(0.04, 0.13, 0.24, 0.78), true)
-	_compass_canvas.draw_line(Vector2(0, 24), Vector2(w, 24), Color(0.39, 0.77, 0.92, 0.55), 1.5)
-	_compass_canvas.draw_line(Vector2(cx, 0), Vector2(cx, 24), Color(1, 1, 1, 0.55), 1.2)
+	# Dezenter dunkler Kompass-Streifen im nordischen Petrol/Gold-Stil
+	_compass_canvas.draw_rect(Rect2(0, 0, w, 24), Color(0.043, 0.071, 0.102, 0.82), true)
+	_compass_canvas.draw_line(Vector2(0, 24), Vector2(w, 24), Color(0.79, 0.62, 0.33, 0.72), 1.5)
+	_compass_canvas.draw_line(Vector2(cx, 0), Vector2(cx, 24), Color(0.95, 0.85, 0.65, 0.65), 1.2)
 
 	var font := ThemeDB.fallback_font
 	# Himmelsrichtungen (Nord = 0, Ost = PI/2, Sued = PI, West = -PI/2)
@@ -140,9 +140,9 @@ func _draw_compass() -> void:
 		if absf(diff) > fov_rad * 0.52:
 			continue
 		var px := cx + (diff / (fov_rad * 0.5)) * (w * 0.46)
-		_compass_canvas.draw_string(font, Vector2(px - 5, 16), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#D6EBFF"))
+		_compass_canvas.draw_string(font, Vector2(px - 5, 16), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ECEFF2"))
 
-	# Gigant-Berg-Marker (Cyan Raute)
+	# Gigant-Berg-Marker (Gold Raute)
 	if _has_gigant:
 		var g_diff := _wrap_angle(_gigant_bearing - player_heading)
 		var g_clamped := clampf(g_diff, -fov_rad * 0.48, fov_rad * 0.48)
@@ -150,15 +150,15 @@ func _draw_compass() -> void:
 		var diamond := PackedVector2Array([
 			Vector2(gx, 2), Vector2(gx + 6, 9), Vector2(gx, 16), Vector2(gx - 6, 9)
 		])
-		_compass_canvas.draw_colored_polygon(diamond, Color("#4AC8FF"))
+		_compass_canvas.draw_colored_polygon(diamond, Color("#D8A24A"))
 		var gtxt := "Berg %dm" % _gigant_dist_m
-		_compass_canvas.draw_string(font, Vector2(gx - 22, 34), gtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7CD6FF"))
+		_compass_canvas.draw_string(font, Vector2(gx - 22, 34), gtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#F2D299"))
 
-	# Hollow-Eingang-Marker (Gruener Punkt)
+	# Hollow-Eingang-Marker (Petrol-Gruen Punkt)
 	var h_diff := _wrap_angle(_hollow_bearing - player_heading)
 	if absf(h_diff) <= fov_rad * 0.5:
 		var hx := cx + (h_diff / (fov_rad * 0.5)) * (w * 0.46)
-		_compass_canvas.draw_circle(Vector2(hx, 20), 4.0, Color("#2BD478"))
+		_compass_canvas.draw_circle(Vector2(hx, 20), 4.0, Color("#3EC9A8"))
 
 
 static func _wrap_angle(a: float) -> float:
