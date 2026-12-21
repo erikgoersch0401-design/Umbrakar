@@ -299,6 +299,11 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.68
 	velocity.x = move_dir.x * speed
 	velocity.z = move_dir.z * speed
+	var ws_node := get_parent().get_node_or_null("WeatherSystem") if get_parent() != null else null
+	if ws_node != null and ws_node.has_method("get_wind_push_vector"):
+		var wp: Vector3 = ws_node.get_wind_push_vector(global_position)
+		velocity.x += wp.x * 0.45
+		velocity.z += wp.z * 0.45
 
 	move_and_slide()
 	_anti_stuck_depenetrate()

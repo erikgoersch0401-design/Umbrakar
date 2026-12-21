@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_test_v09_menu_streaming_and_futuro_web()
 	await _test_v010_character_firecave_cache_and_trees()
 	_test_phase3_e1_chunks_and_progress()
+	_test_phase3_e4_weather()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -311,11 +312,11 @@ func _test_grafik_rework_v05() -> void:
 		_assert(rm != null and HollowMaterials.get_rock_material(rt) is ShaderMaterial, "Steinart PBR-Mesh erzeugt: " + rt)
 
 	var ws := WeatherSystem.new()
-	_assert(WeatherSystem.WEATHER_ORDER.size() == 7, "7 Wetterzustaende definiert (inkl. Aschenregen)")
+	_assert(WeatherSystem.WEATHER_ORDER.size() == 11, "11 Wetterzustaende definiert (9 PDF + Schnee + Aschenregen)")
 	ws.apply_weather("Regen")
 	_assert(ws.current_weather == "Regen", "Wetter schaltet auf Regen um")
 	ws.cycle_weather()
-	_assert(ws.current_weather == "Nebel", "cycle_weather schaltet auf Nebel weiter")
+	_assert(ws.current_weather == "Gewitter", "cycle_weather schaltet auf Gewitter weiter")
 	ws.apply_weather("Aschenregen")
 	_assert(ws.current_weather == "Aschenregen", "Wetter schaltet auf Aschenregen um")
 	ws.free()
@@ -892,6 +893,28 @@ func _test_phase3_e1_chunks_and_progress() -> void:
 	var tp := hud.get_node_or_null("StatusToastPanel") as PanelContainer
 	_assert(tp != null and tp.visible, "E1: WorldHUD zeigt Speicher-Toast")
 	hud.queue_free()
+
+
+func _test_phase3_e4_weather() -> void:
+	var ws := WeatherSystem.new()
+	root.add_child(ws)
+	for wt in WeatherSystem.CORE_WEATHER_TYPES:
+		_assert(WeatherSystem.WEATHER_STATES.has(wt), "E4: Wetterart vorhanden: " + wt)
+	_assert(WeatherSystem.CORE_WEATHER_TYPES.size() == 9, "E4: Exakt 9 PDF-Kernwetterarten definiert")
+	_assert(WeatherSystem.WEATHER_STATES.has("Schnee") and WeatherSystem.WEATHER_STATES.has("Aschenregen"), "E4: Schnee & Aschenregen erhalten")
+	_assert(not ws.has_building_destruction(), "E4: Tornado zerstoert keine Gebaeude")
+
+	ws.apply_weather("Tornado", true)
+	_assert(ws.is_tornado_active(), "E4: Tornado aktiviert Trichter")
+	var push_t := ws.get_wind_push_vector(Vector3.ZERO)
+	_assert(push_t.length() > 1.0, "E4: Tornado erzeugt lokale Zug-/Windkraft")
+
+	ws.transition_to_weather("Gewitter")
+	_assert(ws.get_transition_progress() < 0.05, "E4: Sanfter 6,0s-Uebergang startet bei 0%")
+	ws.trigger_lightning_flash()
+	ws.apply_weather("Klar", true)
+	_assert(ws.get_transition_progress() >= 0.99, "E4: Sofortwechsel schliesst Uebergang ab")
+	ws.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

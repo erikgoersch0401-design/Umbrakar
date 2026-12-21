@@ -14,9 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:42 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:47 Uhr MEZ)
 
-> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 3`** erledigt: **30 Baum-/Struktur-Meshes** inkl. Zwergenwald, `burned_tree`, `decayed_tree`, `stump`, `fallen_log`, `root_cluster` & 5 neuen Boden-Assets, **389/389 Tests grün**, Live-PNG `Umbrakar_Phase3_E3_Baumzustaende-Assets.png`; weiter mit `Etappe 4–7`).
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 4`** erledigt: **alle 9 PDF-Wetterarten** + `Schnee`/`Aschenregen`, `6,0 s`-Übergänge, 3D-Blitze, Wind-Schub & **Tornado ohne Bauzerstörung**, **405/405 Tests grün**, Live-PNG `Umbrakar_Phase3_E4_Wetter-Gewitter-Tornado.png`; weiter mit `Etappe 5–7`).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |

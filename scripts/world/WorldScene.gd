@@ -462,7 +462,7 @@ func _refresh_hud_meta() -> void:
 		biome_lbl,
 		player.fly_mode
 	)
-	var w_lbl := weather_system.current_weather if weather_system != null else "Klar"
+	var w_lbl := weather_system.get_weather_summary() if weather_system != null else "Klar"
 	debug_overlay.update_state(
 		chunk_manager.generator,
 		c,

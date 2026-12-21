@@ -1,24 +1,39 @@
 class_name WeatherSystem
 extends Node3D
 
-## Datengetriebenes Wetter-Fundament fuer Umbrakar: Hollow (v0.5.0).
-## Zustaende: Klar, Bewoelkt, Regen, Nebel, Gewitter, Schnee (in der Hoehe).
-## Beeinflusst Windstaerke, Naesse, Nebeldichte, Sonnenlicht & Niederschlagspartikel.
-## In den Einstellungen abschaltbar (SettingsStore.weather_enabled) und per F10 umschaltbar.
+## Datengetriebenes Wettersystem fuer Umbrakar: Hollow (Phase 3, Etappe 4).
+## Alle 9 PDF-Wetterarten in EINEM System (+ Schnee & Aschenregen):
+##   Klar, Bewoelkt, Niesel, Regen, Gewitter, Nebel, Leichter Wind, Starker Wind, Tornado
+## Sanfte 6,0 s Uebergaenge, biom-gewichtete Automatik, 3D-Blitzlichter, Wind-/Sandpartikel,
+## Tornado-Trichter (Warnphase, Drehung, lokale Zugkraft — KEINE Bauzerstoerung!).
 
 signal weather_changed(state_name: String)
 
-const WEATHER_ORDER := ["Klar", "Bewölkt", "Regen", "Nebel", "Gewitter", "Schnee", "Aschenregen"]
+const TRANSITION_DURATION := 6.0
+const AUTO_CYCLE_INTERVAL := 180.0
+const TORNADO_BUILDING_DESTRUCTION := false
+
+const CORE_WEATHER_TYPES := [
+	"Klar", "Bewölkt", "Niesel", "Regen", "Gewitter",
+	"Nebel", "Leichter Wind", "Starker Wind", "Tornado"
+]
+
+const WEATHER_ORDER := [
+	"Klar", "Bewölkt", "Niesel", "Regen", "Gewitter",
+	"Nebel", "Leichter Wind", "Starker Wind", "Tornado",
+	"Schnee", "Aschenregen"
+]
 
 const WEATHER_STATES := {
 	"Klar": {
-		"wind_strength": 0.25,
+		"wind_strength": 0.22,
 		"rain_wetness": 0.0,
 		"fog_density_mult": 1.0,
-		"sun_energy_mult": 1.0,
-		"ambient_mult": 1.0,
-		"sky_tint": Color(1.0, 1.0, 1.0),
-		"precip": "none"
+		"sun_energy_mult": 1.05,
+		"ambient_mult": 1.02,
+		"sky_tint": Color(1.0, 0.99, 0.96),
+		"precip": "none",
+		"wind_push": 0.0
 	},
 	"Bewölkt": {
 		"wind_strength": 0.45,
@@ -27,7 +42,18 @@ const WEATHER_STATES := {
 		"sun_energy_mult": 0.62,
 		"ambient_mult": 1.05,
 		"sky_tint": Color(0.76, 0.80, 0.85),
-		"precip": "none"
+		"precip": "none",
+		"wind_push": 0.0
+	},
+	"Niesel": {
+		"wind_strength": 0.52,
+		"rain_wetness": 0.48,
+		"fog_density_mult": 1.85,
+		"sun_energy_mult": 0.56,
+		"ambient_mult": 0.96,
+		"sky_tint": Color(0.66, 0.72, 0.79),
+		"precip": "drizzle",
+		"wind_push": 0.25
 	},
 	"Regen": {
 		"wind_strength": 0.78,
@@ -36,7 +62,18 @@ const WEATHER_STATES := {
 		"sun_energy_mult": 0.44,
 		"ambient_mult": 0.92,
 		"sky_tint": Color(0.56, 0.62, 0.70),
-		"precip": "rain"
+		"precip": "rain",
+		"wind_push": 0.55
+	},
+	"Gewitter": {
+		"wind_strength": 1.32,
+		"rain_wetness": 1.0,
+		"fog_density_mult": 2.85,
+		"sun_energy_mult": 0.24,
+		"ambient_mult": 0.76,
+		"sky_tint": Color(0.36, 0.42, 0.52),
+		"precip": "rain",
+		"wind_push": 1.4
 	},
 	"Nebel": {
 		"wind_strength": 0.18,
@@ -45,16 +82,38 @@ const WEATHER_STATES := {
 		"sun_energy_mult": 0.52,
 		"ambient_mult": 1.02,
 		"sky_tint": Color(0.72, 0.78, 0.84),
-		"precip": "none"
+		"precip": "none",
+		"wind_push": 0.0
 	},
-	"Gewitter": {
-		"wind_strength": 1.25,
-		"rain_wetness": 1.0,
-		"fog_density_mult": 2.8,
-		"sun_energy_mult": 0.26,
-		"ambient_mult": 0.78,
-		"sky_tint": Color(0.38, 0.44, 0.54),
-		"precip": "rain"
+	"Leichter Wind": {
+		"wind_strength": 0.88,
+		"rain_wetness": 0.0,
+		"fog_density_mult": 1.15,
+		"sun_energy_mult": 0.92,
+		"ambient_mult": 1.0,
+		"sky_tint": Color(0.90, 0.94, 0.98),
+		"precip": "wind_leaves",
+		"wind_push": 0.85
+	},
+	"Starker Wind": {
+		"wind_strength": 1.65,
+		"rain_wetness": 0.05,
+		"fog_density_mult": 1.95,
+		"sun_energy_mult": 0.72,
+		"ambient_mult": 0.94,
+		"sky_tint": Color(0.74, 0.78, 0.82),
+		"precip": "wind_sand",
+		"wind_push": 2.6
+	},
+	"Tornado": {
+		"wind_strength": 2.25,
+		"rain_wetness": 0.42,
+		"fog_density_mult": 3.1,
+		"sun_energy_mult": 0.30,
+		"ambient_mult": 0.72,
+		"sky_tint": Color(0.42, 0.46, 0.50),
+		"precip": "wind_sand",
+		"wind_push": 4.2
 	},
 	"Schnee": {
 		"wind_strength": 0.55,
@@ -63,7 +122,8 @@ const WEATHER_STATES := {
 		"sun_energy_mult": 0.70,
 		"ambient_mult": 1.12,
 		"sky_tint": Color(0.84, 0.89, 0.96),
-		"precip": "snow"
+		"precip": "snow",
+		"wind_push": 0.35
 	},
 	"Aschenregen": {
 		"wind_strength": 0.42,
@@ -72,29 +132,116 @@ const WEATHER_STATES := {
 		"sun_energy_mult": 0.48,
 		"ambient_mult": 0.82,
 		"sky_tint": Color(0.68, 0.64, 0.62),
-		"precip": "ash"
+		"precip": "ash",
+		"wind_push": 0.25
 	}
 }
 
 var current_weather: String = "Klar"
+var target_weather: String = "Klar"
+var auto_weather_enabled: bool = false
+var tornado_phase: String = "off" # off, warning, active
+var tornado_warning_timer: float = 0.0
+var wind_direction := Vector3(0.84, 0.0, 0.54).normalized()
+
 var _rain_particles: CPUParticles3D = null
+var _drizzle_particles: CPUParticles3D = null
 var _snow_particles: CPUParticles3D = null
 var _ash_particles: CPUParticles3D = null
+var _wind_particles: CPUParticles3D = null
+var _lightning_bolt: MeshInstance3D = null
+var _lightning_light: OmniLight3D = null
+var _tornado_root: Node3D = null
+var _tornado_offset := Vector3(26.0, 0.0, -34.0)
+var _tornado_spin: float = 0.0
+var _lightning_timer: float = 0.0
+var _lightning_flash: float = 0.0
+var _transition_t: float = 1.0
+var _auto_timer: float = 0.0
+var _blend_params: Dictionary = {}
+var _from_params: Dictionary = {}
 var _follow_target: Node3D = null
 
 
 func _ready() -> void:
+	_blend_params = WEATHER_STATES["Klar"].duplicate(true)
+	_from_params = WEATHER_STATES["Klar"].duplicate(true)
 	_build_particles()
-	apply_weather(current_weather)
+	_build_lightning_fx()
+	_build_tornado_funnel()
+	apply_weather(current_weather, true)
 
 
 func set_follow_target(node: Node3D) -> void:
 	_follow_target = node
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _follow_target != null and is_instance_valid(_follow_target):
 		global_position = _follow_target.global_position + Vector3(0.0, 14.0, 0.0)
+
+	# Sanfte 6,0-s-Interpolation zwischen Wetterzustaenden
+	if _transition_t < 1.0:
+		_transition_t = minf(1.0, _transition_t + delta / TRANSITION_DURATION)
+		var tgt: Dictionary = WEATHER_STATES.get(target_weather, WEATHER_STATES["Klar"])
+		_blend_params["wind_strength"] = lerpf(float(_from_params["wind_strength"]), float(tgt["wind_strength"]), _transition_t)
+		_blend_params["rain_wetness"] = lerpf(float(_from_params["rain_wetness"]), float(tgt["rain_wetness"]), _transition_t)
+		_blend_params["fog_density_mult"] = lerpf(float(_from_params["fog_density_mult"]), float(tgt["fog_density_mult"]), _transition_t)
+		_blend_params["sun_energy_mult"] = lerpf(float(_from_params["sun_energy_mult"]), float(tgt["sun_energy_mult"]), _transition_t)
+		_blend_params["ambient_mult"] = lerpf(float(_from_params["ambient_mult"]), float(tgt["ambient_mult"]), _transition_t)
+		_blend_params["wind_push"] = lerpf(float(_from_params.get("wind_push", 0.0)), float(tgt.get("wind_push", 0.0)), _transition_t)
+		_blend_params["sky_tint"] = (_from_params["sky_tint"] as Color).lerp(tgt["sky_tint"] as Color, _transition_t)
+		HollowMaterials.set_global_weather_params(float(_blend_params["wind_strength"]), float(_blend_params["rain_wetness"]))
+
+	# Gewitter-3D-Blitzlicht
+	if current_weather == "Gewitter" and is_weather_enabled():
+		_lightning_timer -= delta
+		if _lightning_timer <= 0.0:
+			_lightning_timer = randf_range(2.8, 6.5)
+			trigger_lightning_flash()
+	if _lightning_flash > 0.0:
+		_lightning_flash = maxf(0.0, _lightning_flash - delta * 4.2)
+		if _lightning_bolt != null:
+			_lightning_bolt.visible = _lightning_flash > 0.08
+		if _lightning_light != null:
+			_lightning_light.light_energy = _lightning_flash * 14.0
+			_lightning_light.visible = _lightning_flash > 0.02
+
+	# Tornado-Warnphase & rotierender Trichter (KEINE Bauzerstoerung!)
+	if current_weather == "Tornado" and is_weather_enabled():
+		if tornado_phase == "warning":
+			tornado_warning_timer -= delta
+			if tornado_warning_timer <= 0.0:
+				tornado_phase = "active"
+		_tornado_spin += delta * 2.8
+		if _tornado_root != null:
+			_tornado_root.visible = true
+			_tornado_root.position = Vector3(_tornado_offset.x, -16.0, _tornado_offset.z)
+			_tornado_root.rotation.y = _tornado_spin
+			var pulse := 1.0 + sin(_tornado_spin * 1.4) * 0.06
+			_tornado_root.scale = Vector3(pulse, 1.0, pulse)
+	else:
+		if _tornado_root != null:
+			_tornado_root.visible = false
+		tornado_phase = "off"
+
+	# Optionales biom-gewichtetes Auto-Wetter
+	if auto_weather_enabled and is_weather_enabled():
+		_auto_timer += delta
+		if _auto_timer >= AUTO_CYCLE_INTERVAL:
+			_auto_timer = 0.0
+			transition_to_weather(pick_biome_weighted_weather(TerrainGenerator.BIOME_FOREST))
+
+
+func trigger_lightning_flash(offset_xz: Vector2 = Vector2(18.0, -32.0)) -> void:
+	_lightning_flash = 1.0
+	if _lightning_bolt != null:
+		_lightning_bolt.position = Vector3(offset_xz.x, 12.0, offset_xz.y)
+		_lightning_bolt.visible = true
+	if _lightning_light != null:
+		_lightning_light.position = Vector3(offset_xz.x, 18.0, offset_xz.y)
+		_lightning_light.light_energy = 14.0
+		_lightning_light.visible = true
 
 
 func is_weather_enabled() -> bool:
@@ -107,42 +254,128 @@ func is_weather_enabled() -> bool:
 
 
 func get_state_params(state_name: String = "") -> Dictionary:
+	if state_name.is_empty() and not _blend_params.is_empty():
+		return _blend_params
 	var key := state_name if not state_name.is_empty() else current_weather
 	if not WEATHER_STATES.has(key):
 		return WEATHER_STATES["Klar"]
 	return WEATHER_STATES[key]
 
 
-func cycle_weather() -> String:
-	var idx := WEATHER_ORDER.find(current_weather)
-	var next_idx := (idx + 1) % WEATHER_ORDER.size()
-	apply_weather(WEATHER_ORDER[next_idx])
+func get_transition_progress() -> float:
+	return _transition_t
+
+
+func is_tornado_active() -> bool:
+	return current_weather == "Tornado" and tornado_phase != "off" and is_weather_enabled()
+
+
+func get_tornado_world_pos() -> Vector3:
+	return global_position + Vector3(_tornado_offset.x, -14.0, _tornado_offset.z)
+
+
+func has_building_destruction() -> bool:
+	return TORNADO_BUILDING_DESTRUCTION
+
+
+func get_wind_push_vector(player_pos: Vector3) -> Vector3:
+	if not is_weather_enabled():
+		return Vector3.ZERO
+	var push := float(_blend_params.get("wind_push", 0.0))
+	var v := wind_direction * push
+	if is_tornado_active():
+		var tpos := get_tornado_world_pos()
+		var to_center := Vector3(tpos.x - player_pos.x, 0.0, tpos.z - player_pos.z)
+		var dist := to_center.length()
+		if dist > 1.5 and dist < 48.0:
+			var pull_strength := clampf((48.0 - dist) / 48.0, 0.0, 1.0) * 5.2
+			v += to_center.normalized() * pull_strength
+	return v
+
+
+func get_weather_summary() -> String:
+	if current_weather == "Tornado" and tornado_phase == "warning":
+		return "Tornado (Warnung)"
+	if _transition_t < 0.99:
+		return "%s (%d%%)" % [current_weather, int(round(_transition_t * 100.0))]
 	return current_weather
 
 
-func apply_weather(state_name: String) -> void:
-	if not is_weather_enabled():
-		current_weather = "Klar"
-	elif WEATHER_STATES.has(state_name):
-		current_weather = state_name
-	else:
-		current_weather = "Klar"
+func pick_biome_weighted_weather(biome_id: int) -> String:
+	var pool: Array[String]
+	match biome_id:
+		TerrainGenerator.BIOME_SAND_MOUNTAIN:
+			pool = ["Klar", "Klar", "Leichter Wind", "Starker Wind", "Starker Wind", "Tornado"]
+		TerrainGenerator.BIOME_ASH_FOREST:
+			pool = ["Aschenregen", "Aschenregen", "Bewölkt", "Nebel", "Starker Wind"]
+		TerrainGenerator.BIOME_DWARF_FOREST:
+			pool = ["Nebel", "Nebel", "Niesel", "Regen", "Bewölkt", "Leichter Wind"]
+		TerrainGenerator.BIOME_MOUNTAIN, TerrainGenerator.BIOME_GIGANT:
+			pool = ["Klar", "Bewölkt", "Leichter Wind", "Starker Wind", "Schnee", "Gewitter"]
+		_:
+			pool = ["Klar", "Klar", "Bewölkt", "Niesel", "Regen", "Nebel", "Gewitter", "Leichter Wind", "Starker Wind"]
+	return pool[randi() % pool.size()]
 
+
+func cycle_weather() -> String:
+	var idx := WEATHER_ORDER.find(current_weather)
+	var next_idx := (idx + 1) % WEATHER_ORDER.size()
+	apply_weather(WEATHER_ORDER[next_idx], true)
+	return current_weather
+
+
+func transition_to_weather(state_name: String) -> void:
+	apply_weather(state_name, false)
+
+
+func apply_weather(state_name: String, instant: bool = true) -> void:
+	var resolved := "Klar"
+	if is_weather_enabled() and WEATHER_STATES.has(state_name):
+		resolved = state_name
+
+	_from_params = _blend_params.duplicate(true) if not _blend_params.is_empty() else WEATHER_STATES[current_weather].duplicate(true)
+	current_weather = resolved
+	target_weather = resolved
 	var p: Dictionary = WEATHER_STATES[current_weather]
-	HollowMaterials.set_global_weather_params(float(p["wind_strength"]), float(p["rain_wetness"]))
+
+	if instant:
+		_blend_params = p.duplicate(true)
+		_transition_t = 1.0
+		HollowMaterials.set_global_weather_params(float(p["wind_strength"]), float(p["rain_wetness"]))
+	else:
+		_transition_t = 0.0
+
+	if current_weather == "Tornado":
+		tornado_phase = "active" if instant else "warning"
+		tornado_warning_timer = 0.0 if instant else 4.0
+		if _tornado_root != null:
+			_tornado_root.visible = is_weather_enabled()
+	else:
+		tornado_phase = "off"
+		if _tornado_root != null:
+			_tornado_root.visible = false
 
 	var precip: String = str(p["precip"])
 	if _rain_particles != null:
 		_rain_particles.emitting = (precip == "rain")
+	if _drizzle_particles != null:
+		_drizzle_particles.emitting = (precip == "drizzle")
 	if _snow_particles != null:
 		_snow_particles.emitting = (precip == "snow")
 	if _ash_particles != null:
 		_ash_particles.emitting = (precip == "ash")
+	if _wind_particles != null:
+		_wind_particles.emitting = (precip == "wind_leaves" or precip == "wind_sand")
+	if current_weather != "Gewitter" and _lightning_bolt != null:
+		_lightning_bolt.visible = false
+	if current_weather != "Gewitter" and _lightning_light != null:
+		_lightning_light.visible = false
+
 	weather_changed.emit(current_weather)
 
 
 func _build_particles() -> void:
-	# Dezente Regen-Straehnen (CPUParticles3D -> funktioniert in Forward+ UND OpenGL3!)
+	# Dezente Regen-Straehnen
 	_rain_particles = CPUParticles3D.new()
 	_rain_particles.amount = 180
 	_rain_particles.lifetime = 0.85
@@ -163,7 +396,28 @@ func _build_particles() -> void:
 	_rain_particles.mesh = r_mesh
 	add_child(_rain_particles)
 
-	# Sanfter Schneefall fuer hohe Lagen / Schnee-Wetter
+	# Feiner Nieselregen
+	_drizzle_particles = CPUParticles3D.new()
+	_drizzle_particles.amount = 90
+	_drizzle_particles.lifetime = 1.25
+	_drizzle_particles.emitting = false
+	_drizzle_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_drizzle_particles.emission_box_extents = Vector3(20.0, 2.0, 20.0)
+	_drizzle_particles.direction = Vector3(0.12, -1.0, 0.06).normalized()
+	_drizzle_particles.spread = 7.0
+	_drizzle_particles.initial_velocity_min = 12.0
+	_drizzle_particles.initial_velocity_max = 16.0
+	var d_mesh := BoxMesh.new()
+	d_mesh.size = Vector3(0.02, 0.40, 0.02)
+	var d_mat := StandardMaterial3D.new()
+	d_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	d_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	d_mat.albedo_color = Color(0.78, 0.88, 0.95, 0.28)
+	d_mesh.material = d_mat
+	_drizzle_particles.mesh = d_mesh
+	add_child(_drizzle_particles)
+
+	# Schneefall
 	_snow_particles = CPUParticles3D.new()
 	_snow_particles.amount = 120
 	_snow_particles.lifetime = 3.2
@@ -187,7 +441,7 @@ func _build_particles() -> void:
 	_snow_particles.mesh = s_mesh
 	add_child(_snow_particles)
 
-	# Schwebende graue Ascheflocken (Aschenregen / Ascheforst)
+	# Ascheflocken (Aschenregen / Ascheforst)
 	_ash_particles = CPUParticles3D.new()
 	_ash_particles.amount = 140
 	_ash_particles.lifetime = 3.8
@@ -207,3 +461,79 @@ func _build_particles() -> void:
 	a_mesh.material = a_mat
 	_ash_particles.mesh = a_mesh
 	add_child(_ash_particles)
+
+	# Wind-Blaetter / Sand-Boen (Leichter Wind / Starker Wind / Tornado)
+	_wind_particles = CPUParticles3D.new()
+	_wind_particles.amount = 110
+	_wind_particles.lifetime = 2.2
+	_wind_particles.emitting = false
+	_wind_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_wind_particles.emission_box_extents = Vector3(24.0, 10.0, 24.0)
+	_wind_particles.direction = Vector3(0.92, -0.14, 0.36).normalized()
+	_wind_particles.spread = 16.0
+	_wind_particles.initial_velocity_min = 10.0
+	_wind_particles.initial_velocity_max = 18.0
+	var w_mesh := BoxMesh.new()
+	w_mesh.size = Vector3(0.22, 0.04, 0.10)
+	var w_mat := StandardMaterial3D.new()
+	w_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	w_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	w_mat.albedo_color = Color(0.76, 0.70, 0.56, 0.62)
+	w_mesh.material = w_mat
+	_wind_particles.mesh = w_mesh
+	add_child(_wind_particles)
+
+
+func _build_lightning_fx() -> void:
+	_lightning_bolt = MeshInstance3D.new()
+	_lightning_bolt.name = "LightningBolt"
+	_lightning_bolt.visible = false
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.25
+	cyl.bottom_radius = 0.08
+	cyl.height = 56.0
+	var lmat := StandardMaterial3D.new()
+	lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lmat.albedo_color = Color(0.88, 0.96, 1.0)
+	lmat.emission_enabled = true
+	lmat.emission = Color(0.72, 0.90, 1.0)
+	lmat.emission_energy_multiplier = 4.0
+	cyl.material = lmat
+	_lightning_bolt.mesh = cyl
+	add_child(_lightning_bolt)
+
+	_lightning_light = OmniLight3D.new()
+	_lightning_light.name = "LightningFlashLight"
+	_lightning_light.visible = false
+	_lightning_light.light_color = Color(0.78, 0.90, 1.0)
+	_lightning_light.omni_range = 95.0
+	_lightning_light.light_energy = 0.0
+	add_child(_lightning_light)
+
+
+func _build_tornado_funnel() -> void:
+	_tornado_root = Node3D.new()
+	_tornado_root.name = "TornadoFunnel"
+	_tornado_root.visible = false
+	var t_mat := StandardMaterial3D.new()
+	t_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	t_mat.albedo_color = Color(0.36, 0.41, 0.46, 0.52)
+	t_mat.roughness = 0.95
+	t_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	for i in 10:
+		var frac := float(i) / 9.0
+		var ring := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.radial_segments = 16
+		cyl.top_radius = lerpf(1.9, 13.5, pow(frac, 1.35))
+		cyl.bottom_radius = lerpf(1.3, 11.2, pow(frac, 1.35))
+		cyl.height = 5.4
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		ring.mesh = cyl
+		ring.material_override = t_mat
+		ring.position = Vector3(sin(frac * 3.8) * 1.4, float(i) * 4.6, cos(frac * 3.4) * 1.4)
+		_tornado_root.add_child(ring)
+
+	add_child(_tornado_root)
