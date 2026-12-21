@@ -1,22 +1,27 @@
 class_name ChunkManager
 extends Node3D
 
-## Verwaltet prozedurale Chunks (16x256x16), WorkerThreadPool-Streaming,
-## Kollisions-Blase um den Spieler, Delta-Anwendung und exaktes DDA-Voxel-Raycast.
+## Verwaltet prozedurale Smooth-Surface-Nets-Chunks (Umbrakar: Hollow, Phase 3.5).
+## WorkerThreadPool-Streaming mit Ruckel-Fix (MAX_COMMITS_PER_FRAME = 1, vorkalkulierte Kollision),
+## Triplanar-PBR-Shader, echte 3D-Props (MultiMesh) & glattes Graben/Aufbauen (sculpt_sphere).
 
 signal chunk_loaded(coord: Vector2i)
 
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 2
-const MAX_CONCURRENT_JOBS := 6
-const MAX_COMMITS_PER_FRAME := 4
+const PRECOMPUTE_COL_RADIUS := 4
+const MAX_CONCURRENT_JOBS := 4
+const MAX_COMMITS_PER_FRAME := 1
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
-var target_render_distance: int = 16
+var target_render_distance: int = 10
 var override_render_distance: int = -1
 var water_level_offset: float = 0.0
+
+var _terrain_mat: ShaderMaterial = null
+var _water_mat: ShaderMaterial = null
 
 var _chunks: Dictionary = {} # Vector2i -> Dictionary
 var _queued_set: Dictionary = {}
@@ -39,24 +44,38 @@ func _exit_tree() -> void:
 	shutdown()
 
 
+func _ensure_materials() -> void:
+	if _terrain_mat == null:
+		var t_shader := load("res://shaders/hollow_terrain.gdshader") as Shader
+		_terrain_mat = ShaderMaterial.new()
+		_terrain_mat.shader = t_shader
+		_terrain_mat.set_shader_parameter("u_water_level", float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
+		_terrain_mat.set_shader_parameter("u_snow_line", 112.0)
+	if _water_mat == null:
+		var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
+		_water_mat = ShaderMaterial.new()
+		_water_mat.shader = w_shader
+
+
 func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1) -> void:
 	shutdown()
 	_shutting_down = false
+	_ensure_materials()
 	generator = TerrainGenerator.new(seed_str)
 	delta_storage = p_delta_storage
 	override_render_distance = custom_radius
 	var ss := get_node_or_null("/root/SettingsStore")
-	var default_dist := int(ss.render_distance_chunks) if ss != null else 16
+	var default_dist := int(ss.render_distance_chunks) if ss != null else 10
 	target_render_distance = custom_radius if custom_radius > 0 else default_dist
 
 	var start_chunk := world_to_chunk(spawn_pos)
 	_last_player_chunk = start_chunk
 
-	# Sofortige 3x3-Startzone garantieren, damit der Spieler auf festem Boden steht
+	# Sofortige 3x3-Startzone garantieren, damit der Spieler auf festem glattem Boden steht
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var c := Vector2i(start_chunk.x + dx, start_chunk.y + dz)
-			var res := _generate_and_mesh_chunk(c, absi(dx) <= COLLISION_RADIUS and absi(dz) <= COLLISION_RADIUS)
+			var res := _generate_and_mesh_chunk(c, true)
 			_commit_chunk_result(res)
 
 	_initialized = true
@@ -104,7 +123,7 @@ func _process(_delta: float) -> void:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
 
-	# Fertige Meshes dosiert in den SceneTree committen
+	# Ruckel-Fix: maximal 1 Chunk-Commit pro Frame
 	var committed := 0
 	while committed < MAX_COMMITS_PER_FRAME:
 		var item: Dictionary = {}
@@ -119,7 +138,7 @@ func _process(_delta: float) -> void:
 			_commit_chunk_result(item)
 			committed += 1
 
-	# Neue Jobs starten
+	# Neue Jobs dosiert starten
 	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
 		_queued_set.erase(next_coord)
@@ -127,7 +146,7 @@ func _process(_delta: float) -> void:
 			continue
 		if not _coord_in_range(next_coord, _last_player_chunk, target_render_distance):
 			continue
-		var need_col := _coord_in_range(next_coord, _last_player_chunk, COLLISION_RADIUS)
+		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
 		_inflight_tasks.append(tid)
 
@@ -143,30 +162,18 @@ func _worker_build_chunk(coord: Vector2i, need_col: bool) -> void:
 
 
 func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool) -> Dictionary:
-	var gen_res := generator.generate_chunk_voxels(coord.x, coord.y)
-	var voxels: PackedByteArray = gen_res["voxels"]
-	var min_sy := int(gen_res["min_surface_y"])
-	var max_ny := int(gen_res["max_non_air_y"])
-
-	if delta_storage != null:
-		var delta_max_y := delta_storage.apply_deltas_to_voxels(coord.x, coord.y, voxels)
-		if delta_max_y > max_ny:
-			max_ny = delta_max_y
-
-	var mesh_data := ChunkMesher.build_chunk_mesh_data(
-		coord.x, coord.y, voxels, generator, delta_storage, min_sy, max_ny, need_col
+	var mesh_data := SmoothChunkMesher.build_smooth_chunk(
+		coord.x, coord.y, generator, delta_storage, need_col
 	)
 	return {
 		"coord": coord,
-		"voxels": voxels,
-		"min_surface_y": min_sy,
-		"max_non_air_y": max_ny,
 		"mesh_data": mesh_data,
-		"has_collision": need_col
+		"has_col_data": need_col
 	}
 
 
 func _commit_chunk_result(res: Dictionary) -> void:
+	_ensure_materials()
 	var coord: Vector2i = res["coord"]
 	var mesh_data: Dictionary = res["mesh_data"]
 
@@ -175,6 +182,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var water_mi: MeshInstance3D
 	var col_body: StaticBody3D
 	var col_shape: CollisionShape3D
+	var props_root: Node3D
 
 	if _chunks.has(coord):
 		var old_rec: Dictionary = _chunks[coord]
@@ -183,6 +191,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		water_mi = old_rec["water_mi"]
 		col_body = old_rec["col_body"]
 		col_shape = old_rec["col_shape"]
+		props_root = old_rec["props_root"]
+		for ch in props_root.get_children():
+			ch.queue_free()
 	else:
 		node = Node3D.new()
 		node.name = "Chunk_%d_%d" % [coord.x, coord.y]
@@ -190,11 +201,11 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		add_child(node)
 
 		solid_mi = MeshInstance3D.new()
-		solid_mi.material_override = BlockAtlas.get_solid_material()
+		solid_mi.material_override = _terrain_mat
 		node.add_child(solid_mi)
 
 		water_mi = MeshInstance3D.new()
-		water_mi.material_override = BlockAtlas.get_water_material()
+		water_mi.material_override = _water_mat
 		water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(water_mi)
 
@@ -202,6 +213,10 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		col_shape = CollisionShape3D.new()
 		col_body.add_child(col_shape)
 		node.add_child(col_body)
+
+		props_root = Node3D.new()
+		props_root.name = "Props"
+		node.add_child(props_root)
 
 	var solid_arrays: Array = mesh_data["solid_arrays"]
 	if not solid_arrays.is_empty():
@@ -220,8 +235,8 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		water_mi.mesh = null
 	water_mi.position.y = water_level_offset
 
-	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
+	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	if want_col and not col_faces.is_empty():
 		var shape := ConcavePolygonShape3D.new()
 		shape.set_faces(col_faces)
@@ -229,22 +244,69 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	else:
 		col_shape.shape = null
 
+	# Echte 3D-Props per MultiMeshInstance3D (schnelles GPU-Instancing)
+	var trees: Array[Transform3D] = mesh_data["trees"]
+	if not trees.is_empty():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = HollowProps.get_pine_mesh()
+		mm.instance_count = trees.size()
+		for i in trees.size():
+			mm.set_instance_transform(i, trees[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		props_root.add_child(mmi)
+
+	var rocks: Array[Transform3D] = mesh_data["rocks"]
+	if not rocks.is_empty():
+		var mm_r := MultiMesh.new()
+		mm_r.transform_format = MultiMesh.TRANSFORM_3D
+		mm_r.mesh = HollowProps.get_rock_mesh()
+		mm_r.instance_count = rocks.size()
+		for i in rocks.size():
+			mm_r.set_instance_transform(i, rocks[i])
+		var mmi_r := MultiMeshInstance3D.new()
+		mmi_r.multimesh = mm_r
+		props_root.add_child(mmi_r)
+
+	var crystals: Array[Vector3] = mesh_data["crystals"]
+	if not crystals.is_empty():
+		var mm_c := MultiMesh.new()
+		mm_c.transform_format = MultiMesh.TRANSFORM_3D
+		mm_c.mesh = HollowProps.get_crystal_mesh()
+		mm_c.instance_count = crystals.size()
+		for i in crystals.size():
+			var p: Vector3 = crystals[i]
+			var yaw := fposmod(p.x * 3.1 + p.z * 7.3, TAU)
+			mm_c.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), p))
+			# Maximal 1 kleines blaues Licht pro Chunk fuer echte Hoehlen-Atmosphaere
+			if i == 0:
+				var light := OmniLight3D.new()
+				light.position = p + Vector3(0.0, 1.1, 0.0)
+				light.light_color = Color("#46BFFF")
+				light.light_energy = 2.6
+				light.omni_range = 13.5
+				light.shadow_enabled = false
+				props_root.add_child(light)
+		var mmi_c := MultiMeshInstance3D.new()
+		mmi_c.multimesh = mm_c
+		mmi_c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		props_root.add_child(mmi_c)
+
 	_chunks[coord] = {
 		"node": node,
 		"solid_mi": solid_mi,
 		"water_mi": water_mi,
 		"col_body": col_body,
 		"col_shape": col_shape,
-		"voxels": res["voxels"],
-		"min_surface_y": res["min_surface_y"],
-		"max_non_air_y": res["max_non_air_y"],
+		"props_root": props_root,
+		"col_faces": col_faces,
 		"has_collision": want_col and not col_faces.is_empty()
 	}
 	chunk_loaded.emit(coord)
 
 
 func _refresh_chunk_targets(center: Vector2i) -> void:
-	# Entfernte Chunks sauber freigeben
 	var unload_list: Array[Vector2i] = []
 	for coord in _chunks.keys():
 		if not _coord_in_range(coord, center, target_render_distance + 1):
@@ -256,7 +318,6 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			n.queue_free()
 		_chunks.erase(coord)
 
-	# Neue Chunks nach Entfernung sortiert in Queue legen
 	var needed: Array[Vector2i] = []
 	for dz in range(-target_render_distance, target_render_distance + 1):
 		for dx in range(-target_render_distance, target_render_distance + 1):
@@ -278,15 +339,23 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 		_pending_queue.append(c)
 
 
+## Ruckel-Fix: nutzt vorkalkulierte col_faces statt synchronem Remesh beim Grenzuebertritt!
 func _update_collision_bubble(center: Vector2i) -> void:
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
 		var want_col := _coord_in_range(coord, center, COLLISION_RADIUS)
 		var has_col := bool(rec.get("has_collision", false))
+		var col_shape: CollisionShape3D = rec["col_shape"]
 		if want_col and not has_col:
-			_remesh_loaded_chunk(coord, true)
+			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
+			if not faces.is_empty():
+				var shape := ConcavePolygonShape3D.new()
+				shape.set_faces(faces)
+				col_shape.shape = shape
+				rec["has_collision"] = true
+			else:
+				_remesh_loaded_chunk(coord, true)
 		elif not want_col and has_col:
-			var col_shape: CollisionShape3D = rec["col_shape"]
 			col_shape.shape = null
 			rec["has_collision"] = false
 
@@ -294,19 +363,8 @@ func _update_collision_bubble(center: Vector2i) -> void:
 func _remesh_loaded_chunk(coord: Vector2i, need_col: bool) -> void:
 	if not _chunks.has(coord):
 		return
-	var rec: Dictionary = _chunks[coord]
-	var mesh_data := ChunkMesher.build_chunk_mesh_data(
-		coord.x, coord.y, rec["voxels"], generator, delta_storage,
-		int(rec["min_surface_y"]), int(rec["max_non_air_y"]), need_col
-	)
-	_commit_chunk_result({
-		"coord": coord,
-		"voxels": rec["voxels"],
-		"min_surface_y": rec["min_surface_y"],
-		"max_non_air_y": rec["max_non_air_y"],
-		"mesh_data": mesh_data,
-		"has_collision": need_col
-	})
+	var res := _generate_and_mesh_chunk(coord, need_col)
+	_commit_chunk_result(res)
 
 
 func _on_settings_changed() -> void:
@@ -324,6 +382,8 @@ func _on_settings_changed() -> void:
 
 func set_water_level_offset(offset: float) -> void:
 	water_level_offset = offset
+	if _terrain_mat != null:
+		_terrain_mat.set_shader_parameter("u_water_level", float(TerrainGenerator.SEA_LEVEL) + offset)
 	for rec in _chunks.values():
 		var wmi: MeshInstance3D = rec.get("water_mi", null)
 		if wmi != null and is_instance_valid(wmi):
@@ -346,6 +406,7 @@ func get_pending_count() -> int:
 	return _pending_queue.size() + _inflight_tasks.size()
 
 
+## Kompatibilitaets-Helfer fuer Tests: prueft Dichte / Delta an Weltkoordinate.
 func get_block_world(wx: int, wy: int, wz: int) -> int:
 	if wy < 0:
 		return BlockRegistry.BEDROCK
@@ -353,131 +414,70 @@ func get_block_world(wx: int, wy: int, wz: int) -> int:
 		return BlockRegistry.AIR
 	var cx := int(floor(float(wx) / float(CHUNK_SIZE)))
 	var cz := int(floor(float(wz) / float(CHUNK_SIZE)))
-	var key := Vector2i(cx, cz)
 	var lx := posmod(wx, CHUNK_SIZE)
 	var lz := posmod(wz, CHUNK_SIZE)
 	var l_idx := TerrainGenerator.local_index(lx, wy, lz)
-	if _chunks.has(key):
-		return int(_chunks[key]["voxels"][l_idx])
 	if delta_storage != null:
 		var d := delta_storage.get_block_delta(cx, cz, l_idx)
 		if d >= 0:
 			return d
 	if generator != null:
-		return generator.get_base_block(wx, wy, wz)
+		var dens := generator.sample_density(float(wx), float(wy), float(wz))
+		return BlockRegistry.STONE if dens >= 0.0 else BlockRegistry.AIR
 	return BlockRegistry.AIR
 
 
-func set_block_world(wx: int, wy: int, wz: int, block_id: int, player_placed: bool = true) -> bool:
-	if wy <= 0 or wy >= CHUNK_HEIGHT:
-		return false
+## Glattes organisches Graben (carve=true) oder Fels-Aufbauen (carve=false) ueberall in der Welt.
+func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) -> bool:
 	if generator == null:
 		return false
-	var cx := int(floor(float(wx) / float(CHUNK_SIZE)))
-	var cz := int(floor(float(wz) / float(CHUNK_SIZE)))
-	var key := Vector2i(cx, cz)
-	if not _chunks.has(key):
+	var min_x := int(floor(world_pos.x - radius))
+	var max_x := int(ceil(world_pos.x + radius))
+	var min_y := maxi(6, int(floor(world_pos.y - radius)))
+	var max_y := mini(CHUNK_HEIGHT - 4, int(ceil(world_pos.y + radius)))
+	var min_z := int(floor(world_pos.z - radius))
+	var max_z := int(ceil(world_pos.z + radius))
+
+	var touched_chunks: Dictionary = {}
+	var r_sq := radius * radius
+	var target_id := BlockRegistry.AIR if carve else BlockRegistry.STONE
+
+	for y in range(min_y, max_y + 1):
+		for z in range(min_z, max_z + 1):
+			for x in range(min_x, max_x + 1):
+				var dx := float(x) - world_pos.x
+				var dy := float(y) - world_pos.y
+				var dz := float(z) - world_pos.z
+				if dx * dx + dy * dy + dz * dz > r_sq:
+					continue
+				var cx := int(floor(float(x) / float(CHUNK_SIZE)))
+				var cz := int(floor(float(z) / float(CHUNK_SIZE)))
+				var key := Vector2i(cx, cz)
+				if not _chunks.has(key):
+					continue
+				var lx := posmod(x, CHUNK_SIZE)
+				var lz := posmod(z, CHUNK_SIZE)
+				var l_idx := TerrainGenerator.local_index(lx, y, lz)
+				if delta_storage != null:
+					var base_id := BlockRegistry.STONE if generator.sample_density(float(x), float(y), float(z)) >= 0.0 else BlockRegistry.AIR
+					delta_storage.set_block_delta(cx, cz, l_idx, target_id, base_id, not carve)
+				touched_chunks[key] = true
+				if lx == 0:
+					touched_chunks[Vector2i(cx - 1, cz)] = true
+				elif lx == CHUNK_SIZE - 1:
+					touched_chunks[Vector2i(cx + 1, cz)] = true
+				if lz == 0:
+					touched_chunks[Vector2i(cx, cz - 1)] = true
+				elif lz == CHUNK_SIZE - 1:
+					touched_chunks[Vector2i(cx, cz + 1)] = true
+
+	if touched_chunks.is_empty():
 		return false
 
-	var lx := posmod(wx, CHUNK_SIZE)
-	var lz := posmod(wz, CHUNK_SIZE)
-	var l_idx := TerrainGenerator.local_index(lx, wy, lz)
-	var rec: Dictionary = _chunks[key]
-	var voxels: PackedByteArray = rec["voxels"]
-	var old_id := int(voxels[l_idx])
-	if old_id == block_id:
-		return false
-
-	voxels[l_idx] = block_id
-	if wy > int(rec["max_non_air_y"]) and block_id != BlockRegistry.AIR:
-		rec["max_non_air_y"] = wy
-	if wy < int(rec["min_surface_y"]) and block_id == BlockRegistry.AIR:
-		rec["min_surface_y"] = wy
-
-	if delta_storage != null:
-		var base_id := generator.get_base_block(wx, wy, wz)
-		delta_storage.set_block_delta(cx, cz, l_idx, block_id, base_id, player_placed)
-
-	var need_col := _coord_in_range(key, _last_player_chunk, COLLISION_RADIUS)
-	_remesh_loaded_chunk(key, need_col)
-
-	# Nachbar-Chunks an der Kante sofort mitaktualisieren
-	if lx == 0:
-		var nk := Vector2i(cx - 1, cz)
-		_remesh_loaded_chunk(nk, _coord_in_range(nk, _last_player_chunk, COLLISION_RADIUS))
-	elif lx == CHUNK_SIZE - 1:
-		var nk := Vector2i(cx + 1, cz)
-		_remesh_loaded_chunk(nk, _coord_in_range(nk, _last_player_chunk, COLLISION_RADIUS))
-	if lz == 0:
-		var nk := Vector2i(cx, cz - 1)
-		_remesh_loaded_chunk(nk, _coord_in_range(nk, _last_player_chunk, COLLISION_RADIUS))
-	elif lz == CHUNK_SIZE - 1:
-		var nk := Vector2i(cx, cz + 1)
-		_remesh_loaded_chunk(nk, _coord_in_range(nk, _last_player_chunk, COLLISION_RADIUS))
-
+	for key in touched_chunks.keys():
+		if _chunks.has(key):
+			_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
 	return true
-
-
-## Exakter 3D-Amanatides-Woo-DDA-Voxel-Raycast.
-func raycast_voxel(origin: Vector3, direction: Vector3, max_dist: float = 6.0) -> Dictionary:
-	var dir := direction.normalized()
-	if dir.length_squared() < 0.0001:
-		return {"hit": false}
-
-	var x := int(floor(origin.x))
-	var y := int(floor(origin.y))
-	var z := int(floor(origin.z))
-
-	var step_x := 1 if dir.x >= 0.0 else -1
-	var step_y := 1 if dir.y >= 0.0 else -1
-	var step_z := 1 if dir.z >= 0.0 else -1
-
-	var t_delta_x := absf(1.0 / dir.x) if absf(dir.x) > 1e-6 else 1e30
-	var t_delta_y := absf(1.0 / dir.y) if absf(dir.y) > 1e-6 else 1e30
-	var t_delta_z := absf(1.0 / dir.z) if absf(dir.z) > 1e-6 else 1e30
-
-	var t_max_x := ((float(x + 1) - origin.x) if dir.x >= 0.0 else (origin.x - float(x))) * t_delta_x
-	var t_max_y := ((float(y + 1) - origin.y) if dir.y >= 0.0 else (origin.y - float(y))) * t_delta_y
-	var t_max_z := ((float(z + 1) - origin.z) if dir.z >= 0.0 else (origin.z - float(z))) * t_delta_z
-
-	var normal := Vector3i.ZERO
-	var dist := 0.0
-
-	for _step in 64:
-		if dist > max_dist:
-			break
-		var bid := get_block_world(x, y, z)
-		if BlockRegistry.is_solid(bid) and _step > 0:
-			return {
-				"hit": true,
-				"block_pos": Vector3i(x, y, z),
-				"normal": normal,
-				"block_id": bid
-			}
-		if t_max_x < t_max_y:
-			if t_max_x < t_max_z:
-				x += step_x
-				dist = t_max_x
-				t_max_x += t_delta_x
-				normal = Vector3i(-step_x, 0, 0)
-			else:
-				z += step_z
-				dist = t_max_z
-				t_max_z += t_delta_z
-				normal = Vector3i(0, 0, -step_z)
-		else:
-			if t_max_y < t_max_z:
-				y += step_y
-				dist = t_max_y
-				t_max_y += t_delta_y
-				normal = Vector3i(0, -step_y, 0)
-			else:
-				z += step_z
-				dist = t_max_z
-				t_max_z += t_delta_z
-				normal = Vector3i(0, 0, -step_z)
-
-	return {"hit": false}
 
 
 func _coord_in_range(c: Vector2i, center: Vector2i, radius: int) -> bool:

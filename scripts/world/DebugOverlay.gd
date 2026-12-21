@@ -30,6 +30,14 @@ func toggle_overlay() -> void:
 		_map_canvas.queue_redraw()
 
 
+static func compass_dir_label(dx: float, dz: float) -> String:
+	var ang := atan2(dx, -dz) # 0 = Nord (-Z), PI/2 = Ost (+X)
+	var deg := fposmod(rad_to_deg(ang), 360.0)
+	var dirs := ["N", "NO", "O", "SO", "S", "SW", "W", "NW"]
+	var idx := int(round(deg / 45.0)) % 8
+	return dirs[idx]
+
+
 func update_state(
 	generator: TerrainGenerator,
 	player_chunk: Vector2i,
@@ -38,7 +46,9 @@ func update_state(
 	loaded_chunks: int,
 	pending_chunks: int,
 	preset: String,
-	radius: int
+	radius: int,
+	player_pos: Vector3 = Vector3.ZERO,
+	tide_speed: float = 1.0
 ) -> void:
 	if generator == null:
 		return
@@ -54,14 +64,26 @@ func update_state(
 	var peak_line := "-"
 	if not _nearest_gigant.is_empty():
 		var gc: Vector2i = _nearest_gigant["chunk"]
-		var dist_m := int(_nearest_gigant.get("distance_m", 0))
+		var m_wx := float(_nearest_gigant.get("center_wx", float(gc.x * 16 + 8)))
+		var m_wz := float(_nearest_gigant.get("center_wz", float(gc.y * 16 + 8)))
+		var gdx := m_wx - player_pos.x
+		var gdz := m_wz - player_pos.z
+		var dist_m := int(round(sqrt(gdx * gdx + gdz * gdz)))
+		var gdir := compass_dir_label(gdx, gdz)
 		var peak_y := int(_nearest_gigant.get("peak_y", 0))
-		gigant_line = "Chunk %d, %d (~%d m)" % [gc.x, gc.y, dist_m]
+		gigant_line = "%s · ~%d m (Chunk %d,%d)" % [gdir, dist_m, gc.x, gc.y]
 		peak_line = "Y %d" % peak_y
 
+	var h_pos := generator.get_hollow_entrance_pos()
+	var hdx := h_pos.x - player_pos.x
+	var hdz := h_pos.z - player_pos.z
+	var hdist := int(round(sqrt(hdx * hdx + hdz * hdz)))
+	var hdir := compass_dir_label(hdx, hdz)
+
 	stats_label.text = (
-		"Gigant-Berg: %s\n" % gigant_line
-		+ "Gipfelhöhe: %s  ·  Pegel: Y %.1f (%s)\n" % [peak_line, water_level, tide_label]
+		"Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
+		+ "Hollow-Eingang: %s · ~%d m\n" % [hdir, hdist]
+		+ "Pegel: Y %.1f (%s, %.0fx)  ·  F6-F9 Test\n" % [water_level, tide_label, tide_speed]
 		+ "Chunks: %d (Queue %d)  ·  %s (%d)" % [loaded_chunks, pending_chunks, preset, radius]
 	)
 

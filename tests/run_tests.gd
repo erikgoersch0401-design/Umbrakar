@@ -134,7 +134,7 @@ func _test_settings_store() -> void:
 
 	_assert(ss.events_without_warning == false, "Events-Toggle false bleibt nach Reload erhalten")
 	_assert(ss.performance_preset == "Ultra", "Performance-Stufe Ultra bleibt nach Reload erhalten")
-	_assert(ss.render_distance_chunks == 24, "Render-Distanz fuer Ultra ist 24 Chunks")
+	_assert(ss.render_distance_chunks == 14, "Render-Distanz fuer Ultra ist 14 Chunks (Ruckel-Fix)")
 	_assert(absf(ss.master_volume - 0.35) < 0.01, "Lautstaerke 0.35 bleibt nach Reload erhalten")
 
 	ss.reset_defaults()
@@ -251,7 +251,37 @@ func _test_phase3_tide_cycle() -> void:
 	tc.set_tide_phase(0.75)
 	_assert(absf(tc.get_water_level() - 62.0) < 0.05, "TideCycle Ebbe bei Phase 0.75 ist Y=62")
 	_assert(tc.get_tide_label() == "Ebbe", "TideCycle Label bei Phase 0.75 ist Ebbe")
+	tc.time_scale = 20.0
+	_assert(absf(tc.time_scale - 20.0) < 0.01, "TideCycle time_scale 20x fuer F9 Test")
 	tc.free()
+
+	_test_phase35_hollow_core()
+
+
+func _test_phase35_hollow_core() -> void:
+	var gen := TerrainGenerator.new("482917305")
+	var ent := gen.get_hollow_entrance_pos()
+	_assert(ent.length() > 10.0, "Hollow-Eingang existiert nahe Spawn")
+	var d_chamber := gen.sample_density(ent.x, 38.0, ent.z)
+	_assert(d_chamber < 0.0, "Hollow-Halle unter dem Eingang ist wirklich offen (Luft)")
+
+	var sm := SmoothChunkMesher.build_smooth_chunk(0, 0, gen, null, true)
+	var s_arr: Array = sm["solid_arrays"]
+	_assert(not s_arr.is_empty(), "SmoothChunkMesher erzeugt organisches Surface-Nets-Mesh")
+	if not s_arr.is_empty():
+		var v: PackedVector3Array = s_arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = s_arr[Mesh.ARRAY_INDEX]
+		_assert(v.size() > 100 and idx.size() > 100 and idx.size() % 3 == 0, "SmoothChunkMesher liefert gueltige Dreiecke")
+	var cfaces: PackedVector3Array = sm["collision_faces"]
+	_assert(cfaces.size() > 0 and cfaces.size() % 3 == 0, "SmoothChunkMesher liefert Kollisions-Dreiecke")
+
+	_assert(HollowProps.get_pine_mesh() != null, "HollowProps 3D-Nadelbaum-Mesh erzeugt")
+	_assert(HollowProps.get_rock_mesh() != null, "HollowProps 3D-Schieferfels-Mesh erzeugt")
+	_assert(HollowProps.get_crystal_mesh() != null, "HollowProps 3D-Kristall-Mesh erzeugt")
+	_assert(DebugOverlay.compass_dir_label(0.0, -10.0) == "N", "Kompass erkennt Norden")
+	_assert(DebugOverlay.compass_dir_label(10.0, 0.0) == "O", "Kompass erkennt Osten")
+	_assert(DebugOverlay.compass_dir_label(0.0, 10.0) == "S", "Kompass erkennt Sueden")
+	_assert(DebugOverlay.compass_dir_label(-10.0, 0.0) == "W", "Kompass erkennt Westen")
 
 
 func _test_chunk_mesher() -> void:
@@ -386,7 +416,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.3.0") and status_lbl.text.contains("Phase 3"), "E2E: Build-Banner zeigt v0.3.0 und Phase 3")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.4.0") and status_lbl.text.contains("Phase 3.5"), "E2E: Build-Banner zeigt v0.4.0 und Phase 3.5")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

@@ -20,6 +20,13 @@ var _continent_noise: FastNoiseLite
 var _mountain_noise: FastNoiseLite
 var _forest_noise: FastNoiseLite
 var _detail_noise: FastNoiseLite
+var _cave_noise: FastNoiseLite
+var _cavern_noise: FastNoiseLite
+var _spawn_cache_valid: bool = false
+var _cached_spawn_pos: Vector3 = Vector3.ZERO
+var _hollow_entrance_wx: float = 24.0
+var _hollow_entrance_wz: float = 16.0
+var _hollow_chamber_y: float = 38.0
 
 
 func _init(seed_str: String = "482917305") -> void:
@@ -53,6 +60,83 @@ func _init(seed_str: String = "482917305") -> void:
 	_detail_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_detail_noise.fractal_octaves = 2
 	_detail_noise.frequency = 0.0320
+
+	_cave_noise = FastNoiseLite.new()
+	_cave_noise.seed = WorldSeed.fnv1a_32("%s::hollow_caves_v1" % seed_str)
+	_cave_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_cave_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_cave_noise.fractal_octaves = 2
+	_cave_noise.frequency = 0.0340
+
+	_cavern_noise = FastNoiseLite.new()
+	_cavern_noise.seed = WorldSeed.fnv1a_32("%s::hollow_caverns_v1" % seed_str)
+	_cavern_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_cavern_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_cavern_noise.fractal_octaves = 2
+	_cavern_noise.frequency = 0.0170
+
+	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
+	var e_ang := float(eh % 360) * (PI / 180.0)
+	_hollow_entrance_wx = cos(e_ang) * 26.0
+	_hollow_entrance_wz = sin(e_ang) * 26.0
+
+
+func get_hollow_entrance_pos() -> Vector3:
+	var sy := int(get_column_info(int(round(_hollow_entrance_wx)), int(round(_hollow_entrance_wz)))["surface_y"])
+	return Vector3(_hollow_entrance_wx, float(sy), _hollow_entrance_wz)
+
+
+## Kontinuierliches 3D-Dichtefeld fuer Smooth Surface Nets (< 0 Luft, >= 0 Fels/Boden).
+## Enthaelt echte 3D-Hollow-Hoehlen, Ueberhaenge und einen garantierten Einsturz-Schacht nahe dem Spawn.
+func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: float) -> float:
+	if wy <= 5.0:
+		return 10.0
+	if wy >= float(CHUNK_HEIGHT - 2):
+		return -10.0
+
+	var d := surface_y - wy
+
+	# Garantiertes Hollow-Einsturzloch + darunterliegende Halle nahe dem Startgebiet
+	var ex := wx - _hollow_entrance_wx
+	var ez := wz - _hollow_entrance_wz
+	var e_dist_sq := ex * ex + ez * ez
+	if e_dist_sq < 28.0 * 28.0:
+		var e_dist := sqrt(e_dist_sq)
+		# Vertikaler / leicht schraeger Schacht von der Oberflaeche hinunter in die Halle
+		var shaft_dx := wx - (_hollow_entrance_wx + (surface_y - wy) * 0.25)
+		var shaft_dz := wz - _hollow_entrance_wz
+		var shaft_r := sqrt(shaft_dx * shaft_dx + shaft_dz * shaft_dz)
+		if wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 3.0:
+			var hole_radius := 5.8 + maxf(0.0, (surface_y - wy) * 0.08)
+			if shaft_r < hole_radius:
+				d = minf(d, shaft_r - hole_radius)
+		# Grosse Hollow-Halle unter dem Schacht
+		var chamber_y_diff := (wy - _hollow_chamber_y) * 1.45
+		var chamber_d := sqrt(ex * ex + ez * ez + chamber_y_diff * chamber_y_diff)
+		if chamber_d < 22.0:
+			var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
+			d = minf(d, c_carve)
+
+	# Prozedurale 3D-Hollow-Hoehlen & Tunnel unter der Oberwelt (Y = 12..56)
+	if wy > 10.0 and wy < surface_y - 4.0 and wy < 60.0:
+		# Spawn-Umgebung (direkt unterm Spawnpunkt) stabil halten
+		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 10.0:
+			var depth_fade := clampf((surface_y - wy - 4.0) / 8.0, 0.0, 1.0)
+			var floor_fade := clampf((wy - 10.0) / 7.0, 0.0, 1.0)
+			var cavern_val := _cavern_noise.get_noise_3d(wx, wy * 1.35, wz)
+			var worm_val := absf(_cave_noise.get_noise_3d(wx, wy, wz))
+			var mask := depth_fade * floor_fade
+			if cavern_val > 0.28 and mask > 0.05:
+				d = minf(d, -((cavern_val - 0.28) * 14.0 * mask))
+			if worm_val < 0.085 and mask > 0.05:
+				d = minf(d, -((0.085 - worm_val) * 34.0 * mask))
+
+	return d
+
+
+func sample_density(wx: float, wy: float, wz: float) -> float:
+	var sy := float(get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
+	return sample_density_with_surface(wx, wy, wz, sy)
 
 
 static func local_index(lx: int, y: int, lz: int) -> int:

@@ -52,10 +52,27 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
-		debug_overlay.toggle_overlay()
-		_refresh_hud_meta()
-		get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F3:
+			debug_overlay.toggle_overlay()
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F6:
+			tide_cycle.set_tide_phase(0.75) # Ebbe Y=62
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F7:
+			tide_cycle.set_tide_phase(0.0) # Normal Y=64
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F8:
+			tide_cycle.set_tide_phase(0.25) # Flut Y=66
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F9:
+			tide_cycle.time_scale = 20.0 if tide_cycle.time_scale < 2.0 else 1.0
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
 
 
 func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
@@ -133,6 +150,7 @@ func save_current_world() -> bool:
 func _process(delta: float) -> void:
 	if not _initialized:
 		return
+	_update_compass_bar()
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
 		_hud_timer = 0.0
@@ -159,9 +177,33 @@ func _apply_performance_tuning() -> void:
 	if world_env == null or world_env.environment == null:
 		return
 	var r := chunk_manager.target_render_distance
-	# Nebel sauber an Sichtweite koppeln, damit der Rand harmonisch im blauen Dunst verschwindet
-	var target_fog := clampf(1.0 / maxf(48.0, float(r) * 18.0), 0.0014, 0.0046)
+	var target_fog := clampf(1.0 / maxf(44.0, float(r) * 16.5), 0.0020, 0.0052)
 	world_env.environment.fog_density = target_fog
+
+
+func _update_compass_bar() -> void:
+	if chunk_manager.generator == null or world_hud == null:
+		return
+	var ppos := player.global_position
+	var pc := ChunkManager.world_to_chunk(ppos)
+	var nearest := chunk_manager.generator.gigant_mountain.find_nearest(pc, 2)
+	var has_g := not nearest.is_empty()
+	var g_bearing := 0.0
+	var g_dist := 0
+	if has_g:
+		var gc: Vector2i = nearest["chunk"]
+		var m_wx := float(nearest.get("center_wx", float(gc.x * 16 + 8)))
+		var m_wz := float(nearest.get("center_wz", float(gc.y * 16 + 8)))
+		var gdx := m_wx - ppos.x
+		var gdz := m_wz - ppos.z
+		g_bearing = atan2(gdx, -gdz)
+		g_dist = int(round(sqrt(gdx * gdx + gdz * gdz)))
+	var hpos := chunk_manager.generator.get_hollow_entrance_pos()
+	var hdx := hpos.x - ppos.x
+	var hdz := hpos.z - ppos.z
+	var h_bearing := atan2(hdx, -hdz)
+	var h_dist := int(round(sqrt(hdx * hdx + hdz * hdz)))
+	world_hud.update_compass(player.get_yaw(), has_g, g_bearing, g_dist, h_bearing, h_dist)
 
 
 func _refresh_hud_meta() -> void:
@@ -187,8 +229,11 @@ func _refresh_hud_meta() -> void:
 		chunk_manager.get_loaded_chunk_count(),
 		chunk_manager.get_pending_count(),
 		preset_lbl,
-		chunk_manager.target_render_distance
+		chunk_manager.target_render_distance,
+		player.global_position,
+		tide_cycle.time_scale
 	)
+	_update_compass_bar()
 
 
 func _on_block_modified() -> void:

@@ -1,6 +1,16 @@
 extends Control
 
-## Minimal-HUD im blauen Umbrakar-Stil (gemaess genehmigtem Phase-2-Tag-Mockup).
+## Schlankes HUD im blauen Umbrakar-Stil (Phase 3.5 — kein Minecraft-Block-Look!).
+## Top-Kompass mit direktem Marker zum naechsten Gigant-Berg & Hollow-Eingang,
+## Werkzeugleiste (1 Hacke, 2 Fels, 3 Lampe, 4 Scanner) und Tiden-Test-Hinweis.
+
+const TOOL_LABELS := ["Hacke", "Fels", "Lampe", "Scanner"]
+const TOOL_COLORS := [
+	Color("#7CC4FA"),
+	Color("#8B98A5"),
+	Color("#FFD97D"),
+	Color("#2BD478")
+]
 
 @onready var world_title_label: Label = %WorldTitleLabel
 @onready var world_meta_label: Label = %WorldMetaLabel
@@ -10,12 +20,20 @@ extends Control
 @onready var hotbar_row: HBoxContainer = %HotbarRow
 
 var _slot_panels: Array[PanelContainer] = []
+var _compass_canvas: Control = null
+var _compass_yaw: float = 0.0
+var _gigant_bearing: float = 0.0
+var _gigant_dist_m: int = 0
+var _has_gigant: bool = false
+var _hollow_bearing: float = 0.0
+var _hollow_dist_m: int = 0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  Phase 3"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.4.0"
 	target_hint_panel.visible = false
+	_build_compass_bar()
 	_build_hotbar()
 
 
@@ -24,16 +42,27 @@ func set_world_header(world_name: String, world_seed: String) -> void:
 
 
 func update_meta(day_count: int, time_str: String, period_label: String, chunk_coord: Vector2i, player_y: int, preset: String, radius: int) -> void:
-	world_meta_label.text = "Tag %d · %s (%s)  ·  Chunk %d, %d · Y %d  ·  %s (%d Chunks)" % [
+	world_meta_label.text = "Tag %d · %s (%s)  ·  Chunk %d, %d · Y %d  ·  %s (%d)" % [
 		day_count, time_str, period_label, chunk_coord.x, chunk_coord.y, player_y, preset, radius
 	]
+
+
+func update_compass(player_yaw: float, has_gigant: bool, gigant_bearing: float, gigant_dist_m: int, hollow_bearing: float, hollow_dist_m: int) -> void:
+	_compass_yaw = player_yaw
+	_has_gigant = has_gigant
+	_gigant_bearing = gigant_bearing
+	_gigant_dist_m = gigant_dist_m
+	_hollow_bearing = hollow_bearing
+	_hollow_dist_m = hollow_dist_m
+	if _compass_canvas != null:
+		_compass_canvas.queue_redraw()
 
 
 func set_target_block(block_name: String) -> void:
 	if block_name.is_empty():
 		target_hint_panel.visible = false
 	else:
-		target_hint_label.text = "%s  ·  LMB Abbauen  ·  RMB Platzieren" % block_name
+		target_hint_label.text = "%s  ·  LMB Graben  ·  RMB Fels formen" % block_name
 		target_hint_panel.visible = true
 
 
@@ -45,20 +74,20 @@ func set_active_slot(active_idx: int) -> void:
 		box.corner_radius_top_right = 8
 		box.corner_radius_bottom_left = 8
 		box.corner_radius_bottom_right = 8
-		box.content_margin_left = 6
-		box.content_margin_right = 6
-		box.content_margin_top = 5
-		box.content_margin_bottom = 4
+		box.content_margin_left = 10
+		box.content_margin_right = 10
+		box.content_margin_top = 6
+		box.content_margin_bottom = 5
 		if i == active_idx:
-			box.bg_color = Color(0.118, 0.376, 0.510, 0.96)
+			box.bg_color = Color(0.118, 0.376, 0.510, 0.94)
 			box.border_color = Color("#63C5EA")
 			box.border_width_left = 2
 			box.border_width_right = 2
 			box.border_width_top = 2
 			box.border_width_bottom = 2
 		else:
-			box.bg_color = Color(0.078, 0.188, 0.306, 0.88)
-			box.border_color = Color(0.294, 0.463, 0.620, 0.78)
+			box.bg_color = Color(0.055, 0.145, 0.245, 0.84)
+			box.border_color = Color(0.28, 0.45, 0.62, 0.72)
 			box.border_width_left = 1
 			box.border_width_right = 1
 			box.border_width_top = 1
@@ -66,15 +95,77 @@ func set_active_slot(active_idx: int) -> void:
 		panel.add_theme_stylebox_override("panel", box)
 
 
+func _build_compass_bar() -> void:
+	_compass_canvas = Control.new()
+	_compass_canvas.custom_minimum_size = Vector2(360, 34)
+	_compass_canvas.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_compass_canvas.offset_left = -180.0
+	_compass_canvas.offset_top = 16.0
+	_compass_canvas.offset_right = 180.0
+	_compass_canvas.offset_bottom = 50.0
+	_compass_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass_canvas.draw.connect(_draw_compass)
+	add_child(_compass_canvas)
+
+
+func _draw_compass() -> void:
+	var w := _compass_canvas.size.x
+	var h := _compass_canvas.size.y
+	var cx := w * 0.5
+	var fov_rad := PI * 0.85
+
+	# Dezenter dunkler Kompass-Streifen
+	_compass_canvas.draw_rect(Rect2(0, 0, w, 24), Color(0.04, 0.13, 0.24, 0.78), true)
+	_compass_canvas.draw_line(Vector2(0, 24), Vector2(w, 24), Color(0.39, 0.77, 0.92, 0.55), 1.5)
+	_compass_canvas.draw_line(Vector2(cx, 0), Vector2(cx, 24), Color(1, 1, 1, 0.55), 1.2)
+
+	var font := ThemeDB.fallback_font
+	# Himmelsrichtungen (Nord = 0, Ost = PI/2, Sued = PI, West = -PI/2)
+	var player_heading := -_compass_yaw # Godot: yaw=0 schaut nach -Z (Nord)
+	var cards := [
+		["N", 0.0], ["O", PI * 0.5], ["S", PI], ["W", -PI * 0.5]
+	]
+	for item in cards:
+		var lbl: String = item[0]
+		var ang: float = item[1]
+		var diff := _wrap_angle(ang - player_heading)
+		if absf(diff) > fov_rad * 0.52:
+			continue
+		var px := cx + (diff / (fov_rad * 0.5)) * (w * 0.46)
+		_compass_canvas.draw_string(font, Vector2(px - 5, 16), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#D6EBFF"))
+
+	# Gigant-Berg-Marker (Cyan Raute)
+	if _has_gigant:
+		var g_diff := _wrap_angle(_gigant_bearing - player_heading)
+		var g_clamped := clampf(g_diff, -fov_rad * 0.48, fov_rad * 0.48)
+		var gx := cx + (g_clamped / (fov_rad * 0.5)) * (w * 0.46)
+		var diamond := PackedVector2Array([
+			Vector2(gx, 2), Vector2(gx + 6, 9), Vector2(gx, 16), Vector2(gx - 6, 9)
+		])
+		_compass_canvas.draw_colored_polygon(diamond, Color("#4AC8FF"))
+		var gtxt := "Berg %dm" % _gigant_dist_m
+		_compass_canvas.draw_string(font, Vector2(gx - 22, 34), gtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#7CD6FF"))
+
+	# Hollow-Eingang-Marker (Gruener Punkt)
+	var h_diff := _wrap_angle(_hollow_bearing - player_heading)
+	if absf(h_diff) <= fov_rad * 0.5:
+		var hx := cx + (h_diff / (fov_rad * 0.5)) * (w * 0.46)
+		_compass_canvas.draw_circle(Vector2(hx, 20), 4.0, Color("#2BD478"))
+
+
+static func _wrap_angle(a: float) -> float:
+	var r := fposmod(a + PI, TAU) - PI
+	return r
+
+
 func _build_hotbar() -> void:
 	for c in hotbar_row.get_children():
 		c.queue_free()
 	_slot_panels.clear()
 
-	for i in BlockRegistry.HOTBAR_BLOCKS.size():
-		var bid: int = BlockRegistry.HOTBAR_BLOCKS[i]
+	for i in TOOL_LABELS.size():
 		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(76, 66)
+		panel.custom_minimum_size = Vector2(82, 54)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		var vbox := VBoxContainer.new()
@@ -83,37 +174,27 @@ func _build_hotbar() -> void:
 		vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(vbox)
 
+		var top_row := HBoxContainer.new()
+		top_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		top_row.add_theme_constant_override("separation", 5)
+		top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbox.add_child(top_row)
+
+		var dot := ColorRect.new()
+		dot.color = TOOL_COLORS[i]
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top_row.add_child(dot)
+
 		var num_lbl := Label.new()
 		num_lbl.text = str(i + 1)
 		num_lbl.add_theme_font_size_override("font_size", 10)
 		num_lbl.add_theme_color_override("font_color", Color("#A8D2F5"))
 		num_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vbox.add_child(num_lbl)
-
-		var swatch_center := CenterContainer.new()
-		swatch_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vbox.add_child(swatch_center)
-
-		var swatch := VBoxContainer.new()
-		swatch.custom_minimum_size = Vector2(30, 24)
-		swatch.add_theme_constant_override("separation", 0)
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		swatch_center.add_child(swatch)
-
-		var top_rect := ColorRect.new()
-		top_rect.color = BlockRegistry.SWATCH_TOP.get(bid, Color.GRAY)
-		top_rect.custom_minimum_size = Vector2(30, 9 if bid == BlockRegistry.GRASS else 12)
-		top_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		swatch.add_child(top_rect)
-
-		var side_rect := ColorRect.new()
-		side_rect.color = BlockRegistry.SWATCH_SIDE.get(bid, Color.DARK_GRAY)
-		side_rect.custom_minimum_size = Vector2(30, 15 if bid == BlockRegistry.GRASS else 12)
-		side_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		swatch.add_child(side_rect)
+		top_row.add_child(num_lbl)
 
 		var name_lbl := Label.new()
-		name_lbl.text = BlockRegistry.get_block_name(bid)
+		name_lbl.text = TOOL_LABELS[i]
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 11)
 		name_lbl.add_theme_color_override("font_color", Color("#E6F4FF"))

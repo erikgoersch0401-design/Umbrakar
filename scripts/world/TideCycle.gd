@@ -15,13 +15,14 @@ const AMPLITUDE := 2.0
 ## 0.00 = Normal (auflaufend), 0.25 = Flut (Y=66), 0.50 = Normal (ablaufend), 0.75 = Ebbe (Y=62)
 var phase_normalized: float = 0.0
 var paused: bool = false
+var time_scale: float = 1.0
 var _last_emitted_level: float = -999.0
 
 
 func _process(delta: float) -> void:
 	if paused:
 		return
-	phase_normalized = fposmod(phase_normalized + (delta / CYCLE_SECONDS), 1.0)
+	phase_normalized = fposmod(phase_normalized + (delta * time_scale / CYCLE_SECONDS), 1.0)
 	_emit_if_changed()
 
 

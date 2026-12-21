@@ -207,5 +207,5 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.80, 0.89, 0.98, 1)
 theme_override_font_sizes/font_size = 11
-text = "WASD Bewegen  ·  Leertaste Springen  ·  1-6 Block  ·  F3 Karte  ·  ESC Pause & Speichern"
+text = "WASD Bewegen  ·  LMB Graben  ·  RMB Fels  ·  L Lampe  ·  F3 Karte  ·  F6-F9 Flut-Test  ·  ESC Pause"
 horizontal_alignment = 1
