@@ -38,12 +38,14 @@ void fragment() {
 	blend /= max(blend.x + blend.y + blend.z, 0.0001);
 
 	vec3 alb = sample_triplanar(tex_albedo, wp, blend, u_triplanar_scale) * u_tint;
-	vec3 nor = sample_triplanar(tex_normal, wp, blend, u_triplanar_scale);
+	vec3 nor_macro = sample_triplanar(tex_normal, wp, blend, u_triplanar_scale);
+	vec3 nor_micro = sample_triplanar(tex_normal, wp, blend, u_triplanar_scale * 2.6);
+	vec3 nor = normalize(mix(nor_macro, nor_micro, 0.36));
 	float r_tex = sample_triplanar(tex_rough, wp, blend, u_triplanar_scale).r;
 
 	// Natuerliches Moos auf nach oben gerichteten Felsflaechen
-	float moss_mask = smoothstep(0.56, 0.84, wn.y) * u_moss_amount;
-	vec3 moss_col = sample_triplanar(tex_moss, wp, blend, u_triplanar_scale * 1.15) * vec3(0.76, 0.90, 0.64);
+	float moss_mask = smoothstep(0.54, 0.84, wn.y) * u_moss_amount;
+	vec3 moss_col = sample_triplanar(tex_moss, wp, blend, u_triplanar_scale * 1.15) * vec3(0.68, 0.82, 0.56);
 	alb = mix(alb, moss_col, moss_mask);
 
 	// Regen-Naesse verdunkelt und erhoeht leichten Glanz
@@ -58,7 +60,7 @@ void fragment() {
 
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(nor);
-	NORMAL_MAP_DEPTH = mix(1.15, 0.45, moss_mask);
+	NORMAL_MAP_DEPTH = mix(1.32, 0.48, moss_mask);
 	ROUGHNESS = clamp(mix(u_base_roughness, r_tex * 0.98 + 0.14, 0.55) * mix(1.0, 0.42, u_rain_wetness), 0.28, 0.98);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.22, 0.54, u_rain_wetness);

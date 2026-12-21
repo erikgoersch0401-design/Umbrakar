@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/WorldScene.gd" id="1_ws"]
 [ext_resource type="Script" path="res://scripts/world/ChunkManager.gd" id="2_cm"]
@@ -10,15 +10,18 @@
 [ext_resource type="PackedScene" path="res://scenes/world/WorldPauseMenu.tscn" id="8_pm"]
 [ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="9_st"]
 [ext_resource type="Script" path="res://scripts/world/WeatherSystem.gd" id="10_wx"]
+[ext_resource type="Shader" path="res://shaders/hollow_sky.gdshader" id="11_sky"]
 
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_umb"]
-sky_top_color = Color(0.14, 0.41, 0.70, 1)
-sky_horizon_color = Color(0.61, 0.77, 0.89, 1)
-ground_horizon_color = Color(0.44, 0.56, 0.66, 1)
-ground_bottom_color = Color(0.10, 0.19, 0.24, 1)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("11_sky")
+shader_parameter/u_sky_top = Color(0.12, 0.36, 0.64, 1)
+shader_parameter/u_sky_horizon = Color(0.55, 0.71, 0.85, 1)
+shader_parameter/u_ground_horizon = Color(0.42, 0.54, 0.64, 1)
+shader_parameter/u_ground_bottom = Color(0.09, 0.17, 0.22, 1)
+shader_parameter/u_cloud_density = 0.44
 
 [sub_resource type="Sky" id="Sky_umb"]
-sky_material = SubResource("ProceduralSkyMaterial_umb")
+sky_material = SubResource("ShaderMaterial_sky")
 
 [sub_resource type="Environment" id="Environment_umb"]
 background_mode = 2

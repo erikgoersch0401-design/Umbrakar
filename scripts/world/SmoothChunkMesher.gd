@@ -92,31 +92,43 @@ static func build_smooth_chunk(
 				var byaw := float(r_hash % 360) * (PI / 180.0)
 				_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.35, fz)))
 
-			# Schilf & Treibholz im Uferbereich
-			elif solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL - 1) and sy <= float(TerrainGenerator.SEA_LEVEL + 2):
-				if (r_hash % 19) == 0:
+			# Schilf & Treibholz streng am flachen Ufer (kein Schilf in tiefem Wasser!)
+			elif solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 1.3:
+				var nb_min := minf(
+					minf(float(generator.get_column_info(wx + 1, wz)["surface_y"]), float(generator.get_column_info(wx - 1, wz)["surface_y"])),
+					minf(float(generator.get_column_info(wx, wz + 1)["surface_y"]), float(generator.get_column_info(wx, wz - 1)["surface_y"]))
+				)
+				var nb_max := maxf(
+					maxf(float(generator.get_column_info(wx + 1, wz)["surface_y"]), float(generator.get_column_info(wx - 1, wz)["surface_y"])),
+					maxf(float(generator.get_column_info(wx, wz + 1)["surface_y"]), float(generator.get_column_info(wx, wz - 1)["surface_y"]))
+				)
+				var is_gentle := (nb_max - nb_min) <= 2.2
+				if is_gentle and (r_hash % 19) == 0:
 					var ryaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, "reeds", Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.2, fz)))
-				elif sy >= float(TerrainGenerator.SEA_LEVEL) and (r_hash % 61) == 0:
+					_append_tr(ground_by_type, "reeds", Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)))
+				elif is_gentle and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.4 and (r_hash % 61) == 0:
 					var dyaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.12, fz)))
+					_append_tr(ground_by_type, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.14, fz)))
 				elif (r_hash % 23) == 0:
 					var pyaw := float(r_hash % 360) * (PI / 180.0)
 					var psc := 0.65 + float(r_hash % 40) * 0.015
-					_append_tr(rocks_by_type, "flusskiesel", Transform3D(Basis(Vector3.UP, pyaw).scaled(Vector3.ONE * psc), Vector3(fx, sy - 0.18, fz)))
+					_append_tr(rocks_by_type, "flusskiesel", Transform3D(Basis(Vector3.UP, pyaw).scaled(Vector3.ONE * psc), Vector3(fx, sy - 0.22, fz)))
 
-			# Grasbueschel, Farn & Wildblumen (fleckenhaft nach Feuchte/Hoehe!)
-			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0:
+			# Grasbueschel, Farn & Wildblumen nur auf flachem trockenem Boden
+			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3.2) and sy <= 104.0:
 				var patch := sin(fwx * 0.11) * cos(fwz * 0.11)
 				if patch > -0.15 and (r_hash % 7) == 0:
-					var g_kind := "grass_tuft"
-					if biome == TerrainGenerator.BIOME_FOREST and (r_hash % 3 == 0):
-						g_kind = "fern"
-					elif biome == TerrainGenerator.BIOME_PLAINS and (r_hash % 11 == 0):
-						g_kind = "wildflower"
-					var gsc := 0.78 + float(r_hash % 45) * 0.012
-					var gyaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.22, fz)))
+					var g_sy_x := float(generator.get_column_info(wx + 1, wz)["surface_y"])
+					var g_sy_z := float(generator.get_column_info(wx, wz + 1)["surface_y"])
+					if absf(sy - g_sy_x) <= 1.4 and absf(sy - g_sy_z) <= 1.4:
+						var g_kind := "grass_tuft"
+						if biome == TerrainGenerator.BIOME_FOREST and (r_hash % 3 == 0):
+							g_kind = "fern"
+						elif biome == TerrainGenerator.BIOME_PLAINS and (r_hash % 11 == 0):
+							g_kind = "wildflower"
+						var gsc := 0.78 + float(r_hash % 45) * 0.012
+						var gyaw := float(r_hash % 360) * (PI / 180.0)
+						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.28, fz)))
 
 			# 9 Steinarten (fest im Boden eingebettet -> -0.35m)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 1) and (r_hash % 41) == 0:
@@ -138,10 +150,8 @@ static func build_smooth_chunk(
 							_append_tr(rocks_by_type, sub_rt, Transform3D(Basis(Vector3.UP, float(ch % 360) * 0.017), Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8)))
 							break
 
-	var min_y := 10
+	var min_y := 6
 	var max_y := mini(248, int(ceil(max_sy)) + 3)
-	if has_deltas:
-		min_y = maxi(4, min_y)
 
 	var y_len := max_y - min_y + 2
 	var density := PackedFloat32Array()
@@ -149,23 +159,43 @@ static func build_smooth_chunk(
 	var carved_flags := PackedByteArray()
 	carved_flags.resize(dim * y_len * dim)
 
+	# Nachbar-Deltas laden, damit Chunk-Raender beim Graben/Bauen 100% nahtlos bleiben
+	var delta_cache: Dictionary = {}
+	var any_deltas := false
+	if delta_storage != null:
+		for ndz in range(-1, 2):
+			for ndx in range(-1, 2):
+				var ncx := cx + ndx
+				var ncz := cz + ndz
+				if delta_storage.has_chunk_deltas(ncx, ncz):
+					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
+					any_deltas = true
+
 	var has_carved := false
 	for ly in y_len:
 		var wy := float(min_y + ly)
+		var iy := int(wy)
 		var y_base := ly * dim * dim
 		for lz in dim:
-			var wz := float(base_wz + lz - 1)
+			var wz_i := base_wz + lz - 1
+			var wz := float(wz_i)
 			var z_base := y_base + lz * dim
+			var ncz := int(floor(float(wz_i) / float(CHUNK_SIZE)))
+			var nlz := posmod(wz_i, CHUNK_SIZE)
 			for lx in dim:
-				var wx := float(base_wx + lx - 1)
+				var wx_i := base_wx + lx - 1
+				var wx := float(wx_i)
 				var sy := heights[lz * dim + lx]
 				var d := generator.sample_density_with_surface(wx, wy, wz, sy)
-				if has_deltas and lx >= 1 and lx <= CHUNK_SIZE and lz >= 1 and lz <= CHUNK_SIZE:
-					var iy := int(wy)
-					if iy >= 0 and iy < 256:
-						var l_idx := (lx - 1) + ((lz - 1) << 4) + (iy << 8)
-						if chunk_deltas.has(l_idx):
-							var bid := int(chunk_deltas[l_idx])
+				if any_deltas and iy >= 0 and iy < 256:
+					var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
+					var nkey := Vector2i(ncx, ncz)
+					if delta_cache.has(nkey):
+						var nlx := posmod(wx_i, CHUNK_SIZE)
+						var l_idx := nlx + (nlz << 4) + (iy << 8)
+						var dmap: Dictionary = delta_cache[nkey]
+						if dmap.has(l_idx):
+							var bid := int(dmap[l_idx])
 							d = -2.2 if bid == BlockRegistry.AIR else maxf(d, 2.2)
 							carved_flags[z_base + lx] = 1
 							has_carved = true
@@ -258,7 +288,7 @@ static func build_smooth_chunk(
 					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
 					var d := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
 					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, norms, a, b, c, d, build_collision)
+						_emit_quad(indices, col_faces, verts, Vector3(1.0, 0.0, 0.0) if s0 else Vector3(-1.0, 0.0, 0.0), a, b, c, d, build_collision)
 
 				if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) >= 0.0):
 					var a := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + (cx_i - 1)]
@@ -266,7 +296,7 @@ static func build_smooth_chunk(
 					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
 					var d := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
 					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, norms, a, b, c, d, build_collision)
+						_emit_quad(indices, col_faces, verts, Vector3(0.0, 1.0, 0.0) if s0 else Vector3(0.0, -1.0, 0.0), a, b, c, d, build_collision)
 
 				if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) >= 0.0):
 					var a := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
@@ -274,7 +304,7 @@ static func build_smooth_chunk(
 					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
 					var d := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + cx_i]
 					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, norms, a, b, c, d, build_collision)
+						_emit_quad(indices, col_faces, verts, Vector3(0.0, 0.0, 1.0) if s0 else Vector3(0.0, 0.0, -1.0), a, b, c, d, build_collision)
 
 	var solid_arrays: Array = []
 	if verts.size() > 0 and indices.size() > 0:
@@ -363,7 +393,7 @@ static func _emit_quad(
 	indices: PackedInt32Array,
 	col_faces: PackedVector3Array,
 	verts: PackedVector3Array,
-	norms: PackedVector3Array,
+	desired_normal: Vector3,
 	a: int, b: int, c: int, d: int,
 	build_col: bool
 ) -> void:
@@ -371,9 +401,8 @@ static func _emit_quad(
 	var pb := verts[b]
 	var pc := verts[c]
 	var pd := verts[d]
-	var avg_n := norms[a] + norms[b] + norms[c] + norms[d]
-	var tri_n := (pc - pa).cross(pb - pa)
-	if tri_n.dot(avg_n) >= 0.0:
+	var tri_n := (pc - pa).cross(pb - pa) + (pd - pa).cross(pc - pa)
+	if tri_n.dot(desired_normal) >= 0.0:
 		indices.append(a); indices.append(b); indices.append(c)
 		indices.append(a); indices.append(c); indices.append(d)
 		if build_col:
@@ -388,10 +417,11 @@ static func _emit_quad(
 
 
 static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Array:
+	var water_cap := float(TerrainGenerator.SEA_LEVEL) + 2.2
 	var has_water := false
 	for lz in CHUNK_SIZE:
 		for lx in CHUNK_SIZE:
-			if heights[(lz + 1) * dim + (lx + 1)] <= float(TerrainGenerator.SEA_LEVEL + 3):
+			if heights[(lz + 1) * dim + (lx + 1)] <= water_cap:
 				has_water = true
 				break
 		if has_water:
@@ -405,8 +435,12 @@ static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Ar
 
 	var w_verts := PackedVector3Array()
 	var w_norms := PackedVector3Array()
+	var w_tans := PackedFloat32Array()
+	var w_uvs := PackedVector2Array()
 	var w_cols := PackedColorArray()
 	var w_idx := PackedInt32Array()
+	var corner_h := PackedFloat32Array()
+	corner_h.resize((sub + 1) * (sub + 1))
 
 	for gz in range(sub + 1):
 		for gx in range(sub + 1):
@@ -415,9 +449,12 @@ static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Ar
 			var hx := clampi(int(round(lx)) + 1, 0, dim - 1)
 			var hz := clampi(int(round(lz)) + 1, 0, dim - 1)
 			var sy := heights[hz * dim + hx]
+			corner_h[gz * (sub + 1) + gx] = sy
 			var depth := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
 			w_verts.append(Vector3(lx, sea_y, lz))
 			w_norms.append(Vector3.UP)
+			w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
+			w_uvs.append(Vector2(lx / float(CHUNK_SIZE), lz / float(CHUNK_SIZE)))
 			w_cols.append(Color(depth, 0.0, 0.0, 1.0))
 
 	var stride := sub + 1
@@ -427,13 +464,21 @@ static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Ar
 			var i1 := i0 + 1
 			var i2 := i0 + stride + 1
 			var i3 := i0 + stride
+			# Nur Wasser-Zellen erzeugen, die wirklich an Wasser/Flut-Bereich grenzen (nie unter trockenen Haengen!)
+			if corner_h[i0] > water_cap and corner_h[i1] > water_cap and corner_h[i2] > water_cap and corner_h[i3] > water_cap:
+				continue
 			w_idx.append(i0); w_idx.append(i1); w_idx.append(i2)
 			w_idx.append(i0); w_idx.append(i2); w_idx.append(i3)
+
+	if w_idx.is_empty():
+		return []
 
 	var arr: Array = []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = w_verts
 	arr[Mesh.ARRAY_NORMAL] = w_norms
+	arr[Mesh.ARRAY_TANGENT] = w_tans
+	arr[Mesh.ARRAY_TEX_UV] = w_uvs
 	arr[Mesh.ARRAY_COLOR] = w_cols
 	arr[Mesh.ARRAY_INDEX] = w_idx
 	return arr

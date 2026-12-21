@@ -11,10 +11,10 @@ signal chunk_loaded(coord: Vector2i)
 
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
-const COLLISION_RADIUS := 2
-const PRECOMPUTE_COL_RADIUS := 4
-const MAX_CONCURRENT_JOBS := 4
-const MAX_COMMITS_PER_FRAME := 1
+const COLLISION_RADIUS := 3
+const PRECOMPUTE_COL_RADIUS := 5
+const MAX_CONCURRENT_JOBS := 6
+const MAX_COMMITS_PER_FRAME := 3
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -251,17 +251,20 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			continue
 		_spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, 130.0, 18.0)
 
-	# Leichte Baumstamm-Kollisionen im nahen Spielerradius
+	# Leichte Baumstamm-Kollisionen im nahen Spielerradius (in eigenem StaticBody3D!)
 	var t_cols: Array = mesh_data.get("tree_colliders", [])
 	if want_col and not t_cols.is_empty():
+		var tree_body := StaticBody3D.new()
+		tree_body.name = "TreeColliders"
 		var cyl := CylinderShape3D.new()
-		cyl.radius = 0.36
+		cyl.radius = 0.28
 		cyl.height = 4.2
 		for tc_pos in t_cols:
 			var cs := CollisionShape3D.new()
 			cs.shape = cyl
 			cs.position = tc_pos
-			props_root.add_child(cs)
+			tree_body.add_child(cs)
+		props_root.add_child(tree_body)
 
 	# Leuchtende blaue Hollow-Kristalle in Hoehlen
 	var crystals: Array = mesh_data.get("crystals", [])
@@ -323,7 +326,14 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			n.queue_free()
 		_chunks.erase(coord)
 
-	var needed: Array[Vector2i] = []
+	var pruned: Array[Vector2i] = []
+	for q_c in _pending_queue:
+		if _coord_in_range(q_c, center, target_render_distance) and not _chunks.has(q_c):
+			pruned.append(q_c)
+		else:
+			_queued_set.erase(q_c)
+	_pending_queue = pruned
+
 	for dz in range(-target_render_distance, target_render_distance + 1):
 		for dx in range(-target_render_distance, target_render_distance + 1):
 			if dx * dx + dz * dz > target_render_distance * target_render_distance + 2:
@@ -331,17 +341,14 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			var c := Vector2i(center.x + dx, center.y + dz)
 			if _chunks.has(c) or _queued_set.has(c):
 				continue
-			needed.append(c)
+			_queued_set[c] = true
+			_pending_queue.append(c)
 
-	needed.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+	_pending_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		var da := (a.x - center.x) * (a.x - center.x) + (a.y - center.y) * (a.y - center.y)
 		var db := (b.x - center.x) * (b.x - center.x) + (b.y - center.y) * (b.y - center.y)
 		return da < db
 	)
-
-	for c in needed:
-		_queued_set[c] = true
-		_pending_queue.append(c)
 
 
 func _update_collision_bubble(center: Vector2i) -> void:
@@ -369,6 +376,71 @@ func _remesh_loaded_chunk(coord: Vector2i, need_col: bool) -> void:
 		return
 	var res := _generate_and_mesh_chunk(coord, need_col)
 	_commit_chunk_result(res)
+
+
+func ensure_chunk_collision_sync(coord: Vector2i) -> void:
+	if not _initialized or generator == null:
+		return
+	if not _chunks.has(coord):
+		var res := _generate_and_mesh_chunk(coord, true)
+		_commit_chunk_result(res)
+	else:
+		var rec: Dictionary = _chunks[coord]
+		if not bool(rec.get("has_collision", false)):
+			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
+			if not faces.is_empty():
+				var shape := ConcavePolygonShape3D.new()
+				shape.set_faces(faces)
+				(rec["col_shape"] as CollisionShape3D).shape = shape
+				rec["has_collision"] = true
+			else:
+				_remesh_loaded_chunk(coord, true)
+
+
+func get_loaded_min_radius_meters() -> float:
+	if not _initialized:
+		return float(target_render_distance) * float(CHUNK_SIZE)
+	var max_full_ring := 0
+	for r in range(1, target_render_distance + 1):
+		var ring_ok := true
+		var r_sq := r * r
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var d2 := dx * dx + dz * dz
+				if d2 > r_sq or d2 <= (r - 1) * (r - 1):
+					continue
+				if not _chunks.has(Vector2i(_last_player_chunk.x + dx, _last_player_chunk.y + dz)):
+					ring_ok = false
+					break
+			if not ring_ok:
+				break
+		if ring_ok:
+			max_full_ring = r
+		else:
+			break
+	return maxf(float(CHUNK_SIZE), float(max_full_ring) * float(CHUNK_SIZE))
+
+
+func sample_density_world(world_pos: Vector3) -> float:
+	if generator == null:
+		return -1.0
+	var wx := int(floor(world_pos.x))
+	var wy := int(floor(world_pos.y))
+	var wz := int(floor(world_pos.z))
+	if wy <= 5:
+		return 10.0
+	if wy >= CHUNK_HEIGHT - 2:
+		return -10.0
+	if delta_storage != null:
+		var cx := int(floor(float(wx) / float(CHUNK_SIZE)))
+		var cz := int(floor(float(wz) / float(CHUNK_SIZE)))
+		var lx := posmod(wx, CHUNK_SIZE)
+		var lz := posmod(wz, CHUNK_SIZE)
+		var l_idx := TerrainGenerator.local_index(lx, wy, lz)
+		var d := delta_storage.get_block_delta(cx, cz, l_idx)
+		if d >= 0:
+			return -2.2 if d == BlockRegistry.AIR else 2.2
+	return generator.sample_density(world_pos.x, world_pos.y, world_pos.z)
 
 
 func _on_settings_changed() -> void:

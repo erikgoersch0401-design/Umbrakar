@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D tex_grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_grass_nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -133,18 +133,22 @@ void fragment() {
 	col = mix(col, mix(earth_col, clay_tint, 0.45), carved_mask * 0.68);
 
 	// Dynamischer nasser Uferstreifen (folgt Flut & Ebbe) + Regen-Naesse
-	float shore_wet = 1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.55, wp.y);
-	float wetness = clamp(max(shore_wet * (1.0 - cave_mask * 0.4), u_rain_wetness * 0.72 * smoothstep(0.35, 0.9, slope)), 0.0, 1.0);
-	col *= mix(1.0, 0.56, wetness);
+	// Wichtig: Unterwasser-Seeboden bleibt dunkel, aber MATT (keine direkte Sonnen-Spiegelung unter Wasser!)
+	float shore_dark = 1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.55, wp.y);
+	float submerged = 1.0 - smoothstep(u_water_level - 0.45, u_water_level + 0.05, wp.y);
+	float shore_gloss = shore_dark * (1.0 - submerged);
+	float dark_wet = clamp(max(shore_dark * (1.0 - cave_mask * 0.4), u_rain_wetness * 0.72 * smoothstep(0.35, 0.9, slope)), 0.0, 1.0);
+	float gloss_wet = clamp(max(shore_gloss * (1.0 - cave_mask * 0.4), u_rain_wetness * 0.72 * smoothstep(0.35, 0.9, slope) * (1.0 - submerged)), 0.0, 1.0);
+	col *= mix(1.0, 0.56, dark_wet);
 
 	NORMAL_MAP = normalize(norm_mix);
 	NORMAL_MAP_DEPTH = mix(0.95, 0.45, snow_mask * 0.7 + sand_mask * 0.3);
 
-	float rough = mix(0.90, 0.26, wetness);
+	float rough = mix(0.92, 0.30, gloss_wet);
 	rough = mix(rough, 0.80, snow_mask * (1.0 - u_rain_wetness * 0.35));
 
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
-	SPECULAR = mix(0.26, 0.62, wetness);
+	SPECULAR = mix(0.16, 0.58, gloss_wet);
 }

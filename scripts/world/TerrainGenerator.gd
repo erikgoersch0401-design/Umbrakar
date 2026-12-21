@@ -76,9 +76,38 @@ func _init(seed_str: String = "482917305") -> void:
 	_cavern_noise.frequency = 0.0170
 
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
-	var e_ang := float(eh % 360) * (PI / 180.0)
-	_hollow_entrance_wx = cos(e_ang) * 26.0
-	_hollow_entrance_wz = sin(e_ang) * 26.0
+	var base_ang := float(eh % 360) * (PI / 180.0)
+	var best_x := cos(base_ang) * 26.0
+	var best_z := sin(base_ang) * 26.0
+	var best_sy := -999
+	var found_dry := false
+	for rad_v in [26.0, 36.0, 48.0, 62.0, 78.0]:
+		var rad: float = float(rad_v)
+		for step_i in 24:
+			var ang: float = base_ang + float(step_i) * (TAU / 24.0)
+			var cx_e: float = cos(ang) * rad
+			var cz_e: float = sin(ang) * rad
+			var sy_e: int = int(get_column_info(int(round(cx_e)), int(round(cz_e)))["surface_y"])
+			if sy_e > best_sy:
+				best_sy = sy_e
+				best_x = cx_e
+				best_z = cz_e
+			if sy_e >= SEA_LEVEL + 6:
+				var ok_ring := true
+				for off in [Vector2(7, 0), Vector2(-7, 0), Vector2(0, 7), Vector2(0, -7)]:
+					var nsy := int(get_column_info(int(round(cx_e + off.x)), int(round(cz_e + off.y)))["surface_y"])
+					if nsy < SEA_LEVEL + 4:
+						ok_ring = false
+						break
+				if ok_ring:
+					best_x = cx_e
+					best_z = cz_e
+					found_dry = true
+					break
+		if found_dry:
+			break
+	_hollow_entrance_wx = best_x
+	_hollow_entrance_wz = best_z
 
 
 func get_hollow_entrance_pos() -> Vector3:
@@ -87,7 +116,7 @@ func get_hollow_entrance_pos() -> Vector3:
 
 
 ## Kontinuierliches 3D-Dichtefeld fuer Smooth Surface Nets (< 0 Luft, >= 0 Fels/Boden).
-## Enthaelt echte 3D-Hollow-Hoehlen, Ueberhaenge und einen garantierten Einsturz-Schacht nahe dem Spawn.
+## Enthaelt echte 3D-Hollow-Hoehlen, Ueberhaenge und einen garantierten trockenen Einsturz-Schacht nahe dem Spawn.
 func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: float) -> float:
 	if wy <= 5.0:
 		return 10.0
@@ -96,32 +125,36 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 
 	var d := surface_y - wy
 
-	# Garantiertes Hollow-Einsturzloch + darunterliegende Halle nahe dem Startgebiet
+	# Garantiertes Hollow-Einsturzloch + darunterliegende Halle nahe dem Startgebiet (trocken an Land!)
 	var ex := wx - _hollow_entrance_wx
 	var ez := wz - _hollow_entrance_wz
 	var e_dist_sq := ex * ex + ez * ez
+	var allow_entrance := surface_y >= float(SEA_LEVEL + 3)
 	if e_dist_sq < 28.0 * 28.0:
-		var e_dist := sqrt(e_dist_sq)
 		# Vertikaler / leicht schraeger Schacht von der Oberflaeche hinunter in die Halle
-		var shaft_dx := wx - (_hollow_entrance_wx + (surface_y - wy) * 0.25)
-		var shaft_dz := wz - _hollow_entrance_wz
-		var shaft_r := sqrt(shaft_dx * shaft_dx + shaft_dz * shaft_dz)
-		if wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 3.0:
-			var hole_radius := 5.8 + maxf(0.0, (surface_y - wy) * 0.08)
+		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 3.0:
+			var shaft_dx := wx - (_hollow_entrance_wx + (surface_y - wy) * 0.22)
+			var shaft_dz := wz - _hollow_entrance_wz
+			var shaft_r := sqrt(shaft_dx * shaft_dx + shaft_dz * shaft_dz)
+			var hole_radius := 5.6 + maxf(0.0, (surface_y - wy) * 0.06)
 			if shaft_r < hole_radius:
 				d = minf(d, shaft_r - hole_radius)
-		# Grosse Hollow-Halle unter dem Schacht
-		var chamber_y_diff := (wy - _hollow_chamber_y) * 1.45
-		var chamber_d := sqrt(ex * ex + ez * ez + chamber_y_diff * chamber_y_diff)
-		if chamber_d < 22.0:
-			var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
-			d = minf(d, c_carve)
+		# Grosse Hollow-Halle unter dem Schacht (mit sicherer Decke unter Seen/Meer!)
+		if wy < float(SEA_LEVEL - 5) or allow_entrance:
+			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.45
+			var chamber_d := sqrt(ex * ex + ez * ez + chamber_y_diff * chamber_y_diff)
+			if chamber_d < 22.0 and wy <= minf(surface_y - 4.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
+				var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
+				d = minf(d, c_carve)
 
 	# Prozedurale 3D-Hollow-Hoehlen & Tunnel unter der Oberwelt (Y = 12..56)
-	if wy > 10.0 and wy < surface_y - 4.0 and wy < 60.0:
-		# Spawn-Umgebung (direkt unterm Spawnpunkt) stabil halten
+	# Niemals Seeboden oder Meeresgrund aufbrechen!
+	var max_cave_y := minf(surface_y - 6.0, 58.0)
+	if surface_y <= float(SEA_LEVEL + 3):
+		max_cave_y = minf(max_cave_y, float(SEA_LEVEL - 6))
+	if wy > 10.0 and wy < max_cave_y:
 		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 10.0:
-			var depth_fade := clampf((surface_y - wy - 4.0) / 8.0, 0.0, 1.0)
+			var depth_fade := clampf((max_cave_y - wy) / 7.0, 0.0, 1.0)
 			var floor_fade := clampf((wy - 10.0) / 7.0, 0.0, 1.0)
 			var cavern_val := _cavern_noise.get_noise_3d(wx, wy * 1.35, wz)
 			var worm_val := absf(_cave_noise.get_noise_3d(wx, wy, wz))

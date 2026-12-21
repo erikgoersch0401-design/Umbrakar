@@ -145,24 +145,24 @@ static func get_rock_material(rock_type: String) -> ShaderMaterial:
 	var em_str := 0.0
 	match rock_type:
 		"felsen":
-			base = "rock"; tint = Color(0.54, 0.57, 0.62); moss = 0.55; rough = 0.92; scale = 0.44
+			base = "rock"; tint = Color(0.54, 0.57, 0.62); moss = 0.55; rough = 0.92; scale = 0.86
 		"granit":
-			base = "rock"; tint = Color(0.68, 0.69, 0.70); moss = 0.34; rough = 0.90; scale = 0.52
+			base = "rock"; tint = Color(0.68, 0.69, 0.70); moss = 0.34; rough = 0.90; scale = 0.96
 		"basalt":
-			base = "basalt"; tint = Color(1.45, 1.52, 1.62); moss = 0.22; rough = 0.88; scale = 0.48
+			base = "basalt"; tint = Color(1.45, 1.52, 1.62); moss = 0.22; rough = 0.88; scale = 0.88
 		"sandstein":
-			base = "sandstone"; tint = Color(0.72, 0.58, 0.44); moss = 0.14; rough = 0.93; scale = 0.40
+			base = "sandstone"; tint = Color(0.72, 0.58, 0.44); moss = 0.14; rough = 0.93; scale = 0.78
 		"kalkstein":
-			base = "rock"; tint = Color(0.84, 0.83, 0.78); moss = 0.38; rough = 0.92; scale = 0.48
+			base = "rock"; tint = Color(0.84, 0.83, 0.78); moss = 0.38; rough = 0.92; scale = 0.92
 		"schiefer":
-			base = "basalt"; tint = Color(1.60, 1.72, 1.88); moss = 0.46; rough = 0.86; scale = 0.56
+			base = "basalt"; tint = Color(1.60, 1.72, 1.88); moss = 0.46; rough = 0.86; scale = 1.02
 		"flusskiesel":
-			base = "rock"; tint = Color(0.58, 0.60, 0.62); moss = 0.10; rough = 0.82; scale = 0.68
+			base = "rock"; tint = Color(0.58, 0.60, 0.62); moss = 0.10; rough = 0.82; scale = 1.12
 		"nachtglanz":
-			base = "basalt"; tint = Color(1.38, 1.48, 1.72); moss = 0.08; rough = 0.82; scale = 0.50
+			base = "basalt"; tint = Color(1.38, 1.48, 1.72); moss = 0.08; rough = 0.82; scale = 0.92
 			em_col = Color(0.18, 0.74, 1.0); em_str = 1.85
 		"glutader":
-			base = "basalt"; tint = Color(1.42, 1.28, 1.22); moss = 0.05; rough = 0.84; scale = 0.50
+			base = "basalt"; tint = Color(1.42, 1.28, 1.22); moss = 0.05; rough = 0.84; scale = 0.92
 			em_col = Color(1.0, 0.40, 0.10); em_str = 1.95
 		_:
 			pass

@@ -317,6 +317,26 @@ func _test_grafik_rework_v05() -> void:
 	var gal := ResourceLoader.load("res://scenes/dev/GrafikGalerie.tscn") as PackedScene
 	_assert(gal != null, "Interne GrafikGalerie.tscn ladbar")
 
+	# v0.7.0 Regressionstests anhand Eriks Video (Seed 344220139 + 482917305)
+	for test_seed in ["344220139", "482917305"]:
+		var g := TerrainGenerator.new(test_seed)
+		var ep := g.get_hollow_entrance_pos()
+		_assert(ep.y >= float(TerrainGenerator.SEA_LEVEL + 5), "Hollow-Eingang liegt trocken (Seed " + test_seed + ")")
+		# Prüfe, dass unter Wasser (falls vorhanden) die Decke bis SEA_LEVEL-5 dicht bleibt
+		var checked_sea := false
+		for sx in range(-96, 97, 16):
+			for sz in range(-96, 97, 16):
+				var sy_s := float(g.get_column_info(sx, sz)["surface_y"])
+				if sy_s <= float(TerrainGenerator.SEA_LEVEL - 2):
+					var roof_d := g.sample_density_with_surface(float(sx), sy_s - 2.0, float(sz), sy_s)
+					_assert(roof_d >= 0.0, "Seeboden-Decke bleibt solid (Seed " + test_seed + ")")
+					checked_sea = true
+					break
+			if checked_sea:
+				break
+	var sky_sh := ResourceLoader.load("res://shaders/hollow_sky.gdshader") as Shader
+	_assert(sky_sh != null, "hollow_sky.gdshader ladbar")
+
 
 func _test_chunk_mesher() -> void:
 	var gen := TerrainGenerator.new("482917305")
@@ -450,7 +470,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.6.0") and status_lbl.text.contains("Phase 3.7"), "E2E: Build-Banner zeigt v0.6.0 und Phase 3.7")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.7.0") and status_lbl.text.contains("Phase 3.8"), "E2E: Build-Banner zeigt v0.7.0 und Phase 3.8")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -471,6 +491,12 @@ func _test_singleplayer_start_e2e() -> void:
 			var sp_pos: Vector3 = current_scene.player.global_position
 			var below: int = cm.get_block_world(int(floor(sp_pos.x)), int(floor(sp_pos.y - 1.05)), int(floor(sp_pos.z)))
 			_assert(BlockRegistry.is_solid(below), "E2E: Spieler steht ueber solidem generiertem Block")
+			_assert(cm.get_loaded_min_radius_meters() >= 16.0, "E2E: DistantOcean-Radius >= 16 m")
+			var ent: Vector3 = cm.generator.get_hollow_entrance_pos()
+			var orig_p: Vector3 = current_scene.player.global_position
+			current_scene.player.global_position = Vector3(ent.x, 38.5, ent.z)
+			_assert(not current_scene.player.is_in_open_water(), "E2E: Kein falsches Schwimmen in trockener Hollow-Hoehle (Y=38.5)")
+			current_scene.player.global_position = orig_p
 			cm.shutdown()
 		current_scene.queue_free()
 		current_scene = null

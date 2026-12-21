@@ -12,10 +12,13 @@ var weather_fog_mult: float = 1.0
 var weather_ambient_mult: float = 1.0
 var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
 var base_fog_density: float = 0.0024
+var is_underwater: bool = false
+var underwater_depth: float = 0.0
 
 var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _sky_mat: ProceduralSkyMaterial = null
+var _sky_shader_mat: ShaderMaterial = null
 var _env: Environment = null
 
 
@@ -24,8 +27,11 @@ func setup(sun_light: DirectionalLight3D, world_env: WorldEnvironment) -> void:
 	_world_env = world_env
 	if _world_env != null and _world_env.environment != null:
 		_env = _world_env.environment
-		if _env.sky != null and _env.sky.sky_material is ProceduralSkyMaterial:
-			_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
+		if _env.sky != null:
+			if _env.sky.sky_material is ShaderMaterial:
+				_sky_shader_mat = _env.sky.sky_material as ShaderMaterial
+			elif _env.sky.sky_material is ProceduralSkyMaterial:
+				_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
 	_apply_lighting()
 
 
@@ -34,6 +40,14 @@ func set_weather_modifiers(sun_mult: float, fog_mult: float, amb_mult: float, sk
 	weather_fog_mult = fog_mult
 	weather_ambient_mult = amb_mult
 	weather_sky_tint = sky_tint
+	_apply_lighting()
+
+
+func set_underwater(active: bool, depth: float = 0.0) -> void:
+	if is_underwater == active and absf(underwater_depth - depth) < 0.25:
+		return
+	is_underwater = active
+	underwater_depth = maxf(0.0, depth)
 	_apply_lighting()
 
 
@@ -107,14 +121,35 @@ func _apply_lighting() -> void:
 
 	var sky_top := night_sky_top.lerp(day_sky_top, day_factor).lerp(dusk_sky_top, dusk_factor * 0.55) * weather_sky_tint
 	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.68) * weather_sky_tint
+	var ground_hor := sky_hor.darkened(0.24)
+	var ground_bot := Color("#06131E").lerp(Color("#1A303D"), day_factor)
 
-	if _sky_mat != null:
+	if _sky_shader_mat != null:
+		_sky_shader_mat.set_shader_parameter("u_sky_top", sky_top)
+		_sky_shader_mat.set_shader_parameter("u_sky_horizon", sky_hor)
+		_sky_shader_mat.set_shader_parameter("u_ground_horizon", ground_hor)
+		_sky_shader_mat.set_shader_parameter("u_ground_bottom", ground_bot)
+		_sky_shader_mat.set_shader_parameter("u_sun_dir", -_sun_light.global_transform.basis.z.normalized() if _sun_light.is_inside_tree() else Vector3(0.3, 0.6, -0.7).normalized())
+		_sky_shader_mat.set_shader_parameter("u_cloud_density", clampf(lerpf(0.38, 0.78, 1.0 - weather_sun_mult), 0.34, 0.85))
+		_sky_shader_mat.set_shader_parameter("u_cloud_color", Color("#F2F6FA").lerp(Color("#FFD5AC"), dusk_factor * 0.55) * weather_sky_tint)
+		_sky_shader_mat.set_shader_parameter("u_day_factor", day_factor)
+	elif _sky_mat != null:
 		_sky_mat.sky_top_color = sky_top
 		_sky_mat.sky_horizon_color = sky_hor
-		_sky_mat.ground_horizon_color = sky_hor.darkened(0.24)
-		_sky_mat.ground_bottom_color = Color("#06131E").lerp(Color("#1A303D"), day_factor)
+		_sky_mat.ground_horizon_color = ground_hor
+		_sky_mat.ground_bottom_color = ground_bot
 
-	_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
-	_env.ambient_light_energy = lerpf(0.32, 0.44, day_factor) * weather_ambient_mult
-	_env.fog_light_color = sky_hor
-	_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0014, 0.022)
+	if is_underwater:
+		var uw_t := clampf(underwater_depth / 10.0, 0.0, 1.0)
+		var uw_col := Color("#0D4F62").lerp(Color("#05222F"), uw_t)
+		_env.ambient_light_color = Color("#1F6B82").lerp(Color("#0B2F3E"), uw_t)
+		_env.ambient_light_energy = 0.58
+		_env.fog_light_color = uw_col
+		_env.fog_density = lerpf(0.062, 0.115, uw_t)
+		_env.fog_sky_affect = 0.94
+	else:
+		_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
+		_env.ambient_light_energy = lerpf(0.32, 0.44, day_factor) * weather_ambient_mult
+		_env.fog_light_color = sky_hor
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0014, 0.022)
+		_env.fog_sky_affect = 0.30

@@ -1,9 +1,14 @@
 class_name PlayerController
 extends CharacterBody3D
 
-## First-Person-Spielersteuerung fuer Umbrakar: Hollow (Phase 3.5).
+## First-Person-Spielersteuerung fuer Umbrakar: Hollow (v0.7.0).
 ## Smooth-Terrain-Interaktion via Physics-Raycast + sculpt_sphere (organisches Graben/Aufbauen),
 ## WASD Bewegung, Sprint (Shift), Sprung/Schwimmen (Space), Stirnlampe (L / Slot 3).
+## Bugfixes v0.7.0:
+## - Kein falsches Schwimmen in trockenen Hollow-Hoehlen unter Y=64!
+## - Anti-Stuck-Befreiung nach move_and_slide & garantierte Chunk-Kollision unter dem Spieler
+## - Flacher, oberflaechenausgerichteter Zielring (Torus) statt schwebender Cyan-Kugel
+## - Dezente Erd-/Steinstaub-Partikel beim Graben/Aufschuetten
 
 signal target_block_changed(block_name: String)
 signal hotbar_changed(slot_index: int)
@@ -28,6 +33,7 @@ var _yaw: float = 0.0
 var _pitch: float = -0.14
 var _camera: Camera3D = null
 var _selection_ring: MeshInstance3D = null
+var _sculpt_dust: CPUParticles3D = null
 var _headlamp: SpotLight3D = null
 var _last_target_name: String = ""
 var _current_hit: Dictionary = {"hit": false}
@@ -35,10 +41,33 @@ var _current_hit: Dictionary = {"hit": false}
 
 func _ready() -> void:
 	_ensure_input_actions()
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.25
+	floor_stop_on_slope = true
+	wall_min_slide_angle = 0.0
+	safe_margin = 0.025
 	_camera = get_node_or_null("Camera3D") as Camera3D
 	_build_selection_ring()
+	_build_sculpt_dust()
 	_build_headlamp()
 	_apply_look_rotation()
+
+
+func get_eye_position() -> Vector3:
+	if _camera != null:
+		return _camera.global_position
+	return global_position + Vector3(0.0, 1.54, 0.0)
+
+
+func is_in_open_water() -> bool:
+	if chunk_manager == null or chunk_manager.generator == null:
+		return false
+	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
+	if global_position.y >= water_lvl - 0.15:
+		return false
+	var col_sy := int(chunk_manager.generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+	# Trockene unterirdische Hollow-Hoehlen unter Y=64 haben normales Gehen & Schwerkraft!
+	return float(col_sy) < water_lvl + 0.5
 
 
 func set_paused(is_paused: bool) -> void:
@@ -123,12 +152,9 @@ func _physics_process(delta: float) -> void:
 
 	var my_chunk := ChunkManager.world_to_chunk(global_position)
 	if not chunk_manager.is_chunk_ready(my_chunk.x, my_chunk.y):
-		velocity = Vector3.ZERO
-		return
+		chunk_manager.ensure_chunk_collision_sync(my_chunk)
 
-	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
-	var in_water := global_position.y < water_lvl - 0.15
-
+	var in_water := is_in_open_water()
 	if in_water:
 		velocity.y -= GRAVITY * 0.22 * delta
 		velocity.y = maxf(velocity.y, -2.6)
@@ -157,11 +183,12 @@ func _physics_process(delta: float) -> void:
 
 	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else MOVE_SPEED
 	if in_water:
-		speed *= 0.65
+		speed *= 0.68
 	velocity.x = move_dir.x * speed
 	velocity.z = move_dir.z * speed
 
 	move_and_slide()
+	_anti_stuck_depenetrate()
 
 	# Absturz-Schutz unter Weltboden
 	if global_position.y < -8.0:
@@ -170,6 +197,19 @@ func _physics_process(delta: float) -> void:
 
 	chunk_manager.update_player_position(global_position)
 	_update_target_ray()
+
+
+func _anti_stuck_depenetrate() -> void:
+	if chunk_manager == null or chunk_manager.generator == null:
+		return
+	var test_pt := global_position + Vector3(0.0, 0.45, 0.0)
+	var d := chunk_manager.sample_density_world(test_pt)
+	if d > 0.35:
+		for _step in 6:
+			global_position.y += 0.35
+			if chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.45, 0.0)) <= 0.1:
+				velocity.y = maxf(velocity.y, 0.0)
+				break
 
 
 func _update_target_ray() -> void:
@@ -185,11 +225,15 @@ func _update_target_ray() -> void:
 	var hit := space.intersect_ray(query)
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"]
-		var hn: Vector3 = hit["normal"]
+		var hn: Vector3 = (hit["normal"] as Vector3).normalized()
 		_current_hit = {"hit": true, "position": hp, "normal": hn}
 		if _selection_ring != null:
 			_selection_ring.visible = true
-			_selection_ring.global_position = hp + hn * 0.08
+			_selection_ring.global_position = hp + hn * 0.06
+			var ref_up := Vector3.UP if absf(hn.y) < 0.92 else Vector3.RIGHT
+			var right := ref_up.cross(hn).normalized()
+			var fwd := hn.cross(right).normalized()
+			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
 		var depth_lbl := "Schiefer / Hollow" if hp.y < 56.0 else ("Schnee-Fels" if hp.y > 112.0 else "Gestein / Boden")
 		if depth_lbl != _last_target_name:
 			_last_target_name = depth_lbl
@@ -210,9 +254,13 @@ func _try_sculpt(carve: bool) -> void:
 	var hp: Vector3 = _current_hit["position"]
 	var hn: Vector3 = _current_hit["normal"]
 	var center := hp - hn * 0.35 if carve else hp + hn * 0.85
-	if not carve and center.distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < SCULPT_RADIUS + 0.35:
+	if not carve and center.distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < SCULPT_RADIUS + 0.65:
 		return
 	if chunk_manager.sculpt_sphere(center, SCULPT_RADIUS, carve):
+		if _sculpt_dust != null:
+			_sculpt_dust.global_position = hp + hn * 0.12
+			_sculpt_dust.restart()
+			_sculpt_dust.emitting = true
 		block_modified.emit()
 		_update_target_ray()
 
@@ -228,18 +276,43 @@ func _build_selection_ring() -> void:
 	_selection_ring.top_level = true
 	_selection_ring.visible = false
 	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.28
-	sphere.height = 0.56
-	sphere.radial_segments = 12
-	sphere.rings = 6
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.52
+	torus.outer_radius = 0.60
+	torus.rings = 24
+	torus.ring_segments = 8
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.39, 0.77, 0.92, 0.42)
-	sphere.material = mat
-	_selection_ring.mesh = sphere
+	mat.albedo_color = Color(0.28, 0.68, 0.96, 0.72)
+	torus.material = mat
+	_selection_ring.mesh = torus
 	add_child(_selection_ring)
+
+
+func _build_sculpt_dust() -> void:
+	_sculpt_dust = CPUParticles3D.new()
+	_sculpt_dust.top_level = true
+	_sculpt_dust.one_shot = true
+	_sculpt_dust.emitting = false
+	_sculpt_dust.amount = 22
+	_sculpt_dust.lifetime = 0.45
+	_sculpt_dust.explosiveness = 0.88
+	_sculpt_dust.direction = Vector3(0.0, 1.0, 0.0)
+	_sculpt_dust.spread = 72.0
+	_sculpt_dust.initial_velocity_min = 1.6
+	_sculpt_dust.initial_velocity_max = 4.2
+	_sculpt_dust.gravity = Vector3(0.0, -9.8, 0.0)
+	_sculpt_dust.scale_amount_min = 0.06
+	_sculpt_dust.scale_amount_max = 0.14
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(1.0, 1.0, 1.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.42, 0.36, 0.30, 0.88)
+	mat.roughness = 0.95
+	mesh.material = mat
+	_sculpt_dust.mesh = mesh
+	add_child(_sculpt_dust)
 
 
 func _build_headlamp() -> void:
@@ -248,11 +321,11 @@ func _build_headlamp() -> void:
 	_headlamp = SpotLight3D.new()
 	_headlamp.visible = false
 	_headlamp.position = Vector3(0.18, -0.1, -0.15)
-	_headlamp.light_color = Color("#DCEEFF")
-	_headlamp.light_energy = 2.8
-	_headlamp.spot_range = 34.0
-	_headlamp.spot_angle = 42.0
-	_headlamp.spot_attenuation = 1.1
+	_headlamp.light_color = Color("#DDEEFF")
+	_headlamp.light_energy = 1.65
+	_headlamp.spot_range = 32.0
+	_headlamp.spot_angle = 48.0
+	_headlamp.spot_attenuation = 1.25
 	_headlamp.shadow_enabled = false
 	_camera.add_child(_headlamp)
 
