@@ -100,11 +100,11 @@ static func build_smooth_chunk(
 			var biome := int(info["biome"])
 
 			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom, nicht auf ueberflutetem/zu steilem Boden!)
-			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and sy <= 112.0 and local_slope <= 1.15:
+			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and sy <= 112.0 and local_slope <= 1.25:
 				var species := _pick_tree_species(biome, sy, h_hash)
 				if species == "futuro_pylon":
 					var bw_fp := generator.get_biome_weights(fwx, fwz)
-					if float(bw_fp.get("futuro", 0.0)) < 0.72 or sy > float(TerrainGenerator.SEA_LEVEL) + 24.0 or local_slope > 0.75:
+					if biome != TerrainGenerator.BIOME_FUTURO or float(bw_fp.get("futuro", 0.0)) < 0.78 or sy > float(TerrainGenerator.SEA_LEVEL) + 20.0 or local_slope > 0.65:
 						continue
 				var obj_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.55, fwz))
 				if delta_storage != null and delta_storage.is_tree_chopped(obj_key):
@@ -134,94 +134,84 @@ static func build_smooth_chunk(
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.1 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.8:
 				var c_sx := float(generator.get_column_info(wx + 1, wz)["surface_y"])
 				var c_sz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
-				if (r_hash % 37) == 0 and absf(sy - c_sx) <= 1.8 and absf(sy - c_sz) <= 1.8:
+				if (r_hash % 29) == 0 and absf(sy - c_sx) <= 1.8 and absf(sy - c_sz) <= 1.8:
 					var cyaw := float(r_hash % 360) * (PI / 180.0)
 					var csc := 0.78 + float(r_hash % 35) * 0.016
 					_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
-				elif (r_hash % 17) == 0:
+				elif (r_hash % 9) == 0:
 					var byaw := float(r_hash % 360) * (PI / 180.0)
 					var bsc := 0.85 + float(r_hash % 30) * 0.015
 					_append_tr(ground_by_type, "crystal_blossom", Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.14, fz)))
 
-			# Buesche & Setzlinge nur in natuerlichen Biomen (NIEMALS in Glimmer-Hain / Ascheforst / Futuro / Kristallstrand / Steilhang!)
-			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_DWARF_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0 and (r_hash % 37) == 0:
+			# Buesche & Setzlinge nur in natuerlichen Biomen (Cluster-Dichte fuer echtes Unterholz!)
+			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_DWARF_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 2) and sy <= 104.0 and (r_hash % 19) == 0:
 				var b_max_s := maxf(
-					maxf(absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"])), absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))),
-					maxf(absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"])), absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"])))
+					maxf(absf(sy - h_px), absf(sy - h_mx)),
+					maxf(absf(sy - h_pz), absf(sy - h_mz))
 				)
-				if b_max_s <= 1.0:
+				if b_max_s <= 1.15:
 					var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
-					var bsc := 0.75 + float(r_hash % 35) * 0.015
+					var bsc := 0.75 + float(r_hash % 42) * 0.016
 					var byaw := float(r_hash % 360) * (PI / 180.0)
 					_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
 
-			# Schilf & Treibholz streng am flachen Natur-Ufer (nicht auf VIP-Kristallstrand!)
-			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 1.3:
-				var nb_min := minf(
-					minf(float(generator.get_column_info(wx + 1, wz)["surface_y"]), float(generator.get_column_info(wx - 1, wz)["surface_y"])),
-					minf(float(generator.get_column_info(wx, wz + 1)["surface_y"]), float(generator.get_column_info(wx, wz - 1)["surface_y"]))
-				)
-				var nb_max := maxf(
-					maxf(float(generator.get_column_info(wx + 1, wz)["surface_y"]), float(generator.get_column_info(wx - 1, wz)["surface_y"])),
-					maxf(float(generator.get_column_info(wx, wz + 1)["surface_y"]), float(generator.get_column_info(wx, wz - 1)["surface_y"]))
-				)
-				var is_gentle := (nb_max - nb_min) <= 2.2
-				if is_gentle and (r_hash % 19) == 0:
+			# Schilf, Kiesel & Treibholz dichter am flachen Natur-Ufer (nicht auf VIP-Kristallstrand!)
+			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.2:
+				var nb_min := minf(minf(h_px, h_mx), minf(h_pz, h_mz))
+				var nb_max := maxf(maxf(h_px, h_mx), maxf(h_pz, h_mz))
+				var is_gentle := (nb_max - nb_min) <= 2.4
+				if is_gentle and (r_hash % 7) == 0:
 					var ryaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, "reeds", Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)))
-				elif is_gentle and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.4 and (r_hash % 61) == 0:
+					_append_tr(ground_by_type, "reeds" if sy <= float(TerrainGenerator.SEA_LEVEL) + 1.2 else "grass_tuft", Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)))
+				elif is_gentle and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.3 and (r_hash % 27) == 0:
 					var dyaw := float(r_hash % 360) * (PI / 180.0)
 					_append_tr(ground_by_type, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.14, fz)))
-				elif is_gentle and (r_hash % 23) == 0:
-					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.72)
+				elif is_gentle and (r_hash % 11) == 0:
+					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.56)
 
-			# Bodenbewuchs & Blumen streng nach Biom (nur auf wirklich flachen Stellen, alle 4 Nachbarn!)
-			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3.0) and sy <= 104.0:
-				var patch := sin(fwx * 0.11) * cos(fwz * 0.11)
-				var g_px := float(generator.get_column_info(wx + 1, wz)["surface_y"])
-				var g_mx := float(generator.get_column_info(wx - 1, wz)["surface_y"])
-				var g_pz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
-				var g_mz := float(generator.get_column_info(wx, wz - 1)["surface_y"])
-				var g_max_slope := maxf(maxf(absf(sy - g_px), absf(sy - g_mx)), maxf(absf(sy - g_pz), absf(sy - g_mz)))
-				var is_flat := g_max_slope <= 0.95
+			# Geclusterter Bodenbewuchs & Blumen (Vordergrund/Mittelgrund dichter — keine leeren Bildhaelften!)
+			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 1.5) and sy <= 106.0:
+				var cluster_n := sin(fwx * 0.09 + fwz * 0.06) + cos(fwx * 0.05 - fwz * 0.11)
+				var g_max_slope := maxf(maxf(absf(sy - h_px), absf(sy - h_mx)), maxf(absf(sy - h_pz), absf(sy - h_mz)))
+				var is_flat := g_max_slope <= 1.22
 				if is_flat:
 					if biome == TerrainGenerator.BIOME_GLIMMER:
-						if (r_hash % 11) == 0:
-							var gl_sc := 0.85 + float(r_hash % 45) * 0.016
+						if (r_hash % 5) == 0:
+							var gl_sc := 0.85 + float(r_hash % 48) * 0.016
 							var gl_yaw := float(r_hash % 360) * (PI / 180.0)
 							_append_tr(ground_by_type, "glass_lotus", Transform3D(Basis(Vector3.UP, gl_yaw).scaled(Vector3.ONE * gl_sc), Vector3(fx, sy - 0.18, fz)))
 					elif biome == TerrainGenerator.BIOME_ASH_FOREST:
-						if (r_hash % 13) == 0:
+						if (r_hash % 6) == 0:
 							var am_sc := 0.82 + float(r_hash % 48) * 0.016
 							var am_yaw := float(r_hash % 360) * (PI / 180.0)
-							var a_kind := "dead_rose" if (r_hash % 7 == 0) else "ash_mound"
+							var a_kind := "dead_rose" if (r_hash % 6 == 0) else "ash_mound"
 							_append_tr(ground_by_type, a_kind, Transform3D(Basis(Vector3.UP, am_yaw).scaled(Vector3.ONE * am_sc), Vector3(fx, sy - 0.22, fz)))
 					elif biome == TerrainGenerator.BIOME_FUTURO:
-						if (r_hash % 23) == 0:
+						if (r_hash % 13) == 0:
 							var f_sc := 0.78 + float(r_hash % 30) * 0.014
 							var f_yaw := float(r_hash % 360) * (PI / 180.0)
 							var f_kind := "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"
 							_append_tr(ground_by_type, f_kind, Transform3D(Basis(Vector3.UP, f_yaw).scaled(Vector3.ONE * f_sc), Vector3(fx, sy - 0.22, fz)))
 					elif biome == TerrainGenerator.BIOME_SAND_MOUNTAIN:
-						if (r_hash % 17) == 0:
+						if (r_hash % 11) == 0:
 							var sm_sc := 0.80 + float(r_hash % 42) * 0.015
 							var sm_yaw := float(r_hash % 360) * (PI / 180.0)
 							_append_tr(ground_by_type, "dry_shrub", Transform3D(Basis(Vector3.UP, sm_yaw).scaled(Vector3.ONE * sm_sc), Vector3(fx, sy - 0.16, fz)))
 					elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
-						if (r_hash % 8) == 0:
+						if (r_hash % 3) == 0:
 							var df_sc := 0.82 + float(r_hash % 46) * 0.014
 							var df_yaw := float(r_hash % 360) * (PI / 180.0)
 							var df_m := r_hash % 10
 							var df_kind := "moss_patch" if df_m <= 2 else ("mushroom_cluster" if df_m <= 4 else ("fallen_leaves" if df_m <= 7 else "twigs"))
 							_append_tr(ground_by_type, df_kind, Transform3D(Basis(Vector3.UP, df_yaw).scaled(Vector3.ONE * df_sc), Vector3(fx, sy - 0.18, fz)))
-					elif patch > -0.15 and (r_hash % 7) == 0:
+					elif cluster_n > -0.75 and ((r_hash % 3) == 0 or (cluster_n > 0.45 and (r_hash % 2) == 0)):
 						var g_kind := _pick_natural_ground(biome, r_hash)
-						var gsc := 0.78 + float(r_hash % 45) * 0.012
+						var gsc := 0.82 + float(r_hash % 52) * 0.014
 						var gyaw := float(r_hash % 360) * (PI / 180.0)
 						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.24, fz)))
 
-			# Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet — keine exponierten Kamm-Felsen!)
-			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 31) == 0:
+			# Biom-Gesteine in natuerlichen Gruppen (Hauptfels + 2 kleinere Begleitsteine am Fuss)
+			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 29) == 0:
 				var r_px := h_px
 				var r_mx := h_mx
 				var r_pz := h_pz
@@ -229,13 +219,19 @@ static func build_smooth_chunk(
 				var r_slope := maxf(maxf(absf(sy - r_px), absf(sy - r_mx)), maxf(absf(sy - r_pz), absf(sy - r_mz)))
 				var avg_nb := (r_px + r_mx + r_pz + r_mz) * 0.25
 				var crest_bulge := sy - avg_nb
-				if r_slope <= 0.72 and crest_bulge <= 0.35:
+				if r_slope <= 0.78 and crest_bulge <= 0.38:
 					var sand_extra := 0.32 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 0.0
 					var sink := 1.05 + r_slope * 0.60 + maxf(0.0, crest_bulge) * 0.75 + sand_extra
 					var rpos_w := Vector3(fx, sy - sink, fz)
 					var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
 						_append_instanced_rock(rocks_instanced, biome, r_hash, rpos_w, 1.0, r_slope, rk_key)
+						for sat_i in 2:
+							var sat_a := float((r_hash + sat_i * 137) % 360) * (PI / 180.0)
+							var sat_d := 0.95 + float(sat_i) * 0.65
+							var sx_off := cos(sat_a) * sat_d
+							var sz_off := sin(sat_a) * sat_d
+							_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sy - sink - 0.16, fz + sz_off), 0.42 + float(sat_i) * 0.14, r_slope, "")
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
 				var cs_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
 				var cs_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))

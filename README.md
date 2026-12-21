@@ -17,7 +17,8 @@
 
 ## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 14:32 Uhr MEZ)
 
-> **Status (ehrlich): Teilweise erledigt (15/20 Gelände „bereit für Eriks Passt“, 5/20 „teilweise“; Eriks Entscheidungen & RTX-3080-Live-Test offen)** — **`v0.14.0 · Phase 3.15` (Zielreferenzen Step-by-Step-Plan)** umgesetzt, Release-Commit **`16c3114`**, **464/464 Headless-Tests grün**, GitHub-Actions-CI **`50811529648`**, DrawCalls **`116` (−34,8 %)**, Bericht [`Umbrakar-Bericht-Zielreferenzen-StepPlan-v014-2026-12-21.pdf`](docs/berichte/Umbrakar-Bericht-Zielreferenzen-StepPlan-v014-2026-12-21.pdf).
+> **Status (ehrlich — Etappe 0 Zurücksetzung, 21.12.2026, 15:03 Uhr MEZ):** **0/20 Gelände „bereit für Eriks Passt“** — die bisherige Einstufung `15/20 bereit` (Stand `v0.14.0`, Commit `16c3114`) wurde aufgrund von Eriks Rückmeldung vom **21.12.2026, 15:03 Uhr** für alle 20 Gelände ausgesetzt, bis Etappe 1 (Selbst-Spielen Vorher), Etappe 2 (systemische Überarbeitung gegen den Klumpen-Look), Etappe 3 (20 Ziel/Ist-Vergleiche auf Augenhöhe) und Etappe 4 (Selbst-Spielen Nachher) durchlaufen sind.  
+> **Stand Code:** **`v0.14.0 · Phase 3.15`** (`16c3114`), **464/464 Headless-Tests grün**, GitHub-Actions-CI **`50811529648`**, DrawCalls **`116` (−34,8 %)**, Bericht [`Umbrakar-Bericht-Zielreferenzen-StepPlan-v014-2026-12-21.pdf`](docs/berichte/Umbrakar-Bericht-Zielreferenzen-StepPlan-v014-2026-12-21.pdf).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |

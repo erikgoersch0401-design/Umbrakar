@@ -11,7 +11,7 @@ var weather_sun_mult: float = 1.0
 var weather_fog_mult: float = 1.0
 var weather_ambient_mult: float = 1.0
 var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
-var base_fog_density: float = 0.00085
+var base_fog_density: float = 0.00052
 var is_underwater: bool = false
 var underwater_depth: float = 0.0
 var is_fire_cave: bool = false
@@ -111,7 +111,7 @@ func _apply_lighting() -> void:
 		_sun_light.rotation = Vector3(pitch, yaw, 0.0)
 		var warm_col := Color("#FF9D52").lerp(Color("#FFF5E4"), clampf(sun_height * 2.0, 0.0, 1.0))
 		_sun_light.light_color = warm_col
-		_sun_light.light_energy = lerpf(0.48, 1.18, day_factor) * weather_sun_mult
+		_sun_light.light_energy = lerpf(0.55, 1.42, day_factor) * weather_sun_mult
 		_sun_light.shadow_enabled = true
 	else:
 		_sun_light.rotation = Vector3(-0.72, -0.65, 0.0)
@@ -120,8 +120,8 @@ func _apply_lighting() -> void:
 		_sun_light.shadow_enabled = false
 
 	# Satte, natuerliche Tages- und warm-goldene Abendstimmung (nicht ausgewaschen!)
-	var day_sky_top := Color("#1E5DA3")
-	var day_sky_hor := Color("#8BB6D8")
+	var day_sky_top := Color("#1B589E")
+	var day_sky_hor := Color("#7FAECF")
 	var dusk_sky_top := Color("#213560")
 	var dusk_sky_hor := Color("#D88952")
 	var night_sky_top := Color("#071426")
@@ -164,10 +164,10 @@ func _apply_lighting() -> void:
 		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.92
 	else:
-		_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
-		_env.ambient_light_energy = lerpf(0.28, 0.38, day_factor) * weather_ambient_mult
+		_env.ambient_light_color = Color("#1F3654").lerp(Color("#93B2CE"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
+		_env.ambient_light_energy = lerpf(0.22, 0.30, day_factor) * weather_ambient_mult
 		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0007, 0.022)
-		_env.fog_height = 58.0
-		_env.fog_height_density = clampf(0.016 * weather_fog_mult, 0.0, 0.08)
-		_env.fog_sky_affect = 0.18
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.4, base_fog_density, day_factor) * weather_fog_mult, 0.00045, 0.020)
+		_env.fog_height = 46.0
+		_env.fog_height_density = clampf(0.0085 * weather_fog_mult, 0.0, 0.06)
+		_env.fog_sky_affect = 0.12

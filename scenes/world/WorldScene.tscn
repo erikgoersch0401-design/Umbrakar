@@ -39,9 +39,12 @@ glow_enabled = true
 glow_intensity = 0.16
 glow_bloom = 0.02
 fog_enabled = true
-fog_light_color = Color(0.61, 0.77, 0.89, 1)
-fog_density = 0.00105
-fog_sky_affect = 0.30
+fog_light_color = Color(0.55, 0.72, 0.85, 1)
+fog_density = 0.00052
+fog_sky_affect = 0.12
+adjustment_enabled = true
+adjustment_contrast = 1.08
+adjustment_saturation = 1.12
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.34

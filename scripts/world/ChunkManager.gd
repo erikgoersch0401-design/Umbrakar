@@ -324,7 +324,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		var tr_list: Array = trees_dict[sp]
 		if tr_list.is_empty():
 			continue
-		tree_mmis[sp] = _spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, 165.0, 22.0)
+		tree_mmis[sp] = _spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, 145.0, 22.0)
 
 	# MultiMesh GPU-Instancing: Gras, Farn, 8 Blumen, Schilf, Treibholz, Glas-Lotus, Aschehaufen
 	var g_dict: Dictionary = mesh_data.get("ground_by_type", {})
@@ -332,15 +332,15 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		var g_list: Array = g_dict[kind]
 		if g_list.is_empty():
 			continue
-		_spawn_multimesh(props_root, HollowFoliage.get_ground_mesh(kind), g_list, false, 68.0, 14.0)
+		_spawn_multimesh(props_root, HollowFoliage.get_ground_mesh(kind), g_list, false, 52.0, 14.0)
 
-	# MultiMesh GPU-Instancing: 320 Biom-Gesteine (40 pro Biom ueber 10 Archetypen)
+	# MultiMesh GPU-Instancing: 440 Biom-Gesteine (40 pro Biom ueber 10 Archetypen)
 	var ri_dict: Dictionary = mesh_data.get("rocks_instanced", {})
 	for shape_key in ri_dict.keys():
 		var entries: Array = ri_dict[shape_key]
 		if entries.is_empty():
 			continue
-		_spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, true, 130.0, 18.0)
+		_spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, true, 115.0, 18.0)
 
 	# Legacy Hollow-Hoehlensteine (Nachtglanz / Glutader)
 	var r_dict: Dictionary = mesh_data.get("rocks_by_type", {})
@@ -348,7 +348,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		var r_list: Array = r_dict[rt]
 		if r_list.is_empty():
 			continue
-		_spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, 130.0, 18.0)
+		_spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, 115.0, 18.0)
 
 	# Leichte Baumstamm-Kollisionen im nahen Spielerradius (in eigenem StaticBody3D!)
 	var tree_collider_shapes: Array[CollisionShape3D] = []

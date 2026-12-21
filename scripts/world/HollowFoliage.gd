@@ -449,9 +449,9 @@ static func _add_trunk(st: SurfaceTool, r_bot: float, r_top: float, height: floa
 static func _add_roots(st: SurfaceTool, count: int, reach: float, r_base: float) -> void:
 	for i in count:
 		var ang := TAU * float(i) / float(count)
-		var p_in := Vector3(cos(ang) * 0.14, 0.52, sin(ang) * 0.14)
-		var p_out := Vector3(cos(ang) * reach, -0.06, sin(ang) * reach)
-		_add_branch(st, p_in, p_out, r_base, 0.04)
+		var p_in := Vector3(cos(ang) * 0.14, 0.62, sin(ang) * 0.14)
+		var p_out := Vector3(cos(ang) * reach, -0.45, sin(ang) * reach)
+		_add_branch(st, p_in, p_out, r_base, 0.055)
 
 
 static func _add_branch(st: SurfaceTool, a: Vector3, b: Vector3, r0: float, r1: float) -> void:
@@ -709,23 +709,24 @@ static func _build_chestnut() -> ArrayMesh:
 static func _build_glass_tree() -> ArrayMesh:
 	var st_trunk := _new_st()
 	var st_petals := _new_st()
-	_add_trunk(st_trunk, 0.36, 0.11, 8.8, 8, 0.28, -0.18)
-	_add_roots(st_trunk, 5, 1.32, 0.22)
-	for i in 6:
-		var ang := TAU * float(i) / 6.0 + 0.2
-		var start := Vector3(0.14, lerpf(3.9, 7.1, float(i % 3) * 0.45), -0.09)
-		var dir := Vector3(cos(ang), lerpf(0.35, 0.68, float(i % 2)), sin(ang)).normalized()
-		var tip := start + dir * lerpf(2.8, 3.8, float(i % 2))
-		_add_branch(st_trunk, start, tip, 0.14, 0.045)
-		for p in 3:
-			var pa := ang + float(p - 1) * 0.55
-			var pdir := Vector3(cos(pa), 0.55 + float(p % 2) * 0.28, sin(pa)).normalized()
-			_add_prism_shard(st_petals, start.lerp(tip, 0.5 + float(p) * 0.2), pdir, 0.26, 1.95)
-	for k in 5:
-		var ang := TAU * float(k) / 5.0
-		_add_prism_shard(st_petals, Vector3(0.24, 7.8, -0.16), Vector3(cos(ang) * 0.42, 0.92, sin(ang) * 0.42).normalized(), 0.30, 2.55)
-	var m_trunk := HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.18, 0.68, 0.84), 0.14, 0.18, Color(0.10, 0.72, 0.92), 0.42, 0.84)
-	var m_petals := HollowMaterials.get_cached_standard_material("glass_petals", Color(0.38, 0.58, 0.98), 0.10, 0.22, Color(0.34, 0.44, 0.95), 0.58, 0.76)
+	_add_trunk(st_trunk, 0.30, 0.08, 8.6, 8, 0.34, -0.22)
+	_add_roots(st_trunk, 6, 1.48, 0.18)
+	for i in 7:
+		var ang := TAU * float(i) / 7.0 + 0.28
+		var start := Vector3(0.16, lerpf(3.4, 7.2, float(i % 3) * 0.45), -0.10)
+		var dir := Vector3(cos(ang), lerpf(0.32, 0.65, float(i % 2)), sin(ang)).normalized()
+		var tip := start + dir * lerpf(2.9, 4.1, float(i % 2))
+		_add_branch(st_trunk, start, tip, 0.11, 0.032)
+		# Feine geschwungene Kristall-Zweigfaecher (keine klobigen Saeulen!)
+		for p in 4:
+			var pa := ang + (float(p) - 1.5) * 0.52
+			var pdir := Vector3(cos(pa), 0.46 + float(p % 2) * 0.30, sin(pa)).normalized()
+			_add_prism_shard(st_petals, start.lerp(tip, 0.38 + float(p) * 0.18), pdir, 0.18, 1.55 + float(p % 2) * 0.45)
+	for k in 6:
+		var ang := TAU * float(k) / 6.0
+		_add_prism_shard(st_petals, Vector3(0.28, 7.9, -0.18), Vector3(cos(ang) * 0.50, 0.86, sin(ang) * 0.50).normalized(), 0.22, 2.15)
+	var m_trunk := HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.20, 0.64, 0.78), 0.16, 0.18, Color(0.12, 0.70, 0.88), 0.38, 0.86)
+	var m_petals := HollowMaterials.get_cached_standard_material("glass_petals", Color(0.36, 0.64, 0.96), 0.12, 0.18, Color(0.28, 0.58, 0.94), 0.52, 0.74)
 	return _commit_two_surface(st_trunk, m_trunk, st_petals, m_petals)
 
 
@@ -737,13 +738,16 @@ static func _build_charred_tree() -> ArrayMesh:
 	for i in 6:
 		var frac := float(i) / 5.0
 		var ang := float(i) * 1.45 + 0.22
-		var start := Vector3(0.22 * frac, lerpf(2.8, 7.0, frac), -0.14 * frac)
-		var dir := Vector3(cos(ang), lerpf(0.28, 0.68, float(i % 2)), sin(ang)).normalized()
-		var tip := start + dir * lerpf(2.2, 1.0, frac)
-		_add_branch(st_trunk, start, tip, 0.13 * (1.0 - frac * 0.4), 0.032)
-		if i < 3:
-			var sub_dir := (dir + Vector3(cos(ang + 1.1) * 0.4, 0.35, sin(ang + 1.1) * 0.4)).normalized()
-			_add_branch(st_trunk, start.lerp(tip, 0.55), start.lerp(tip, 0.55) + sub_dir * 0.95, 0.06, 0.018)
+		var start := Vector3(0.22 * frac, lerpf(2.6, 6.8, frac), -0.14 * frac)
+		var dir := Vector3(cos(ang), lerpf(0.24, 0.58, float(i % 2)), sin(ang)).normalized()
+		var mid := start + dir * lerpf(1.25, 0.65, frac) + Vector3(0.0, 0.22, 0.0)
+		var tip_dir := (dir + Vector3(cos(ang + 0.7) * 0.32, 0.42, sin(ang + 0.7) * 0.32)).normalized()
+		var tip := mid + tip_dir * lerpf(1.15, 0.55, frac)
+		_add_branch(st_trunk, start, mid, 0.14 * (1.0 - frac * 0.35), 0.075 * (1.0 - frac * 0.3))
+		_add_branch(st_trunk, mid, tip, 0.075 * (1.0 - frac * 0.3), 0.022)
+		if i < 4:
+			var sub_dir := (dir + Vector3(cos(ang - 1.0) * 0.45, 0.38, sin(ang - 1.0) * 0.45)).normalized()
+			_add_branch(st_trunk, mid, mid + sub_dir * 0.85, 0.055, 0.016)
 	# Glutrisse eng am unteren verkohlten Stamm
 	_add_prism_shard(st_ember, Vector3(0.06, 0.45, 0.20), Vector3(0.06, 0.99, -0.02).normalized(), 0.065, 1.75)
 	_add_prism_shard(st_ember, Vector3(-0.14, 1.35, -0.12), Vector3(0.05, 0.99, 0.02).normalized(), 0.055, 1.50)
@@ -755,35 +759,16 @@ static func _build_charred_tree() -> ArrayMesh:
 static func _build_futuro_pylon() -> ArrayMesh:
 	var st_body := _new_st()
 	var st_glow := _new_st()
-	# Abgerundeter 12-seitiger Graphit-Titan-Pylon mit sanft verjuengten Strebepfeilern
-	_add_trunk(st_body, 0.72, 0.34, 9.2, 8, 0.08, -0.05)
-	_add_branch(st_body, Vector3(0.88, -0.6, 0.16), Vector3(0.32, 4.6, 0.08), 0.30, 0.14)
-	_add_branch(st_body, Vector3(-0.82, -0.6, -0.20), Vector3(-0.28, 3.4, -0.08), 0.26, 0.12)
-	# Glatte 16-seitige, duenne Cyan-Leuchtringe aussen um den Schaft (keine eckigen weissen Flecken!)
-	var ring_segs := 16
-	for ry_data in [[2.4, 0.625], [4.8, 0.525], [7.0, 0.435]]:
-		var ry: float = float(ry_data[0])
-		var rr: float = float(ry_data[1]) + 0.03
-		var cx_off: float = lerpf(0.0, 0.08, ry / 9.2)
-		var cz_off: float = lerpf(0.0, -0.05, ry / 9.2)
-		var half_h := 0.055
-		for s in ring_segs:
-			var a0 := TAU * float(s) / float(ring_segs)
-			var a1 := TAU * float(s + 1) / float(ring_segs)
-			var p00 := Vector3(cx_off + cos(a0) * rr, ry - half_h, cz_off + sin(a0) * rr)
-			var p01 := Vector3(cx_off + cos(a1) * rr, ry - half_h, cz_off + sin(a1) * rr)
-			var p10 := Vector3(cx_off + cos(a0) * rr, ry + half_h, cz_off + sin(a0) * rr)
-			var p11 := Vector3(cx_off + cos(a1) * rr, ry + half_h, cz_off + sin(a1) * rr)
-			var n0 := Vector3(cos(a0), 0.0, sin(a0))
-			var n1 := Vector3(cos(a1), 0.0, sin(a1))
-			st_glow.set_normal(n0); st_glow.add_vertex(p00)
-			st_glow.set_normal(n1); st_glow.add_vertex(p01)
-			st_glow.set_normal(n1); st_glow.add_vertex(p11)
-			st_glow.set_normal(n0); st_glow.add_vertex(p00)
-			st_glow.set_normal(n1); st_glow.add_vertex(p11)
-			st_glow.set_normal(n0); st_glow.add_vertex(p10)
-	var m_body := HollowMaterials.get_cached_standard_material("futuro_metal", Color(0.14, 0.17, 0.22), 0.38, 0.62)
-	var m_glow := HollowMaterials.get_cached_standard_material("futuro_cyan", Color(0.14, 0.72, 0.88), 0.26, 0.05, Color(0.12, 0.68, 0.86), 0.52)
+	# Verwitterter, schraeg stehender Schiefer-Titan-Monolith mit Sockelplinthe (kein schwarzer Kegel-Klumpen!)
+	_add_box_taper(st_body, Vector3(0.0, -0.65, 0.0), 1.25, 0.95, 0.98, 0.72, 1.35)
+	_add_box_taper(st_body, Vector3(0.04, 0.55, -0.04), 0.82, 0.58, 0.42, 0.30, 5.8)
+	_add_branch(st_body, Vector3(0.86, -0.4, 0.20), Vector3(0.32, 3.6, 0.08), 0.24, 0.11)
+	_add_branch(st_body, Vector3(-0.80, -0.4, -0.18), Vector3(-0.28, 2.8, -0.06), 0.22, 0.10)
+	# Feine eingelassene Cyan-Energiefugen an den Seitenkanten
+	_add_prism_shard(st_glow, Vector3(0.56, 1.15, 0.0), Vector3(-0.07, 0.99, 0.0).normalized(), 0.042, 3.9)
+	_add_prism_shard(st_glow, Vector3(-0.56, 1.35, 0.0), Vector3(0.07, 0.99, 0.0).normalized(), 0.040, 3.3)
+	var m_body := HollowMaterials.get_cached_standard_material("futuro_metal", Color(0.28, 0.31, 0.35), 0.62, 0.38)
+	var m_glow := HollowMaterials.get_cached_standard_material("futuro_cyan", Color(0.14, 0.72, 0.88), 0.26, 0.05, Color(0.12, 0.68, 0.86), 0.48)
 	return _commit_two_surface(st_body, m_body, st_glow, m_glow)
 
 

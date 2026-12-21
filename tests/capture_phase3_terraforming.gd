@@ -233,9 +233,9 @@ func _run() -> void:
 	world.weather_system.apply_weather("Klar", true)
 
 	var cam := Camera3D.new()
-	cam.fov = 60.0
+	cam.fov = 68.0
 	cam.near = 0.1
-	cam.far = 700.0
+	cam.far = 750.0
 	world.add_child(cam)
 	cam.current = true
 
@@ -273,16 +273,11 @@ func _run() -> void:
 	]
 
 	var sites: Dictionary = {}
-	if FileAccess.file_exists(SITES_JSON) and mode == "nachher":
-		var f := FileAccess.open(SITES_JSON, FileAccess.READ)
-		sites = JSON.parse_string(f.get_as_text())
-		f.close()
-	else:
-		for nm in names:
-			sites[nm] = _find_site_for_name(gen, spawn, nm)
-		var f := FileAccess.open(SITES_JSON, FileAccess.WRITE)
-		f.store_string(JSON.stringify(sites, "\t"))
-		f.close()
+	for nm in names:
+		sites[nm] = _find_site_for_name(gen, spawn, nm)
+	var f_s := FileAccess.open(SITES_JSON, FileAccess.WRITE)
+	f_s.store_string(JSON.stringify(sites, "\t"))
+	f_s.close()
 
 	var out_dir := "/tmp/terraforming_vorher" if mode == "vorher" else ProjectSettings.globalize_path("res://docs/gelaende-referenzen/ist")
 	var prefix := "Umbrakar_Vorher_Gelaende_" if mode == "vorher" else "Umbrakar_Ist_Gelaende_"
@@ -306,19 +301,58 @@ func _run() -> void:
 		var t_arr: Array = s["target"]
 		var eye := Vector3(float(e_arr[0]), float(e_arr[1]), float(e_arr[2]))
 		var tgt := Vector3(float(t_arr[0]), float(t_arr[1]), float(t_arr[2]))
+		var temp_light: OmniLight3D = null
 		if nm == "Flussufer_und_Flussbett":
-			eye = Vector3(tgt.x + 12.0, float(TerrainGenerator.SEA_LEVEL) + 2.4, tgt.z + 14.0)
-			tgt = Vector3(tgt.x - 10.0, float(TerrainGenerator.SEA_LEVEL) + 0.2, tgt.z - 12.0)
+			var r_sy := float(gen.get_column_info(int(round(tgt.x + 12.0)), int(round(tgt.z + 12.0))).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+			eye = Vector3(tgt.x + 12.0, maxf(r_sy, float(TerrainGenerator.SEA_LEVEL) + 1.2) + 2.2, tgt.z + 12.0)
+			tgt = Vector3(tgt.x - 10.0, float(TerrainGenerator.SEA_LEVEL) + 0.1, tgt.z - 10.0)
+		elif nm == "Hoehleneingang_Faust":
+			var ent: Vector3 = gen.get_hollow_entrance_pos()
+			var fx_sy := float(gen.get_column_info(int(round(ent.x + 11.0)), int(round(ent.z + 2.0))).get("surface_y_f", ent.y))
+			eye = Vector3(ent.x + 11.0, fx_sy + 1.95, ent.z + 2.0)
+			tgt = Vector3(ent.x - 3.0, ent.y - 1.5, ent.z - 1.0)
 		elif nm == "Hoehleneingang_Orvex":
-			eye = Vector3(tgt.x + 11.0, tgt.y + 4.8, tgt.z + 13.0)
-		if nm != "Hoehleneingang_Orvex":
+			eye = Vector3(tgt.x + 2.5, tgt.y + 1.6, tgt.z + 3.0)
+			tgt = Vector3(tgt.x - 10.0, tgt.y + 2.4, tgt.z - 10.0)
+			temp_light = OmniLight3D.new()
+			temp_light.position = eye + Vector3(-1.0, 2.0, -1.0)
+			temp_light.light_color = Color(0.56, 0.80, 0.98)
+			temp_light.light_energy = 5.5
+			temp_light.omni_range = 42.0
+			world.add_child(temp_light)
+		elif nm == "Gigant-Berg":
+			var near_g: Dictionary = gen.gigant_mountain.find_nearest(ChunkManager.world_to_chunk(spawn), 3)
+			var gpos: Vector3 = tgt
+			if not near_g.is_empty():
+				var gwx := float(near_g.get("center_wx", tgt.x))
+				var gwz := float(near_g.get("center_wz", tgt.z))
+				var gsy := float(gen.get_column_info(int(round(gwx)), int(round(gwz)))["surface_y_f"])
+				gpos = Vector3(gwx, gsy, gwz)
+			eye = Vector3(gpos.x + 96.0, 0.0, gpos.z + 102.0)
+			var g_eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 68.0))
+			eye.y = maxf(g_eye_sy, float(TerrainGenerator.SEA_LEVEL) + 2.0) + 3.2
+			tgt = Vector3(gpos.x, gpos.y - 42.0, gpos.z)
+			_ensure_loaded_around(world, gpos, 4)
+			_ensure_loaded_around(world, gpos.lerp(eye, 0.5), 3)
+		elif nm == "Hochland" or nm == "Waldboden_Buchenwald" or nm == "Futuro-Sektor" or nm == "Sandgebirge":
 			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 64.0))
-			eye.y = maxf(eye.y, eye_sy + 2.4)
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 64.0))
+			# Ausreichend Abstand ueber steilen Kanten/Grasbuescheln, trotzdem auf menschlicher Sichthoehe
+			eye.y = maxf(eye_sy + 2.4, tgt_sy + 1.8)
+			tgt.y = maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.2
+		else:
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 64.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 64.0))
+			eye.y = maxf(eye_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.95
+			tgt.y = maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.2) + (4.5 if nm == "Gebirge" else 1.2)
 		_ensure_loaded_around(world, tgt, 1)
+		_ensure_loaded_around(world, eye, 1)
 		world.player.global_position = eye + Vector3(0.0, 12.0, 0.0)
 		cam.global_position = eye
 		cam.look_at(tgt, Vector3.UP)
 		await _capture(out_path)
+		if temp_light != null:
+			temp_light.queue_free()
 
 	print("Finished capture mode: ", mode)
 	quit()

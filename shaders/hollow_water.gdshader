@@ -4,9 +4,9 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
 uniform sampler2D tex_normal_a : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_normal_b : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 
-uniform vec3 u_shallow_color : source_color = vec3(0.09, 0.35, 0.36);
-uniform vec3 u_deep_color : source_color = vec3(0.04, 0.13, 0.21);
-uniform vec3 u_foam_color : source_color = vec3(0.82, 0.89, 0.92);
+uniform vec3 u_shallow_color : source_color = vec3(0.06, 0.30, 0.33);
+uniform vec3 u_deep_color : source_color = vec3(0.02, 0.09, 0.17);
+uniform vec3 u_foam_color : source_color = vec3(0.86, 0.92, 0.94);
 uniform vec3 u_sky_reflect : source_color = vec3(0.50, 0.68, 0.82);
 uniform float u_wind_strength = 0.35;
 uniform float u_is_distant = 0.0;

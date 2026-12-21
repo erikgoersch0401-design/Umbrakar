@@ -38,6 +38,7 @@ func _run_all() -> void:
 	_test_phase3_1124_supplement()
 	_test_phase3_terraforming()
 	_test_phase3_step_plan()
+	_test_phase3_echte_spielwelt()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -486,7 +487,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.14.0") and status_lbl.text.contains("Phase 3.15"), "E2E: Build-Banner zeigt v0.14.0 und Phase 3.15")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.15.0") and status_lbl.text.contains("Phase 3.16"), "E2E: Build-Banner zeigt v0.15.0 und Phase 3.16")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -1095,7 +1096,7 @@ func _test_phase3_step_plan() -> void:
 	var fol_f := FileAccess.open("res://scripts/world/HollowFoliage.gd", FileAccess.READ)
 	var fol_txt := fol_f.get_as_text() if fol_f != null else ""
 	if fol_f != null: fol_f.close()
-	_assert(fol_txt.contains("ring_segs := 16"), "StepPlan: Futuro-Pylon nutzt glatte 16-seitige Cyan-Leuchtringe")
+	_assert(fol_txt.contains("futuro_metal") and fol_txt.contains("0.55, -0.04"), "StepPlan/3.16: Futuro-Monolith ist verwitterter Schiefer-Bau statt Kegel-Klumpen")
 
 	var gen_f := FileAccess.open("res://scripts/world/TerrainGenerator.gd", FileAccess.READ)
 	var gen_txt := gen_f.get_as_text() if gen_f != null else ""
@@ -1105,8 +1106,34 @@ func _test_phase3_step_plan() -> void:
 	var msh_f := FileAccess.open("res://scripts/world/SmoothChunkMesher.gd", FileAccess.READ)
 	var msh_txt := msh_f.get_as_text() if msh_f != null else ""
 	if msh_f != null: msh_f.close()
-	_assert(msh_txt.contains("crest_bulge <= 0.35"), "StepPlan: Kamm-Konvexitaetsregel verhindert exponierte Felsen")
-	_assert(msh_txt.contains('bw_fp.get("futuro", 0.0)) < 0.72'), "StepPlan: Futuro-Pylon nur im flachen Kern-Futuro")
+	_assert(msh_txt.contains("crest_bulge <= 0.38"), "StepPlan/3.16: Kamm-Konvexitaetsregel verhindert exponierte Felsen")
+	_assert(msh_txt.contains("biome != TerrainGenerator.BIOME_FUTURO"), "StepPlan/3.16: Futuro-Monolith streng nur im flachen Kern-BIOME_FUTURO")
+
+
+func _test_phase3_echte_spielwelt() -> void:
+	var gen := TerrainGenerator.new("482917305")
+	_assert(gen.gigant_mountain.MIN_RADIUS_BLOCKS >= 80.0, "v0.15.0: Gigant-Berg Basis breit (>= 80 m statt schmaler Kegel)")
+	_assert(gen.gigant_mountain.MAX_RADIUS_BLOCKS >= 120.0, "v0.15.0: Gigant-Berg Max-Basis >= 120 m")
+
+	var gen_f := FileAccess.open("res://scripts/world/TerrainGenerator.gd", FileAccess.READ)
+	var gen_txt := gen_f.get_as_text() if gen_f != null else ""
+	if gen_f != null: gen_f.close()
+	_assert(gen_txt.contains("_ridge_erosion_noise") and gen_txt.contains("_micro_relief_noise"), "v0.15.0: Mehrskaliges Terrain mit Erosions- und Mikro-Relief")
+	_assert(gen_txt.contains("Grottenportal") and gen_txt.contains("portal_y"), "v0.15.0: Faust-Eingang als begehbares Grottenportal")
+
+	var sh_f := FileAccess.open("res://shaders/hollow_terrain.gdshader", FileAccess.READ)
+	var sh_txt := sh_f.get_as_text() if sh_f != null else ""
+	if sh_f != null: sh_f.close()
+	_assert(sh_txt.contains("n_fine") and sh_txt.contains("n_micro"), "v0.15.0: Terrain-Shader nutzt 4 Detail-Skalen gegen Teig-Look")
+
+	var dn := DayNightCycle.new()
+	_assert(dn.base_fog_density <= 0.0006, "v0.15.0: Nebel weiter reduziert fuer klare Bergsicht (%.5f)" % dn.base_fog_density)
+	dn.queue_free()
+
+	var msh_f := FileAccess.open("res://scripts/world/SmoothChunkMesher.gd", FileAccess.READ)
+	var msh_txt := msh_f.get_as_text() if msh_f != null else ""
+	if msh_f != null: msh_f.close()
+	_assert(msh_txt.contains("cluster_n") and msh_txt.contains("sat_i"), "v0.15.0: Geclusterte Bodenstreu und Felsgruppen")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

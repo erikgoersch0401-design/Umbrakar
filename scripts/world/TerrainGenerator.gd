@@ -37,6 +37,8 @@ var _cave_noise: FastNoiseLite
 var _cavern_noise: FastNoiseLite
 var _biome_region_noise: FastNoiseLite
 var _biome_variant_noise: FastNoiseLite
+var _ridge_erosion_noise: FastNoiseLite
+var _micro_relief_noise: FastNoiseLite
 var _spawn_cache_valid: bool = false
 var _cached_spawn_pos: Vector3 = Vector3.ZERO
 var _hollow_entrance_wx: float = 24.0
@@ -144,6 +146,20 @@ func _init(seed_str: String = "482917305") -> void:
 	_biome_variant_noise.fractal_octaves = 2
 	_biome_variant_noise.frequency = 0.0036
 
+	_ridge_erosion_noise = FastNoiseLite.new()
+	_ridge_erosion_noise.seed = WorldSeed.fnv1a_32("%s::ridge_erosion_v1" % seed_str)
+	_ridge_erosion_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_ridge_erosion_noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_ridge_erosion_noise.fractal_octaves = 4
+	_ridge_erosion_noise.frequency = 0.0155
+
+	_micro_relief_noise = FastNoiseLite.new()
+	_micro_relief_noise.seed = WorldSeed.fnv1a_32("%s::micro_relief_v1" % seed_str)
+	_micro_relief_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_micro_relief_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_micro_relief_noise.fractal_octaves = 3
+	_micro_relief_noise.frequency = 0.0620
+
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
 	var base_ang := float(eh % 360) * (PI / 180.0)
 	var best_x := cos(base_ang) * 26.0
@@ -194,26 +210,40 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 
 	var d := surface_y - wy
 
-	# Garantiertes Hollow-Einsturzloch + darunterliegende Halle nahe dem Startgebiet (trocken an Land!)
+	# Garantiertes Hollow-Grottenportal (horizontal begehbar in Fels-/Hangflanke mit Ueberhang) + darunterliegende Halle
 	var ex := wx - _hollow_entrance_wx
 	var ez := wz - _hollow_entrance_wz
 	var e_dist_sq := ex * ex + ez * ez
 	var allow_entrance := surface_y >= float(SEA_LEVEL + 3)
-	if e_dist_sq < 28.0 * 28.0:
-		# Vertikaler / leicht schraeger Schacht von der Oberflaeche hinunter in die Halle
-		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 3.0:
-			var shaft_dx := wx - (_hollow_entrance_wx + (surface_y - wy) * 0.22)
-			var shaft_dz := wz - _hollow_entrance_wz
-			var shaft_r := sqrt(shaft_dx * shaft_dx + shaft_dz * shaft_dz)
-			var hole_radius := 5.6 + maxf(0.0, (surface_y - wy) * 0.06)
-			if shaft_r < hole_radius:
-				d = minf(d, shaft_r - hole_radius)
-		# Grosse Hollow-Halle unter dem Schacht (mit sicherer Decke unter Seen/Meer!)
+	if e_dist_sq < 32.0 * 32.0:
+		# Horizontaler gewoelbter Grotten-Eingang (Breite ~7 m, Hoehe ~5.5 m) mit begehbarer Rampe in die Halle
+		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 2.0:
+			var t_desc := clampf((surface_y - wy) / maxf(1.0, surface_y - _hollow_chamber_y), 0.0, 1.0)
+			var tunnel_cx := _hollow_entrance_wx - t_desc * 12.0
+			var tunnel_cz := _hollow_entrance_wz - t_desc * 4.0
+			var portal_y := lerpf(surface_y - 2.2, _hollow_chamber_y + 1.5, t_desc)
+			var dx_p := (wx - tunnel_cx) / 4.2
+			var dz_p := (wz - tunnel_cz) / 3.8
+			var dy_p := (wy - portal_y) / 3.4
+			var arch_d := sqrt(dx_p * dx_p * 0.55 + dz_p * dz_p + maxf(0.0, dy_p) * dy_p * 1.15)
+			if wx <= _hollow_entrance_wx + 6.5 and arch_d < 1.15:
+				var g_noise := _cave_noise.get_noise_3d(wx * 1.3, wy * 1.3, wz * 1.3) * 0.16
+				d = minf(d, (arch_d - 1.0 + g_noise) * 3.6)
+			# Vorplatz / Rampe direkt vor dem Grotten-Portal leicht abflachen
+			var fore_dx := wx - (_hollow_entrance_wx + 5.0)
+			var fore_dz := wz - _hollow_entrance_wz
+			var fore_r := sqrt(fore_dx * fore_dx + fore_dz * fore_dz)
+			if fore_r < 8.5 and wy > surface_y - 3.5:
+				var ramp_y := surface_y - (1.0 - fore_r / 8.5) * 2.4
+				d = minf(d, ramp_y - wy)
+		# Grosse Hollow-Halle unter dem Grotten-Eingang (mit sicherer Decke unter Seen/Meer!)
 		if wy < float(SEA_LEVEL - 5) or allow_entrance:
-			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.45
-			var chamber_d := sqrt(ex * ex + ez * ez + chamber_y_diff * chamber_y_diff)
-			if chamber_d < 22.0 and wy <= minf(surface_y - 4.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
-				var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
+			var ch_x := wx - (_hollow_entrance_wx - 10.0)
+			var ch_z := wz - (_hollow_entrance_wz - 3.0)
+			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.35
+			var chamber_d := sqrt(ch_x * ch_x + ch_z * ch_z + chamber_y_diff * chamber_y_diff)
+			if chamber_d < 24.0 and wy <= minf(surface_y - 4.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
+				var c_carve := chamber_d - 18.0 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
 				d = minf(d, c_carve)
 
 	# Geschichteter 4-Zonen-Untergrund ("halbe Loesung"):
@@ -282,12 +312,18 @@ static func local_index(lx: int, y: int, lz: int) -> int:
 
 
 func get_column_info(wx: int, wz: int) -> Dictionary:
-	var cont := _continent_noise.get_noise_2d(float(wx), float(wz))
-	var m_raw := _mountain_noise.get_noise_2d(float(wx), float(wz))
+	# Sanftes Domain-Warping -> asymmetrische, natuerliche Landformen statt runder Kuppeln
+	var warp_x := _detail_noise.get_noise_2d(float(wx) * 0.55 + 31.0, float(wz) * 0.55 - 19.0) * 14.0
+	var warp_z := _detail_noise.get_noise_2d(float(wx) * 0.55 - 23.0, float(wz) * 0.55 + 43.0) * 14.0
+	var cont := _continent_noise.get_noise_2d(float(wx) + warp_x, float(wz) + warp_z)
+	var m_raw := _mountain_noise.get_noise_2d(float(wx) + warp_x * 0.6, float(wz) + warp_z * 0.6)
 	var ridged := 1.0 - absf(m_raw)
-	var mount_mask := clampf((cont + 0.08) * 1.45, 0.0, 1.0)
-	var mount_boost := pow(clampf((ridged - 0.42) / 0.58, 0.0, 1.0), 1.65) * 68.0 * mount_mask
-	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 3.8
+	var mount_mask := clampf((cont + 0.10) * 1.45, 0.0, 1.0)
+	var mount_boost := pow(clampf((ridged - 0.38) / 0.62, 0.0, 1.0), 1.48) * 66.0 * mount_mask
+	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 3.4
+	var erosion := _ridge_erosion_noise.get_noise_2d(float(wx), float(wz))
+	var gully := (1.0 - absf(erosion))
+	var micro := _micro_relief_noise.get_noise_2d(float(wx), float(wz)) * 1.35
 
 	var gigant_info := gigant_mountain.sample_column(wx, wz)
 	var gigant_boost := float(gigant_info["boost"])
@@ -309,28 +345,33 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var sand_m_zone := sand_m_blend > 0.35
 	var dune_boost := 0.0
 	if sand_m_blend > 0.001:
-		var dune_phase := float(wx) * 0.045 + float(wz) * 0.022 + _detail_noise.get_noise_2d(float(wx) * 0.5, float(wz) * 0.5) * 1.9
+		var dune_phase := float(wx) * 0.042 + float(wz) * 0.024 + _detail_noise.get_noise_2d(float(wx) * 0.5, float(wz) * 0.5) * 2.1
 		var ridge_wave := clampf(0.5 + 0.44 * cos(dune_phase) + 0.12 * sin(2.0 * dune_phase), 0.0, 1.0)
 		var smooth_sb := sand_m_blend * sand_m_blend * (3.0 - 2.0 * sand_m_blend)
-		dune_boost = (pow(ridge_wave, 1.25) * 20.0 + maxf(0.0, ridged - 0.38) * 14.0) * smooth_sb
+		dune_boost = (pow(ridge_wave, 1.25) * 22.0 + maxf(0.0, ridged - 0.38) * 14.0) * smooth_sb
 
-	var h_float := float(SEA_LEVEL) + cont * 17.5 + maxf(maxf(mount_boost, gigant_boost), dune_boost) + detail + 3.0
+	var base_elev := maxf(maxf(mount_boost, gigant_boost), dune_boost)
+	var h_float := float(SEA_LEVEL) + cont * 16.5 + base_elev + detail + micro + 3.0
+	# Mittlere Ruecken, Erosionsrinnen und Ruhe-Terrassen auf Haengen (gegen glatte Kuppeln!)
+	var slope_weight := clampf((base_elev - 4.0) / 28.0, 0.0, 1.0)
+	h_float += (gully - 0.45) * 4.8 * (0.28 + slope_weight * 0.72)
+	h_float += sin(h_float * 0.32 + erosion * 1.4) * 1.15 * slope_weight
 
 	# Flussbett-/Tal-Erosion (sanfte, deterministische Rinnen ausserhalb des Spawn-Kerns)
 	var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
 	if r_fade > 0.001 and not is_gigant and h_float > float(SEA_LEVEL - 4) and h_float < float(SEA_LEVEL + 26):
 		var river_band := absf(_biome_region_noise.get_noise_2d(float(wx) * 1.45 - 97.0, float(wz) * 1.45 + 63.0))
-		if river_band < 0.088:
-			var r_t := 1.0 - river_band / 0.088
+		if river_band < 0.092:
+			var r_t := 1.0 - river_band / 0.092
 			var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
-			h_float -= r_carve * 7.2 * r_fade
+			h_float -= r_carve * 7.8 * r_fade
 
 	# Weiches Auslaufen der Uferlinie ins Wasser (keine abrupte 1m-Kante)
 	var shore_d := h_float - float(SEA_LEVEL)
-	if absf(shore_d) < 3.6:
-		var s_t := 1.0 - absf(shore_d) / 3.6
+	if absf(shore_d) < 4.2:
+		var s_t := 1.0 - absf(shore_d) / 4.2
 		var s_smooth := s_t * s_t * (3.0 - 2.0 * s_t)
-		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.72, s_smooth * 0.45)
+		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.68, s_smooth * 0.48)
 
 	var surface_y_f := clampf(h_float, 24.0, 240.0)
 	var surface_y := clampi(int(round(surface_y_f)), 24, 240)
