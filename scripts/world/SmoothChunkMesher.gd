@@ -102,6 +102,10 @@ static func build_smooth_chunk(
 			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom, nicht auf ueberflutetem/zu steilem Boden!)
 			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and sy <= 112.0 and local_slope <= 1.15:
 				var species := _pick_tree_species(biome, sy, h_hash)
+				if species == "futuro_pylon":
+					var bw_fp := generator.get_biome_weights(fwx, fwz)
+					if float(bw_fp.get("futuro", 0.0)) < 0.72 or sy > float(TerrainGenerator.SEA_LEVEL) + 24.0 or local_slope > 0.75:
+						continue
 				var obj_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.55, fwz))
 				if delta_storage != null and delta_storage.is_tree_chopped(obj_key):
 					continue
@@ -216,15 +220,18 @@ static func build_smooth_chunk(
 						var gyaw := float(r_hash % 360) * (PI / 180.0)
 						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.24, fz)))
 
-			# Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet — alle 4 Nachbarn!)
+			# Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet — keine exponierten Kamm-Felsen!)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 31) == 0:
-				var r_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
-				var r_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
-				var r_pz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
-				var r_mz := absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"]))
-				var r_slope := maxf(maxf(r_px, r_mx), maxf(r_pz, r_mz))
-				if r_slope <= 0.85:
-					var sink := 0.92 + r_slope * 0.55
+				var r_px := h_px
+				var r_mx := h_mx
+				var r_pz := h_pz
+				var r_mz := h_mz
+				var r_slope := maxf(maxf(absf(sy - r_px), absf(sy - r_mx)), maxf(absf(sy - r_pz), absf(sy - r_mz)))
+				var avg_nb := (r_px + r_mx + r_pz + r_mz) * 0.25
+				var crest_bulge := sy - avg_nb
+				if r_slope <= 0.72 and crest_bulge <= 0.35:
+					var sand_extra := 0.32 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 0.0
+					var sink := 1.05 + r_slope * 0.60 + maxf(0.0, crest_bulge) * 0.75 + sand_extra
 					var rpos_w := Vector3(fx, sy - sink, fz)
 					var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
@@ -555,12 +562,14 @@ static func _pick_natural_ground(biome: int, r_hash: int) -> String:
 		if fm <= 7: return "grass_tuft"
 		return "bluebell" if fm == 8 else "dandelion"
 	if biome == TerrainGenerator.BIOME_BEECH_FOREST:
-		var bm := r_hash % 12
-		if bm <= 3: return "fern"
-		if bm <= 6: return "grass_tuft"
-		if bm == 7: return "daisy"
-		if bm == 8: return "bluebell"
-		if bm == 9: return "rose"
+		var bm := r_hash % 14
+		if bm <= 2: return "fallen_leaves"
+		if bm <= 4: return "twigs"
+		if bm <= 6: return "fern"
+		if bm <= 8: return "moss_patch"
+		if bm <= 10: return "grass_tuft"
+		if bm == 11: return "daisy"
+		if bm == 12: return "bluebell"
 		return "wildflower"
 	if biome == TerrainGenerator.BIOME_PLAINS:
 		var pm := r_hash % 16

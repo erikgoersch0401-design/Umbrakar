@@ -42,7 +42,7 @@ var _harvest_timer: float = 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.13.0"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.14.0"
 	target_hint_panel.visible = false
 	if hotbar_panel != null:
 		hotbar_panel.visible = false

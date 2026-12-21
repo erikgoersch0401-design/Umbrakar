@@ -69,14 +69,16 @@ void fragment() {
 		float foam = 0.0;
 		if (u_is_distant < 0.5) {
 			float wave_edge = sin(v_world_pos.x * 0.52 + v_world_pos.z * 0.42 + TIME * 1.9) * 0.14;
-			float foam_band = 1.0 - smoothstep(0.05, 0.68, v_depth + wave_edge);
+			float foam_band = 1.0 - smoothstep(0.05, 0.92, v_depth + wave_edge);
+			float flow_streak = sin(v_world_pos.x * 0.38 - v_world_pos.z * 0.62 + TIME * 2.1) * 0.5 + 0.5;
 			float foam_noise = clamp((n_a.x + n_b.y) * 0.5 + 0.52, 0.0, 1.0);
-			foam = foam_band * smoothstep(0.28, 0.78, foam_noise) * 0.80;
+			foam = foam_band * smoothstep(0.24, 0.74, mix(foam_noise, flow_streak, 0.25)) * 0.84;
 			water_col = mix(water_col, u_foam_color, foam);
 		}
 
+		float horizon_fade = mix(1.0, 1.0 - smoothstep(260.0, 520.0, cam_dist), u_is_distant);
 		ALBEDO = water_col;
-		ALPHA = mix(clamp(mix(0.46, 0.92, depth_t) + foam * 0.40, 0.38, 0.94), 0.96 * distant_fade, u_is_distant);
+		ALPHA = mix(clamp(mix(0.46, 0.92, depth_t) + foam * 0.40, 0.38, 0.94), 0.96 * distant_fade * horizon_fade, u_is_distant);
 		ROUGHNESS = mix(0.14, 0.42, foam);
 		METALLIC = 0.02;
 		SPECULAR = 0.58;

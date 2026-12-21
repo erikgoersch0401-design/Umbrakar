@@ -197,8 +197,8 @@ void fragment() {
 		float ground_only = smoothstep(0.74, 0.92, slope) * (1.0 - cave_mask);
 		float net_m = clamp(web_line * 0.85 + node_glow, 0.0, 1.0) * weather_m * ground_only;
 		col = mix(col, f_col, w_futuro * 0.78);
-		col = mix(col, vec3(0.08, 0.20, 0.26), net_m * w_futuro * 0.45);
-		emissive_out += vec3(0.10, 0.74, 0.95) * net_m * w_futuro * 0.50;
+		col = mix(col, vec3(0.10, 0.21, 0.27), net_m * w_futuro * 0.34);
+		emissive_out += vec3(0.10, 0.72, 0.90) * net_m * w_futuro * 0.28;
 	}
 	// Kristallstrand: feines Quarz-Glitzern im hellen VIP-Sand
 	if (w_crystal > 0.01) {
@@ -212,10 +212,12 @@ void fragment() {
 		float ember_crack = smoothstep(0.76, 0.92, vnoise2(wp.xz * 0.42)) * smoothstep(0.55, 0.82, slope);
 		emissive_out += vec3(0.95, 0.28, 0.06) * ember_crack * w_ash * 0.42;
 	}
-	// Sandgebirge: windgerippte gold-ocker Duenen & geschichteter Sandstein
+	// Sandgebirge: windgerippte gold-ocker Duenen, Verwehungen an Kanten & geschichteter Sandstein
 	if (w_sand_m > 0.01) {
 		float ripple = sin(wp.x * 1.45 + wp.z * 0.72 + n_patch * 3.8) * 0.5 + 0.5;
+		float drift = smoothstep(0.42, 0.78, slope) * smoothstep(0.35, 0.85, n_macro);
 		vec3 dune_gold = mix(vec3(0.76, 0.58, 0.34), vec3(0.88, 0.72, 0.46), ripple * 0.65 + n_macro * 0.35);
+		dune_gold = mix(dune_gold, vec3(0.93, 0.80, 0.56), drift * 0.32);
 		vec3 cliff_ochre = mix(vec3(0.62, 0.38, 0.22), vec3(0.76, 0.52, 0.30), strata);
 		vec3 sm_col = mix(cliff_ochre, dune_gold, smoothstep(0.45, 0.78, slope));
 		col = mix(col, sm_col, w_sand_m * 0.90);

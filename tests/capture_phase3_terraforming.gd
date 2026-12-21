@@ -225,7 +225,7 @@ func _run() -> void:
 	current_scene = world
 	await process_frame
 
-	world.load_world({"id": "cap-terra-" + mode, "name": "Terraforming Vergleich", "seed": SEED_STR, "difficulty": "Normal"}, TEST_BASE, 4)
+	world.load_world({"id": "cap-terra-" + mode, "name": "Terraforming Vergleich", "seed": SEED_STR, "difficulty": "Normal"}, TEST_BASE, 8)
 	world._finish_world_preload()
 	world.player.mouse_captured_enabled = false
 	world.player.visible = false
@@ -289,7 +289,14 @@ func _run() -> void:
 	var suffix := ".png" if mode == "vorher" else "_21-12-2026.png"
 
 	var skip_existing := "--skip-existing" in OS.get_cmdline_user_args()
+	var only_filter: Array[String] = []
+	for ua in OS.get_cmdline_user_args():
+		if ua.begins_with("--only="):
+			for part in ua.trim_prefix("--only=").split(",", false):
+				only_filter.append(part.strip_edges())
 	for nm in names:
+		if not only_filter.is_empty() and not (nm in only_filter):
+			continue
 		var out_path := out_dir.path_join(prefix + nm + suffix)
 		if skip_existing and FileAccess.file_exists(out_path):
 			print("SKIP: ", out_path)
@@ -299,9 +306,14 @@ func _run() -> void:
 		var t_arr: Array = s["target"]
 		var eye := Vector3(float(e_arr[0]), float(e_arr[1]), float(e_arr[2]))
 		var tgt := Vector3(float(t_arr[0]), float(t_arr[1]), float(t_arr[2]))
+		if nm == "Flussufer_und_Flussbett":
+			eye = Vector3(tgt.x + 12.0, float(TerrainGenerator.SEA_LEVEL) + 2.4, tgt.z + 14.0)
+			tgt = Vector3(tgt.x - 10.0, float(TerrainGenerator.SEA_LEVEL) + 0.2, tgt.z - 12.0)
+		elif nm == "Hoehleneingang_Orvex":
+			eye = Vector3(tgt.x + 11.0, tgt.y + 4.8, tgt.z + 13.0)
 		if nm != "Hoehleneingang_Orvex":
 			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 64.0))
-			eye.y = maxf(eye.y, eye_sy + 2.8)
+			eye.y = maxf(eye.y, eye_sy + 2.4)
 		_ensure_loaded_around(world, tgt, 1)
 		world.player.global_position = eye + Vector3(0.0, 12.0, 0.0)
 		cam.global_position = eye

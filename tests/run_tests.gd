@@ -37,6 +37,7 @@ func _run_all() -> void:
 	_test_phase3_e6_multi_hit_harvest()
 	_test_phase3_1124_supplement()
 	_test_phase3_terraforming()
+	_test_phase3_step_plan()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -485,7 +486,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.13.0") and status_lbl.text.contains("Phase 3.14"), "E2E: Build-Banner zeigt v0.13.0 und Phase 3.14")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.14.0") and status_lbl.text.contains("Phase 3.15"), "E2E: Build-Banner zeigt v0.14.0 und Phase 3.15")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -1074,6 +1075,38 @@ func _test_phase3_terraforming() -> void:
 	cm.shutdown()
 	cm.queue_free()
 	_remove_dir_recursive(ProjectSettings.globalize_path(tmp_dir))
+
+
+func _test_phase3_step_plan() -> void:
+	var sky_f := FileAccess.open("res://shaders/hollow_sky.gdshader", FileAccess.READ)
+	var sky_txt := sky_f.get_as_text() if sky_f != null else ""
+	if sky_f != null: sky_f.close()
+	_assert(sky_txt.contains("horizon_blend") and sky_txt.contains("smoothstep(-0.08, 0.02, dir.y)"), "StepPlan: Himmel-Shader blendet Horizont weich ohne Kante")
+
+	var dn := DayNightCycle.new()
+	_assert(dn.base_fog_density <= 0.0009, "StepPlan: Nebel-Dichte fuer Gebirge/Gigant-Berg gestaffelt (%.5f)" % dn.base_fog_density)
+	dn.queue_free()
+
+	var water_f := FileAccess.open("res://shaders/hollow_water.gdshader", FileAccess.READ)
+	var water_txt := water_f.get_as_text() if water_f != null else ""
+	if water_f != null: water_f.close()
+	_assert(water_txt.contains("horizon_fade"), "StepPlan: DistantOcean blendet weich in den Horizont aus")
+
+	var fol_f := FileAccess.open("res://scripts/world/HollowFoliage.gd", FileAccess.READ)
+	var fol_txt := fol_f.get_as_text() if fol_f != null else ""
+	if fol_f != null: fol_f.close()
+	_assert(fol_txt.contains("ring_segs := 16"), "StepPlan: Futuro-Pylon nutzt glatte 16-seitige Cyan-Leuchtringe")
+
+	var gen_f := FileAccess.open("res://scripts/world/TerrainGenerator.gd", FileAccess.READ)
+	var gen_txt := gen_f.get_as_text() if gen_f != null else ""
+	if gen_f != null: gen_f.close()
+	_assert(not gen_txt.contains("1.0 - absf(sin(dune_phase))"), "StepPlan: Sandgebirge nutzt glatte C2-Duenenwelle statt V-Knick")
+
+	var msh_f := FileAccess.open("res://scripts/world/SmoothChunkMesher.gd", FileAccess.READ)
+	var msh_txt := msh_f.get_as_text() if msh_f != null else ""
+	if msh_f != null: msh_f.close()
+	_assert(msh_txt.contains("crest_bulge <= 0.35"), "StepPlan: Kamm-Konvexitaetsregel verhindert exponierte Felsen")
+	_assert(msh_txt.contains('bw_fp.get("futuro", 0.0)) < 0.72'), "StepPlan: Futuro-Pylon nur im flachen Kern-Futuro")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

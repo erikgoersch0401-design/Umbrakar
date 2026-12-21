@@ -70,8 +70,8 @@ jobs:
           BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
           cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
           {
-            "version": "v0.13.0",
-            "phase": "Phase 3.14 · Flüssiges Terraforming & Gelände-Zielreferenzen",
+            "version": "v0.14.0",
+            "phase": "Phase 3.15 · Zielreferenzen Step-by-Step-Plan",
             "commit": "${SHORT_SHA}",
             "built_at": "${BUILD_TIME}"
           }
@@ -113,10 +113,10 @@ jobs:
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "main_menu_backdrop"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "player_umbrakar"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.13.0"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.14.0"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
           ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: Flüssiges Terraforming & Gelände-Zielreferenzen, v0.13.0 und Commit ${GITHUB_SHA::7} enthalten."
+          echo "Export-Verifikation OK: Zielreferenzen Step-by-Step-Plan, v0.14.0 und Commit ${GITHUB_SHA::7} enthalten."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

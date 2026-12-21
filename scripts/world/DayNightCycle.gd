@@ -11,7 +11,7 @@ var weather_sun_mult: float = 1.0
 var weather_fog_mult: float = 1.0
 var weather_ambient_mult: float = 1.0
 var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
-var base_fog_density: float = 0.00105
+var base_fog_density: float = 0.00085
 var is_underwater: bool = false
 var underwater_depth: float = 0.0
 var is_fire_cave: bool = false
@@ -129,7 +129,7 @@ func _apply_lighting() -> void:
 
 	var sky_top := night_sky_top.lerp(day_sky_top, day_factor).lerp(dusk_sky_top, dusk_factor * 0.55) * weather_sky_tint
 	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.68) * weather_sky_tint
-	var ground_hor := sky_hor.darkened(0.24)
+	var ground_hor := sky_hor.darkened(0.06)
 	var ground_bot := Color("#06131E").lerp(Color("#1A303D"), day_factor)
 
 	if _sky_shader_mat != null:
@@ -154,16 +154,20 @@ func _apply_lighting() -> void:
 		_env.ambient_light_energy = 0.58
 		_env.fog_light_color = uw_col
 		_env.fog_density = lerpf(0.062, 0.115, uw_t)
+		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.94
 	elif is_fire_cave:
 		_env.ambient_light_color = Color("#9E4D2D")
 		_env.ambient_light_energy = 0.86
 		_env.fog_light_color = Color("#42180C")
 		_env.fog_density = 0.018
+		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.92
 	else:
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
 		_env.ambient_light_energy = lerpf(0.28, 0.38, day_factor) * weather_ambient_mult
 		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0008, 0.022)
-		_env.fog_sky_affect = 0.24
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0007, 0.022)
+		_env.fog_height = 58.0
+		_env.fog_height_density = clampf(0.016 * weather_fog_mult, 0.0, 0.08)
+		_env.fog_sky_affect = 0.18

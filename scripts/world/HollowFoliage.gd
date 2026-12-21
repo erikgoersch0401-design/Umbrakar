@@ -709,23 +709,23 @@ static func _build_chestnut() -> ArrayMesh:
 static func _build_glass_tree() -> ArrayMesh:
 	var st_trunk := _new_st()
 	var st_petals := _new_st()
-	_add_trunk(st_trunk, 0.30, 0.09, 7.6, 6, 0.26, -0.18)
-	_add_roots(st_trunk, 5, 1.15, 0.18)
+	_add_trunk(st_trunk, 0.36, 0.11, 8.8, 8, 0.28, -0.18)
+	_add_roots(st_trunk, 5, 1.32, 0.22)
 	for i in 6:
 		var ang := TAU * float(i) / 6.0 + 0.2
-		var start := Vector3(0.12, lerpf(3.4, 6.2, float(i % 3) * 0.45), -0.08)
+		var start := Vector3(0.14, lerpf(3.9, 7.1, float(i % 3) * 0.45), -0.09)
 		var dir := Vector3(cos(ang), lerpf(0.35, 0.68, float(i % 2)), sin(ang)).normalized()
-		var tip := start + dir * lerpf(2.4, 3.3, float(i % 2))
-		_add_branch(st_trunk, start, tip, 0.12, 0.04)
+		var tip := start + dir * lerpf(2.8, 3.8, float(i % 2))
+		_add_branch(st_trunk, start, tip, 0.14, 0.045)
 		for p in 3:
 			var pa := ang + float(p - 1) * 0.55
 			var pdir := Vector3(cos(pa), 0.55 + float(p % 2) * 0.28, sin(pa)).normalized()
-			_add_prism_shard(st_petals, start.lerp(tip, 0.5 + float(p) * 0.2), pdir, 0.22, 1.65)
+			_add_prism_shard(st_petals, start.lerp(tip, 0.5 + float(p) * 0.2), pdir, 0.26, 1.95)
 	for k in 5:
 		var ang := TAU * float(k) / 5.0
-		_add_prism_shard(st_petals, Vector3(0.22, 6.8, -0.14), Vector3(cos(ang) * 0.42, 0.92, sin(ang) * 0.42).normalized(), 0.26, 2.25)
-	var m_trunk := HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.18, 0.68, 0.84), 0.14, 0.18, Color(0.10, 0.72, 0.92), 0.48, 0.84)
-	var m_petals := HollowMaterials.get_cached_standard_material("glass_petals", Color(0.38, 0.58, 0.98), 0.10, 0.22, Color(0.34, 0.44, 0.95), 0.68, 0.76)
+		_add_prism_shard(st_petals, Vector3(0.24, 7.8, -0.16), Vector3(cos(ang) * 0.42, 0.92, sin(ang) * 0.42).normalized(), 0.30, 2.55)
+	var m_trunk := HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.18, 0.68, 0.84), 0.14, 0.18, Color(0.10, 0.72, 0.92), 0.42, 0.84)
+	var m_petals := HollowMaterials.get_cached_standard_material("glass_petals", Color(0.38, 0.58, 0.98), 0.10, 0.22, Color(0.34, 0.44, 0.95), 0.58, 0.76)
 	return _commit_two_surface(st_trunk, m_trunk, st_petals, m_petals)
 
 
@@ -755,16 +755,35 @@ static func _build_charred_tree() -> ArrayMesh:
 static func _build_futuro_pylon() -> ArrayMesh:
 	var st_body := _new_st()
 	var st_glow := _new_st()
-	# Abgerundeter 8-seitiger Graphit-Titan-Pylon mit sanft verjuengten Strebepfeilern
+	# Abgerundeter 12-seitiger Graphit-Titan-Pylon mit sanft verjuengten Strebepfeilern
 	_add_trunk(st_body, 0.72, 0.34, 9.2, 8, 0.08, -0.05)
 	_add_branch(st_body, Vector3(0.88, -0.6, 0.16), Vector3(0.32, 4.6, 0.08), 0.30, 0.14)
 	_add_branch(st_body, Vector3(-0.82, -0.6, -0.20), Vector3(-0.28, 3.4, -0.08), 0.26, 0.12)
-	# Dezente Cyan-Leuchtringe
-	_add_branch(st_glow, Vector3(0.0, 2.3, 0.0), Vector3(0.0, 2.55, 0.0), 0.66, 0.64)
-	_add_branch(st_glow, Vector3(0.0, 4.7, 0.0), Vector3(0.0, 4.95, 0.0), 0.56, 0.54)
-	_add_branch(st_glow, Vector3(0.0, 6.9, 0.0), Vector3(0.0, 7.12, 0.0), 0.45, 0.43)
+	# Glatte 16-seitige, duenne Cyan-Leuchtringe aussen um den Schaft (keine eckigen weissen Flecken!)
+	var ring_segs := 16
+	for ry_data in [[2.4, 0.625], [4.8, 0.525], [7.0, 0.435]]:
+		var ry: float = float(ry_data[0])
+		var rr: float = float(ry_data[1]) + 0.03
+		var cx_off: float = lerpf(0.0, 0.08, ry / 9.2)
+		var cz_off: float = lerpf(0.0, -0.05, ry / 9.2)
+		var half_h := 0.055
+		for s in ring_segs:
+			var a0 := TAU * float(s) / float(ring_segs)
+			var a1 := TAU * float(s + 1) / float(ring_segs)
+			var p00 := Vector3(cx_off + cos(a0) * rr, ry - half_h, cz_off + sin(a0) * rr)
+			var p01 := Vector3(cx_off + cos(a1) * rr, ry - half_h, cz_off + sin(a1) * rr)
+			var p10 := Vector3(cx_off + cos(a0) * rr, ry + half_h, cz_off + sin(a0) * rr)
+			var p11 := Vector3(cx_off + cos(a1) * rr, ry + half_h, cz_off + sin(a1) * rr)
+			var n0 := Vector3(cos(a0), 0.0, sin(a0))
+			var n1 := Vector3(cos(a1), 0.0, sin(a1))
+			st_glow.set_normal(n0); st_glow.add_vertex(p00)
+			st_glow.set_normal(n1); st_glow.add_vertex(p01)
+			st_glow.set_normal(n1); st_glow.add_vertex(p11)
+			st_glow.set_normal(n0); st_glow.add_vertex(p00)
+			st_glow.set_normal(n1); st_glow.add_vertex(p11)
+			st_glow.set_normal(n0); st_glow.add_vertex(p10)
 	var m_body := HollowMaterials.get_cached_standard_material("futuro_metal", Color(0.14, 0.17, 0.22), 0.38, 0.62)
-	var m_glow := HollowMaterials.get_cached_standard_material("futuro_cyan", Color(0.15, 0.82, 1.0), 0.20, 0.1, Color(0.12, 0.82, 1.0), 1.35)
+	var m_glow := HollowMaterials.get_cached_standard_material("futuro_cyan", Color(0.14, 0.72, 0.88), 0.26, 0.05, Color(0.12, 0.68, 0.86), 0.52)
 	return _commit_two_surface(st_body, m_body, st_glow, m_glow)
 
 
