@@ -13,6 +13,8 @@ extends CharacterBody3D
 signal target_block_changed(block_name: String)
 signal hotbar_changed(slot_index: int)
 signal block_modified
+signal tree_chopped(tree_info: Dictionary, fall_dir: Vector3)
+signal fly_mode_changed(enabled: bool)
 signal pause_requested
 
 const MOVE_SPEED := 6.0
@@ -28,10 +30,13 @@ var selected_slot: int = 0
 var paused: bool = false
 var mouse_captured_enabled: bool = true
 var headlamp_enabled: bool = false
+var fly_mode: bool = false
+var fly_speed: float = 24.0
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
 var _camera: Camera3D = null
+var _col_shape: CollisionShape3D = null
 var _selection_ring: MeshInstance3D = null
 var _sculpt_dust: CPUParticles3D = null
 var _headlamp: SpotLight3D = null
@@ -47,10 +52,23 @@ func _ready() -> void:
 	wall_min_slide_angle = 0.0
 	safe_margin = 0.025
 	_camera = get_node_or_null("Camera3D") as Camera3D
+	_col_shape = get_node_or_null("CollisionShape3D") as CollisionShape3D
 	_build_selection_ring()
 	_build_sculpt_dust()
 	_build_headlamp()
 	_apply_look_rotation()
+
+
+func set_fly_mode(enabled: bool) -> void:
+	fly_mode = enabled
+	velocity = Vector3.ZERO
+	if _col_shape != null:
+		_col_shape.disabled = enabled
+	fly_mode_changed.emit(fly_mode)
+
+
+func toggle_fly_mode() -> void:
+	set_fly_mode(not fly_mode)
 
 
 func get_eye_position() -> Vector3:
@@ -150,6 +168,31 @@ func _physics_process(delta: float) -> void:
 	if paused or chunk_manager == null:
 		return
 
+	if fly_mode:
+		var fwd := -_camera.global_transform.basis.z if _camera != null else -transform.basis.z
+		var right := _camera.global_transform.basis.x if _camera != null else transform.basis.x
+		var dir := Vector3.ZERO
+		if Input.is_action_pressed("move_forward"):
+			dir += fwd
+		if Input.is_action_pressed("move_back"):
+			dir -= fwd
+		if Input.is_action_pressed("move_right"):
+			dir += right
+		if Input.is_action_pressed("move_left"):
+			dir -= right
+		if Input.is_action_pressed("jump"):
+			dir.y += 1.0
+		if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C):
+			dir.y -= 1.0
+		if dir.length_squared() > 0.001:
+			dir = dir.normalized()
+		var fspd := fly_speed * (2.4 if Input.is_action_pressed("sprint") else 1.0)
+		global_position += dir * fspd * delta
+		velocity = Vector3.ZERO
+		chunk_manager.update_player_position(global_position)
+		_update_target_ray()
+		return
+
 	var my_chunk := ChunkManager.world_to_chunk(global_position)
 	if not chunk_manager.is_chunk_ready(my_chunk.x, my_chunk.y):
 		chunk_manager.ensure_chunk_collision_sync(my_chunk)
@@ -200,16 +243,25 @@ func _physics_process(delta: float) -> void:
 
 
 func _anti_stuck_depenetrate() -> void:
-	if chunk_manager == null or chunk_manager.generator == null:
+	if chunk_manager == null or chunk_manager.generator == null or fly_mode:
 		return
-	var test_pt := global_position + Vector3(0.0, 0.45, 0.0)
-	var d := chunk_manager.sample_density_world(test_pt)
-	if d > 0.35:
-		for _step in 6:
-			global_position.y += 0.35
-			if chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.45, 0.0)) <= 0.1:
-				velocity.y = maxf(velocity.y, 0.0)
+	var d_feet := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.25, 0.0))
+	var d_chest := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.95, 0.0))
+	var d_head := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.55, 0.0))
+	# Nur retten, wenn ALLE 3 Koerperpunkte tief im massiven Fels stecken (kein Katapult beim Krabbeln/Streifen!)
+	if d_feet > 0.85 and d_chest > 0.85 and d_head > 0.65:
+		var escaped := false
+		for _step in 16:
+			global_position.y += 0.5
+			var f_ok := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.25, 0.0)) <= 0.15
+			var h_ok := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.55, 0.0)) <= 0.0
+			if f_ok and h_ok:
+				velocity = Vector3.ZERO
+				escaped = true
 				break
+		if not escaped:
+			global_position = chunk_manager.generator.find_spawn_position()
+			velocity = Vector3.ZERO
 
 
 func _update_target_ray() -> void:
@@ -226,7 +278,8 @@ func _update_target_ray() -> void:
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"]
 		var hn: Vector3 = (hit["normal"] as Vector3).normalized()
-		_current_hit = {"hit": true, "position": hp, "normal": hn}
+		var collider = hit.get("collider", null)
+		_current_hit = {"hit": true, "position": hp, "normal": hn, "collider": collider}
 		if _selection_ring != null:
 			_selection_ring.visible = true
 			_selection_ring.global_position = hp + hn * 0.06
@@ -234,10 +287,33 @@ func _update_target_ray() -> void:
 			var right := ref_up.cross(hn).normalized()
 			var fwd := hn.cross(right).normalized()
 			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
-		var depth_lbl := "Schiefer / Hollow" if hp.y < 56.0 else ("Schnee-Fels" if hp.y > 112.0 else "Gestein / Boden")
-		if depth_lbl != _last_target_name:
-			_last_target_name = depth_lbl
-			target_block_changed.emit(depth_lbl)
+
+		var target_lbl := ""
+		if collider is Object and (collider as Object).has_meta("fallen_tree"):
+			var ft = (collider as Object).get_meta("fallen_tree")
+			if ft != null and is_instance_valid(ft) and ft.has_method("get_status_text"):
+				target_lbl = str(ft.get_status_text())
+		elif collider is Object and (collider as Object).has_meta("tree_colliders"):
+			var tinfo := chunk_manager.get_nearest_tree_info(hp, 2.4)
+			if bool(tinfo.get("ok", false)):
+				var sp := str(tinfo["species"])
+				target_lbl = "%s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+			else:
+				target_lbl = "Baumstamm · LMB Fällen"
+		elif hp.y < 56.0:
+			target_lbl = "Schiefer / Hollow"
+		elif chunk_manager.generator != null:
+			var b_id := int(chunk_manager.generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["biome"])
+			var b_name := TerrainGenerator.get_biome_name(b_id)
+			var r_h := WorldSeed.hash_2d(int(floor(hp.x)) + 31, int(floor(hp.z)) - 17, chunk_manager.generator.world_seed.detail_seed)
+			var rk: Dictionary = BiomeRockCatalog.pick_rock(b_id, r_h)
+			target_lbl = "%s · %s" % [b_name, str(rk["name"])]
+		else:
+			target_lbl = "Gestein / Boden"
+
+		if target_lbl != _last_target_name:
+			_last_target_name = target_lbl
+			target_block_changed.emit(target_lbl)
 	else:
 		_current_hit = {"hit": false}
 		if _selection_ring != null:
@@ -253,6 +329,22 @@ func _try_sculpt(carve: bool) -> void:
 		return
 	var hp: Vector3 = _current_hit["position"]
 	var hn: Vector3 = _current_hit["normal"]
+	var collider = _current_hit.get("collider", null)
+	if carve:
+		var hit_tree_col := (collider is Object and (collider as Object).has_meta("tree_colliders"))
+		var chop_res := chunk_manager.try_chop_tree_at(hp, 2.4 if hit_tree_col else 2.2)
+		if bool(chop_res.get("ok", false)):
+			var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
+			fall_dir.y = 0.0
+			if fall_dir.length_squared() < 0.001:
+				fall_dir = Vector3.FORWARD
+			if _sculpt_dust != null:
+				_sculpt_dust.global_position = hp + hn * 0.12
+				_sculpt_dust.restart()
+				_sculpt_dust.emitting = true
+			tree_chopped.emit(chop_res, fall_dir.normalized())
+			_update_target_ray()
+			return
 	var center := hp - hn * 0.35 if carve else hp + hn * 0.85
 	if not carve and center.distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < SCULPT_RADIUS + 0.65:
 		return

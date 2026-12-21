@@ -39,8 +39,10 @@ static func build_smooth_chunk(
 
 	var trees_by_species: Dictionary = {} # String -> Array[Transform3D]
 	var ground_by_type: Dictionary = {}   # String -> Array[Transform3D]
-	var rocks_by_type: Dictionary = {}    # String -> Array[Transform3D]
+	var rocks_by_type: Dictionary = {}    # String -> Array[Transform3D] (legacy Hollow cave crystals)
+	var rocks_instanced: Dictionary = {}  # shape_key -> Array[Dictionary] (320-rock catalog)
 	var tree_colliders: Array[Vector3] = []
+	var tree_records: Array[Dictionary] = []
 	var prop_crystals: Array[Vector3] = []
 
 	var has_deltas := delta_storage != null and delta_storage.has_chunk_deltas(cx, cz)
@@ -74,7 +76,7 @@ static func build_smooth_chunk(
 			var r_hash := WorldSeed.hash_2d(wx + 31, wz - 17, generator.world_seed.detail_seed)
 			var biome := int(info["biome"])
 
-			# Echte 3D-Baeume (9 Arten nach Biom verteilt)
+			# Echte 3D-Baeume & exklusive Biom-Strukturen (streng nach Biom!)
 			if solid_here and not near_entrance and bool(info["has_tree"]) and sy >= float(TerrainGenerator.SEA_LEVEL + 2) and sy <= 112.0:
 				var species := _pick_tree_species(biome, sy, h_hash)
 				var sc_y := 0.78 + float(h_hash % 42) * 0.014
@@ -83,17 +85,42 @@ static func build_smooth_chunk(
 				var tr := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(fx, sy - 0.55, fz))
 				_append_tr(trees_by_species, species, tr)
 				if species != "bush" and species != "sapling":
+					var col_idx := tree_colliders.size()
 					tree_colliders.append(Vector3(fx, sy + 1.8, fz))
+					if species != "futuro_pylon":
+						tree_records.append({
+							"local_pos": Vector3(fx, sy - 0.55, fz),
+							"world_pos": Vector3(fwx, sy - 0.55, fwz),
+							"species": species,
+							"scale": Vector3(sc_xz, sc_y, sc_xz),
+							"yaw": yaw,
+							"species_idx": (trees_by_species[species] as Array).size() - 1,
+							"collider_idx": col_idx,
+							"chopped": false
+						})
 
-			# Buesche & Setzlinge in offenen Bereichen
-			elif solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0 and (r_hash % 37) == 0:
+			# Strand-Kristallsaeulen & Kristallblueten exklusiv am VIP-Kristallstrand
+			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.1 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.8:
+				var c_sx := float(generator.get_column_info(wx + 1, wz)["surface_y"])
+				var c_sz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
+				if (r_hash % 37) == 0 and absf(sy - c_sx) <= 1.8 and absf(sy - c_sz) <= 1.8:
+					var cyaw := float(r_hash % 360) * (PI / 180.0)
+					var csc := 0.78 + float(r_hash % 35) * 0.016
+					_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
+				elif (r_hash % 17) == 0:
+					var byaw := float(r_hash % 360) * (PI / 180.0)
+					var bsc := 0.85 + float(r_hash % 30) * 0.015
+					_append_tr(ground_by_type, "crystal_blossom", Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.14, fz)))
+
+			# Buesche & Setzlinge nur in natuerlichen Biomen (NIEMALS in Glimmer-Hain / Ascheforst / Futuro / Kristallstrand!)
+			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 3) and sy <= 104.0 and (r_hash % 37) == 0:
 				var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
 				var bsc := 0.75 + float(r_hash % 35) * 0.015
 				var byaw := float(r_hash % 360) * (PI / 180.0)
 				_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.35, fz)))
 
-			# Schilf & Treibholz streng am flachen Ufer (kein Schilf in tiefem Wasser!)
-			elif solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 1.3:
+			# Schilf & Treibholz streng am flachen Natur-Ufer (nicht auf VIP-Kristallstrand!)
+			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 1.3:
 				var nb_min := minf(
 					minf(float(generator.get_column_info(wx + 1, wz)["surface_y"]), float(generator.get_column_info(wx - 1, wz)["surface_y"])),
 					minf(float(generator.get_column_info(wx, wz + 1)["surface_y"]), float(generator.get_column_info(wx, wz - 1)["surface_y"]))
@@ -109,33 +136,51 @@ static func build_smooth_chunk(
 				elif is_gentle and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.4 and (r_hash % 61) == 0:
 					var dyaw := float(r_hash % 360) * (PI / 180.0)
 					_append_tr(ground_by_type, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.14, fz)))
-				elif (r_hash % 23) == 0:
-					var pyaw := float(r_hash % 360) * (PI / 180.0)
-					var psc := 0.65 + float(r_hash % 40) * 0.015
-					_append_tr(rocks_by_type, "flusskiesel", Transform3D(Basis(Vector3.UP, pyaw).scaled(Vector3.ONE * psc), Vector3(fx, sy - 0.22, fz)))
+				elif is_gentle and (r_hash % 23) == 0:
+					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.72)
 
-			# Grasbueschel, Farn & Wildblumen nur auf flachem trockenem Boden
-			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3.2) and sy <= 104.0:
+			# Bodenbewuchs & Blumen streng nach Biom
+			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 3.0) and sy <= 104.0:
 				var patch := sin(fwx * 0.11) * cos(fwz * 0.11)
-				if patch > -0.15 and (r_hash % 7) == 0:
-					var g_sy_x := float(generator.get_column_info(wx + 1, wz)["surface_y"])
-					var g_sy_z := float(generator.get_column_info(wx, wz + 1)["surface_y"])
-					if absf(sy - g_sy_x) <= 1.4 and absf(sy - g_sy_z) <= 1.4:
-						var g_kind := "grass_tuft"
-						if biome == TerrainGenerator.BIOME_FOREST and (r_hash % 3 == 0):
-							g_kind = "fern"
-						elif biome == TerrainGenerator.BIOME_PLAINS and (r_hash % 11 == 0):
-							g_kind = "wildflower"
+				var g_sy_x := float(generator.get_column_info(wx + 1, wz)["surface_y"])
+				var g_sy_z := float(generator.get_column_info(wx, wz + 1)["surface_y"])
+				var is_flat := absf(sy - g_sy_x) <= 1.4 and absf(sy - g_sy_z) <= 1.4
+				if is_flat:
+					if biome == TerrainGenerator.BIOME_GLIMMER:
+						if (r_hash % 11) == 0:
+							var gl_sc := 0.85 + float(r_hash % 45) * 0.016
+							var gl_yaw := float(r_hash % 360) * (PI / 180.0)
+							_append_tr(ground_by_type, "glass_lotus", Transform3D(Basis(Vector3.UP, gl_yaw).scaled(Vector3.ONE * gl_sc), Vector3(fx, sy - 0.18, fz)))
+					elif biome == TerrainGenerator.BIOME_ASH_FOREST:
+						if (r_hash % 13) == 0:
+							var am_sc := 0.82 + float(r_hash % 48) * 0.016
+							var am_yaw := float(r_hash % 360) * (PI / 180.0)
+							var a_kind := "dead_rose" if (r_hash % 7 == 0) else "ash_mound"
+							_append_tr(ground_by_type, a_kind, Transform3D(Basis(Vector3.UP, am_yaw).scaled(Vector3.ONE * am_sc), Vector3(fx, sy - 0.22, fz)))
+					elif biome == TerrainGenerator.BIOME_FUTURO:
+						if (r_hash % 23) == 0:
+							var f_sc := 0.78 + float(r_hash % 30) * 0.014
+							var f_yaw := float(r_hash % 360) * (PI / 180.0)
+							var f_kind := "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"
+							_append_tr(ground_by_type, f_kind, Transform3D(Basis(Vector3.UP, f_yaw).scaled(Vector3.ONE * f_sc), Vector3(fx, sy - 0.22, fz)))
+					elif patch > -0.15 and (r_hash % 7) == 0:
+						var g_kind := _pick_natural_ground(biome, r_hash)
 						var gsc := 0.78 + float(r_hash % 45) * 0.012
 						var gyaw := float(r_hash % 360) * (PI / 180.0)
-						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.28, fz)))
+						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.24, fz)))
 
-			# 9 Steinarten (fest im Boden eingebettet -> -0.35m)
-			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 1) and (r_hash % 41) == 0:
-				var r_type := _pick_rock_type(biome, sy, r_hash)
-				var rsc := 0.62 + float(r_hash % 68) * 0.016
-				var ryaw := float(r_hash % 360) * (PI / 180.0)
-				_append_tr(rocks_by_type, r_type, Transform3D(Basis(Vector3.UP, ryaw).scaled(Vector3(rsc * 1.12, rsc * 0.85, rsc)), Vector3(fx, sy - 0.35, fz)))
+			# 320 Biom-Gesteine (40 eindeutig benannte Gesteine je Biom, fest im Hang eingebettet!)
+			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 31) == 0:
+				var r_dx := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
+				var r_dz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
+				var r_slope := maxf(r_dx, r_dz)
+				if r_slope <= 2.2:
+					var sink := 0.58 + r_slope * 0.28
+					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - sink, fz), 1.0)
+			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
+				var cs_slope := maxf(absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"])), absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"])))
+				if cs_slope <= 1.8:
+					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.45 - cs_slope * 0.22, fz), 0.78)
 
 			# Leuchtende blaue Hollow-Kristalle & seltene Nachtglanz/Glutader-Steine unter Tage
 			if lx % 5 == 2 and lz % 5 == 2:
@@ -203,6 +248,8 @@ static func build_smooth_chunk(
 
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var cols := PackedColorArray()
 	var indices := PackedInt32Array()
 	var col_faces := PackedVector3Array()
@@ -270,9 +317,12 @@ static func build_smooth_chunk(
 					if cf_idx >= 0 and cf_idx < carved_flags.size() and carved_flags[cf_idx] != 0:
 						carved_val = 1.0
 
+				var bw := generator.get_biome_weights(float(base_wx) + vx, float(base_wz) + vz)
 				var v_idx := verts.size()
 				verts.append(Vector3(vx, vy, vz))
 				norms.append(norm)
+				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
+				uv2s.append(Vector2(float(bw["crystal_shore"]), float(bw["ash_forest"])))
 				cols.append(Color(cave_mask, 0.0, carved_val, 1.0))
 				cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
 
@@ -326,6 +376,8 @@ static func build_smooth_chunk(
 		solid_arrays.resize(Mesh.ARRAY_MAX)
 		solid_arrays[Mesh.ARRAY_VERTEX] = verts
 		solid_arrays[Mesh.ARRAY_NORMAL] = smooth_norms
+		solid_arrays[Mesh.ARRAY_TEX_UV] = uvs
+		solid_arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		solid_arrays[Mesh.ARRAY_COLOR] = cols
 		solid_arrays[Mesh.ARRAY_INDEX] = indices
 
@@ -339,26 +391,103 @@ static func build_smooth_chunk(
 		"trees_by_species": trees_by_species,
 		"ground_by_type": ground_by_type,
 		"rocks_by_type": rocks_by_type,
+		"rocks_instanced": rocks_instanced,
 		"tree_colliders": tree_colliders,
+		"tree_records": tree_records,
 		"crystals": prop_crystals
 	}
 
 
 static func _pick_tree_species(biome: int, sy: float, h: int) -> String:
+	if biome == TerrainGenerator.BIOME_GLIMMER:
+		return "glass_tree"
+	if biome == TerrainGenerator.BIOME_ASH_FOREST:
+		return "charred_tree"
+	if biome == TerrainGenerator.BIOME_FUTURO:
+		return "futuro_pylon" if (h % 4 != 0) else "dead_tree"
+	if biome == TerrainGenerator.BIOME_CRYSTAL_SHORE:
+		return "crystal_spire_shore"
 	if sy <= float(TerrainGenerator.SEA_LEVEL + 4) and (h % 3 == 0):
-		return "willow"
+		return "willow" if (h % 2 == 0) else "alder"
+	if biome == TerrainGenerator.BIOME_BEECH_FOREST:
+		var bm := h % 20
+		if bm < 9: return "beech"
+		if bm < 11: return "oak"
+		if bm < 13: return "maple"
+		if bm < 15: return "linden"
+		if bm == 15: return "ash_tree"
+		if bm == 16: return "chestnut"
+		if bm == 17: return "birch"
+		if bm == 18: return "alder"
+		return "dead_tree"
 	if biome == TerrainGenerator.BIOME_PLAINS:
-		var m := h % 5
-		return "oak" if m <= 1 else ("birch" if m <= 3 else "dead_tree")
+		var m := h % 6
+		if m == 0: return "oak"
+		if m == 1: return "linden"
+		if m == 2: return "birch"
+		if m == 3: return "maple"
+		if m == 4: return "chestnut"
+		return "dead_tree"
 	if sy > 88.0:
-		return "spruce" if (h % 2 == 0) else "fir"
-	var fm := h % 10
+		var hm := h % 4
+		return "spruce" if hm == 0 else ("fir" if hm == 1 else ("larch" if hm == 2 else "cedar"))
+	var fm := h % 12
 	if fm <= 2: return "spruce"
 	if fm <= 4: return "fir"
 	if fm <= 6: return "pine"
-	if fm == 7: return "birch"
-	if fm == 8: return "oak"
+	if fm == 7: return "larch"
+	if fm == 8: return "cedar"
+	if fm == 9: return "birch"
+	if fm == 10: return "beech"
 	return "dead_tree"
+
+
+static func _pick_natural_ground(biome: int, r_hash: int) -> String:
+	if biome == TerrainGenerator.BIOME_FOREST:
+		var fm := r_hash % 10
+		if fm <= 3: return "fern"
+		if fm <= 7: return "grass_tuft"
+		return "bluebell" if fm == 8 else "dandelion"
+	if biome == TerrainGenerator.BIOME_BEECH_FOREST:
+		var bm := r_hash % 12
+		if bm <= 3: return "fern"
+		if bm <= 6: return "grass_tuft"
+		if bm == 7: return "daisy"
+		if bm == 8: return "bluebell"
+		if bm == 9: return "rose"
+		return "wildflower"
+	if biome == TerrainGenerator.BIOME_PLAINS:
+		var pm := r_hash % 16
+		if pm <= 6: return "grass_tuft"
+		if pm == 7: return "daisy"
+		if pm == 8: return "dandelion"
+		if pm == 9: return "rose"
+		if pm == 10: return "poppy"
+		if pm == 11: return "lavender"
+		if pm == 12: return "bluebell"
+		return "wildflower"
+	return "grass_tuft"
+
+
+static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, pos: Vector3, scale_mult: float) -> void:
+	var rk: Dictionary = BiomeRockCatalog.pick_rock(biome, r_hash)
+	var shape_key := str(rk["shape"])
+	var sc_xyz: Vector3 = rk["scale_xyz"]
+	var rsc := (0.62 + float(r_hash % 68) * 0.015) * scale_mult
+	var ryaw := float(r_hash % 360) * (PI / 180.0)
+	var tr := Transform3D(Basis(Vector3.UP, ryaw).scaled(sc_xyz * rsc), pos)
+	var col: Color = rk["color"]
+	var em_a := clampf(float(rk["emissive_strength"]) * 0.5, 0.0, 1.0)
+	var inst_col := Color(col.r, col.g, col.b, em_a)
+	var inst_custom := Color(float(rk["roughness"]), float(rk["coat_amount"]), float(rk["coat_type"]), float(rk["emissive_hue"]))
+	if not dict.has(shape_key):
+		dict[shape_key] = []
+	(dict[shape_key] as Array).append({
+		"transform": tr,
+		"color": inst_col,
+		"custom": inst_custom,
+		"name": str(rk["name"])
+	})
 
 
 static func _pick_rock_type(biome: int, sy: float, h: int) -> String:

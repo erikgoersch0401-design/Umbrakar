@@ -3,6 +3,7 @@ extends Control
 ## Blaues Pause-Menu in der 3D-Welt (gemaess genehmigtem Phase-2-Nacht-Pause-Mockup).
 
 signal resume_requested
+signal rescue_requested
 signal save_requested
 signal settings_requested
 signal save_and_quit_requested
@@ -10,6 +11,7 @@ signal save_and_quit_requested
 @onready var info_label: Label = %DeltaInfoLabel
 @onready var feedback_label: Label = %SaveFeedbackLabel
 @onready var resume_button: Button = %ResumeButton
+@onready var rescue_button: Button = %RescueButton
 @onready var save_button: Button = %SaveButton
 @onready var settings_button: Button = %SettingsButton
 @onready var quit_to_menu_button: Button = %SaveAndMenuButton
@@ -18,6 +20,8 @@ signal save_and_quit_requested
 func _ready() -> void:
 	visible = false
 	resume_button.pressed.connect(func(): resume_requested.emit())
+	if rescue_button != null:
+		rescue_button.pressed.connect(func(): rescue_requested.emit())
 	save_button.pressed.connect(func(): save_requested.emit())
 	settings_button.pressed.connect(func(): settings_requested.emit())
 	quit_to_menu_button.pressed.connect(func(): save_and_quit_requested.emit())

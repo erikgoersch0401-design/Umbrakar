@@ -1,0 +1,206 @@
+class_name FallenTree
+extends Node3D
+
+## Umstuerzender Baum (The-Forest-Stil) mit 6-stufigem Verrottungszyklus pro Baumtyp (v0.8.0).
+## Scharnier-Rotation 0° -> 88° in Fallrichtung + Staubpartikel + automatische Verrottung 0..5 -> queue_free().
+
+signal decay_stage_changed(tree_node: Node, species: String, stage: int, label: String)
+signal fully_rotted(tree_node: Node, species: String)
+
+var species: String = "spruce"
+var decay_stage: int = 0
+var elapsed_in_stage: float = 0.0
+var is_fully_decayed: bool = false
+var _fall_progress: float = 0.0
+var _falling: bool = true
+var _base_scale := Vector3.ONE
+var _base_mesh: Mesh = null
+var _pivot: Node3D = null
+var _log_mi: MeshInstance3D = null
+var _stump_mi: MeshInstance3D = null
+var _collider_body: StaticBody3D = null
+var _bark_mat_copy: BaseMaterial3D = null
+var _leaf_mat_copy: ShaderMaterial = null
+var _leaf_std_mat_copy: BaseMaterial3D = null
+var _dust: CPUParticles3D = null
+
+
+func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: float, p_fall_dir: Vector3, instant_fallen: bool = false) -> void:
+	species = p_species
+	_base_scale = p_scale
+	global_position = p_world_pos
+
+	var dir := Vector3(p_fall_dir.x, 0.0, p_fall_dir.z)
+	if dir.length_squared() < 0.001:
+		dir = Vector3(1.0, 0.0, 0.0)
+	dir = dir.normalized()
+	rotation.y = atan2(dir.x, dir.z)
+
+	# Kurzer Baumstumpf am Boden
+	_stump_mi = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.28 * p_scale.x
+	cyl.bottom_radius = 0.36 * p_scale.x
+	cyl.height = 0.65
+	cyl.radial_segments = 8
+	_stump_mi.mesh = cyl
+	_stump_mi.position = Vector3(0.0, 0.32, 0.0)
+	if species == "glass_tree":
+		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("glass_trunk", Color(0.28, 0.86, 0.96), 0.12, 0.15, Color(0.18, 0.85, 1.0), 0.95, 0.78)
+	elif species == "crystal_spire_shore":
+		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("crystal_shore_base", Color(0.92, 0.94, 0.92), 0.25, 0.05)
+	elif species == "charred_tree":
+		_stump_mi.material_override = HollowMaterials.get_cached_standard_material("charred_bark", Color(0.09, 0.08, 0.09), 0.96, 0.0)
+	else:
+		_stump_mi.material_override = HollowMaterials.get_bark_material(species == "birch" or species == "beech" or species == "willow" or species == "linden" or species == "ash_tree")
+	add_child(_stump_mi)
+
+	# Scharnier-Knoten fuer die Umsturz-Animation
+	_pivot = Node3D.new()
+	_pivot.name = "FallPivot"
+	_pivot.position = Vector3(0.0, 0.55, 0.0)
+	add_child(_pivot)
+
+	_log_mi = MeshInstance3D.new()
+	_base_mesh = HollowFoliage.get_tree_mesh(species)
+	_log_mi.mesh = _base_mesh
+	_log_mi.scale = p_scale
+	_log_mi.rotation.y = p_yaw
+	_clone_materials_for_decay()
+	_pivot.add_child(_log_mi)
+
+	# Leichte Kollisions-Kapsel fuer Raycast-Inspektion (Zeigt Verrottungsstufe im HUD!)
+	_collider_body = StaticBody3D.new()
+	_collider_body.set_meta("fallen_tree", self)
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.42
+	cap.height = 5.0 * clampf(p_scale.y, 0.7, 1.4)
+	cs.shape = cap
+	cs.position = Vector3(0.0, cap.height * 0.5, 0.0)
+	_collider_body.add_child(cs)
+	_pivot.add_child(_collider_body)
+
+	# Aufprall-Staubpartikel
+	_dust = CPUParticles3D.new()
+	_dust.one_shot = true
+	_dust.emitting = false
+	_dust.amount = 20
+	_dust.lifetime = 0.75
+	_dust.explosiveness = 0.85
+	_dust.position = Vector3(0.0, 0.4, 3.2)
+	_dust.spread = 70.0
+	_dust.direction = Vector3.UP
+	_dust.initial_velocity_min = 1.6
+	_dust.initial_velocity_max = 3.8
+	var pm := SphereMesh.new()
+	pm.radius = 0.09
+	pm.height = 0.18
+	_dust.mesh = pm
+	add_child(_dust)
+
+	if instant_fallen:
+		_fall_progress = 1.0
+		_falling = false
+		_pivot.rotation.x = deg_to_rad(88.0)
+	else:
+		_fall_progress = 0.0
+		_falling = true
+		_pivot.rotation.x = 0.0
+
+	_apply_decay_visuals()
+
+
+func _process(delta: float) -> void:
+	if is_fully_decayed:
+		return
+	if _falling:
+		_fall_progress = minf(1.0, _fall_progress + delta / 1.35)
+		var eased := _fall_progress * _fall_progress
+		var angle_deg := eased * 88.0
+		if _fall_progress >= 0.999:
+			_falling = false
+			if _dust != null:
+				_dust.emitting = true
+		_pivot.rotation.x = deg_to_rad(angle_deg)
+	else:
+		advance_decay(delta * TreeDecayCatalog.decay_time_scale)
+
+
+func advance_decay(seconds: float) -> void:
+	if is_fully_decayed or seconds <= 0.0:
+		return
+	elapsed_in_stage += seconds
+	var dur := TreeDecayCatalog.get_stage_duration(species)
+	while elapsed_in_stage >= dur and not is_fully_decayed:
+		elapsed_in_stage -= dur
+		if decay_stage < TreeDecayCatalog.STAGE_COUNT - 1:
+			decay_stage += 1
+			_apply_decay_visuals()
+			decay_stage_changed.emit(self, species, decay_stage, get_stage_label())
+		else:
+			is_fully_decayed = true
+			fully_rotted.emit(self, species)
+			queue_free()
+			return
+
+
+func get_stage_label() -> String:
+	return TreeDecayCatalog.get_stage_label(species, decay_stage)
+
+
+func get_status_text() -> String:
+	var sp_name := str(HollowFoliage.TREE_LABELS.get(species, species))
+	return "%s · Verrottung %d/%d (%s)" % [sp_name, decay_stage + 1, TreeDecayCatalog.STAGE_COUNT, get_stage_label()]
+
+
+func get_pivot_angle_deg() -> float:
+	return rad_to_deg(_pivot.rotation.x) if _pivot != null else 0.0
+
+
+func _clone_materials_for_decay() -> void:
+	if _base_mesh == null or _log_mi == null:
+		return
+	if _base_mesh.get_surface_count() >= 1:
+		var m0 := _base_mesh.surface_get_material(0)
+		if m0 is BaseMaterial3D:
+			_bark_mat_copy = (m0 as BaseMaterial3D).duplicate() as BaseMaterial3D
+			_log_mi.set_surface_override_material(0, _bark_mat_copy)
+	if _base_mesh.get_surface_count() >= 2:
+		var m1 := _base_mesh.surface_get_material(1)
+		if m1 is ShaderMaterial:
+			_leaf_mat_copy = (m1 as ShaderMaterial).duplicate() as ShaderMaterial
+			_log_mi.set_surface_override_material(1, _leaf_mat_copy)
+		elif m1 is BaseMaterial3D:
+			_leaf_std_mat_copy = (m1 as BaseMaterial3D).duplicate() as BaseMaterial3D
+			_log_mi.set_surface_override_material(1, _leaf_std_mat_copy)
+
+
+func _apply_decay_visuals() -> void:
+	var info := TreeDecayCatalog.get_stage_info(species, decay_stage)
+	var b_tint: Color = info["bark_tint"]
+	var f_tint: Color = info["foliage_tint"]
+	var show_fol: bool = bool(info["show_foliage"])
+	var sink_y: float = float(info["sink_y"])
+	var flat_y: float = float(info["flatten_y"])
+	var len_sc: float = float(info["len_scale"])
+	var decay_frac := float(decay_stage) / float(maxi(1, TreeDecayCatalog.STAGE_COUNT - 1))
+
+	if _pivot != null:
+		_pivot.position.y = 0.55 + sink_y
+	if _log_mi != null:
+		_log_mi.scale = Vector3(_base_scale.x * flat_y, _base_scale.y * len_sc, _base_scale.z * flat_y)
+	if _bark_mat_copy != null:
+		_bark_mat_copy.albedo_color = b_tint
+		if _bark_mat_copy.emission_enabled:
+			_bark_mat_copy.emission_energy_multiplier = lerpf(0.95, 0.08, decay_frac)
+	if _leaf_mat_copy != null:
+		_leaf_mat_copy.set_shader_parameter("u_tint", Vector3(f_tint.r, f_tint.g, f_tint.b))
+		_leaf_mat_copy.set_shader_parameter("u_alpha_cut", 0.40 if show_fol else 1.2)
+	if _leaf_std_mat_copy != null:
+		var a_val := _leaf_std_mat_copy.albedo_color.a
+		_leaf_std_mat_copy.albedo_color = Color(f_tint.r, f_tint.g, f_tint.b, a_val)
+		if _leaf_std_mat_copy.emission_enabled:
+			_leaf_std_mat_copy.emission_energy_multiplier = lerpf(1.1, 0.05, decay_frac)
+	if _stump_mi != null:
+		_stump_mi.scale = Vector3(1.0, lerpf(1.0, 0.30, decay_frac), 1.0)

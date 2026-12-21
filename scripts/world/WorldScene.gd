@@ -15,6 +15,7 @@ var _initialized: bool = false
 var _distant_ocean: MeshInstance3D = null
 
 @onready var chunk_manager: ChunkManager = $ChunkManager
+@onready var fallen_trees_root: Node3D = $FallenTrees
 @onready var day_night: DayNightCycle = $DayNightCycle
 @onready var tide_cycle: TideCycle = $TideCycle
 @onready var weather_system: WeatherSystem = $WeatherSystem
@@ -23,8 +24,11 @@ var _distant_ocean: MeshInstance3D = null
 @onready var player: PlayerController = $PlayerController
 @onready var world_hud: Control = %WorldHUD
 @onready var debug_overlay: Control = %DebugOverlay
+@onready var dev_console: DevConsole = %DevConsole
 @onready var pause_menu: Control = %WorldPauseMenu
 @onready var settings_dialog: Control = %SettingsDialog
+
+var _console_open: bool = false
 
 
 func _ready() -> void:
@@ -38,8 +42,15 @@ func _ready() -> void:
 	player.hotbar_changed.connect(world_hud.set_active_slot)
 	player.pause_requested.connect(_toggle_pause)
 	player.block_modified.connect(_on_block_modified)
+	player.tree_chopped.connect(_on_tree_chopped)
+	player.fly_mode_changed.connect(func(_e): _refresh_hud_meta())
+
+	if dev_console != null:
+		dev_console.command_submitted.connect(execute_console_command)
+		dev_console.close_requested.connect(_close_console)
 
 	pause_menu.resume_requested.connect(_resume_game)
+	pause_menu.rescue_requested.connect(rescue_player_to_surface)
 	pause_menu.save_requested.connect(_on_save_clicked)
 	pause_menu.settings_requested.connect(func(): settings_dialog.open_dialog())
 	pause_menu.save_and_quit_requested.connect(_save_and_return_to_menu)
@@ -58,9 +69,22 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F3:
+		if event.keycode == KEY_F1:
+			_toggle_console()
+			get_viewport().set_input_as_handled()
+			return
+		elif _console_open:
+			return
+		elif event.keycode == KEY_F2:
+			player.toggle_fly_mode()
+			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F3:
 			debug_overlay.toggle_overlay()
 			_refresh_hud_meta()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_F4:
+			rescue_player_to_surface()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_F6:
 			tide_cycle.set_tide_phase(0.75) # Ebbe Y=62
@@ -117,6 +141,8 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	else:
 		spawn_pos = temp_gen.find_spawn_position()
 
+	spawn_pos = _ensure_safe_spawn_position(spawn_pos, temp_gen, delta_storage)
+
 	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius)
 	day_night.set_time_state(tod, day_num)
 	tide_cycle.set_tide_phase(tide_phase)
@@ -127,6 +153,9 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	_initialized = true
 	_is_paused = false
+	_console_open = false
+	if dev_console != null:
+		dev_console.close_console()
 	day_night.paused = false
 	tide_cycle.paused = false
 	player.set_paused(false)
@@ -276,6 +305,10 @@ func _refresh_hud_meta() -> void:
 	var preset_lbl := str(ss.performance_preset) if ss != null else "Hoch"
 	if chunk_manager.override_render_distance > 0:
 		preset_lbl = "Sichtweite"
+	var biome_lbl := ""
+	if chunk_manager.generator != null:
+		var bid := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
+		biome_lbl = TerrainGenerator.get_biome_name(bid)
 	world_hud.update_meta(
 		day_night.day_count,
 		day_night.get_time_string(),
@@ -283,7 +316,9 @@ func _refresh_hud_meta() -> void:
 		c,
 		int(floor(player.global_position.y)),
 		preset_lbl,
-		chunk_manager.target_render_distance
+		chunk_manager.target_render_distance,
+		biome_lbl,
+		player.fly_mode
 	)
 	var w_lbl := weather_system.current_weather if weather_system != null else "Klar"
 	debug_overlay.update_state(
@@ -307,6 +342,9 @@ func _on_block_modified() -> void:
 
 
 func _toggle_pause() -> void:
+	if _console_open:
+		_close_console()
+		return
 	if settings_dialog.visible:
 		settings_dialog.close_dialog()
 		return
@@ -353,3 +391,256 @@ func _save_and_return_to_menu() -> void:
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu/MainMenu.tscn")
+
+
+func _sample_density_with_delta(pt: Vector3, gen: TerrainGenerator, ds: DeltaStorage) -> float:
+	var wx := int(floor(pt.x))
+	var wy := int(floor(pt.y))
+	var wz := int(floor(pt.z))
+	if wy <= 5:
+		return 10.0
+	if wy >= TerrainGenerator.CHUNK_HEIGHT - 2:
+		return -10.0
+	if ds != null:
+		var cx := int(floor(float(wx) / float(TerrainGenerator.CHUNK_SIZE)))
+		var cz := int(floor(float(wz) / float(TerrainGenerator.CHUNK_SIZE)))
+		var lx := posmod(wx, TerrainGenerator.CHUNK_SIZE)
+		var lz := posmod(wz, TerrainGenerator.CHUNK_SIZE)
+		var l_idx := TerrainGenerator.local_index(lx, wy, lz)
+		var d := ds.get_block_delta(cx, cz, l_idx)
+		if d >= 0:
+			return -2.2 if d == BlockRegistry.AIR else 2.2
+	return gen.sample_density(pt.x, pt.y, pt.z)
+
+
+func _ensure_safe_spawn_position(pos: Vector3, gen: TerrainGenerator, ds: DeltaStorage) -> Vector3:
+	if gen == null:
+		return pos
+	if pos.y < 6.0 or pos.y > 248.0:
+		return gen.find_spawn_position()
+	var d_feet := _sample_density_with_delta(pos + Vector3(0.0, 0.25, 0.0), gen, ds)
+	var d_chest := _sample_density_with_delta(pos + Vector3(0.0, 0.95, 0.0), gen, ds)
+	if d_feet > 0.45 and d_chest > 0.45:
+		var info := gen.get_column_info(int(floor(pos.x)), int(floor(pos.z)))
+		var sy := int(info["surface_y"])
+		if sy >= TerrainGenerator.SEA_LEVEL + 2:
+			var air_d := _sample_density_with_delta(Vector3(pos.x, float(sy) + 1.4, pos.z), gen, ds)
+			if air_d < -0.1:
+				return Vector3(pos.x, float(sy) + 1.25, pos.z)
+		return gen.find_spawn_position()
+	return pos
+
+
+func rescue_player_to_surface() -> Vector3:
+	if chunk_manager == null or chunk_manager.generator == null:
+		return player.global_position
+	var gen := chunk_manager.generator
+	var px := player.global_position.x
+	var pz := player.global_position.z
+	var ent := gen.get_hollow_entrance_pos()
+	var dx := px - ent.x
+	var dz := pz - ent.z
+	var sy := int(gen.get_column_info(int(floor(px)), int(floor(pz)))["surface_y"])
+	var target: Vector3
+	if (dx * dx + dz * dz) > 16.0 * 16.0 and sy >= TerrainGenerator.SEA_LEVEL + 2:
+		target = Vector3(px, float(sy) + 1.5, pz)
+		if gen.sample_density(target.x, target.y + 0.5, target.z) >= -0.1:
+			target = gen.find_spawn_position()
+	else:
+		target = gen.find_spawn_position()
+	var tc := ChunkManager.world_to_chunk(target)
+	chunk_manager.ensure_chunk_collision_sync(tc)
+	player.global_position = target
+	player.velocity = Vector3.ZERO
+	chunk_manager.update_player_position(target)
+	if _is_paused:
+		_resume_game()
+	_refresh_hud_meta()
+	return target
+
+
+func _toggle_console() -> void:
+	if _console_open:
+		_close_console()
+	else:
+		if _is_paused:
+			_resume_game()
+		_console_open = true
+		if dev_console != null:
+			dev_console.open_console()
+			dev_console.append_log("Konsole bereit. Tippe 'help' fuer Befehle (F1 schliessen).")
+		player.set_paused(true)
+
+
+func _close_console() -> void:
+	_console_open = false
+	if dev_console != null:
+		dev_console.close_console()
+	if not _is_paused:
+		player.set_paused(false)
+
+
+func _on_tree_chopped(tree_info: Dictionary, fall_dir: Vector3) -> void:
+	if fallen_trees_root == null:
+		return
+	var ft := FallenTree.new()
+	fallen_trees_root.add_child(ft)
+	ft.setup(str(tree_info["species"]), tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir)
+
+
+func _log_con(msg: String) -> String:
+	if dev_console != null:
+		dev_console.append_log(msg)
+	return msg
+
+
+func execute_console_command(cmd_line: String) -> String:
+	var clean := cmd_line.strip_edges()
+	if clean.is_empty():
+		return ""
+	var parts := clean.split(" ", false)
+	var cmd := str(parts[0]).to_lower()
+	match cmd:
+		"help":
+			return _log_con("Befehle: help | fly [on|off] | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | vorgrath")
+		"fly":
+			if parts.size() >= 2:
+				var arg := str(parts[1]).to_lower()
+				if arg == "on" or arg == "1" or arg == "an":
+					player.set_fly_mode(true)
+				elif arg == "off" or arg == "0" or arg == "aus":
+					player.set_fly_mode(false)
+				else:
+					player.toggle_fly_mode()
+			else:
+				player.toggle_fly_mode()
+			_refresh_hud_meta()
+			return _log_con("Flugmodus: %s (Tempo %.0f)" % ["AN" if player.fly_mode else "AUS", player.fly_speed])
+		"speed":
+			if parts.size() >= 2:
+				player.fly_speed = clampf(float(parts[1]), 4.0, 120.0)
+				return _log_con("Flugtempo gesetzt auf %.1f m/s" % player.fly_speed)
+			return _log_con("Aktuelles Flugtempo: %.1f m/s" % player.fly_speed)
+		"spawn":
+			var sp := rescue_player_to_surface()
+			return _log_con("Befreit zur Oberflaeche: %.1f, %.1f, %.1f" % [sp.x, sp.y, sp.z])
+		"tp":
+			if parts.size() < 4:
+				return _log_con("Nutzung: tp <x> <y> <z>")
+			var target := Vector3(float(parts[1]), float(parts[2]), float(parts[3]))
+			chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(target))
+			player.global_position = target
+			player.velocity = Vector3.ZERO
+			chunk_manager.update_player_position(target)
+			_refresh_hud_meta()
+			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
+		"biome":
+			if parts.size() < 2 or chunk_manager.generator == null:
+				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant")
+			var bname := str(parts[1]).to_lower()
+			var target_id := -1
+			if bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
+			elif bname.begins_with("fut"): target_id = TerrainGenerator.BIOME_FUTURO
+			elif bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
+			elif bname.begins_with("asch"): target_id = TerrainGenerator.BIOME_ASH_FOREST
+			elif bname.begins_with("buch"): target_id = TerrainGenerator.BIOME_BEECH_FOREST
+			elif bname.begins_with("fich"): target_id = TerrainGenerator.BIOME_FOREST
+			elif bname.begins_with("str"): target_id = TerrainGenerator.BIOME_SHORE
+			elif bname.begins_with("wie") or bname.begins_with("pla"): target_id = TerrainGenerator.BIOME_PLAINS
+			elif bname.begins_with("berg") or bname.begins_with("geb"): target_id = TerrainGenerator.BIOME_MOUNTAIN
+			elif bname.begins_with("gig"): target_id = TerrainGenerator.BIOME_GIGANT
+			if target_id < 0:
+				return _log_con("Unbekanntes Biom: %s" % bname)
+			var dest := Vector3.ZERO
+			var found := false
+			if target_id == TerrainGenerator.BIOME_GIGANT:
+				var near_g := chunk_manager.generator.gigant_mountain.find_nearest(ChunkManager.world_to_chunk(player.global_position), 3)
+				if not near_g.is_empty():
+					var gwx := float(near_g.get("center_wx", 0.0))
+					var gwz := float(near_g.get("center_wz", 0.0))
+					var gsy := int(chunk_manager.generator.get_column_info(int(round(gwx)), int(round(gwz)))["surface_y"])
+					dest = Vector3(gwx, float(gsy) + 2.5, gwz)
+					found = true
+			else:
+				var res := chunk_manager.generator.find_nearest_biome(player.global_position.x, player.global_position.z, target_id, 1800)
+				found = bool(res.get("found", false))
+				dest = res.get("pos", Vector3.ZERO)
+			if not found:
+				return _log_con("Kein %s im Umkreis gefunden." % TerrainGenerator.get_biome_name(target_id))
+			dest.y += 1.2
+			chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(dest))
+			player.global_position = dest
+			player.velocity = Vector3.ZERO
+			chunk_manager.update_player_position(dest)
+			_refresh_hud_meta()
+			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
+		"time":
+			if parts.size() < 2:
+				return _log_con("Zeit: %s (Tag %d)" % [day_night.get_time_string(), day_night.day_count])
+			var h := clampf(float(parts[1]), 0.0, 23.99)
+			day_night.set_time_state(h / 24.0, day_night.day_count)
+			_refresh_hud_meta()
+			return _log_con("Tageszeit gesetzt auf %.2f Uhr" % h)
+		"weather":
+			if parts.size() < 2:
+				return _log_con("Wetter: %s" % ", ".join(WeatherSystem.WEATHER_ORDER))
+			var wq := " ".join(parts.slice(1)).to_lower()
+			for wname in WeatherSystem.WEATHER_ORDER:
+				if str(wname).to_lower().begins_with(wq):
+					weather_system.apply_weather(str(wname))
+					_refresh_hud_meta()
+					return _log_con("Wetter: %s" % str(wname))
+			return _log_con("Unbekanntes Wetter: %s" % wq)
+		"rocks":
+			var bid := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
+			var bkey := TerrainGenerator.get_biome_catalog_key(bid)
+			var arr := BiomeRockCatalog.get_biome_rocks(bkey)
+			var sample_names: Array[String] = []
+			for i in mini(5, arr.size()):
+				sample_names.append(str(arr[i]["name"]))
+			return _log_con("Gesteine %s: %d Arten (gesamt %d) — z. B. %s" % [bkey, arr.size(), BiomeRockCatalog.get_total_rock_count(), ", ".join(sample_names)])
+		"trees":
+			var tnames: Array[String] = []
+			for sp in HollowFoliage.REAL_TREE_SPECIES:
+				tnames.append(str(HollowFoliage.TREE_LABELS.get(sp, sp)))
+			var f_cnt := fallen_trees_root.get_child_count() if fallen_trees_root != null else 0
+			return _log_con("%d echte Baumarten: %s | Gefaellt aktiv: %d" % [tnames.size(), ", ".join(tnames), f_cnt])
+		"decay":
+			if parts.size() >= 2:
+				TreeDecayCatalog.decay_time_scale = clampf(float(parts[1]), 0.1, 1000.0)
+			var info_list: Array[String] = []
+			if fallen_trees_root != null:
+				for ch in fallen_trees_root.get_children():
+					if ch is FallenTree:
+						info_list.append((ch as FallenTree).get_status_text())
+			var tail := (" | " + "; ".join(info_list)) if not info_list.is_empty() else " | Keine gefaellten Baeume aktiv."
+			return _log_con("Verrottungs-Zeitraffer: %.1fx%s" % [TreeDecayCatalog.decay_time_scale, tail])
+		"chop":
+			var fwd := -player.global_transform.basis.z
+			fwd.y = 0.0
+			if fwd.length_squared() < 0.001:
+				fwd = Vector3.FORWARD
+			fwd = fwd.normalized()
+			var chop := chunk_manager.try_chop_tree_at(player.global_position, 8.0)
+			if bool(chop.get("ok", false)):
+				_on_tree_chopped(chop, fwd)
+				return _log_con("Baum gefaellt: %s (6-Stufen-Verrottung gestartet)" % str(HollowFoliage.TREE_LABELS.get(str(chop["species"]), chop["species"])))
+			var bid := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
+			var demo_sp := "spruce"
+			if bid == TerrainGenerator.BIOME_BEECH_FOREST: demo_sp = "beech"
+			elif bid == TerrainGenerator.BIOME_GLIMMER: demo_sp = "glass_tree"
+			elif bid == TerrainGenerator.BIOME_ASH_FOREST: demo_sp = "charred_tree"
+			elif bid == TerrainGenerator.BIOME_PLAINS: demo_sp = "oak"
+			var dpos := player.global_position + fwd * 4.2
+			dpos.y = float(chunk_manager.generator.get_column_info(int(floor(dpos.x)), int(floor(dpos.z)))["surface_y"]) - 0.35
+			_on_tree_chopped({"species": demo_sp, "world_pos": dpos, "scale": Vector3.ONE, "yaw": 0.0}, fwd)
+			return _log_con("Demo-Baum gefaellt (%s) — 6-Stufen-Verrottung gestartet (testbar mit 'decay 60')." % str(HollowFoliage.TREE_LABELS.get(demo_sp, demo_sp)))
+		"vorgrath":
+			var pc := ChunkManager.world_to_chunk(player.global_position)
+			var n := chunk_manager.generator.find_nearest_vorgrath_nest(pc.x, pc.y, 12)
+			if bool(n.get("found", false)):
+				var nc: Vector2i = n["chunk"]
+				return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Naechster Nest-Chunk: %d, %d (%.0f Chunks, Biom: %s)" % [nc.x, nc.y, float(n["distance_chunks"]), str(n["biome"])])
+			return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Kein Nest im Suchradius.")
+		_:
+			return _log_con("Unbekannter Befehl '%s'. Tippe 'help'." % cmd)

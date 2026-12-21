@@ -13,6 +13,14 @@ const BIOME_PLAINS := 1
 const BIOME_FOREST := 2
 const BIOME_MOUNTAIN := 3
 const BIOME_GIGANT := 4
+const BIOME_GLIMMER := 5
+const BIOME_FUTURO := 6
+const BIOME_CRYSTAL_SHORE := 7
+const BIOME_ASH_FOREST := 8
+const BIOME_BEECH_FOREST := 9
+
+const VORGRATH_NEST_CHANCE_PERCENT := 5
+const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
 
 var world_seed: WorldSeed
 var gigant_mountain: GigantMountain
@@ -22,11 +30,43 @@ var _forest_noise: FastNoiseLite
 var _detail_noise: FastNoiseLite
 var _cave_noise: FastNoiseLite
 var _cavern_noise: FastNoiseLite
+var _biome_region_noise: FastNoiseLite
+var _biome_variant_noise: FastNoiseLite
 var _spawn_cache_valid: bool = false
 var _cached_spawn_pos: Vector3 = Vector3.ZERO
 var _hollow_entrance_wx: float = 24.0
 var _hollow_entrance_wz: float = 16.0
 var _hollow_chamber_y: float = 38.0
+
+
+static func get_biome_name(biome_id: int) -> String:
+	match biome_id:
+		BIOME_SHORE: return "Naturstrand"
+		BIOME_PLAINS: return "Wiesen & Hochland"
+		BIOME_FOREST: return "Fichtenwald"
+		BIOME_MOUNTAIN: return "Gebirge"
+		BIOME_GIGANT: return "Gigant-Berg"
+		BIOME_GLIMMER: return "Glimmer-Hain"
+		BIOME_FUTURO: return "Futuro-Sektor"
+		BIOME_CRYSTAL_SHORE: return "Kristallstrand"
+		BIOME_ASH_FOREST: return "Ascheforst"
+		BIOME_BEECH_FOREST: return "Buchenwald"
+		_: return "Fichtenwald"
+
+
+static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
+	match biome_id:
+		BIOME_SHORE: return "strand"
+		BIOME_PLAINS: return "buchenwald" if (hash_val & 1) == 0 else "fichtenwald"
+		BIOME_FOREST: return "fichtenwald"
+		BIOME_MOUNTAIN: return "berg"
+		BIOME_GIGANT: return "berg"
+		BIOME_GLIMMER: return "glimmer"
+		BIOME_FUTURO: return "futuro"
+		BIOME_CRYSTAL_SHORE: return "kristallstrand"
+		BIOME_ASH_FOREST: return "ascheforst"
+		BIOME_BEECH_FOREST: return "buchenwald"
+		_: return "fichtenwald"
 
 
 func _init(seed_str: String = "482917305") -> void:
@@ -74,6 +114,20 @@ func _init(seed_str: String = "482917305") -> void:
 	_cavern_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_cavern_noise.fractal_octaves = 2
 	_cavern_noise.frequency = 0.0170
+
+	_biome_region_noise = FastNoiseLite.new()
+	_biome_region_noise.seed = WorldSeed.fnv1a_32("%s::biome_region_v1" % seed_str)
+	_biome_region_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_biome_region_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_biome_region_noise.fractal_octaves = 2
+	_biome_region_noise.frequency = 0.0028
+
+	_biome_variant_noise = FastNoiseLite.new()
+	_biome_variant_noise.seed = WorldSeed.fnv1a_32("%s::biome_variant_v1" % seed_str)
+	_biome_variant_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_biome_variant_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_biome_variant_noise.fractal_octaves = 2
+	_biome_variant_noise.frequency = 0.0036
 
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
 	var base_ang := float(eh % 360) * (PI / 180.0)
@@ -193,25 +247,54 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 
 	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
 	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
+	var reg := _biome_region_noise.get_noise_2d(float(wx), float(wz))
+	var var_n := _biome_variant_noise.get_noise_2d(float(wx), float(wz))
+	var dist_sq := float(wx * wx + wz * wz)
+	var outside_spawn := dist_sq >= 55.0 * 55.0
 
 	var biome := BIOME_PLAINS
 	if is_gigant:
 		biome = BIOME_GIGANT
 	elif surface_y <= SEA_LEVEL + 2:
-		biome = BIOME_SHORE
+		if outside_spawn and var_n > 0.16:
+			biome = BIOME_CRYSTAL_SHORE
+		else:
+			biome = BIOME_SHORE
 	elif is_mountain:
 		biome = BIOME_MOUNTAIN
+	elif outside_spawn:
+		if reg < -0.30:
+			biome = BIOME_ASH_FOREST
+		elif reg > 0.30 and var_n >= -0.05:
+			biome = BIOME_GLIMMER
+		elif reg > 0.30 and var_n < -0.05:
+			biome = BIOME_FUTURO
+		elif forest_val > -0.04:
+			biome = BIOME_BEECH_FOREST if var_n > 0.04 else BIOME_FOREST
+		else:
+			biome = BIOME_PLAINS
 	elif forest_val > -0.04:
-		biome = BIOME_FOREST
+		biome = BIOME_BEECH_FOREST if var_n > 0.08 else BIOME_FOREST
 
 	var has_tree := false
 	var tree_height := 0
-	if biome == BIOME_FOREST and surface_y >= SEA_LEVEL + 3 and surface_y <= SEA_LEVEL + 28:
+	var allows_trees := (
+		biome == BIOME_FOREST
+		or biome == BIOME_BEECH_FOREST
+		or biome == BIOME_GLIMMER
+		or biome == BIOME_ASH_FOREST
+		or biome == BIOME_FUTURO
+	)
+	if allows_trees and surface_y >= SEA_LEVEL + 3 and surface_y <= SEA_LEVEL + 28:
 		var lx := posmod(wx, CHUNK_SIZE)
 		var lz := posmod(wz, CHUNK_SIZE)
 		if lx >= 2 and lx <= 13 and lz >= 2 and lz <= 13:
 			var th := WorldSeed.hash_2d(wx, wz, world_seed.tree_seed)
 			var chance_mod := 13 if forest_val > 0.14 else 17
+			if biome == BIOME_FUTURO:
+				chance_mod = 29
+			elif biome == BIOME_GLIMMER or biome == BIOME_ASH_FOREST:
+				chance_mod = 15
 			if (th % chance_mod) == 0 and (lx % 3 == 0 or lz % 3 == 0):
 				has_tree = true
 				tree_height = 5 + (th % 3)
@@ -223,6 +306,134 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		"is_gigant": is_gigant,
 		"has_tree": has_tree,
 		"tree_height": tree_height
+	}
+
+
+## Weiche 0..1 Biom-Uebergangsgewichte fuer den Terrain-Shader (UV / UV2).
+func get_biome_weights(wx: float, wz: float) -> Dictionary:
+	var dist_sq := wx * wx + wz * wz
+	if dist_sq < 42.0 * 42.0:
+		return {"glimmer": 0.0, "futuro": 0.0, "crystal_shore": 0.0, "ash_forest": 0.0}
+	var spawn_fade := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
+	var reg := _biome_region_noise.get_noise_2d(wx, wz)
+	var var_n := _biome_variant_noise.get_noise_2d(wx, wz)
+	var w_a := clampf((-reg - 0.22) / 0.14, 0.0, 1.0) * spawn_fade
+	var hi_reg := clampf((reg - 0.22) / 0.14, 0.0, 1.0) * spawn_fade
+	var split_g := clampf((var_n + 0.12) / 0.14, 0.0, 1.0)
+	var w_g := hi_reg * split_g
+	var w_f := hi_reg * (1.0 - split_g)
+	var w_c := clampf((var_n - 0.10) / 0.12, 0.0, 1.0) * spawn_fade
+	return {
+		"glimmer": w_g,
+		"futuro": w_f,
+		"crystal_shore": w_c,
+		"ash_forest": w_a
+	}
+
+
+## Deterministische Spiralsuche zum naechsten Biom (fuer Konsole 'biome <name>' & Tests).
+func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 1600) -> Dictionary:
+	var ox := int(round(origin_wx))
+	var oz := int(round(origin_wz))
+	var step := 16
+	for r in range(0, max_radius + 1, step):
+		var steps_on_side := maxi(1, int(floor(float(r * 2) / float(step))))
+		for i in range(steps_on_side + 1):
+			var candidates: Array[Vector2i] = []
+			if r == 0:
+				candidates.append(Vector2i(ox, oz))
+			else:
+				var off := -r + i * step
+				candidates.append(Vector2i(ox + off, oz - r))
+				candidates.append(Vector2i(ox + off, oz + r))
+				candidates.append(Vector2i(ox - r, oz + off))
+				candidates.append(Vector2i(ox + r, oz + off))
+			for p in candidates:
+				var info := get_column_info(p.x, p.y)
+				if int(info["biome"]) == target_biome:
+					var sy := int(info["surface_y"])
+					# Bevorzuge trockene oder ufernahe Stellen
+					if target_biome == BIOME_SHORE or target_biome == BIOME_CRYSTAL_SHORE:
+						if sy >= SEA_LEVEL - 1:
+							return {"found": true, "pos": Vector3(float(p.x) + 0.5, float(sy) + 1.4, float(p.y) + 0.5), "biome": target_biome}
+					else:
+						return {"found": true, "pos": Vector3(float(p.x) + 0.5, float(sy) + 1.4, float(p.y) + 0.5), "biome": target_biome}
+			if r == 0:
+				break
+	return {"found": false, "pos": Vector3.ZERO, "biome": target_biome}
+
+
+## Deterministische O(1)-Regel fuer den biom-uebergreifenden Sonder-Ort "Vorgraths Nest" (Phase 6 Vorbereitung).
+## 5 % Chance je 70x70-Chunk-Sektor, strikter Sperrkreis von >= 70 Chunks (1.120 m) zwischen allen Nestern.
+func _get_vorgrath_sector_candidate(sx: int, sz: int) -> Dictionary:
+	var h := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x564F5247)
+	var ox := posmod(h, VORGRATH_NEST_EXCLUSION_CHUNKS)
+	var oz := posmod(h >> 8, VORGRATH_NEST_EXCLUSION_CHUNKS)
+	var raw_active := posmod(h >> 16, 100) < VORGRATH_NEST_CHANCE_PERCENT
+	var prio := WorldSeed.hash_2d(sx * 31 + 7, sz * 17 - 13, world_seed.master_hash ^ 0x4E455354)
+	return {
+		"sx": sx,
+		"sz": sz,
+		"cx": sx * VORGRATH_NEST_EXCLUSION_CHUNKS + ox,
+		"cz": sz * VORGRATH_NEST_EXCLUSION_CHUNKS + oz,
+		"active": raw_active,
+		"prio": prio
+	}
+
+
+func is_vorgrath_nest_chunk(cx: int, cz: int) -> bool:
+	var s := VORGRATH_NEST_EXCLUSION_CHUNKS
+	var sx := int(floor(float(cx) / float(s)))
+	var sz := int(floor(float(cz) / float(s)))
+	var cand := _get_vorgrath_sector_candidate(sx, sz)
+	if not bool(cand["active"]):
+		return false
+	if int(cand["cx"]) != cx or int(cand["cz"]) != cz:
+		return false
+	var my_prio := int(cand["prio"])
+	var ex_sq := s * s
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx == 0 and dz == 0:
+				continue
+			var nb := _get_vorgrath_sector_candidate(sx + dx, sz + dz)
+			if not bool(nb["active"]):
+				continue
+			var dcx := int(nb["cx"]) - cx
+			var dcz := int(nb["cz"]) - cz
+			if dcx * dcx + dcz * dcz < ex_sq:
+				var nb_prio := int(nb["prio"])
+				if nb_prio > my_prio or (nb_prio == my_prio and (sx + dx < sx or (sx + dx == sx and sz + dz < sz))):
+					return false
+	return true
+
+
+func find_nearest_vorgrath_nest(origin_cx: int, origin_cz: int, max_sectors: int = 8) -> Dictionary:
+	var s := VORGRATH_NEST_EXCLUSION_CHUNKS
+	var osx := int(floor(float(origin_cx) / float(s)))
+	var osz := int(floor(float(origin_cz) / float(s)))
+	var best_dist_sq := 999999999
+	var best_chunk := Vector2i.ZERO
+	var found := false
+	for dz in range(-max_sectors, max_sectors + 1):
+		for dx in range(-max_sectors, max_sectors + 1):
+			var cand := _get_vorgrath_sector_candidate(osx + dx, osz + dz)
+			if not bool(cand["active"]):
+				continue
+			var ncx := int(cand["cx"])
+			var ncz := int(cand["cz"])
+			if not is_vorgrath_nest_chunk(ncx, ncz):
+				continue
+			var dist_sq := (ncx - origin_cx) * (ncx - origin_cx) + (ncz - origin_cz) * (ncz - origin_cz)
+			if dist_sq < best_dist_sq:
+				best_dist_sq = dist_sq
+				best_chunk = Vector2i(ncx, ncz)
+				found = true
+	return {
+		"found": found,
+		"chunk": best_chunk,
+		"distance_chunks": sqrt(float(best_dist_sq)) if found else -1.0,
+		"biome": get_biome_name(int(get_column_info(best_chunk.x * CHUNK_SIZE + 8, best_chunk.y * CHUNK_SIZE + 8)["biome"])) if found else ""
 	}
 
 
@@ -357,20 +568,28 @@ func _place_pine_tree(voxels: PackedByteArray, lx: int, base_y: int, lz: int, he
 			voxels[tip_idx] = BlockRegistry.LEAVES
 
 
-## Sucht spiralförmig einen trockenen, moeglichst offenen & flachen Grasplatz mit Ausblick.
+## Sucht spiralförmig einen trockenen, offenen & flachen Grasplatz >= 22 m vom Hollow-Eingang entfernt.
 func find_spawn_position() -> Vector3:
 	var best_pos := Vector3.ZERO
 	var best_score := 999999
-	for radius in range(0, 96, 3):
+	for radius in range(0, 120, 3):
 		for dz in range(-radius, radius + 1, 3):
 			for dx in range(-radius, radius + 1, 3):
 				if radius > 0 and absi(dx) != radius and absi(dz) != radius:
+					continue
+				var ex := float(dx) + 0.5 - _hollow_entrance_wx
+				var ez := float(dz) + 0.5 - _hollow_entrance_wz
+				if (ex * ex + ez * ez) < 22.0 * 22.0:
 					continue
 				var info := get_column_info(dx, dz)
 				var sy := int(info["surface_y"])
 				if sy < SEA_LEVEL + 2 or sy > SEA_LEVEL + 16 or bool(info["has_tree"]):
 					continue
 				if get_base_block(dx, sy, dz) != BlockRegistry.GRASS:
+					continue
+				if sample_density_with_surface(float(dx) + 0.5, float(sy) + 1.2, float(dz) + 0.5, float(sy)) >= -0.2:
+					continue
+				if sample_density_with_surface(float(dx) + 0.5, float(sy) + 2.2, float(dz) + 0.5, float(sy)) >= -0.2:
 					continue
 				var max_diff := 0
 				for ndz in [-3, 0, 3]:
@@ -386,6 +605,8 @@ func find_spawn_position() -> Vector3:
 						return best_pos
 	if best_score < 999999:
 		return best_pos
-	var fallback := get_column_info(0, 0)
+	var fwx := int(round(_hollow_entrance_wx + 30.0))
+	var fwz := int(round(_hollow_entrance_wz + 30.0))
+	var fallback := get_column_info(fwx, fwz)
 	var fsy := maxi(SEA_LEVEL + 2, int(fallback["surface_y"]))
-	return Vector3(0.5, float(fsy) + 1.05, 0.5)
+	return Vector3(float(fwx) + 0.5, float(fsy) + 1.2, float(fwz) + 0.5)

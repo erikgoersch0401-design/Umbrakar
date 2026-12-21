@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/WorldScene.gd" id="1_ws"]
 [ext_resource type="Script" path="res://scripts/world/ChunkManager.gd" id="2_cm"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="9_st"]
 [ext_resource type="Script" path="res://scripts/world/WeatherSystem.gd" id="10_wx"]
 [ext_resource type="Shader" path="res://shaders/hollow_sky.gdshader" id="11_sky"]
+[ext_resource type="PackedScene" path="res://scenes/world/DevConsole.tscn" id="12_con"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("11_sky")
@@ -64,6 +65,8 @@ directional_shadow_max_distance = 160.0
 [node name="ChunkManager" type="Node3D" parent="."]
 script = ExtResource("2_cm")
 
+[node name="FallenTrees" type="Node3D" parent="."]
+
 [node name="DayNightCycle" type="Node" parent="."]
 script = ExtResource("3_dn")
 
@@ -93,6 +96,10 @@ far = 1600.0
 unique_name_in_owner = true
 
 [node name="DebugOverlay" parent="UILayer" instance=ExtResource("7_dbg")]
+unique_name_in_owner = true
+visible = false
+
+[node name="DevConsole" parent="UILayer" instance=ExtResource("12_con")]
 unique_name_in_owner = true
 visible = false
 

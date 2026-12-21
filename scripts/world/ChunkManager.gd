@@ -13,8 +13,8 @@ const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 6
-const MAX_COMMITS_PER_FRAME := 3
+const MAX_CONCURRENT_JOBS := 8
+const MAX_COMMITS_PER_FRAME := 4
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -222,20 +222,22 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	if want_col and not col_faces.is_empty():
 		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
 		shape.set_faces(col_faces)
 		col_shape.shape = shape
 	else:
 		col_shape.shape = null
 
-	# MultiMesh GPU-Instancing: 9 Baum-/Buscharten
+	# MultiMesh GPU-Instancing: 21 Baum-/Busch-/Biom-Strukturen (Referenzen fuer Baumfaellen behalten)
+	var tree_mmis: Dictionary = {}
 	var trees_dict: Dictionary = mesh_data.get("trees_by_species", {})
 	for sp in trees_dict.keys():
 		var tr_list: Array = trees_dict[sp]
 		if tr_list.is_empty():
 			continue
-		_spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, 165.0, 22.0)
+		tree_mmis[sp] = _spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, 165.0, 22.0)
 
-	# MultiMesh GPU-Instancing: Gras, Farn, Wildblumen, Schilf, Treibholz (weiches Ausblenden)
+	# MultiMesh GPU-Instancing: Gras, Farn, 8 Blumen, Schilf, Treibholz, Glas-Lotus, Aschehaufen
 	var g_dict: Dictionary = mesh_data.get("ground_by_type", {})
 	for kind in g_dict.keys():
 		var g_list: Array = g_dict[kind]
@@ -243,7 +245,15 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			continue
 		_spawn_multimesh(props_root, HollowFoliage.get_ground_mesh(kind), g_list, false, 68.0, 14.0)
 
-	# MultiMesh GPU-Instancing: Alle 9 Steinarten (fest im Hang verankert)
+	# MultiMesh GPU-Instancing: 320 Biom-Gesteine (40 pro Biom ueber 10 Archetypen)
+	var ri_dict: Dictionary = mesh_data.get("rocks_instanced", {})
+	for shape_key in ri_dict.keys():
+		var entries: Array = ri_dict[shape_key]
+		if entries.is_empty():
+			continue
+		_spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, true, 130.0, 18.0)
+
+	# Legacy Hollow-Hoehlensteine (Nachtglanz / Glutader)
 	var r_dict: Dictionary = mesh_data.get("rocks_by_type", {})
 	for rt in r_dict.keys():
 		var r_list: Array = r_dict[rt]
@@ -252,10 +262,12 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		_spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, 130.0, 18.0)
 
 	# Leichte Baumstamm-Kollisionen im nahen Spielerradius (in eigenem StaticBody3D!)
+	var tree_collider_shapes: Array[CollisionShape3D] = []
 	var t_cols: Array = mesh_data.get("tree_colliders", [])
 	if want_col and not t_cols.is_empty():
 		var tree_body := StaticBody3D.new()
 		tree_body.name = "TreeColliders"
+		tree_body.set_meta("tree_colliders", true)
 		var cyl := CylinderShape3D.new()
 		cyl.radius = 0.28
 		cyl.height = 4.2
@@ -264,6 +276,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			cs.shape = cyl
 			cs.position = tc_pos
 			tree_body.add_child(cs)
+			tree_collider_shapes.append(cs)
 		props_root.add_child(tree_body)
 
 	# Leuchtende blaue Hollow-Kristalle in Hoehlen
@@ -284,6 +297,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 				props_root.add_child(light)
 		_spawn_multimesh(props_root, HollowProps.get_crystal_mesh(), c_trs, false, 95.0, 15.0)
 
+	var t_recs: Array = mesh_data.get("tree_records", [])
 	_chunks[coord] = {
 		"node": node,
 		"solid_mi": solid_mi,
@@ -292,12 +306,15 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"col_shape": col_shape,
 		"props_root": props_root,
 		"col_faces": col_faces,
-		"has_collision": want_col and not col_faces.is_empty()
+		"has_collision": want_col and not col_faces.is_empty(),
+		"tree_mmis": tree_mmis,
+		"tree_collider_shapes": tree_collider_shapes,
+		"tree_records": t_recs
 	}
 	chunk_loaded.emit(coord)
 
 
-func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool, fade_end: float, fade_margin: float) -> void:
+func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow: bool, fade_end: float, fade_margin: float) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -312,6 +329,30 @@ func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow
 	mmi.visibility_range_end_margin = fade_margin
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	parent.add_child(mmi)
+	return mmi
+
+
+func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shadow: bool, fade_end: float, fade_margin: float) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = entries.size()
+	for i in entries.size():
+		var e: Dictionary = entries[i]
+		mm.set_instance_transform(i, e["transform"])
+		mm.set_instance_color(i, e["color"])
+		mm.set_instance_custom_data(i, e["custom"])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if not cast_shadow:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = fade_end
+	mmi.visibility_range_end_margin = fade_margin
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	parent.add_child(mmi)
+	return mmi
 
 
 func _refresh_chunk_targets(center: Vector2i) -> void:
@@ -361,6 +402,7 @@ func _update_collision_bubble(center: Vector2i) -> void:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
 				var shape := ConcavePolygonShape3D.new()
+				shape.backface_collision = true
 				shape.set_faces(faces)
 				col_shape.shape = shape
 				rec["has_collision"] = true
@@ -390,11 +432,75 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
 				var shape := ConcavePolygonShape3D.new()
+				shape.backface_collision = true
 				shape.set_faces(faces)
 				(rec["col_shape"] as CollisionShape3D).shape = shape
 				rec["has_collision"] = true
 			else:
 				_remesh_loaded_chunk(coord, true)
+
+
+func _find_nearest_tree_record(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
+	var cc := world_to_chunk(world_pos)
+	var best_dist_sq := max_dist * max_dist
+	var best_hit: Dictionary = {}
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var c := Vector2i(cc.x + dx, cc.y + dz)
+			if not _chunks.has(c):
+				continue
+			var chunk_rec: Dictionary = _chunks[c]
+			var recs: Array = chunk_rec.get("tree_records", [])
+			for r in recs:
+				if bool(r.get("chopped", false)):
+					continue
+				var wp: Vector3 = r["world_pos"]
+				if absf(world_pos.y - wp.y) > 7.5:
+					continue
+				var ddx := world_pos.x - wp.x
+				var ddz := world_pos.z - wp.z
+				var d2 := ddx * ddx + ddz * ddz
+				if d2 <= best_dist_sq:
+					best_dist_sq = d2
+					best_hit = {"chunk_rec": chunk_rec, "record": r}
+	return best_hit
+
+
+func get_nearest_tree_info(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
+	var hit := _find_nearest_tree_record(world_pos, max_dist)
+	if hit.is_empty():
+		return {"ok": false}
+	var r: Dictionary = hit["record"]
+	return {"ok": true, "species": str(r["species"]), "world_pos": r["world_pos"], "scale": r["scale"], "yaw": float(r["yaw"])}
+
+
+func try_chop_tree_at(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
+	var hit := _find_nearest_tree_record(world_pos, max_dist)
+	if hit.is_empty():
+		return {"ok": false}
+	var chunk_rec: Dictionary = hit["chunk_rec"]
+	var r: Dictionary = hit["record"]
+	r["chopped"] = true
+	var sp := str(r["species"])
+	var sp_idx := int(r["species_idx"])
+	var tree_mmis: Dictionary = chunk_rec.get("tree_mmis", {})
+	if tree_mmis.has(sp):
+		var mmi: MultiMeshInstance3D = tree_mmis[sp]
+		if mmi != null and is_instance_valid(mmi) and mmi.multimesh != null and sp_idx >= 0 and sp_idx < mmi.multimesh.instance_count:
+			mmi.multimesh.set_instance_transform(sp_idx, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -500.0, 0.0)))
+	var col_shapes: Array = chunk_rec.get("tree_collider_shapes", [])
+	var c_idx := int(r["collider_idx"])
+	if c_idx >= 0 and c_idx < col_shapes.size():
+		var cs: CollisionShape3D = col_shapes[c_idx]
+		if cs != null and is_instance_valid(cs):
+			cs.disabled = true
+	return {
+		"ok": true,
+		"world_pos": r["world_pos"],
+		"species": sp,
+		"scale": r["scale"],
+		"yaw": float(r["yaw"])
+	}
 
 
 func get_loaded_min_radius_meters() -> float:

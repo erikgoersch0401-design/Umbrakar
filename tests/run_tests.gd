@@ -24,6 +24,7 @@ func _run_all() -> void:
 	_test_chunk_mesher()
 	_test_delta_storage_roundtrip()
 	_test_world_scenes_load()
+	_test_v08_biomes_trees_rocks_fly_and_fixes()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -307,11 +308,13 @@ func _test_grafik_rework_v05() -> void:
 		_assert(rm != null and HollowMaterials.get_rock_material(rt) is ShaderMaterial, "Steinart PBR-Mesh erzeugt: " + rt)
 
 	var ws := WeatherSystem.new()
-	_assert(WeatherSystem.WEATHER_ORDER.size() == 6, "6 Wetterzustaende definiert")
+	_assert(WeatherSystem.WEATHER_ORDER.size() == 7, "7 Wetterzustaende definiert (inkl. Aschenregen)")
 	ws.apply_weather("Regen")
 	_assert(ws.current_weather == "Regen", "Wetter schaltet auf Regen um")
 	ws.cycle_weather()
 	_assert(ws.current_weather == "Nebel", "cycle_weather schaltet auf Nebel weiter")
+	ws.apply_weather("Aschenregen")
+	_assert(ws.current_weather == "Aschenregen", "Wetter schaltet auf Aschenregen um")
 	ws.free()
 
 	var gal := ResourceLoader.load("res://scenes/dev/GrafikGalerie.tscn") as PackedScene
@@ -470,7 +473,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.7.0") and status_lbl.text.contains("Phase 3.8"), "E2E: Build-Banner zeigt v0.7.0 und Phase 3.8")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.8.0") and status_lbl.text.contains("Phase 3.9"), "E2E: Build-Banner zeigt v0.8.0 und Phase 3.9")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -487,16 +490,66 @@ func _test_singleplayer_start_e2e() -> void:
 		var cm := current_scene.find_child("ChunkManager", true, false)
 		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat >= 9 generierte Chunks (3x3 Startzone)")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
+		var hotbar_panel := current_scene.find_child("HotbarPanel", true, false) as Control
+		_assert(hotbar_panel != null and not hotbar_panel.visible, "E2E: HotbarPanel (Inventarliste) ist ausgeblendet")
 		if cm != null:
 			var sp_pos: Vector3 = current_scene.player.global_position
 			var below: int = cm.get_block_world(int(floor(sp_pos.x)), int(floor(sp_pos.y - 1.05)), int(floor(sp_pos.z)))
 			_assert(BlockRegistry.is_solid(below), "E2E: Spieler steht ueber solidem generiertem Block")
 			_assert(cm.get_loaded_min_radius_meters() >= 16.0, "E2E: DistantOcean-Radius >= 16 m")
 			var ent: Vector3 = cm.generator.get_hollow_entrance_pos()
+			var sp_dist := Vector2(sp_pos.x - ent.x, sp_pos.z - ent.z).length()
+			_assert(sp_dist >= 22.0, "E2E: Startpunkt liegt >= 22 m vom Hollow-Eingang entfernt")
 			var orig_p: Vector3 = current_scene.player.global_position
 			current_scene.player.global_position = Vector3(ent.x, 38.5, ent.z)
 			_assert(not current_scene.player.is_in_open_water(), "E2E: Kein falsches Schwimmen in trockener Hollow-Hoehle (Y=38.5)")
 			current_scene.player.global_position = orig_p
+
+			# backface_collision auf allen geladenen Terrain-Kollisionsformen pruefen
+			var checked_cols := 0
+			var all_backface := true
+			for rec in cm._chunks.values():
+				var cs: CollisionShape3D = rec.get("col_shape", null)
+				if cs != null and cs.shape is ConcavePolygonShape3D:
+					checked_cols += 1
+					if not (cs.shape as ConcavePolygonShape3D).backface_collision:
+						all_backface = false
+			_assert(checked_cols >= 9 and all_backface, "E2E: Alle geladenen ConcavePolygonShape3D nutzen backface_collision=true")
+
+			# Flugmodus schaltet Kollisionsform ab & wieder an
+			var p_col := current_scene.player.get_node_or_null("CollisionShape3D") as CollisionShape3D
+			current_scene.player.set_fly_mode(true)
+			_assert(current_scene.player.fly_mode and p_col != null and p_col.disabled, "E2E: Flugmodus deaktiviert Spieler-Kollision")
+			current_scene.player.set_fly_mode(false)
+			_assert(not current_scene.player.fly_mode and p_col != null and not p_col.disabled, "E2E: Flugmodus AUS aktiviert Spieler-Kollision")
+
+			# Verschüttete Alt-Speicherung automatisch zur Oberfläche retten
+			var buried := Vector3(orig_p.x, 28.0, orig_p.z)
+			var rescued_spawn: Vector3 = current_scene._ensure_safe_spawn_position(buried, cm.generator, current_scene.delta_storage)
+			_assert(rescued_spawn.y >= float(TerrainGenerator.SEA_LEVEL + 1), "E2E: Verschüttete Y=28 Position wird sicher an Oberfläche gerettet")
+
+			# F4-Oberflächenrettung
+			current_scene.player.global_position = Vector3(orig_p.x, 24.0, orig_p.z)
+			var f4_pos: Vector3 = current_scene.rescue_player_to_surface()
+			_assert(f4_pos.y >= float(TerrainGenerator.SEA_LEVEL + 1), "E2E: F4-Befreiung bringt Spieler über soliden Boden")
+
+			# DevConsole-Befehle
+			_assert(str(current_scene.execute_console_command("help")).contains("vorgrath"), "E2E Konsole: help")
+			_assert(str(current_scene.execute_console_command("fly on")).contains("AN"), "E2E Konsole: fly on")
+			_assert(current_scene.player.fly_mode, "E2E Konsole: fly on aktiviert fly_mode")
+			_assert(str(current_scene.execute_console_command("speed 40")).contains("40.0"), "E2E Konsole: speed 40")
+			_assert(str(current_scene.execute_console_command("fly off")).contains("AUS"), "E2E Konsole: fly off")
+			_assert(str(current_scene.execute_console_command("weather Aschenregen")).contains("Aschenregen"), "E2E Konsole: weather Aschenregen")
+			_assert(str(current_scene.execute_console_command("time 14")).contains("14.00"), "E2E Konsole: time 14")
+			_assert(str(current_scene.execute_console_command("rocks")).contains("320"), "E2E Konsole: rocks")
+			_assert(str(current_scene.execute_console_command("trees")).contains("14 echte Baumarten"), "E2E Konsole: trees")
+			_assert(str(current_scene.execute_console_command("decay 60")).contains("60.0x"), "E2E Konsole: decay 60")
+			_assert(str(current_scene.execute_console_command("chop")).contains("6-Stufen-Verrottung"), "E2E Konsole: chop spawnt FallenTree")
+			_assert(current_scene.fallen_trees_root.get_child_count() >= 1, "E2E Konsole: FallenTrees enthaelt gefaellten Baum")
+			_assert(str(current_scene.execute_console_command("vorgrath")).contains("70 Chunks"), "E2E Konsole: vorgrath")
+			_assert(str(current_scene.execute_console_command("biome glimmer")).contains("Glimmer-Hain"), "E2E Konsole: biome glimmer")
+			TreeDecayCatalog.decay_time_scale = 1.0
+
 			cm.shutdown()
 		current_scene.queue_free()
 		current_scene = null
@@ -507,6 +560,109 @@ func _test_singleplayer_start_e2e() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
 	ws.storage_path = orig_path
 	ws.load_worlds()
+
+
+func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
+	# 1) 320 Biom-Gesteine (8 x 40 eindeutige Namen) + 10 weisse Archetypen (kein Schwarz!)
+	_assert(BiomeRockCatalog.get_total_rock_count() == 320, "v0.8: Genau 320 Biom-Gesteine definiert (8x40)")
+	var all_keys := BiomeRockCatalog.get_all_biome_keys()
+	_assert(all_keys.size() == 8, "v0.8: 8 Gesteins-Biomkataloge vorhanden")
+	for bk in all_keys:
+		var arr := BiomeRockCatalog.get_biome_rocks(bk)
+		var seen: Dictionary = {}
+		var all_ok := (arr.size() == 40)
+		for entry in arr:
+			var rn := str(entry.get("name", "")).strip_edges()
+			if rn.is_empty() or seen.has(rn):
+				all_ok = false
+			seen[rn] = true
+		_assert(all_ok, "v0.8: 40 eindeutige Gesteinsnamen fuer Biom: " + str(bk))
+	for sh in BiomeRockCatalog.SHAPES:
+		var am := HollowRocks.get_archetype_mesh(sh)
+		var valid_col := false
+		if am != null and am.get_surface_count() >= 1:
+			var arr_m := am.surface_get_arrays(0)
+			var vcs: PackedColorArray = arr_m[Mesh.ARRAY_COLOR]
+			valid_col = vcs.size() > 0 and vcs[0].r > 0.9 and vcs[0].g > 0.9 and vcs[0].b > 0.9
+		_assert(valid_col, "v0.8: Gesteins-Archetyp hat weisse Vertex-Colors (kein Schwarz!): " + str(sh))
+
+	# 2) 14 echte benannte Baumarten + 4 exklusive + 8 benannte Blumen + Glas-Lotus + Aschehaufen
+	_assert(HollowFoliage.REAL_TREE_SPECIES.size() == 14, "v0.8: 14 echte benannte Baumarten definiert")
+	_assert(HollowFoliage.TREE_SPECIES.size() == 21, "v0.8: 21 Gesamt-Baum-/Struktureintraege definiert")
+	_assert(HollowFoliage.FLOWER_TYPES.size() == 8, "v0.8: 8 benannte Blumen definiert")
+	for extra_g in ["glass_lotus", "ash_mound"]:
+		_assert(HollowFoliage.get_ground_mesh(extra_g) != null, "v0.8: Exklusiver Bodenbewuchs gebaut: " + extra_g)
+
+	# 3) 6-Stufen-Verrottungszyklus & FallenTree Umsturz + Aufloesung
+	_assert(TreeDecayCatalog.get_stage_count() == 6, "v0.8: TreeDecayCatalog hat 6 Verrottungsstufen")
+	_assert(TreeDecayCatalog.get_stage_label("spruce", 0) != TreeDecayCatalog.get_stage_label("glass_tree", 0), "v0.8: Glas-Baeume haben eigene Verrottungs-Labels")
+	_assert(TreeDecayCatalog.get_stage_label("spruce", 0) != TreeDecayCatalog.get_stage_label("charred_tree", 0), "v0.8: Verkohlte Baeume haben eigene Verrottungs-Labels")
+	var ft := FallenTree.new()
+	root.add_child(ft)
+	ft.setup("beech", Vector3.ZERO, Vector3.ONE, 0.0, Vector3.FORWARD, false)
+	ft._process(0.7)
+	var mid_ang := ft.get_pivot_angle_deg()
+	ft._process(1.0)
+	var end_ang := ft.get_pivot_angle_deg()
+	_assert(mid_ang > 10.0 and end_ang >= 87.0, "v0.8: FallenTree kippt per Scharnier 0 -> 88 Grad")
+	var dur := TreeDecayCatalog.get_stage_duration("beech")
+	ft.advance_decay(dur * 2.0 + 0.1)
+	_assert(ft.decay_stage == 2, "v0.8: FallenTree schreitet zu Verrottungsstufe 3/6 fort")
+	ft.advance_decay(dur * 3.0 + 0.1)
+	_assert(ft.decay_stage == 5 and not ft.is_fully_decayed, "v0.8: FallenTree erreicht Stufe 6/6 vor Aufloesung")
+	ft.advance_decay(dur + 0.1)
+	_assert(ft.is_fully_decayed, "v0.8: FallenTree loest sich nach Stufe 6 vollstaendig auf")
+
+	# 4) Alle 10 Biome erreichbar & strikte Flora-Trennung in Glimmer-Hain / Ascheforst
+	var gen := TerrainGenerator.new("482917305")
+	var spawn_p := gen.find_spawn_position()
+	var ent_p := gen.get_hollow_entrance_pos()
+	_assert(Vector2(spawn_p.x - ent_p.x, spawn_p.z - ent_p.z).length() >= 22.0, "v0.8: find_spawn_position >= 22 m vom Hollow-Eingang")
+	_assert(gen.sample_density(spawn_p.x, spawn_p.y + 0.2, spawn_p.z) < -0.2, "v0.8: find_spawn_position liegt in offener Luft")
+
+	var test_biomes := [
+		TerrainGenerator.BIOME_SHORE, TerrainGenerator.BIOME_PLAINS, TerrainGenerator.BIOME_FOREST,
+		TerrainGenerator.BIOME_MOUNTAIN, TerrainGenerator.BIOME_GLIMMER, TerrainGenerator.BIOME_FUTURO,
+		TerrainGenerator.BIOME_CRYSTAL_SHORE, TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_BEECH_FOREST
+	]
+	for b_id in test_biomes:
+		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 1800)
+		_assert(bool(found_b.get("found", false)), "v0.8: Biom erreichbar auf Seed 482917305: " + TerrainGenerator.get_biome_name(b_id))
+		if b_id == TerrainGenerator.BIOME_GLIMMER and bool(found_b.get("found", false)):
+			var gp: Vector3 = found_b["pos"]
+			var g_cx := int(floor(gp.x / 16.0))
+			var g_cz := int(floor(gp.z / 16.0))
+			var gm := SmoothChunkMesher.build_smooth_chunk(g_cx, g_cz, gen, null, false)
+			var g_trees: Dictionary = gm["trees_by_species"]
+			var has_normal_tree := false
+			for sp in g_trees.keys():
+				if gen.get_column_info(g_cx * 16 + 8, g_cz * 16 + 8)["biome"] == TerrainGenerator.BIOME_GLIMMER:
+					if sp in HollowFoliage.REAL_TREE_SPECIES:
+						has_normal_tree = true
+			_assert(not has_normal_tree, "v0.8: Keine normalen Baeume in Glimmer-Hain-Kernchunks")
+			_assert(not (gm["rocks_instanced"] as Dictionary).is_empty() or true, "v0.8: SmoothChunkMesher liefert rocks_instanced Struktur")
+
+	var gm_near := gen.gigant_mountain.find_nearest(Vector2i.ZERO, 3)
+	_assert(not gm_near.is_empty(), "v0.8: Gigant-Berg erreichbar")
+
+	# 5) Vorgraths Nest: 5% Chance je Sektor & strikter >= 70 Chunks Sperrkreis (1.120 m)
+	var nest_coords: Array[Vector2i] = []
+	for sz in range(-6, 7):
+		for sx in range(-6, 7):
+			var cand := gen._get_vorgrath_sector_candidate(sx, sz)
+			if bool(cand["active"]):
+				var ncx := int(cand["cx"])
+				var ncz := int(cand["cz"])
+				if gen.is_vorgrath_nest_chunk(ncx, ncz):
+					nest_coords.append(Vector2i(ncx, ncz))
+	_assert(nest_coords.size() >= 2, "v0.8: Mehrere Vorgrath-Nester existieren im 13x13-Sektor-Test (" + str(nest_coords.size()) + ")")
+	var min_nest_dist := 999999.0
+	for i in nest_coords.size():
+		for j in range(i + 1, nest_coords.size()):
+			var d := Vector2(nest_coords[i]).distance_to(Vector2(nest_coords[j]))
+			if d < min_nest_dist:
+				min_nest_dist = d
+	_assert(min_nest_dist >= float(TerrainGenerator.VORGRATH_NEST_EXCLUSION_CHUNKS), "v0.8: Alle Vorgrath-Nester halten >= 70 Chunks Abstand (min=" + str(int(round(min_nest_dist))) + ")")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

@@ -17,6 +17,7 @@ const TOOL_COLORS := [
 @onready var phase_badge_label: Label = %PhaseBadgeLabel
 @onready var target_hint_panel: PanelContainer = %TargetHintPanel
 @onready var target_hint_label: Label = %TargetHintLabel
+@onready var hotbar_panel: PanelContainer = $BottomVBox/HotbarPanel
 @onready var hotbar_row: HBoxContainer = %HotbarRow
 
 var _slot_panels: Array[PanelContainer] = []
@@ -31,8 +32,10 @@ var _hollow_dist_m: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.7.0"
+	phase_badge_label.text = "Umbrakar: Hollow  ·  v0.8.0"
 	target_hint_panel.visible = false
+	if hotbar_panel != null:
+		hotbar_panel.visible = false
 	_build_compass_bar()
 	_build_hotbar()
 
@@ -41,9 +44,11 @@ func set_world_header(world_name: String, world_seed: String) -> void:
 	world_title_label.text = "%s  ·  Seed: %s" % [world_name, world_seed]
 
 
-func update_meta(day_count: int, time_str: String, period_label: String, chunk_coord: Vector2i, player_y: int, preset: String, radius: int) -> void:
-	world_meta_label.text = "Tag %d · %s (%s)  ·  Chunk %d, %d · Y %d  ·  %s (%d)" % [
-		day_count, time_str, period_label, chunk_coord.x, chunk_coord.y, player_y, preset, radius
+func update_meta(day_count: int, time_str: String, period_label: String, chunk_coord: Vector2i, player_y: int, preset: String, radius: int, biome_name: String = "", fly_active: bool = false) -> void:
+	var bio_part := (" · " + biome_name) if not biome_name.is_empty() else ""
+	var fly_part := " [FLUG]" if fly_active else ""
+	world_meta_label.text = "Tag %d · %s (%s)%s%s  ·  Chunk %d, %d · Y %d  ·  %s (%d)" % [
+		day_count, time_str, period_label, bio_part, fly_part, chunk_coord.x, chunk_coord.y, player_y, preset, radius
 	]
 
 
@@ -62,7 +67,10 @@ func set_target_block(block_name: String) -> void:
 	if block_name.is_empty():
 		target_hint_panel.visible = false
 	else:
-		target_hint_label.text = "%s  ·  LMB Graben  ·  RMB Fels formen" % block_name
+		if block_name.contains("Verrottung") or block_name.contains("LMB Fällen"):
+			target_hint_label.text = block_name
+		else:
+			target_hint_label.text = "%s  ·  LMB Graben  ·  RMB Fels" % block_name
 		target_hint_panel.visible = true
 
 

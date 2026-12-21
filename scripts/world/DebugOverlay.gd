@@ -83,8 +83,12 @@ func update_state(
 	var fps := int(round(Performance.get_monitor(Performance.TIME_FPS)))
 	var dc := int(round(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 
+	var p_info := generator.get_column_info(int(floor(player_pos.x)), int(floor(player_pos.z)))
+	var b_name := TerrainGenerator.get_biome_name(int(p_info["biome"]))
+
 	stats_label.text = (
-		"Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
+		"Biom: %s (40 Gesteinsarten)\n" % b_name
+		+ "Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
 		+ "Hollow-Eingang: %s · ~%d m\n" % [hdir, hdist]
 		+ "Pegel: Y %.1f (%s, %.0fx) · Wetter: %s (F10)\n" % [water_level, tide_label, tide_speed, weather_name]
 		+ "FPS: %d · Draws: %d · Chunks: %d (%d) · %s" % [fps, dc, loaded_chunks, pending_chunks, preset]
@@ -113,8 +117,18 @@ func _draw_biome_map() -> void:
 				col = Color("#DCE9F5") if sy >= 170 else Color("#7A8C9E")
 			elif sy < TerrainGenerator.SEA_LEVEL:
 				col = Color("#2476A8")
+			elif biome == TerrainGenerator.BIOME_CRYSTAL_SHORE:
+				col = Color("#F4EBD0")
 			elif biome == TerrainGenerator.BIOME_SHORE:
 				col = Color("#C4AF7C")
+			elif biome == TerrainGenerator.BIOME_GLIMMER:
+				col = Color("#2ED3C6")
+			elif biome == TerrainGenerator.BIOME_FUTURO:
+				col = Color("#4C6EF5")
+			elif biome == TerrainGenerator.BIOME_ASH_FOREST:
+				col = Color("#3C3A3D")
+			elif biome == TerrainGenerator.BIOME_BEECH_FOREST:
+				col = Color("#4F8A38")
 			elif biome == TerrainGenerator.BIOME_FOREST:
 				col = Color("#24572C")
 			elif biome == TerrainGenerator.BIOME_MOUNTAIN:

@@ -70,8 +70,8 @@ jobs:
           BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
           cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
           {
-            "version": "v0.7.0",
-            "phase": "Phase 3.8 · Bugfix, Höhlen & Grafik-Politur",
+            "version": "v0.8.0",
+            "phase": "Phase 3.9 · Biome, 14 Bäume, Verrottung, 320 Gesteine & Flugmodus",
             "commit": "${SHORT_SHA}",
             "built_at": "${BUILD_TIME}"
           }
@@ -91,9 +91,14 @@ jobs:
           test -s "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/WorldScene.tscn.remap"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/DebugOverlay.tscn.remap"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/DevConsole.tscn.remap"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowMaterials.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowFoliage.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowRocks.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/BiomeRockCatalog.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/TreeDecayCatalog.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/FallenTree.gdc"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/DevConsole.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/WeatherSystem.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/SmoothChunkMesher.gdc"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_terrain.gdshader"
@@ -102,10 +107,10 @@ jobs:
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_foliage_card.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_sky.gdshader"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.7.0"
+          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.8.0"
           strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
           ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: Bugfix, Hoehlen, Sky-Wolken, Real-PBR, v0.7.0 und Commit ${GITHUB_SHA::7} enthalten."
+          echo "Export-Verifikation OK: Biome, 14 Baeume, Verrottung, 320 Gesteine, Flugmodus, Konsole, v0.8.0 und Commit ${GITHUB_SHA::7} enthalten."
           cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
 
       - name: Windows-Build als Artifact hochladen

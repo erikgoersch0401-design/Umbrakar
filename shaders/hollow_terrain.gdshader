@@ -20,6 +20,8 @@ uniform float u_triplanar_scale = 0.16;
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
 varying vec3 v_vcol;
+varying vec2 v_bio1; // x=glimmer, y=futuro
+varying vec2 v_bio2; // x=crystal_shore, y=ash_forest
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -55,6 +57,8 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_vcol = COLOR.rgb;
+	v_bio1 = UV;
+	v_bio2 = UV2;
 }
 
 void fragment() {
@@ -93,6 +97,11 @@ void fragment() {
 	float cave_mask = clamp(v_vcol.r, 0.0, 1.0);
 	float carved_mask = clamp(v_vcol.b, 0.0, 1.0);
 
+	float w_glimmer = clamp(v_bio1.x, 0.0, 1.0) * (1.0 - cave_mask);
+	float w_futuro = clamp(v_bio1.y, 0.0, 1.0) * (1.0 - cave_mask);
+	float w_crystal = clamp(v_bio2.x, 0.0, 1.0) * (1.0 - cave_mask);
+	float w_ash = clamp(v_bio2.y, 0.0, 1.0) * (1.0 - cave_mask);
+
 	// Basis: echter zerkluefteter Fels
 	vec3 col = rock_col;
 	vec3 norm_mix = rock_n;
@@ -110,14 +119,16 @@ void fragment() {
 	col = mix(col, grass_col, grass_mask);
 	norm_mix = mix(norm_mix, grass_n, grass_mask);
 
-	// Sand strikt am Ufer & in flachen Senken
-	float sand_height = 1.0 - smoothstep(u_water_level + 0.7, u_water_level + 2.5, wp.y + (n_macro - 0.5) * 1.6);
+	// Sand strikt am Ufer & in flachen Senken (heller VIP-Quarzsand im Kristallstrand!)
+	float sand_height = 1.0 - smoothstep(u_water_level + 0.7, u_water_level + 3.2, wp.y + (n_macro - 0.5) * 1.6);
 	float sand_slope = smoothstep(0.48, 0.80, slope);
 	float sand_mask = sand_height * sand_slope * (1.0 - cave_mask * 0.9);
 	float dirt_rim = smoothstep(u_water_level + 1.5, u_water_level + 2.7, wp.y) * (1.0 - smoothstep(u_water_level + 2.7, u_water_level + 4.3, wp.y)) * sand_slope;
 	col = mix(col, earth_col, dirt_rim * 0.55 * (1.0 - cave_mask));
 	norm_mix = mix(norm_mix, earth_n, dirt_rim * 0.55 * (1.0 - cave_mask));
-	col = mix(col, sand_col, sand_mask);
+	vec3 crystal_sand = mix(sand_col, vec3(0.96, 0.95, 0.90), 0.76);
+	vec3 eff_sand = mix(sand_col, crystal_sand, w_crystal);
+	col = mix(col, eff_sand, sand_mask);
 	norm_mix = mix(norm_mix, sand_n, sand_mask);
 
 	// Schnee auf hohen Gipfeln & Gigant-Berg
@@ -126,6 +137,38 @@ void fragment() {
 	snow_mask *= (1.0 - cave_mask);
 	col = mix(col, snow_col * 0.92, snow_mask);
 	norm_mix = mix(norm_mix, snow_n, snow_mask);
+
+	// Exklusive Biom-Bodenfarben & subtile Leucht-Akzente
+	vec3 emissive_out = vec3(0.0);
+
+	// Glimmer-Hain: leuchtend blau-tuerkises Schiefermoos + magischer Cyan-/Violett-Schimmer
+	if (w_glimmer > 0.01) {
+		vec3 g_col = mix(vec3(0.18, 0.34, 0.42), vec3(0.28, 0.50, 0.58), n_macro);
+		col = mix(col, g_col, w_glimmer * 0.80);
+		float glow_p = smoothstep(0.56, 0.86, vnoise2(wp.xz * 0.22 + vec2(3.1, -4.7)));
+		emissive_out += mix(vec3(0.10, 0.62, 0.78), vec3(0.46, 0.24, 0.72), n_patch) * glow_p * w_glimmer * 0.42;
+	}
+	// Futuro-Sektor: dunkler Graphit-Schiefer + feine kalte Cyan-Geometrielinien
+	if (w_futuro > 0.01) {
+		vec3 f_col = mix(vec3(0.14, 0.17, 0.22), vec3(0.24, 0.29, 0.35), n_patch);
+		float grid_x = step(0.972, fract(wp.x * 0.22));
+		float grid_z = step(0.972, fract(wp.z * 0.22));
+		float line_m = max(grid_x, grid_z) * smoothstep(0.76, 0.94, slope);
+		col = mix(col, f_col, w_futuro * 0.78);
+		emissive_out += vec3(0.10, 0.72, 0.95) * line_m * w_futuro * 0.52;
+	}
+	// Kristallstrand: feines Quarz-Glitzern im hellen VIP-Sand
+	if (w_crystal > 0.01) {
+		float spark = smoothstep(0.84, 0.98, vnoise2(wp.xz * 2.4 + wp.y));
+		emissive_out += vec3(0.65, 0.94, 0.92) * spark * w_crystal * sand_mask * 0.32;
+	}
+	// Ascheforst: verbrannte dunkle Erde + graue Asche + warme Glutrisse
+	if (w_ash > 0.01) {
+		vec3 burned = mix(vec3(0.11, 0.10, 0.11), vec3(0.36, 0.35, 0.34), smoothstep(0.32, 0.72, n_patch));
+		col = mix(col, burned, w_ash * 0.92);
+		float ember_crack = smoothstep(0.76, 0.92, vnoise2(wp.xz * 0.42)) * smoothstep(0.55, 0.82, slope);
+		emissive_out += vec3(0.95, 0.28, 0.06) * ember_crack * w_ash * 0.42;
+	}
 
 	// Hollow-Hoehlenfels & frisch ausgegrabene Erdschichten
 	vec3 hollow_rock = rock_col * vec3(0.44, 0.52, 0.64);
@@ -146,9 +189,12 @@ void fragment() {
 
 	float rough = mix(0.92, 0.30, gloss_wet);
 	rough = mix(rough, 0.80, snow_mask * (1.0 - u_rain_wetness * 0.35));
+	rough = mix(rough, 0.62, w_crystal * sand_mask);
+	rough = mix(rough, 0.55, w_futuro * 0.5);
 
 	ALBEDO = col;
+	EMISSION = emissive_out;
 	ROUGHNESS = rough;
-	METALLIC = 0.0;
-	SPECULAR = mix(0.16, 0.58, gloss_wet);
+	METALLIC = w_futuro * 0.18;
+	SPECULAR = mix(0.16, 0.58, max(gloss_wet, w_crystal * sand_mask * 0.6));
 }

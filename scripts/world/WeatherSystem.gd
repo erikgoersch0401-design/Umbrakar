@@ -8,7 +8,7 @@ extends Node3D
 
 signal weather_changed(state_name: String)
 
-const WEATHER_ORDER := ["Klar", "Bewölkt", "Regen", "Nebel", "Gewitter", "Schnee"]
+const WEATHER_ORDER := ["Klar", "Bewölkt", "Regen", "Nebel", "Gewitter", "Schnee", "Aschenregen"]
 
 const WEATHER_STATES := {
 	"Klar": {
@@ -64,12 +64,22 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.12,
 		"sky_tint": Color(0.84, 0.89, 0.96),
 		"precip": "snow"
+	},
+	"Aschenregen": {
+		"wind_strength": 0.42,
+		"rain_wetness": 0.08,
+		"fog_density_mult": 2.6,
+		"sun_energy_mult": 0.48,
+		"ambient_mult": 0.82,
+		"sky_tint": Color(0.68, 0.64, 0.62),
+		"precip": "ash"
 	}
 }
 
 var current_weather: String = "Klar"
 var _rain_particles: CPUParticles3D = null
 var _snow_particles: CPUParticles3D = null
+var _ash_particles: CPUParticles3D = null
 var _follow_target: Node3D = null
 
 
@@ -126,6 +136,8 @@ func apply_weather(state_name: String) -> void:
 		_rain_particles.emitting = (precip == "rain")
 	if _snow_particles != null:
 		_snow_particles.emitting = (precip == "snow")
+	if _ash_particles != null:
+		_ash_particles.emitting = (precip == "ash")
 	weather_changed.emit(current_weather)
 
 
@@ -174,3 +186,24 @@ func _build_particles() -> void:
 	s_mesh.material = s_mat
 	_snow_particles.mesh = s_mesh
 	add_child(_snow_particles)
+
+	# Schwebende graue Ascheflocken (Aschenregen / Ascheforst)
+	_ash_particles = CPUParticles3D.new()
+	_ash_particles.amount = 140
+	_ash_particles.lifetime = 3.8
+	_ash_particles.emitting = false
+	_ash_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_ash_particles.emission_box_extents = Vector3(22.0, 2.0, 22.0)
+	_ash_particles.direction = Vector3(0.35, -0.78, 0.18).normalized()
+	_ash_particles.spread = 28.0
+	_ash_particles.initial_velocity_min = 2.0
+	_ash_particles.initial_velocity_max = 4.2
+	var a_mesh := BoxMesh.new()
+	a_mesh.size = Vector3(0.08, 0.03, 0.08)
+	var a_mat := StandardMaterial3D.new()
+	a_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	a_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	a_mat.albedo_color = Color(0.56, 0.54, 0.52, 0.78)
+	a_mesh.material = a_mat
+	_ash_particles.mesh = a_mesh
+	add_child(_ash_particles)

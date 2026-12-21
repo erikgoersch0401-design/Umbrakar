@@ -183,6 +183,49 @@ static func get_rock_material(rock_type: String) -> ShaderMaterial:
 	return mat
 
 
+static var _inst_rock_mat: ShaderMaterial = null
+static var _simple_mats: Dictionary = {}
+
+
+static func get_instanced_rock_material() -> ShaderMaterial:
+	ensure_initialized()
+	if _inst_rock_mat != null:
+		return _inst_rock_mat
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/hollow_rock.gdshader") as Shader
+	mat.set_shader_parameter("tex_albedo", _tex_pbr["rock_diff"])
+	mat.set_shader_parameter("tex_normal", _tex_pbr["rock_nor"])
+	mat.set_shader_parameter("tex_rough", _tex_pbr["rock_rough"])
+	mat.set_shader_parameter("tex_moss", _tex_pbr["grass_diff"])
+	mat.set_shader_parameter("u_tint", Vector3(1.0, 1.0, 1.0))
+	mat.set_shader_parameter("u_triplanar_scale", 0.88)
+	mat.set_shader_parameter("u_moss_amount", 0.42)
+	mat.set_shader_parameter("u_base_roughness", 0.88)
+	mat.set_shader_parameter("u_rain_wetness", 0.0)
+	mat.set_shader_parameter("u_emissive_color", Vector3(0.0, 0.0, 0.0))
+	mat.set_shader_parameter("u_emissive_strength", 0.0)
+	_inst_rock_mat = mat
+	return mat
+
+
+static func get_cached_standard_material(key: String, albedo: Color, rough: float, metallic: float = 0.0, emissive: Color = Color.BLACK, em_energy: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
+	if _simple_mats.has(key):
+		return _simple_mats[key]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(albedo.r, albedo.g, albedo.b, alpha)
+	mat.roughness = rough
+	mat.metallic = metallic
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if alpha < 0.99:
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if em_energy > 0.01:
+		mat.emission_enabled = true
+		mat.emission = emissive
+		mat.emission_energy_multiplier = em_energy
+	_simple_mats[key] = mat
+	return mat
+
+
 static func set_global_weather_params(wind_strength: float, rain_wetness: float, water_level: float = -999.0) -> void:
 	ensure_initialized()
 	var w := clampf(wind_strength, 0.0, 1.5)
@@ -203,6 +246,8 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 		var m := rm as ShaderMaterial
 		if m != null:
 			m.set_shader_parameter("u_rain_wetness", r)
+	if _inst_rock_mat != null:
+		_inst_rock_mat.set_shader_parameter("u_rain_wetness", r)
 	if water_level > -100.0:
 		_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
