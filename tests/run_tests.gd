@@ -479,7 +479,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.10.0") and status_lbl.text.contains("Phase 3.11"), "E2E: Build-Banner zeigt v0.10.0 und Phase 3.11")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.11.0") and status_lbl.text.contains("Phase 3.12"), "E2E: Build-Banner zeigt v0.11.0 und Phase 3.12")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
