@@ -263,17 +263,20 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 func _update_loading_overlay() -> void:
 	var loaded := 0
 	var target := 1
+	var phase := "Generieren"
 	if _is_region_load:
 		var area := chunk_manager.get_local_area_progress(_preload_target_chunk, 1)
 		loaded = int(area.get("loaded", 0))
 		target = maxi(1, int(area.get("total", 9)))
+		phase = chunk_manager.get_loading_phase()
 	else:
 		var st := chunk_manager.get_preload_status()
 		loaded = int(st.get("loaded", 0))
-		target = maxi(1, int(st.get("target", 25)))
+		target = maxi(1, int(st.get("target", ChunkManager.INTERACTIVE_PRELOAD_CHUNKS)))
+		phase = str(st.get("phase", chunk_manager.get_loading_phase()))
 	var pct := clampf(float(loaded) / float(target) * 100.0, 0.0, 100.0)
 	if loading_status_label != null:
-		loading_status_label.text = "%s %d / %d Chunks (%d %%)" % [_preload_title, mini(loaded, target), target, int(round(pct))]
+		loading_status_label.text = "%s %d / %d Chunks (%d %%) · Phase: %s" % [_preload_title, mini(loaded, target), target, int(round(pct)), phase]
 	if loading_progress_bar != null:
 		loading_progress_bar.value = pct
 

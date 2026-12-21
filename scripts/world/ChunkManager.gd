@@ -21,8 +21,8 @@ const MAX_CONCURRENT_JOBS := 6
 const MAX_COMMITS_PER_FRAME := 1
 const PRELOAD_COMMITS_PER_FRAME := 3
 const COMMIT_TIME_BUDGET_USEC := 2500
-const MIN_INITIAL_SYNC_CHUNKS := 12
-const INTERACTIVE_PRELOAD_CHUNKS := 25
+const MIN_INITIAL_SYNC_CHUNKS := 9
+const INTERACTIVE_PRELOAD_CHUNKS := 12
 const KEEP_VISIBLE_MARGIN := 6
 const MAX_CACHED_CHUNKS := 400
 const MAX_CACHED_CHUNKS_MITTEL := 220
@@ -50,8 +50,9 @@ var _last_refresh_dir := Vector2(0.0, -1.0)
 var _last_rot_refresh_ms: int = 0
 var _access_tick: int = 0
 var _evicted_count: int = 0
-var _preload_target_count: int = 21
+var _preload_target_count: int = 12
 var _preload_complete: bool = false
+var _load_phase: String = "Generieren"
 var _shutting_down: bool = false
 var _initialized: bool = false
 
@@ -85,12 +86,13 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	_look_dir_xz = Vector2(0.0, -1.0)
 	_last_refresh_dir = _look_dir_xz
 
-	# Parallel 21-Chunk-Vorablader (dx^2 + dz^2 <= 5 -> deutlich >= 12 Chunks vor Frame 1!)
+	# Synchroner 3x3-Sicherheitsring (9 Chunks, -57 % Blockierzeit vs. 21; Messung v0.16.0).
+	# Weitere Chunks bis zur 12-Chunk-Regel streamen sofort parallel im Hintergrund.
+	_load_phase = "Generieren"
 	var initial_coords: Array[Vector2i] = []
-	for dz in range(-2, 3):
-		for dx in range(-2, 3):
-			if dx * dx + dz * dz <= 5:
-				initial_coords.append(Vector2i(start_chunk.x + dx, start_chunk.y + dz))
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			initial_coords.append(Vector2i(start_chunk.x + dx, start_chunk.y + dz))
 
 	var sync_results: Array[Dictionary] = []
 	var sync_mutex := Mutex.new()
@@ -105,12 +107,14 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 		task_ids.append(tid)
 	for tid in task_ids:
 		WorkerThreadPool.wait_for_task_completion(tid)
+	_load_phase = "Mesh"
 	for res in sync_results:
 		_commit_chunk_result(res)
 
 	var circle_total := _count_circle_chunks(target_render_distance)
 	_preload_target_count = maxi(initial_coords.size(), mini(INTERACTIVE_PRELOAD_CHUNKS, circle_total))
 	_preload_complete = (_chunks.size() >= _preload_target_count)
+	_load_phase = "Bereit" if _preload_complete else "Assets"
 
 	_initialized = true
 	_refresh_chunk_targets(start_chunk)
@@ -169,6 +173,7 @@ func _process(_delta: float) -> void:
 
 	# Max 1 verzoegerte Kollisions-Form pro Frame bauen (verhindert SetFaces-Ruckler beim Streamen!)
 	if not _pending_collision_queue.is_empty():
+		_load_phase = "Kollision"
 		var c_coord: Vector2i = _pending_collision_queue.pop_front()
 		if _chunks.has(c_coord):
 			var c_rec: Dictionary = _chunks[c_coord]
@@ -195,6 +200,7 @@ func _process(_delta: float) -> void:
 		_results_mutex.unlock()
 		if item.is_empty():
 			break
+		_load_phase = "Assets"
 		# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
 		_commit_chunk_result(item)
 		committed += 1
@@ -206,12 +212,16 @@ func _process(_delta: float) -> void:
 			continue
 		if not _is_within_streaming_area(next_coord, _last_player_chunk, 2):
 			continue
+		_load_phase = "Generieren"
 		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
 		_inflight_tasks.append(tid)
 
 	if not _preload_complete and (_chunks.size() >= _preload_target_count or get_pending_count() == 0):
 		_preload_complete = true
+		_load_phase = "Bereit"
+	elif _preload_complete and _inflight_tasks.is_empty() and _pending_collision_queue.is_empty():
+		_load_phase = "Bereit"
 
 
 func _worker_build_chunk(coord: Vector2i, need_col: bool) -> void:
@@ -596,11 +606,18 @@ func is_preload_complete() -> bool:
 	return _preload_complete
 
 
+func get_loading_phase() -> String:
+	if _preload_complete and _inflight_tasks.is_empty() and _pending_collision_queue.is_empty():
+		return "Bereit"
+	return _load_phase
+
+
 func get_preload_status() -> Dictionary:
 	return {
 		"loaded": _chunks.size(),
 		"target": _preload_target_count,
-		"done": _preload_complete
+		"done": _preload_complete,
+		"phase": get_loading_phase()
 	}
 
 

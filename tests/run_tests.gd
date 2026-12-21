@@ -39,6 +39,7 @@ func _run_all() -> void:
 	_test_phase3_terraforming()
 	_test_phase3_step_plan()
 	_test_phase3_echte_spielwelt()
+	_test_phase3_17_chunks_and_loader()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -487,7 +488,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.15.0") and status_lbl.text.contains("Phase 3.16"), "E2E: Build-Banner zeigt v0.15.0 und Phase 3.16")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.16.0") and status_lbl.text.contains("Phase 3.17"), "E2E: Build-Banner zeigt v0.16.0 und Phase 3.17")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -502,8 +503,8 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(current_scene != null and current_scene.name == "WorldScene", "E2E: Klick auf Einzelspieler wechselt zu WorldScene")
 	if current_scene != null and current_scene.name == "WorldScene":
 		var cm := current_scene.find_child("ChunkManager", true, false)
-		_assert(cm != null and cm.get_loaded_chunk_count() >= 12, "E2E: WorldScene hat >= 12 Chunks vor Spielstart geladen")
-		_assert(cm != null and cm.get_loaded_chunk_count() >= 21, "E2E: WorldScene Vorablader liefert >= 21 parallele Start-Chunks")
+		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat 3x3-Sicherheitsring (>= 9 Chunks) vor Frame 1 geladen")
+		_assert(cm != null and int(cm.get_preload_status().get("target", 0)) == 12, "E2E: WorldScene Vorablader folgt der 12-Chunk-Regel (Ziel=12)")
 		_assert(current_scene.find_child("WorldLoadingOverlay", true, false) != null, "E2E: WorldLoadingOverlay vorhanden")
 		_assert(current_scene.find_child("SkipPreloadButton", true, false) != null, "E2E: SkipPreloadButton vorhanden")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
@@ -729,8 +730,8 @@ func _test_v09_menu_streaming_and_futuro_web() -> void:
 	var cm := ChunkManager.new()
 	root.add_child(cm)
 	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 8)
-	_assert(cm.get_loaded_chunk_count() >= 12, "v0.9: ChunkManager laedt >= 12 Chunks vor Frame 1")
-	_assert(cm.get_loaded_chunk_count() >= 21, "v0.9: ChunkManager Parallel-Vorablader laedt >= 21 Start-Chunks (ist=" + str(cm.get_loaded_chunk_count()) + ")")
+	_assert(cm.get_loaded_chunk_count() >= 9, "v0.16.0: ChunkManager laedt 3x3-Sicherheitsring (9 Chunks) vor Frame 1")
+	_assert(int(cm.get_preload_status().get("target", 0)) == 12, "v0.16.0: ChunkManager Vorablader folgt der 12-Chunk-Regel (Ziel=12, sync=" + str(cm.get_loaded_chunk_count()) + ")")
 	cm.update_player_position(Vector3(8.0, 72.0, 8.0), Vector3(0.0, 0.0, -1.0))
 	var q_snap: Array[Vector2i] = cm.get_pending_queue_snapshot()
 	var idx_fwd := q_snap.find(Vector2i(0, -6))
@@ -1134,6 +1135,31 @@ func _test_phase3_echte_spielwelt() -> void:
 	var msh_txt := msh_f.get_as_text() if msh_f != null else ""
 	if msh_f != null: msh_f.close()
 	_assert(msh_txt.contains("cluster_n") and msh_txt.contains("sat_i"), "v0.15.0: Geclusterte Bodenstreu und Felsgruppen")
+
+
+func _test_phase3_17_chunks_and_loader() -> void:
+	_assert(ChunkManager.MIN_INITIAL_SYNC_CHUNKS == 9, "v0.16.0: Synchroner 3x3-Sicherheitsring = 9 Chunks")
+	_assert(ChunkManager.INTERACTIVE_PRELOAD_CHUNKS == 12, "v0.16.0: Interaktive Vorladung folgt der 12-Chunk-Regel")
+
+	var cm := ChunkManager.new()
+	var st := cm.get_preload_status()
+	_assert(st.has("phase"), "v0.16.0: get_preload_status() liefert echte Ladephase")
+	_assert(cm.get_loading_phase() in ["Generieren", "Mesh", "Assets", "Kollision", "Bereit"], "v0.16.0: gueltige Ladephase")
+	cm.queue_free()
+
+	var ws_f := FileAccess.open("res://scripts/world/WorldScene.gd", FileAccess.READ)
+	var ws_txt := ws_f.get_as_text() if ws_f != null else ""
+	if ws_f != null: ws_f.close()
+	_assert(ws_txt.contains("Phase: %s"), "v0.16.0: Ladeanzeige zeigt echte Ladephase")
+
+	_assert(FileAccess.file_exists("res://docs/BIOM_PROFILBLAETTER_12_BIOME.md"), "v0.16.0: Profilblaetter fuer alle 12 Biome vorhanden")
+	var bp_f := FileAccess.open("res://docs/BIOM_PROFILBLAETTER_12_BIOME.md", FileAccess.READ)
+	var bp_txt := bp_f.get_as_text() if bp_f != null else ""
+	if bp_f != null: bp_f.close()
+	_assert(bp_txt.contains("Terrain3D") and bp_txt.contains("Domain Warping") and bp_txt.contains("#"), "v0.16.0: Recherche-Tabelle und Hex-Paletten in Profilblaettern")
+
+	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Mittel", 0) == 8, "v0.16.0: Preset Mittel = Radius 8")
+	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Hoch", 0) == 12, "v0.16.0: Preset Hoch = Radius 12")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

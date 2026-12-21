@@ -303,9 +303,9 @@ func _run() -> void:
 		var tgt := Vector3(float(t_arr[0]), float(t_arr[1]), float(t_arr[2]))
 		var temp_light: OmniLight3D = null
 		if nm == "Flussufer_und_Flussbett":
-			var r_sy := float(gen.get_column_info(int(round(tgt.x + 12.0)), int(round(tgt.z + 12.0))).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
-			eye = Vector3(tgt.x + 12.0, maxf(r_sy, float(TerrainGenerator.SEA_LEVEL) + 1.2) + 2.2, tgt.z + 12.0)
-			tgt = Vector3(tgt.x - 10.0, float(TerrainGenerator.SEA_LEVEL) + 0.1, tgt.z - 10.0)
+			var r_sy := float(gen.get_column_info(int(round(tgt.x + 14.0)), int(round(tgt.z + 14.0))).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+			eye = Vector3(tgt.x + 14.0, maxf(r_sy, float(TerrainGenerator.SEA_LEVEL) + 2.0) + 3.4, tgt.z + 14.0)
+			tgt = Vector3(tgt.x - 10.0, float(TerrainGenerator.SEA_LEVEL) - 0.1, tgt.z - 10.0)
 		elif nm == "Hoehleneingang_Faust":
 			var ent: Vector3 = gen.get_hollow_entrance_pos()
 			var fx_sy := float(gen.get_column_info(int(round(ent.x + 11.0)), int(round(ent.z + 2.0))).get("surface_y_f", ent.y))
@@ -334,7 +334,37 @@ func _run() -> void:
 			tgt = Vector3(gpos.x, gpos.y - 42.0, gpos.z)
 			_ensure_loaded_around(world, gpos, 4)
 			_ensure_loaded_around(world, gpos.lerp(eye, 0.5), 3)
-		elif nm == "Hochland" or nm == "Waldboden_Buchenwald" or nm == "Futuro-Sektor" or nm == "Sandgebirge":
+		elif nm == "Hochland":
+			eye = Vector3(tgt.x + 16.0, 0.0, tgt.z + 24.0)
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 78.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 78.0))
+			eye.y = maxf(eye_sy + 4.2, tgt_sy + 3.2)
+			tgt.y = maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 1.0) + 1.5
+		elif nm == "Futuro-Sektor":
+			eye = Vector3(tgt.x + 18.0, 0.0, tgt.z + 22.0)
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 66.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 66.0))
+			eye.y = maxf(eye_sy + 4.4, tgt_sy + 3.0)
+			tgt.y = maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.4
+		elif nm == "Zwergenwald":
+			eye = Vector3(tgt.x + 8.0, 0.0, tgt.z + 11.0)
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 66.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 66.0))
+			eye.y = maxf(eye_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.65
+			tgt.y = maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 0.65
+		elif nm == "Schlucht":
+			eye = Vector3(tgt.x + 2.0, 0.0, tgt.z + 20.0)
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 64.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 64.0))
+			eye.y = maxf(eye_sy + 5.8, tgt_sy + 6.5)
+			tgt = Vector3(tgt.x - 2.0, maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.8, tgt.z - 12.0)
+		elif nm == "Biom-Uebergang":
+			eye = Vector3(tgt.x + 16.0, 0.0, tgt.z + 24.0)
+			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 66.0))
+			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 66.0))
+			eye.y = maxf(eye_sy + 6.2, tgt_sy + 4.5)
+			tgt = Vector3(tgt.x + 2.0, maxf(tgt_sy, float(TerrainGenerator.SEA_LEVEL) + 0.5) + 1.4, tgt.z - 6.0)
+		elif nm == "Waldboden_Buchenwald" or nm == "Sandgebirge":
 			var eye_sy := float(gen.get_column_info(int(round(eye.x)), int(round(eye.z))).get("surface_y_f", 64.0))
 			var tgt_sy := float(gen.get_column_info(int(round(tgt.x)), int(round(tgt.z))).get("surface_y_f", 64.0))
 			# Ausreichend Abstand ueber steilen Kanten/Grasbuescheln, trotzdem auf menschlicher Sichthoehe
