@@ -115,10 +115,16 @@ static func get_bark_material(light_bark: bool = false) -> StandardMaterial3D:
 
 static func get_foliage_card_material(card_key: String, tint: Color = Color.WHITE, sway_scale: float = 0.14, height_bias: float = 1.6) -> ShaderMaterial:
 	ensure_initialized()
-	var cache_key := "%s_%.2f_%.2f_%s" % [card_key, sway_scale, height_bias, tint.to_html(false)]
+	var safe_key := card_key
+	var tex_path := "res://assets/textures/foliage/%s.png" % safe_key
+	if not ResourceLoader.exists(tex_path):
+		push_warning("HollowMaterials: Fehlende Blatt-Textur '%s' -> Fallback auf 'oak_leaves'" % safe_key)
+		safe_key = "oak_leaves"
+		tex_path = "res://assets/textures/foliage/oak_leaves.png"
+	var cache_key := "%s_%.2f_%.2f_%s" % [safe_key, sway_scale, height_bias, tint.to_html(false)]
 	if _card_mats.has(cache_key):
 		return _card_mats[cache_key]
-	var tex := _load_tex("res://assets/textures/foliage/%s.png" % card_key, true)
+	var tex := _load_tex(tex_path, true)
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/hollow_foliage_card.gdshader") as Shader
 	mat.set_shader_parameter("tex_albedo", tex)

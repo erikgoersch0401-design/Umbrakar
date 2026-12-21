@@ -35,6 +35,7 @@ func _run_all() -> void:
 	_test_phase3_e4_weather()
 	_test_phase3_e5_underworld_ores_treasures()
 	_test_phase3_e6_multi_hit_harvest()
+	_test_phase3_1124_supplement()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -483,7 +484,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.11.0") and status_lbl.text.contains("Phase 3.12"), "E2E: Build-Banner zeigt v0.11.0 und Phase 3.12")
+	_assert(status_lbl != null and status_lbl.text.contains("v0.12.0") and status_lbl.text.contains("Phase 3.13"), "E2E: Build-Banner zeigt v0.12.0 und Phase 3.13")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -987,6 +988,41 @@ func _test_phase3_e6_multi_hit_harvest() -> void:
 	var hb := hud.get_node_or_null("HarvestProgressBox") as PanelContainer
 	_assert(hb != null and hb.visible, "E6: WorldHUD zeigt HarvestProgressBox beim Abbau")
 	hud.queue_free()
+
+
+func _test_phase3_1124_supplement() -> void:
+	HollowFoliage.clear_cache()
+	HollowRocks.clear_cache()
+	var built_ok := true
+	for sp in HollowFoliage.TREE_SPECIES:
+		var m := HollowFoliage.get_tree_mesh(str(sp))
+		if m == null or m.get_surface_count() < 1:
+			built_ok = false
+	_assert(built_ok, "11:24: Alle %d Baumarten & Zustaende bauen sauber" % HollowFoliage.TREE_SPECIES.size())
+
+	var no_missing_tex := true
+	var src_f := FileAccess.open("res://scripts/world/HollowFoliage.gd", FileAccess.READ)
+	if src_f != null:
+		var txt := src_f.get_as_text()
+		src_f.close()
+		for bad in ['"oak_leaf"', '"birch_leaf"', '"beech_leaf"']:
+			if txt.contains(bad):
+				no_missing_tex = false
+	_assert(no_missing_tex, "11:24: Keine fehlenden Blatt-Textur-Keys (oak_leaf/birch_leaf/beech_leaf) in HollowFoliage")
+
+	var dn := DayNightCycle.new()
+	_assert(dn.base_fog_density <= 0.0015, "11:24: Klareres Forward+-Licht (base_fog_density=%.5f <= 0.0015)" % dn.base_fog_density)
+	dn.queue_free()
+
+	_assert(ChunkManager.MAX_COMMITS_PER_FRAME == 1, "11:24: Streaming-Commit auf 1 Chunk/Frame begrenzt")
+	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 2500, "11:24: Commit-Budget <= 2500 us")
+	_assert(ChunkManager.ROT_REFRESH_COOLDOWN_MS >= 300, "11:24: Rotations-Hysterese aktiv (%d ms)" % ChunkManager.ROT_REFRESH_COOLDOWN_MS)
+	var cm := ChunkManager.new()
+	_assert("_pending_collision_queue" in cm, "11:24: Verzoegerte Kollisions-Queue in ChunkManager vorhanden")
+	cm.queue_free()
+
+	var mono := HollowRocks.get_archetype_mesh("monolith")
+	_assert(mono != null and mono.get_surface_count() >= 1, "11:24: Gerundeter Monolith-Fels gebaut")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

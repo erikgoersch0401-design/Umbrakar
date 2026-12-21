@@ -29,17 +29,18 @@ background_mode = 2
 sky = SubResource("Sky_umb")
 ambient_light_source = 2
 ambient_light_color = Color(0.66, 0.77, 0.87, 1)
-ambient_light_energy = 0.56
+ambient_light_energy = 0.38
 tonemap_mode = 3
+tonemap_exposure = 0.92
 ssao_enabled = true
 ssao_radius = 1.6
 ssao_intensity = 1.35
 glow_enabled = true
-glow_intensity = 0.28
-glow_bloom = 0.05
+glow_intensity = 0.16
+glow_bloom = 0.02
 fog_enabled = true
 fog_light_color = Color(0.61, 0.77, 0.89, 1)
-fog_density = 0.0022
+fog_density = 0.00105
 fog_sky_affect = 0.30
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
@@ -55,7 +56,7 @@ environment = SubResource("Environment_umb")
 [node name="SunMoonLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866, -0.353, 0.353, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 140, 0)
 light_color = Color(1, 0.96, 0.89, 1)
-light_energy = 1.5
+light_energy = 1.18
 shadow_enabled = true
 shadow_bias = 0.06
 shadow_normal_bias = 1.6

@@ -18,9 +18,9 @@ const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
 const MAX_CONCURRENT_JOBS := 6
-const MAX_COMMITS_PER_FRAME := 2
-const PRELOAD_COMMITS_PER_FRAME := 4
-const COMMIT_TIME_BUDGET_USEC := 4500
+const MAX_COMMITS_PER_FRAME := 1
+const PRELOAD_COMMITS_PER_FRAME := 3
+const COMMIT_TIME_BUDGET_USEC := 2500
 const MIN_INITIAL_SYNC_CHUNKS := 12
 const INTERACTIVE_PRELOAD_CHUNKS := 25
 const KEEP_VISIBLE_MARGIN := 6
@@ -28,6 +28,8 @@ const MAX_CACHED_CHUNKS := 400
 const MAX_CACHED_CHUNKS_MITTEL := 220
 const MAX_CACHED_CHUNKS_HOCH := 400
 const MAX_CACHED_CHUNKS_ULTRA := 600
+const ROT_REFRESH_MIN_DOT := 0.65
+const ROT_REFRESH_COOLDOWN_MS := 350
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -38,12 +40,14 @@ var water_level_offset: float = 0.0
 var _chunks: Dictionary = {}
 var _queued_set: Dictionary = {}
 var _pending_queue: Array[Vector2i] = []
+var _pending_collision_queue: Array[Vector2i] = []
 var _inflight_tasks: Array[int] = []
 var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
 var _look_dir_xz := Vector2(0.0, -1.0)
 var _last_refresh_dir := Vector2(0.0, -1.0)
+var _last_rot_refresh_ms: int = 0
 var _access_tick: int = 0
 var _evicted_count: int = 0
 var _preload_target_count: int = 21
@@ -121,6 +125,7 @@ func shutdown() -> void:
 	_completed_results.clear()
 	_results_mutex.unlock()
 	_pending_queue.clear()
+	_pending_collision_queue.clear()
 	_queued_set.clear()
 	for rec in _chunks.values():
 		var root_node: Node3D = rec.get("node", null)
@@ -143,8 +148,11 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 		_last_player_chunk = pc
 		_update_collision_bubble(pc)
 		_refresh_chunk_targets(pc)
-	elif _look_dir_xz.dot(_last_refresh_dir) < 0.80:
-		_refresh_chunk_targets(pc)
+	elif _look_dir_xz.dot(_last_refresh_dir) < ROT_REFRESH_MIN_DOT:
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - _last_rot_refresh_ms >= ROT_REFRESH_COOLDOWN_MS:
+			_last_rot_refresh_ms = now_ms
+			_refresh_chunk_targets(pc)
 
 
 func _process(_delta: float) -> void:
@@ -159,7 +167,21 @@ func _process(_delta: float) -> void:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
 
-	# Frame-Budget gegen Input-Freeze: max 2 Commits (4 beim Preload), gedeckelt bei 4.5 ms
+	# Max 1 verzoegerte Kollisions-Form pro Frame bauen (verhindert SetFaces-Ruckler beim Streamen!)
+	if not _pending_collision_queue.is_empty():
+		var c_coord: Vector2i = _pending_collision_queue.pop_front()
+		if _chunks.has(c_coord):
+			var c_rec: Dictionary = _chunks[c_coord]
+			var c_faces: PackedVector3Array = c_rec.get("col_faces", PackedVector3Array())
+			var c_shape_node: CollisionShape3D = c_rec.get("col_shape", null)
+			if c_shape_node != null and is_instance_valid(c_shape_node) and c_shape_node.shape == null and not c_faces.is_empty() and _coord_in_range(c_coord, _last_player_chunk, COLLISION_RADIUS):
+				var d_shape := ConcavePolygonShape3D.new()
+				d_shape.backface_collision = true
+				d_shape.set_faces(c_faces)
+				c_shape_node.shape = d_shape
+				c_rec["has_collision"] = true
+
+	# Frame-Budget gegen Input-Freeze: max 1 Commit (3 beim Preload), gedeckelt bei 2.5 ms
 	var t_start := Time.get_ticks_usec()
 	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else MAX_COMMITS_PER_FRAME
 	var committed := 0
@@ -283,10 +305,15 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	if want_col and not col_faces.is_empty():
-		var shape := ConcavePolygonShape3D.new()
-		shape.backface_collision = true
-		shape.set_faces(col_faces)
-		col_shape.shape = shape
+		if not _initialized or coord == _last_player_chunk:
+			var shape := ConcavePolygonShape3D.new()
+			shape.backface_collision = true
+			shape.set_faces(col_faces)
+			col_shape.shape = shape
+		else:
+			col_shape.shape = null
+			if not (coord in _pending_collision_queue):
+				_pending_collision_queue.append(coord)
 	else:
 		col_shape.shape = null
 
@@ -595,7 +622,7 @@ func get_streaming_progress() -> Dictionary:
 	var total := maxi(1, loaded + pending)
 	var pct := clampf(float(loaded) / float(total) * 100.0, 0.0, 100.0)
 	return {
-		"active": pending > 2,
+		"active": pending > 12,
 		"loaded": loaded,
 		"pending": pending,
 		"total": total,

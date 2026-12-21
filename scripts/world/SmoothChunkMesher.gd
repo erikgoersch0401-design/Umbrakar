@@ -206,8 +206,8 @@ static func build_smooth_chunk(
 				var r_pz := absf(sy - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
 				var r_mz := absf(sy - float(generator.get_column_info(wx, wz - 1)["surface_y"]))
 				var r_slope := maxf(maxf(r_px, r_mx), maxf(r_pz, r_mz))
-				if r_slope <= 1.25:
-					var sink := 0.72 + r_slope * 0.38
+				if r_slope <= 0.85:
+					var sink := 0.92 + r_slope * 0.55
 					var rpos_w := Vector3(fx, sy - sink, fz)
 					var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):

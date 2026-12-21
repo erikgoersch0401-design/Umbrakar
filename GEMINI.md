@@ -30,4 +30,5 @@ Dieses Dokument hält die verbindlichen Projektregeln für **Umbrakar** (erster 
 - **Feste Reihenfolge:** 1. Hauptmenü mit Weltauswahl & Schwierigkeit → 2. Prozedurale Welt → 3. Normale Mobs & Survival → 4. Multiplayer, Events & ganz zuletzt Vorgrath.
 - **Vorschau vor jedem großen Schritt:** Vor jeder neuen größeren Phase erst ein Mockup / eine Vorschau für Erik zeigen.
 - **Absolute Ehrlichkeit:** Nichts als fertig melden, was nicht läuft und verifiziert ist. Jede Rückmeldung trennt sauber zwischen *Was läuft*, *Was nur Oberfläche ist* und *Was noch fehlt*.
+- **Verbindliche Pflichtregel (Erik, 21.12.2026):** **Jeder Bericht in Git (`docs/berichte/`) oder Google Drive (`Umbrakar`) muss echte Live-Test-Screenshots aus dem laufenden Spiel enthalten** (mit Dateinamen und Drive-IDs; Mockups niemals als Spiel-Screenshot ausgeben).
 - **Hygiene:** Keine UI-Emojis (nur saubere Vektor-/SVG-Icons), keine Passwörter oder Schlüssel im Repo oder in Berichten.

@@ -11,7 +11,7 @@ var weather_sun_mult: float = 1.0
 var weather_fog_mult: float = 1.0
 var weather_ambient_mult: float = 1.0
 var weather_sky_tint: Color = Color(1.0, 1.0, 1.0)
-var base_fog_density: float = 0.0024
+var base_fog_density: float = 0.00105
 var is_underwater: bool = false
 var underwater_depth: float = 0.0
 var is_fire_cave: bool = false
@@ -163,7 +163,7 @@ func _apply_lighting() -> void:
 		_env.fog_sky_affect = 0.92
 	else:
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#9BB8D4"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
-		_env.ambient_light_energy = lerpf(0.32, 0.44, day_factor) * weather_ambient_mult
+		_env.ambient_light_energy = lerpf(0.28, 0.38, day_factor) * weather_ambient_mult
 		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0014, 0.022)
-		_env.fog_sky_affect = 0.30
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.45, base_fog_density, day_factor) * weather_fog_mult, 0.0008, 0.022)
+		_env.fog_sky_affect = 0.24

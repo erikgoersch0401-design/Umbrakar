@@ -326,6 +326,9 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 	if _avatar != null:
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
 		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank)
+		if third_person and _camera != null and _camera_pivot != null:
+			var cam_dist := _camera.global_position.distance_to(_camera_pivot.global_position)
+			_avatar.set_first_person_hidden(cam_dist < 0.75)
 
 
 func _get_stream_forward_dir(move_dir: Vector3 = Vector3.ZERO) -> Vector3:

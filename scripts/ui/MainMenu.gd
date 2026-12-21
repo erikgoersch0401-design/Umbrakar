@@ -53,7 +53,7 @@ func _ready() -> void:
 			if typeof(parsed) == TYPE_DICTIONARY:
 				ver_part = str(parsed.get("version", ver_part))
 				commit_part = str(parsed.get("commit", commit_part))
-	status_label.text = "%s · %s · Phase 3.12 · Build %s · %s" % [GameConfig.FULL_TITLE, ver_part, commit_part, GameConfig.ENGINE_LABEL]
+	status_label.text = "%s · %s · Phase 3.13 · Build %s · %s" % [GameConfig.FULL_TITLE, ver_part, commit_part, GameConfig.ENGINE_LABEL]
 	status_label.tooltip_text = full_banner
 	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · Keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
 

@@ -112,16 +112,8 @@ static func _add_crystal_prism(st: SurfaceTool, base: Vector3, rad: float, heigh
 static func _build_monolith() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var s := 0.85
-	var h := 2.45
-	var b := [Vector3(-s, -0.3, -0.52), Vector3(s, -0.3, -0.52), Vector3(s, -0.3, 0.52), Vector3(-s, -0.3, 0.52)]
-	var t := [Vector3(-s * 0.76, h, -0.36), Vector3(s * 0.76, h * 0.86, -0.36), Vector3(s * 0.76, h * 0.86, 0.36), Vector3(-s * 0.76, h, 0.36)]
-	for i in 4:
-		var j := (i + 1) % 4
-		_emit_tri(st, b[i], b[j], t[j], Color.WHITE)
-		_emit_tri(st, b[i], t[j], t[i], Color.WHITE)
-	_emit_tri(st, t[0], t[1], t[2], Color.WHITE)
-	_emit_tri(st, t[0], t[2], t[3], Color.WHITE)
+	_append_fractured_ico(st, Vector3(0.0, 0.78, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.22, 3, false, 2, Vector3(0.04, 0.1, -0.04))
+	_append_fractured_ico(st, Vector3(0.18, 1.55, -0.10), Vector3(0.68, 1.12, 0.58), 93, 0.20, 2, false, 2, Vector3(-0.06, 0.3, 0.05))
 	st.generate_normals()
 	return st.commit()
 
@@ -129,7 +121,7 @@ static func _build_monolith() -> ArrayMesh:
 static func _build_spire() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.38, 4, false, 2, Vector3(0.08, 0.0, -0.06))
+	_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.26, 3, false, 2, Vector3(0.08, 0.0, -0.06))
 	st.generate_normals()
 	return st.commit()
 
@@ -137,7 +129,7 @@ static func _build_spire() -> ArrayMesh:
 static func _build_slab_flat() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, -0.05, 0.0), Vector3(2.05, 0.42, 1.56), 103, 0.24, 3, false, 2)
+	_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.16, 2, false, 2)
 	st.generate_normals()
 	return st.commit()
 
