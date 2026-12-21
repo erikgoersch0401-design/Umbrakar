@@ -1,6 +1,6 @@
 # Umbrakar: Hollow — Strukturierter Masterplan
 
-**Stand:** 21.12.2026, 02:52 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
+**Stand:** 21.12.2026, 03:28 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
 **Grundprinzip:** Prozedurale Welt im Code (Seed + Noise + Threaded Chunks + Delta-Speicherung) — **kein Welteditor zuerst**.  
 **Fokus (Erik, 20.12.2026):** **Singleplayer zuerst** — Online/Multiplayer folgt in Zukunft nach Vorgrath.
 
@@ -26,7 +26,8 @@
 | **Phase 2** | Prozeduraler Weltkern (Singleplayer, Code) | **Erledigt & abgenommen** | `docs/mockups/Phase-2-Weltkern-Tag-Mockup.png` & `Nacht-Pause-Mockup.png` | Erik: „passt welt lädt und übernimmt änderungen“ (20.12.2026) · 101/101 Tests grün, Win64-CI `50693578774` (`19d1dcf`) |
 | **Phase 3** | Weltregeln vertiefen & Performance | **Erledigt (abgelöst durch 3.5)** | `docs/mockups/Phase-3-Gigant-Berg-Debug-Mockup.png` & `Phase-3-Flut-Ebbe-Mockup.png` | `v0.3.0` (`d396aa7`) · 126/126 Tests grün, Win64-CI `50698633221` |
 | **Phase 3.5** | Hollow-Weltkern (`v0.4.0`) — weg vom Minecraft-Look | **Erledigt (erweitert durch 3.6)** | `umbrakar_hollow_overworld_v2` / `cavern_v2` | `8a1a6df` · 139/139 Tests grün, Win64-CI `50704550909` |
-| **Phase 3.6** | **Grafik-Rework (`v0.5.0`) — PBR, 9 Bäume, 9 Steine, Wetter, Galerie** | **Fertig — bereit zum GPU-Test** | 13 Ziel-Mockups in `docs/grafik-referenzen/` & Drive `Umbrakar/Grafik-Referenzen` | `9ef33e1` · **171/171 Tests grün**, 8 Vorher/Nachher-PNGs, Bericht `Umbrakar-Bericht-Grafik-Welt-2026-12-21.pdf`, Win64-CI `50709927617` **GRÜN** |
+| **Phase 3.6** | Grafik-Rework (`v0.5.0`) — Code-Noise, 9 Bäume, 9 Steine, Wetter | **Erledigt (abgelöst durch 3.7)** | 13 Ziel-Mockups in `docs/grafik-referenzen/` & Drive | `9ef33e1` · 171/171 Tests grün, Win64-CI `50709927617` |
+| **Phase 3.7** | **Real-PBR & Alpha-Foliage (`v0.6.0`) — Poly Haven 1K CC0, 2-Surface-Bäume, DistantOcean** | **Fertig — bereit zum GPU-Test** | 13 Ziel-Mockups + 12 Ist-PNGs (`v0.4/0.5/0.6`) in Drive | `3075626` · **180/180 Tests grün**, Bericht `Umbrakar-Bericht-Grafik-Welt-v06-2026-12-21.pdf`, Win64-CI `50714235534` **GRÜN** |
 | **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | **Nächster Schritt** | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
 | **Phase 5** | Unangekündigte Events & Mob-Bossfights *(vorgezogen)* | Geplant | **Pflicht vor Start:** Event-Atmosphäre & Boss-Konzept | Unangekündigte Events/Bossfights (Souls-Stil) aktiv; bei deaktiviertem Schalter in Einstellungen 100 % aus |
 | **Phase 6** | Superboss Vorgrath (`Hollow`-Finale) *(vorgezogen)* | Geplant | **Pflicht vor Start:** Vorgrath-Visual, Ausbruch & Nest | ~30.000 HP vs. 10 HP, keine Regeneration, ~40-Min-Graben, meidet bebaute Chunks, durchbricht unzerstörbaren Block, Jagd/Rückzug (je 100 Schaden)/Nest, steigende Aggression |
