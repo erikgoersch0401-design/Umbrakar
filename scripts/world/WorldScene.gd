@@ -648,6 +648,13 @@ func _close_console() -> void:
 func _on_tree_chopped(tree_info: Dictionary, fall_dir: Vector3) -> void:
 	if fallen_trees_root == null:
 		return
+	var stump_mi := MeshInstance3D.new()
+	stump_mi.mesh = HollowFoliage.get_tree_mesh("stump")
+	stump_mi.position = tree_info["world_pos"]
+	stump_mi.rotation.y = float(tree_info["yaw"])
+	var sc: Vector3 = tree_info["scale"]
+	stump_mi.scale = Vector3(sc.x, maxf(0.8, sc.y * 0.9), sc.z)
+	fallen_trees_root.add_child(stump_mi)
 	var ft := FallenTree.new()
 	fallen_trees_root.add_child(ft)
 	ft.setup(str(tree_info["species"]), tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir, false, chunk_manager.generator)

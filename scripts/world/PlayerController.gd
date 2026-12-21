@@ -429,17 +429,21 @@ func _try_sculpt(carve: bool) -> void:
 	var collider = _current_hit.get("collider", null)
 	if carve:
 		var hit_tree_col := (collider is Object and (collider as Object).has_meta("tree_colliders"))
-		var chop_res := chunk_manager.try_chop_tree_at(hp, 2.4 if hit_tree_col else 2.2)
-		if bool(chop_res.get("ok", false)):
-			var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
-			fall_dir.y = 0.0
-			if fall_dir.length_squared() < 0.001:
-				fall_dir = Vector3.FORWARD
+		var hit_res := chunk_manager.hit_tree_at(hp, "stein", 2.8 if hit_tree_col else 2.4)
+		if bool(hit_res.get("hit", false)):
 			if _sculpt_dust != null:
 				_sculpt_dust.global_position = hp + hn * 0.12
 				_sculpt_dust.restart()
 				_sculpt_dust.emitting = true
-			tree_chopped.emit(chop_res, fall_dir.normalized())
+			var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+			if hud_node != null and hud_node.has_method("show_harvest_progress"):
+				hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Kerbe")
+			if bool(hit_res.get("felled", false)):
+				var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
+				fall_dir.y = 0.0
+				if fall_dir.length_squared() < 0.001:
+					fall_dir = Vector3.FORWARD
+				tree_chopped.emit(hit_res, fall_dir.normalized())
 			_update_target_ray()
 			return
 	var center := hp - hn * 0.35 if carve else hp + hn * 0.85

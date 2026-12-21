@@ -14,9 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:52 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:56 Uhr MEZ)
 
-> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 5`** erledigt: Unterwelt **`Faust-Höhle`** & **`Orvex-Kaverne`**, **`7 Erze`** inkl. tief-`Orvex`-exklusivem **`Umbrakit`**, **`6 Höhlenschätze`**, **427/427 Tests grün**, Live-PNGs `Umbrakar_Phase3_E5_Orvex-Hoehle.png` & `Umbrakar_Phase3_E5_Faust-Erze.png`; weiter mit `Etappe 6–7`).
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 6`** erledigt: **editierbare Haltbarkeits-Tabelle** (`37` Einträge, `Hand`/`Stein`/`Eisen`, alle `>= 2`), mehrstufiger Abbau mit Kerbe/Stumpf/HUD-Fortschritt (`Fichte · Kerbe 3 / 7`), **439/439 Tests grün**, Live-PNG `Umbrakar_Phase3_E6_Abbau-Kerbe-Risse.png`; weiter mit **`Etappe 7` — `v0.11.0`, Nachher-Metriken, CI & Abschlussbericht-PDF**).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |

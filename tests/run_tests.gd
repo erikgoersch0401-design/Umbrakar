@@ -30,6 +30,7 @@ func _run_all() -> void:
 	_test_phase3_e1_chunks_and_progress()
 	_test_phase3_e4_weather()
 	_test_phase3_e5_underworld_ores_treasures()
+	_test_phase3_e6_multi_hit_harvest()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -941,6 +942,47 @@ func _test_phase3_e5_underworld_ores_treasures() -> void:
 	_assert(bool(fa.get("found", false)), "E5: Faust-Höhle auf Seed 482917305 erreichbar")
 	var ov := gen.find_orvex_cavern(0.0, 0.0, 900)
 	_assert(bool(ov.get("found", false)), "E5: Orvex-Kaverne auf Seed 482917305 erreichbar")
+
+
+func _test_phase3_e6_multi_hit_harvest() -> void:
+	var rows := HarvestDurabilityCatalog.get_table_summary()
+	_assert(rows.size() >= 30, "E6: Editierbare Haltbarkeits-Tabelle vollstaendig (%d Eintraege)" % rows.size())
+	var all_ge_2 := true
+	for r in rows:
+		if int(r["hand"]) < 2 or int(r["stein"]) < 2 or int(r["eisen"]) < 2:
+			all_ge_2 = false
+	_assert(all_ge_2, "E6: KEIN Baum/Fels/Erz bricht nach 1 Treffer (alle >= 2)")
+	_assert(HarvestDurabilityCatalog.get_tree_hits("spruce", "stein") == 7, "E6: Fichte (Steinaxt) braucht 7 Schlaege")
+	_assert(HarvestDurabilityCatalog.get_tree_hits("ancient_gnarled", "stein") == 11, "E6: Uralter Knorrenbaum braucht 11 Schlaege")
+	_assert(HarvestDurabilityCatalog.get_crack_stage(0, 7) == 0, "E6: Rissstufe 0 vor Treffer 1")
+	_assert(HarvestDurabilityCatalog.get_crack_stage(2, 7) == 1, "E6: Rissstufe 1 bei 2/7")
+	_assert(HarvestDurabilityCatalog.get_crack_stage(4, 7) == 2, "E6: Rissstufe 2 bei 4/7")
+	_assert(HarvestDurabilityCatalog.get_crack_stage(6, 7) == 3, "E6: Rissstufe 3 bei 6/7")
+
+	var base := "user://test_p3_e6_harvest"
+	var abs_base := ProjectSettings.globalize_path(base)
+	_remove_dir_recursive(abs_base)
+	var ds := DeltaStorage.new("e6-harvest", base)
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.delta_storage = ds
+	var r1 := cm.hit_rock_at("rk_test_1", "rock", "stein")
+	_assert(not bool(r1["broken"]) and int(r1["hits"]) == 1, "E6: Fels bricht nicht nach Treffer 1 (1/5)")
+	var r_final: Dictionary = {}
+	for _i in 4:
+		r_final = cm.hit_rock_at("rk_test_1", "rock", "stein")
+	_assert(bool(r_final["broken"]), "E6: Fels bricht erst nach 5/5 Treffern")
+	_assert(ds.is_rock_broken("rk_test_1"), "E6: Zerstoerter Fels in DeltaStorage persistiert")
+	cm.queue_free()
+	_remove_dir_recursive(abs_base)
+
+	var hud_scene := load("res://scenes/world/WorldHUD.tscn") as PackedScene
+	var hud := hud_scene.instantiate()
+	root.add_child(hud)
+	hud.show_harvest_progress("Fichte", 3, 7, "Kerbe", 2.0)
+	var hb := hud.get_node_or_null("HarvestProgressBox") as PanelContainer
+	_assert(hb != null and hb.visible, "E6: WorldHUD zeigt HarvestProgressBox beim Abbau")
+	hud.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

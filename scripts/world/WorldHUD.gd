@@ -34,6 +34,10 @@ var _streaming_bar: ProgressBar = null
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
 var _toast_timer: float = 0.0
+var _harvest_box: PanelContainer = null
+var _harvest_label: Label = null
+var _harvest_bar: ProgressBar = null
+var _harvest_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -45,6 +49,7 @@ func _ready() -> void:
 	_build_compass_bar()
 	_build_streaming_indicator()
 	_build_status_toast()
+	_build_harvest_progress()
 	_build_hotbar()
 
 
@@ -53,6 +58,10 @@ func _process(delta: float) -> void:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0 and _toast_panel != null:
 			_toast_panel.visible = false
+	if _harvest_timer > 0.0:
+		_harvest_timer -= delta
+		if _harvest_timer <= 0.0 and _harvest_box != null:
+			_harvest_box.visible = false
 
 
 func set_world_header(world_name: String, world_seed: String) -> void:
@@ -338,4 +347,69 @@ func show_status_toast(text: String, duration: float = 2.2) -> void:
 	_toast_label.text = text
 	_toast_panel.visible = true
 	_toast_timer = duration
+
+
+func _build_harvest_progress() -> void:
+	_harvest_box = PanelContainer.new()
+	_harvest_box.name = "HarvestProgressBox"
+	_harvest_box.visible = false
+	_harvest_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_harvest_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_harvest_box.offset_left = -135.0
+	_harvest_box.offset_top = -108.0
+	_harvest_box.offset_right = 135.0
+	_harvest_box.offset_bottom = -64.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.043, 0.071, 0.102, 0.92)
+	box.border_color = Color(0.84, 0.64, 0.30, 0.88)
+	box.border_width_left = 1
+	box.border_width_right = 1
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 3
+	box.corner_radius_top_right = 3
+	box.corner_radius_bottom_left = 3
+	box.corner_radius_bottom_right = 3
+	box.content_margin_left = 10
+	box.content_margin_right = 10
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	_harvest_box.add_theme_stylebox_override("panel", box)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_harvest_box.add_child(vb)
+
+	_harvest_label = Label.new()
+	_harvest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_harvest_label.add_theme_font_size_override("font_size", 11)
+	_harvest_label.add_theme_color_override("font_color", Color("#F2DFBA"))
+	_harvest_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_harvest_label)
+
+	_harvest_bar = ProgressBar.new()
+	_harvest_bar.custom_minimum_size = Vector2(240, 8)
+	_harvest_bar.show_percentage = false
+	_harvest_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.07, 0.10, 0.14, 0.96)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.84, 0.62, 0.24, 1.0)
+	_harvest_bar.add_theme_stylebox_override("background", bg)
+	_harvest_bar.add_theme_stylebox_override("fill", fill)
+	vb.add_child(_harvest_bar)
+
+	add_child(_harvest_box)
+
+
+func show_harvest_progress(label_text: String, cur_hits: int, max_hits: int, noun: String = "Kerbe", duration: float = 2.6) -> void:
+	if _harvest_box == null or _harvest_label == null or _harvest_bar == null:
+		return
+	var req := maxi(1, max_hits)
+	_harvest_label.text = "%s · %s %d / %d" % [label_text, noun, mini(cur_hits, req), req]
+	_harvest_bar.value = clampf(float(cur_hits) / float(req) * 100.0, 0.0, 100.0)
+	_harvest_box.visible = true
+	_harvest_timer = duration
+
 

@@ -749,6 +749,81 @@ func try_chop_tree_at(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
 	}
 
 
+## Mehrstufiges Faellen: KEIN Baum faellt nach 1 Treffer! Persistiert Kerben & Fortschritt in DeltaStorage.
+func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: float = 3.2) -> Dictionary:
+	var hit := _find_nearest_tree_record(world_pos, max_dist)
+	if hit.is_empty():
+		return {"ok": false, "hit": false, "felled": false}
+	var chunk_rec: Dictionary = hit["chunk_rec"]
+	var r: Dictionary = hit["record"]
+	var sp := str(r["species"])
+	var obj_key := str(r.get("obj_key", DeltaStorage.object_key(r["world_pos"])))
+	var max_hits := HarvestDurabilityCatalog.get_tree_hits(sp, tool_tier)
+	var cur_hits := (delta_storage.get_tree_damage(obj_key) if delta_storage != null else int(r.get("hits", 0))) + 1
+	r["hits"] = cur_hits
+	var label := str(HollowFoliage.TREE_LABELS.get(sp, sp))
+	if cur_hits < max_hits:
+		if delta_storage != null:
+			delta_storage.set_tree_damage(obj_key, cur_hits)
+		return {
+			"ok": true,
+			"hit": true,
+			"felled": false,
+			"hits": cur_hits,
+			"max_hits": max_hits,
+			"crack_stage": HarvestDurabilityCatalog.get_crack_stage(cur_hits, max_hits),
+			"species": sp,
+			"label": label,
+			"obj_key": obj_key,
+			"world_pos": r["world_pos"],
+			"scale": r["scale"],
+			"yaw": float(r["yaw"])
+		}
+	r["chopped"] = true
+	if delta_storage != null:
+		delta_storage.mark_tree_chopped(obj_key)
+	var sp_idx := int(r["species_idx"])
+	var tree_mmis: Dictionary = chunk_rec.get("tree_mmis", {})
+	if tree_mmis.has(sp):
+		var mmi: MultiMeshInstance3D = tree_mmis[sp]
+		if mmi != null and is_instance_valid(mmi) and mmi.multimesh != null and sp_idx >= 0 and sp_idx < mmi.multimesh.instance_count:
+			mmi.multimesh.set_instance_transform(sp_idx, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -500.0, 0.0)))
+	var col_shapes: Array = chunk_rec.get("tree_collider_shapes", [])
+	var c_idx := int(r["collider_idx"])
+	if c_idx >= 0 and c_idx < col_shapes.size():
+		var cs: CollisionShape3D = col_shapes[c_idx]
+		if cs != null and is_instance_valid(cs):
+			cs.disabled = true
+	return {
+		"ok": true,
+		"hit": true,
+		"felled": true,
+		"hits": cur_hits,
+		"max_hits": max_hits,
+		"crack_stage": 3,
+		"species": sp,
+		"label": label,
+		"obj_key": obj_key,
+		"world_pos": r["world_pos"],
+		"scale": r["scale"],
+		"yaw": float(r["yaw"])
+	}
+
+
+## Mehrstufiger Fels-/Erzabbau mit Rissstufen 1..3 und Persistenz in DeltaStorage.
+func hit_rock_at(obj_key: String, kind_id: String = "rock", tool_tier: String = "stein") -> Dictionary:
+	var max_hits := HarvestDurabilityCatalog.get_rock_hits(kind_id, tool_tier)
+	var cur_hits := (delta_storage.get_rock_damage(obj_key) if delta_storage != null else 0) + 1
+	var stage := HarvestDurabilityCatalog.get_crack_stage(cur_hits, max_hits)
+	if cur_hits < max_hits:
+		if delta_storage != null:
+			delta_storage.set_rock_damage(obj_key, cur_hits)
+		return {"ok": true, "broken": false, "hits": cur_hits, "max_hits": max_hits, "crack_stage": stage}
+	if delta_storage != null:
+		delta_storage.mark_rock_broken(obj_key)
+	return {"ok": true, "broken": true, "hits": cur_hits, "max_hits": max_hits, "crack_stage": 3}
+
+
 func get_loaded_min_radius_meters() -> float:
 	if not _initialized:
 		return float(target_render_distance) * float(CHUNK_SIZE)
