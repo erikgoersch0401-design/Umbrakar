@@ -14,7 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:13 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:22 Uhr MEZ)
+
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0` erledigt: Testbasis & Vorher-Metriken in [`docs/PHASE3_TESTBASIS.md`](docs/PHASE3_TESTBASIS.md); `Etappe 1–7` laufen, inkl. Ladefortschritt überall wo sinnvoll).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |
