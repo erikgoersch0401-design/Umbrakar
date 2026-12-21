@@ -41,6 +41,7 @@ func _run_all() -> void:
 	_test_phase3_echte_spielwelt()
 	_test_phase3_17_chunks_and_loader()
 	_test_phase3_18_underground_layers()
+	await _test_cold_start_and_world_create_e2e()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -504,7 +505,15 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(current_scene != null and current_scene.name == "WorldScene", "E2E: Klick auf Einzelspieler wechselt zu WorldScene")
 	if current_scene != null and current_scene.name == "WorldScene":
 		var cm := current_scene.find_child("ChunkManager", true, false)
-		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat 3x3-Sicherheitsring (>= 9 Chunks) vor Frame 1 geladen")
+		if cm != null and DisplayServer.get_name() != "headless":
+			var wait_t0 := Time.get_ticks_msec()
+			while Time.get_ticks_msec() - wait_t0 < 45000:
+				if (not current_scene.is_world_preloading()) and cm.get_loaded_chunk_count() >= 9:
+					break
+				OS.delay_msec(15)
+				await process_frame
+		_assert(not current_scene.is_world_preloading(), "E2E: Lade-Overlay nach Vorladen sauber beendet")
+		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat 3x3-Sicherheitsring (>= 9 Chunks) geladen")
 		_assert(cm != null and int(cm.get_preload_status().get("target", 0)) == 12, "E2E: WorldScene Vorablader folgt der 12-Chunk-Regel (Ziel=12)")
 		_assert(current_scene.find_child("WorldLoadingOverlay", true, false) != null, "E2E: WorldLoadingOverlay vorhanden")
 		_assert(current_scene.find_child("SkipPreloadButton", true, false) != null, "E2E: SkipPreloadButton vorhanden")
@@ -533,7 +542,7 @@ func _test_singleplayer_start_e2e() -> void:
 					checked_cols += 1
 					if not (cs.shape as ConcavePolygonShape3D).backface_collision:
 						all_backface = false
-			_assert(checked_cols >= 9 and all_backface, "E2E: Alle geladenen ConcavePolygonShape3D nutzen backface_collision=true")
+			_assert(checked_cols >= 9 and all_backface, "E2E: Alle geladenen ConcavePolygonShape3D nutzen backface_collision=true (checked=%d, all_bf=%s, loaded=%d, pending_col=%d)" % [checked_cols, str(all_backface), cm.get_loaded_chunk_count(), cm._pending_collision_queue.size()])
 
 			# F2 via _input() funktioniert sofort ohne Maus-Capture
 			var f2_ev := InputEventKey.new()
@@ -1219,6 +1228,54 @@ func _test_phase3_18_underground_layers() -> void:
 				seen_pois[poi] = int(seen_pois.get(poi, 0)) + 1
 	_assert(seen_pois.has("lava_graben") and seen_pois.has("hollow_feuer_wald") and seen_pois.has("feuerpilze_plattform"), "v0.17.0: Alle 3 seltenen Hollow-Orte deterministisch generierbar")
 	_assert(FileAccess.file_exists("res://docs/HOEHLEN_EBENEN_INDEX.md"), "v0.17.0: Bestandsliste und Zielreferenz-Index vorhanden")
+
+
+func _test_cold_start_and_world_create_e2e() -> void:
+	# 1) Kaltstart-Race-Test: UndergroundLayerSystem zuruecksetzen und 9 parallele Chunks synchron starten
+	UndergroundLayerSystem._load_mutex.lock()
+	UndergroundLayerSystem._loaded = false
+	UndergroundLayerSystem._cache.clear()
+	UndergroundLayerSystem._cave_ranges = PackedFloat32Array()
+	UndergroundLayerSystem._load_mutex.unlock()
+	var cm_sync := ChunkManager.new()
+	root.add_child(cm_sync)
+	cm_sync.initialize_world("987654321", null, Vector3(8.0, 72.0, 8.0), 8, false)
+	_assert(cm_sync.get_loaded_chunk_count() >= 9, "v0.17.2: Kaltstart ohne Race laedt >= 9 Chunks")
+	_assert(UndergroundLayerSystem._cave_ranges.size() >= 2, "v0.17.2: Lock-freie _cave_ranges nach Kaltstart befuellt")
+	cm_sync.shutdown()
+	cm_sync.queue_free()
+
+	# 2) Interaktiver Async-Preload (1 -> 12 Chunks mit Live-Fortschritt ohne Freeze)
+	var cm_async := ChunkManager.new()
+	root.add_child(cm_async)
+	cm_async.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 8, true)
+	var start_cnt := cm_async.get_loaded_chunk_count()
+	_assert(start_cnt == 1, "v0.17.2: Interaktiver Start baut genau 1 Center-Chunk synchron (ist=%d)" % start_cnt)
+	var saw_increase := false
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000:
+		OS.delay_msec(15)
+		await process_frame
+		if cm_async.get_loaded_chunk_count() > start_cnt:
+			saw_increase = true
+		if cm_async.is_preload_complete():
+			break
+	_assert(saw_increase, "v0.17.2: Async-Preload steigert Chunk-Zahl laufend im Hintergrund")
+	_assert(cm_async.is_preload_complete() and cm_async.get_loaded_chunk_count() >= 12, "v0.17.2: Async-Preload erreicht 12 Chunks (ist=%d)" % cm_async.get_loaded_chunk_count())
+	_assert(cm_async._is_safety_ring_loaded(ChunkManager.world_to_chunk(Vector3(8.0, 72.0, 8.0))), "v0.17.2: Async-Preload laedt 3x3-Sicherheitsring vollstaendig vor Abschluss")
+	cm_async.shutdown()
+	cm_async.queue_free()
+
+	# 3) MainMenu verbindet CreateWorldDialog.world_created direkt mit Spielstart
+	var menu_packed := ResourceLoader.load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	var menu := menu_packed.instantiate()
+	root.add_child(menu)
+	await process_frame
+	var cwd := menu.find_child("CreateWorldDialog", true, false)
+	var conns: Array = cwd.world_created.get_connections() if cwd != null else []
+	_assert(conns.size() >= 1, "v0.17.2: CreateWorldDialog.world_created ist in MainMenu verbunden")
+	menu.queue_free()
+	await process_frame
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

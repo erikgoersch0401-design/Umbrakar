@@ -69,6 +69,7 @@ func _ready() -> void:
 	quit_button.pressed.connect(_on_quit_pressed)
 
 	mode_preview_dialog.confirmed.connect(_on_delete_confirmed)
+	create_world_dialog.world_created.connect(_on_world_created)
 	WorldStore.worlds_changed.connect(_rebuild_world_list)
 	WorldStore.selected_world_changed.connect(_on_selected_world_changed)
 	SettingsStore.settings_changed.connect(_refresh_events_status)
@@ -208,6 +209,10 @@ func _on_credits_pressed() -> void:
 
 func _on_new_world_pressed() -> void:
 	create_world_dialog.open_dialog(_pending_difficulty)
+
+
+func _on_world_created(_world: Dictionary) -> void:
+	_on_singleplayer_pressed()
 
 
 func _on_delete_selected_pressed() -> void:

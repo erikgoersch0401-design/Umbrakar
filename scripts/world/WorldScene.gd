@@ -36,6 +36,7 @@ var _distant_ocean: MeshInstance3D = null
 var _console_open: bool = false
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
+var _preload_start_ms: int = 0
 var _preload_title: String = "Welt & Biome werden geladen…"
 var _preload_target_chunk := Vector2i.ZERO
 var _is_region_load: bool = false
@@ -208,7 +209,8 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	spawn_pos = _ensure_safe_spawn_position(spawn_pos, temp_gen, delta_storage)
 
-	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius)
+	var interactive_async := (DisplayServer.get_name() != "headless")
+	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async)
 	day_night.set_time_state(tod, day_num)
 	tide_cycle.set_tide_phase(tide_phase)
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
@@ -220,6 +222,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_is_paused = false
 	_console_open = false
 	_preload_elapsed = 0.0
+	_preload_start_ms = 0
 	if dev_console != null:
 		dev_console.close_console()
 	pause_menu.close_menu()
@@ -230,6 +233,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		_is_region_load = false
 		_preload_target_chunk = ChunkManager.world_to_chunk(spawn_pos)
 		_preloading_world = true
+		_preload_start_ms = Time.get_ticks_msec()
 		loading_overlay.visible = true
 		loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 		world_hud.visible = false
@@ -252,6 +256,7 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 	_is_region_load = true
 	_preload_target_chunk = tc
 	_preload_elapsed = 0.0
+	_preload_start_ms = Time.get_ticks_msec()
 	_preloading_world = true
 	loading_overlay.visible = true
 	loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -284,6 +289,7 @@ func _update_loading_overlay() -> void:
 func _finish_world_preload() -> void:
 	_preloading_world = false
 	_preload_elapsed = 0.0
+	_preload_start_ms = 0
 	if loading_overlay != null:
 		loading_overlay.visible = false
 		loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -327,12 +333,18 @@ func _process(delta: float) -> void:
 		return
 	if _preloading_world:
 		_preload_elapsed += delta
+		var wall_sec := float(Time.get_ticks_msec() - _preload_start_ms) / 1000.0 if _preload_start_ms > 0 else _preload_elapsed
+		var elapsed_sec := maxf(_preload_elapsed, wall_sec)
 		_update_loading_overlay()
 		if _is_region_load:
 			var area := chunk_manager.get_local_area_progress(_preload_target_chunk, 1)
-			if int(area["loaded"]) >= int(area["total"]) or _preload_elapsed >= 3.0:
+			if int(area["loaded"]) >= int(area["total"]) or elapsed_sec >= 3.0:
 				_finish_world_preload()
-		elif chunk_manager.is_preload_complete() or _preload_elapsed >= 4.0:
+		elif (
+			chunk_manager.is_preload_complete()
+			or (chunk_manager.get_loaded_chunk_count() >= ChunkManager.MIN_INITIAL_SYNC_CHUNKS and chunk_manager.is_safety_ring_loaded() and elapsed_sec >= 8.0)
+			or elapsed_sec >= 15.0
+		):
 			_finish_world_preload()
 		return
 	_update_distant_ocean()

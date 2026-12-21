@@ -67,12 +67,13 @@ func _exit_tree() -> void:
 	shutdown()
 
 
-func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1) -> void:
+func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false) -> void:
 	shutdown()
 	_shutting_down = false
 	_access_tick = 1
 	_evicted_count = 0
 	HollowMaterials.ensure_initialized()
+	UndergroundLayerSystem.ensure_loaded()
 	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
 	generator = TerrainGenerator.new(seed_str)
 	delta_storage = p_delta_storage
@@ -85,6 +86,31 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	_last_player_chunk = start_chunk
 	_look_dir_xz = Vector2(0.0, -1.0)
 	_last_refresh_dir = _look_dir_xz
+
+	var circle_total := _count_circle_chunks(target_render_distance)
+	if interactive_async:
+		# Interaktiver Start: Nur den Center-Chunk synchron bauen (sofort Boden, kein Freeze bei 5 %).
+		# Die restlichen Chunks bis zur 12-Chunk-Regel streamen sofort parallel ueber WorkerThreadPool mit Live-Balken!
+		_load_phase = "Generieren"
+		var center_res := _generate_and_mesh_chunk(start_chunk, true)
+		_load_phase = "Mesh"
+		_commit_chunk_result(center_res)
+		_preload_target_count = maxi(1, mini(INTERACTIVE_PRELOAD_CHUNKS, circle_total))
+		_preload_complete = (_chunks.size() >= _preload_target_count and _is_safety_ring_loaded(start_chunk))
+		_load_phase = "Bereit" if _preload_complete else "Generieren"
+		_initialized = true
+		_refresh_chunk_targets(start_chunk)
+		while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
+			var next_coord: Vector2i = _pending_queue.pop_front()
+			_queued_set.erase(next_coord)
+			if _chunks.has(next_coord):
+				continue
+			if not _is_within_streaming_area(next_coord, _last_player_chunk, 2):
+				continue
+			var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+			var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
+			_inflight_tasks.append(tid)
+		return
 
 	# Synchroner 3x3-Sicherheitsring (9 Chunks, -57 % Blockierzeit vs. 21; Messung v0.16.0).
 	# Weitere Chunks bis zur 12-Chunk-Regel streamen sofort parallel im Hintergrund.
@@ -111,7 +137,6 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	for res in sync_results:
 		_commit_chunk_result(res)
 
-	var circle_total := _count_circle_chunks(target_render_distance)
 	_preload_target_count = maxi(initial_coords.size(), mini(INTERACTIVE_PRELOAD_CHUNKS, circle_total))
 	_preload_complete = (_chunks.size() >= _preload_target_count)
 	_load_phase = "Bereit" if _preload_complete else "Assets"
@@ -217,7 +242,7 @@ func _process(_delta: float) -> void:
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col))
 		_inflight_tasks.append(tid)
 
-	if not _preload_complete and (_chunks.size() >= _preload_target_count or get_pending_count() == 0):
+	if not _preload_complete and ((_chunks.size() >= _preload_target_count and _is_safety_ring_loaded(_last_player_chunk)) or get_pending_count() == 0):
 		_preload_complete = true
 		_load_phase = "Bereit"
 	elif _preload_complete and _inflight_tasks.is_empty() and _pending_collision_queue.is_empty():
@@ -314,12 +339,14 @@ func _commit_chunk_result(res: Dictionary) -> void:
 
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
+	var has_col_now := false
 	if want_col and not col_faces.is_empty():
-		if not _initialized or coord == _last_player_chunk:
+		if not _initialized or coord == _last_player_chunk or (not _preload_complete and _coord_in_range(coord, _last_player_chunk, 1)):
 			var shape := ConcavePolygonShape3D.new()
 			shape.backface_collision = true
 			shape.set_faces(col_faces)
 			col_shape.shape = shape
+			has_col_now = true
 		else:
 			col_shape.shape = null
 			if not (coord in _pending_collision_queue):
@@ -442,7 +469,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"col_shape": col_shape,
 		"props_root": props_root,
 		"col_faces": col_faces,
-		"has_collision": is_vis and want_col and not col_faces.is_empty(),
+		"has_collision": is_vis and has_col_now,
 		"is_visible": is_vis,
 		"last_used_tick": _access_tick,
 		"tree_mmis": tree_mmis,
@@ -586,8 +613,8 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 		var d2b := rb.length_squared()
 		var pa := ra.dot(fwd)
 		var pb := rb.dot(fwd)
-		var sa := d2a if d2a <= 10.0 else (d2a - maxf(0.0, pa) * 7.5 + maxf(0.0, -pa) * 2.5)
-		var sb := d2b if d2b <= 10.0 else (d2b - maxf(0.0, pb) * 7.5 + maxf(0.0, -pb) * 2.5)
+		var sa := (d2a - maxf(0.0, pa) * 0.05) if d2a <= 10.0 else (100.0 + d2a - maxf(0.0, pa) * 7.5 + maxf(0.0, -pa) * 2.5)
+		var sb := (d2b - maxf(0.0, pb) * 0.05) if d2b <= 10.0 else (100.0 + d2b - maxf(0.0, pb) * 7.5 + maxf(0.0, -pb) * 2.5)
 		return sa < sb
 	)
 
@@ -600,6 +627,19 @@ static func _count_circle_chunks(r: int) -> int:
 			if dx * dx + dz * dz <= r_sq:
 				count += 1
 	return count
+
+
+func _is_safety_ring_loaded(center: Vector2i) -> bool:
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var c := Vector2i(center.x + dx, center.y + dz)
+			if _is_within_streaming_area(c, center, 0) and not _chunks.has(c):
+				return false
+	return true
+
+
+func is_safety_ring_loaded() -> bool:
+	return _is_safety_ring_loaded(_last_player_chunk)
 
 
 func is_preload_complete() -> bool:

@@ -87,6 +87,7 @@ static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 
 
 func _init(seed_str: String = "482917305") -> void:
+	UndergroundLayerSystem.ensure_loaded()
 	world_seed = WorldSeed.new(seed_str)
 	gigant_mountain = GigantMountain.new(world_seed)
 

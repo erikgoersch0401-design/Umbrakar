@@ -7,39 +7,68 @@ extends RefCounted
 
 const CONFIG_PATH := "res://data/underground_layers.json"
 
+static var _load_mutex := Mutex.new()
 static var _cache: Dictionary = {}
+static var _cave_ranges := PackedFloat32Array()
 static var _loaded: bool = false
 
 
 static func ensure_loaded() -> Dictionary:
-	if _loaded and not _cache.is_empty():
+	if _loaded:
 		return _cache
+	_load_mutex.lock()
+	if _loaded:
+		_load_mutex.unlock()
+		return _cache
+	var loaded_dict: Dictionary = {}
 	if FileAccess.file_exists(CONFIG_PATH):
 		var f := FileAccess.open(CONFIG_PATH, FileAccess.READ)
 		if f != null:
 			var parsed = JSON.parse_string(f.get_as_text())
 			f.close()
 			if typeof(parsed) == TYPE_DICTIONARY:
-				_cache = parsed
-				_loaded = true
-				return _cache
-	_cache = {
-		"transition_zone_m": 3.5,
-		"hollow_dig_access_enabled": false,
-		"layers": [],
-		"ore_table": [],
-		"hazards": {},
-		"mob_spawn_table": [],
-		"vorgorth_spawn_rule": {"requires_nest": true, "spawn_chance_per_chunk": 0.0004, "exclusion_radius_chunks": 70},
-		"hollow_special_pois": {}
-	}
+				loaded_dict = parsed
+	if loaded_dict.is_empty():
+		loaded_dict = {
+			"transition_zone_m": 3.5,
+			"hollow_dig_access_enabled": false,
+			"layers": [
+				{"id": "oberboden", "name": "Oberboden", "depth_from_m": 0.0, "depth_to_m": 2.0, "caves_allowed": false},
+				{"id": "erdschicht", "name": "Erdschicht", "depth_from_m": 2.0, "depth_to_m": 10.0, "caves_allowed": false},
+				{"id": "fels", "name": "Fels", "depth_from_m": 10.0, "depth_to_m": 34.0, "caves_allowed": true},
+				{"id": "tiefenfels", "name": "Tiefenfels", "depth_from_m": 34.0, "depth_to_m": 60.0, "caves_allowed": true},
+				{"id": "kristalltiefe", "name": "Kristalltiefe", "depth_from_m": 60.0, "depth_to_m": 84.0, "caves_allowed": true},
+				{"id": "hollow", "name": "Hollow", "depth_from_m": 84.0, "depth_to_m": 160.0, "caves_allowed": true}
+			],
+			"ore_table": [],
+			"hazards": {},
+			"mob_spawn_table": [],
+			"vorgorth_spawn_rule": {"requires_nest": true, "spawn_chance_per_chunk": 0.0004, "exclusion_radius_chunks": 70},
+			"hollow_special_pois": {}
+		}
+	var ranges := PackedFloat32Array()
+	var layers_arr = loaded_dict.get("layers", [])
+	if typeof(layers_arr) == TYPE_ARRAY:
+		for entry in layers_arr:
+			if typeof(entry) == TYPE_DICTIONARY and bool(entry.get("caves_allowed", false)):
+				ranges.append(float(entry.get("depth_from_m", 10.0)))
+				ranges.append(float(entry.get("depth_to_m", 999.0)))
+	if ranges.is_empty():
+		ranges.append(10.0)
+		ranges.append(999.0)
+	_cache = loaded_dict
+	_cave_ranges = ranges
 	_loaded = true
+	_load_mutex.unlock()
 	return _cache
 
 
 static func reload_config() -> void:
+	_load_mutex.lock()
 	_loaded = false
 	_cache.clear()
+	_cave_ranges = PackedFloat32Array()
+	_load_mutex.unlock()
 	ensure_loaded()
 
 
@@ -79,9 +108,19 @@ static func get_layer_id_at(wy: float, surface_y: float) -> String:
 
 
 ## Feste Regel aus Phase 3 Teil 2: In der Erdschicht (2..10 m unter Oberboden) sind KEINE Hoehlen erlaubt.
+## Lock-free & ohne Dictionary-Allokationen nach Initialisierung.
 static func is_cave_allowed(wy: float, surface_y: float) -> bool:
-	var layer := get_layer_at(wy, surface_y)
-	return bool(layer.get("caves_allowed", false))
+	if not _loaded:
+		ensure_loaded()
+	var depth := maxf(0.0, surface_y - wy)
+	var ranges := _cave_ranges
+	var count := ranges.size()
+	var i := 0
+	while i + 1 < count:
+		if depth >= ranges[i] and depth < ranges[i + 1]:
+			return true
+		i += 2
+	return false
 
 
 static func get_transition_info(wy: float, surface_y: float) -> Dictionary:
