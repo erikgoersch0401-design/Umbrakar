@@ -19,7 +19,9 @@ const TREE_SPECIES := [
 	"spruce", "fir", "pine", "larch", "cedar",
 	"beech", "oak", "birch", "maple", "ash_tree", "alder", "willow", "linden", "chestnut",
 	"dead_tree", "sapling", "bush",
-	"glass_tree", "charred_tree", "futuro_pylon", "crystal_spire_shore"
+	"glass_tree", "charred_tree", "futuro_pylon", "crystal_spire_shore",
+	"dwarf_oak", "dwarf_birch", "dwarf_pine", "ancient_gnarled",
+	"burned_tree", "decayed_tree", "stump", "fallen_log", "root_cluster"
 ]
 const TREE_LABELS := {
 	"spruce": "Fichte",
@@ -42,7 +44,16 @@ const TREE_LABELS := {
 	"glass_tree": "Glimmer-Glaspflanze",
 	"charred_tree": "Verkohlter Baum",
 	"futuro_pylon": "Futuro-Monolith",
-	"crystal_spire_shore": "Strand-Kristall"
+	"crystal_spire_shore": "Strand-Kristall",
+	"dwarf_oak": "Zwergeneiche",
+	"dwarf_birch": "Zwergenbirke",
+	"dwarf_pine": "Zwergenkiefer",
+	"ancient_gnarled": "Uralter Knorrenbaum",
+	"burned_tree": "Verbrannter Baum",
+	"decayed_tree": "Vermoderter Baum",
+	"stump": "Baumstumpf",
+	"fallen_log": "Liegender Stamm",
+	"root_cluster": "Wurzelwerk"
 }
 
 const FLOWER_TYPES := [
@@ -62,7 +73,8 @@ const FLOWER_LABELS := {
 const GROUND_TYPES := [
 	"grass_tuft", "fern", "wildflower", "reeds", "driftwood",
 	"daisy", "rose", "dead_rose", "bluebell", "dandelion", "lavender", "poppy", "crystal_blossom",
-	"glass_lotus", "ash_mound"
+	"glass_lotus", "ash_mound",
+	"mushroom_cluster", "moss_patch", "fallen_leaves", "twigs", "dry_shrub"
 ]
 
 static var _cache: Dictionary = {}
@@ -98,6 +110,15 @@ static func get_tree_mesh(species: String) -> ArrayMesh:
 		"charred_tree": mesh = _build_charred_tree()
 		"futuro_pylon": mesh = _build_futuro_pylon()
 		"crystal_spire_shore": mesh = _build_crystal_spire_shore()
+		"dwarf_oak": mesh = _build_dwarf_oak()
+		"dwarf_birch": mesh = _build_dwarf_birch()
+		"dwarf_pine": mesh = _build_dwarf_pine()
+		"ancient_gnarled": mesh = _build_ancient_gnarled()
+		"burned_tree": mesh = _build_burned_tree()
+		"decayed_tree": mesh = _build_decayed_tree()
+		"stump": mesh = _build_stump()
+		"fallen_log": mesh = _build_fallen_log()
+		"root_cluster": mesh = _build_root_cluster()
 		_: mesh = _build_spruce()
 	_cache["tree_" + species] = mesh
 	return mesh
@@ -123,6 +144,11 @@ static func get_ground_mesh(kind: String) -> ArrayMesh:
 		"crystal_blossom": mesh = _build_flower_cluster(Color(0.68, 0.84, 0.86), Color(0.72, 0.98, 0.96), Color(0.96, 1.0, 1.0), 0.0, 0.85)
 		"glass_lotus": mesh = _build_glass_lotus()
 		"ash_mound": mesh = _build_ash_mound()
+		"mushroom_cluster": mesh = _build_mushroom_cluster()
+		"moss_patch": mesh = _build_moss_patch()
+		"fallen_leaves": mesh = _build_fallen_leaves()
+		"twigs": mesh = _build_twigs()
+		"dry_shrub": mesh = _build_dry_shrub()
 		_: mesh = _build_grass_tuft()
 	_cache["ground_" + kind] = mesh
 	return mesh
@@ -862,3 +888,222 @@ static func _add_box_taper(st: SurfaceTool, base: Vector3, bx: float, bz: float,
 		var j := (i + 1) % 4
 		_emit_uv_quad(st, b[i], b[j], t[j], t[i], Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
 	_emit_uv_quad(st, t[0], t[1], t[2], t[3], Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+
+
+## --- Etappe 3: Zwergenwald-, Altbaum-, Verbrannt-, Moder- & Boden-Assets (eigene Silhouetten!) ---
+
+static func _build_dwarf_oak() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.42, 0.20, 4.4, 8, 0.55, -0.35)
+	_add_roots(st_bark, 6, 1.35, 0.24)
+	for i in 6:
+		var ang := TAU * float(i) / 6.0 + 0.3
+		var start := Vector3(0.28, lerpf(2.2, 3.6, float(i % 2) * 0.8), -0.16)
+		var dir := Vector3(cos(ang), 0.24, sin(ang)).normalized()
+		var tip := start + dir * lerpf(2.2, 3.1, float(i % 3) * 0.4)
+		_add_branch(st_bark, start, tip, 0.16, 0.05)
+		_add_card(st_leaf, start.lerp(tip, 0.45), dir, 2.5, 2.3, float(i % 2) * 0.45 - 0.22, 0.22)
+		_add_card(st_leaf, tip, Vector3(cos(ang + 0.5), 0.35, sin(ang + 0.5)).normalized(), 2.2, 2.0, -0.35, 0.22)
+	for k in 3:
+		_add_upright_card(st_leaf, Vector3(0.24, 3.9, -0.12), float(k) * (PI / 3.0), 3.4, 2.1, 0.20)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("oak_leaf", Color(0.76, 0.90, 0.64), 0.14, 2.5))
+
+
+static func _build_dwarf_birch() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	for s in 3:
+		var ang := TAU * float(s) / 3.0 + 0.2
+		var b := Vector3(cos(ang) * 0.25, 0.0, sin(ang) * 0.25)
+		var mid := Vector3(cos(ang) * 0.72, 2.0 + float(s) * 0.25, sin(ang) * 0.72)
+		var top := Vector3(cos(ang) * 1.15, 3.9 + float(s % 2) * 0.8, sin(ang) * 1.15)
+		_add_branch(st_bark, b, mid, 0.13, 0.09)
+		_add_branch(st_bark, mid, top, 0.09, 0.03)
+		for k in 3:
+			var ka := ang + float(k - 1) * 0.9
+			var kdir := Vector3(cos(ka), 0.35, sin(ka)).normalized()
+			_add_card(st_leaf, mid.lerp(top, 0.55 + float(k) * 0.15), kdir, 1.85, 1.75, float(k) * 0.3 - 0.3, 0.18)
+	var m_birch := HollowMaterials.get_cached_standard_material("dwarf_birch_bark", Color(0.76, 0.74, 0.68), 0.84, 0.0)
+	return _commit_two_surface(st_bark, m_birch, st_leaf, HollowMaterials.get_foliage_card_material("birch_leaf", Color(0.88, 0.96, 0.62), 0.14, 2.5))
+
+
+static func _build_dwarf_pine() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.30, 0.10, 4.9, 8, 0.72, 0.32)
+	_add_roots(st_bark, 4, 1.05, 0.18)
+	for t in 4:
+		var frac := float(t) / 3.0
+		var y := lerpf(1.8, 4.4, frac)
+		var span := lerpf(2.8, 1.2, frac)
+		for b in 4:
+			var ang := float(t) * 0.8 + TAU * float(b) / 4.0 + 0.3
+			var dir := Vector3(cos(ang) * 1.15, 0.08, sin(ang) * 0.85).normalized()
+			var start := Vector3(frac * 0.55, y, frac * 0.25)
+			_add_branch(st_bark, start, start + dir * (span * 0.68), 0.09, 0.03)
+			_add_card(st_leaf, start, dir, span * 0.92, span * 0.88, 0.08, 0.15)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("pine_bough", Color(0.72, 0.90, 0.74), 0.12, 2.0))
+
+
+static func _build_ancient_gnarled() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.82, 0.32, 7.6, 10, 0.95, -0.58)
+	_add_roots(st_bark, 7, 2.35, 0.34)
+	for i in 7:
+		var ang := TAU * float(i) / 7.0
+		var y0 := lerpf(3.4, 6.2, float(i % 3) * 0.45)
+		var start := Vector3(0.45, y0, -0.28)
+		var mid := start + Vector3(cos(ang) * 1.9, 0.8, sin(ang) * 1.9)
+		var tip := mid + Vector3(cos(ang + 0.3) * 2.2, 0.5, sin(ang + 0.3) * 2.2)
+		_add_branch(st_bark, start, mid, 0.28, 0.16)
+		_add_branch(st_bark, mid, tip, 0.16, 0.06)
+		_add_card(st_leaf, mid, (tip - mid).normalized(), 3.2, 3.0, 0.22, 0.28)
+		_add_card(st_leaf, tip, Vector3(cos(ang), 0.32, sin(ang)).normalized(), 2.9, 2.8, -0.28, 0.28)
+	for k in 4:
+		_add_upright_card(st_leaf, Vector3(0.55, 6.8, -0.35), float(k) * (PI / 4.0), 4.6, 2.8, 0.25)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("beech_leaf", Color(0.66, 0.84, 0.58), 0.12, 2.0))
+
+
+static func _build_burned_tree() -> ArrayMesh:
+	var st_trunk := _new_st()
+	var st_ash := _new_st()
+	# Angesengter Stamm mit abgebrochenen spitzen Aesten (klar verschieden von charred_tree!)
+	_add_trunk(st_trunk, 0.36, 0.11, 7.8, 7, 0.48, -0.26)
+	_add_roots(st_trunk, 4, 1.12, 0.16)
+	for i in 5:
+		var ang := TAU * float(i) / 5.0 + 0.4
+		var start := Vector3(0.18, lerpf(2.8, 6.4, float(i) / 4.0), -0.10)
+		var dir := Vector3(cos(ang), 0.45 - float(i % 2) * 0.25, sin(ang)).normalized()
+		var tip := start + dir * lerpf(1.4, 2.2, float(i % 3) * 0.35)
+		_add_branch(st_trunk, start, tip, 0.09, 0.025)
+		_add_prism_shard(st_ash, tip, dir, 0.06, 0.45)
+	_add_prism_shard(st_ash, Vector3(0.32, 7.5, -0.18), Vector3(0.18, 0.96, -0.12).normalized(), 0.11, 0.95)
+	var m_scorched := HollowMaterials.get_cached_standard_material("burned_bark", Color(0.20, 0.15, 0.13), 0.95, 0.0)
+	var m_ash := HollowMaterials.get_cached_standard_material("burned_tips", Color(0.36, 0.33, 0.32), 0.98, 0.0)
+	return _commit_two_surface(st_trunk, m_scorched, st_ash, m_ash)
+
+
+static func _build_decayed_tree() -> ArrayMesh:
+	var st_wood := _new_st()
+	var st_moss := _new_st()
+	# Schiefer, angebrochener Moder-Stamm mit Konsolenpilzen & Moospolstern
+	_add_trunk(st_wood, 0.42, 0.24, 5.1, 7, 1.05, 0.45)
+	_add_roots(st_wood, 5, 1.30, 0.22)
+	_add_branch(st_wood, Vector3(0.55, 2.9, 0.22), Vector3(1.65, 3.6, 0.58), 0.16, 0.06)
+	_add_branch(st_wood, Vector3(0.88, 4.1, 0.38), Vector3(0.32, 4.9, 1.15), 0.14, 0.05)
+	for f in 5:
+		var fy := lerpf(0.9, 3.8, float(f) / 4.0)
+		var fa := float(f) * 1.4
+		_add_prism_shard(st_moss, Vector3(0.20 * float(f), fy, 0.08 * float(f)) + Vector3(cos(fa) * 0.28, 0.0, sin(fa) * 0.28), Vector3(cos(fa), 0.18, sin(fa)).normalized(), 0.22, 0.38)
+	var m_wood := HollowMaterials.get_cached_standard_material("decayed_wood", Color(0.28, 0.23, 0.18), 0.96, 0.0)
+	var m_moss := HollowMaterials.get_cached_standard_material("decayed_moss", Color(0.26, 0.42, 0.18), 0.92, 0.0)
+	return _commit_two_surface(st_wood, m_wood, st_moss, m_moss)
+
+
+static func _build_stump() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_cut := _new_st()
+	_add_trunk(st_bark, 0.54, 0.38, 1.15, 9, 0.04, 0.02)
+	_add_roots(st_bark, 6, 1.32, 0.22)
+	_add_box_taper(st_cut, Vector3(0.02, 1.08, 0.01), 0.34, 0.34, 0.33, 0.33, 0.08)
+	var m_cut := HollowMaterials.get_cached_standard_material("stump_cut", Color(0.58, 0.44, 0.28), 0.88, 0.0)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_cut, m_cut)
+
+
+static func _build_fallen_log() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_moss := _new_st()
+	_add_branch(st_bark, Vector3(-2.6, 0.22, 0.0), Vector3(2.8, 0.28, 0.22), 0.36, 0.28)
+	_add_branch(st_bark, Vector3(-0.8, 0.34, 0.05), Vector3(-1.3, 0.95, 0.72), 0.12, 0.04)
+	_add_branch(st_bark, Vector3(1.1, 0.36, 0.12), Vector3(1.65, 0.88, -0.48), 0.10, 0.04)
+	for i in 4:
+		var x := lerpf(-1.8, 1.8, float(i) / 3.0)
+		_add_prism_shard(st_moss, Vector3(x, 0.50, 0.06), Vector3(0.05, 0.98, 0.08).normalized(), 0.26, 0.18)
+	var m_moss := HollowMaterials.get_cached_standard_material("log_moss", Color(0.24, 0.42, 0.17), 0.92, 0.0)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_moss, m_moss)
+
+
+static func _build_root_cluster() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_moss := _new_st()
+	for i in 5:
+		var ang := TAU * float(i) / 5.0
+		var p0 := Vector3(cos(ang) * 0.18, 0.15, sin(ang) * 0.18)
+		var p1 := Vector3(cos(ang) * 0.92, 0.62 + float(i % 2) * 0.20, sin(ang) * 0.92)
+		var p2 := Vector3(cos(ang) * 1.95, -0.10, sin(ang) * 1.95)
+		_add_branch(st_bark, p0, p1, 0.16, 0.12)
+		_add_branch(st_bark, p1, p2, 0.12, 0.05)
+		_add_prism_shard(st_moss, p1, Vector3.UP, 0.14, 0.14)
+	var m_moss := HollowMaterials.get_cached_standard_material("root_moss", Color(0.24, 0.40, 0.16), 0.92, 0.0)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_moss, m_moss)
+
+
+static func _build_mushroom_cluster() -> ArrayMesh:
+	var st_stem := _new_st()
+	var st_cap := _new_st()
+	for i in 5:
+		var ang := TAU * float(i) / 5.0 + 0.2
+		var r := 0.12 + float(i % 2) * 0.16
+		var h := 0.26 + float(i % 3) * 0.13
+		var base := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+		var top := base + Vector3(cos(ang) * 0.04, h, sin(ang) * 0.04)
+		_add_branch(st_stem, base, top, 0.042, 0.030)
+		_add_prism_shard(st_cap, top - Vector3(0.0, 0.03, 0.0), Vector3.UP, 0.13 + float(i % 2) * 0.04, 0.12)
+	var m_stem := HollowMaterials.get_cached_standard_material("mush_stem", Color(0.84, 0.78, 0.66), 0.85, 0.0)
+	var m_cap := HollowMaterials.get_cached_standard_material("mush_cap", Color(0.68, 0.28, 0.18), 0.68, 0.0)
+	return _commit_two_surface(st_stem, m_stem, st_cap, m_cap)
+
+
+static func _build_moss_patch() -> ArrayMesh:
+	var st_a := _new_st()
+	var st_b := _new_st()
+	for i in 5:
+		var ang := TAU * float(i) / 5.0
+		var p := Vector3(cos(ang) * 0.26, -0.04, sin(ang) * 0.26)
+		_add_prism_shard(st_a, p, Vector3(cos(ang) * 0.12, 0.99, sin(ang) * 0.12).normalized(), 0.28 + float(i % 2) * 0.08, 0.16)
+	_add_prism_shard(st_b, Vector3.ZERO, Vector3.UP, 0.34, 0.20)
+	var m_a := HollowMaterials.get_cached_standard_material("moss_dark", Color(0.18, 0.34, 0.13), 0.95, 0.0)
+	var m_b := HollowMaterials.get_cached_standard_material("moss_light", Color(0.28, 0.48, 0.18), 0.92, 0.0)
+	return _commit_two_surface(st_a, m_a, st_b, m_b)
+
+
+static func _build_fallen_leaves() -> ArrayMesh:
+	var st_a := _new_st()
+	var st_b := _new_st()
+	for i in 8:
+		var ang := TAU * float(i) / 8.0 + 0.3
+		var rad := 0.15 + float(i % 3) * 0.20
+		var p := Vector3(cos(ang) * rad, 0.04, sin(ang) * rad)
+		var target_st := st_a if (i % 2 == 0) else st_b
+		_add_prism_shard(target_st, p, Vector3(cos(ang) * 0.85, 0.18, sin(ang) * 0.85).normalized(), 0.09, 0.22)
+	var m_a := HollowMaterials.get_cached_standard_material("leaf_amber", Color(0.56, 0.34, 0.14), 0.88, 0.0)
+	var m_b := HollowMaterials.get_cached_standard_material("leaf_russet", Color(0.42, 0.26, 0.12), 0.90, 0.0)
+	return _commit_two_surface(st_a, m_a, st_b, m_b)
+
+
+static func _build_twigs() -> ArrayMesh:
+	var st_a := _new_st()
+	var st_b := _new_st()
+	_add_branch(st_a, Vector3(-0.55, 0.04, -0.22), Vector3(0.52, 0.09, 0.18), 0.028, 0.018)
+	_add_branch(st_a, Vector3(-0.18, 0.05, 0.46), Vector3(0.38, 0.10, -0.34), 0.024, 0.016)
+	_add_branch(st_b, Vector3(0.05, 0.06, -0.05), Vector3(0.42, 0.24, 0.22), 0.018, 0.010)
+	var m_a := HollowMaterials.get_cached_standard_material("twig_dark", Color(0.28, 0.21, 0.14), 0.94, 0.0)
+	var m_b := HollowMaterials.get_cached_standard_material("twig_dry", Color(0.44, 0.35, 0.24), 0.92, 0.0)
+	return _commit_two_surface(st_a, m_a, st_b, m_b)
+
+
+static func _build_dry_shrub() -> ArrayMesh:
+	var st_stem := _new_st()
+	var st_tip := _new_st()
+	for i in 7:
+		var ang := TAU * float(i) / 7.0
+		var dir := Vector3(cos(ang) * 0.72, 0.68, sin(ang) * 0.72).normalized()
+		var p1 := dir * (0.45 + float(i % 3) * 0.14)
+		_add_branch(st_stem, Vector3(0.0, 0.0, 0.0), p1, 0.032, 0.014)
+		_add_prism_shard(st_tip, p1, dir, 0.055, 0.24)
+	var m_stem := HollowMaterials.get_cached_standard_material("dry_shrub_wood", Color(0.44, 0.34, 0.22), 0.96, 0.0)
+	var m_tip := HollowMaterials.get_cached_standard_material("dry_shrub_tip", Color(0.62, 0.50, 0.30), 0.94, 0.0)
+	return _commit_two_surface(st_stem, m_stem, st_tip, m_tip)
+

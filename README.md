@@ -14,9 +14,9 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:38 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 21.12.2026, 06:42 Uhr MEZ)
 
-> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`, `Etappe 1` & **`Etappe 2`** erledigt: **12 Oberflächen-Biome** inkl. **`Sandgebirge`** & **`Zwergenwald`**, 5 Sub-Zonen, **`11 × 40 = 440` Gesteine**, weiche Shader-Übergänge, **352/352 Tests grün**, Live-PNGs `Umbrakar_Phase3_E2_Sandgebirge.png` & `Umbrakar_Phase3_E2_Zwergenwald.png`; weiter mit `Etappe 3–7`).
+> **Aktives Goal (in Arbeit):** Großes Goal — Phase 3 abschließen (`Etappe 0`–**`Etappe 3`** erledigt: **30 Baum-/Struktur-Meshes** inkl. Zwergenwald, `burned_tree`, `decayed_tree`, `stump`, `fallen_log`, `root_cluster` & 5 neuen Boden-Assets, **389/389 Tests grün**, Live-PNG `Umbrakar_Phase3_E3_Baumzustaende-Assets.png`; weiter mit `Etappe 4–7`).
 
 | Phase | Bereich | Status | Hinweis |
 | :--- | :--- | :--- | :--- |

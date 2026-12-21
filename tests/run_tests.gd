@@ -606,7 +606,13 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 
 	# 2) 14 echte benannte Baumarten + 4 exklusive + 8 benannte Blumen + Glas-Lotus + Aschehaufen
 	_assert(HollowFoliage.REAL_TREE_SPECIES.size() == 14, "v0.8: 14 echte benannte Baumarten definiert")
-	_assert(HollowFoliage.TREE_SPECIES.size() == 21, "v0.8: 21 Gesamt-Baum-/Struktureintraege definiert")
+	_assert(HollowFoliage.TREE_SPECIES.size() == 30, "E3: 30 Gesamt-Baum-/Struktureintraege definiert")
+	for e3_sp in ["dwarf_oak", "dwarf_birch", "dwarf_pine", "ancient_gnarled", "burned_tree", "decayed_tree", "stump", "fallen_log", "root_cluster"]:
+		var m := HollowFoliage.get_tree_mesh(e3_sp)
+		_assert(m != null and m.get_surface_count() >= 1, "E3: Baum-/Zustandsmesh gebaut: " + e3_sp)
+	for e3_g in ["mushroom_cluster", "moss_patch", "fallen_leaves", "twigs", "dry_shrub"]:
+		var gm := HollowFoliage.get_ground_mesh(e3_g)
+		_assert(gm != null and gm.get_surface_count() >= 1, "E3: Boden-Asset gebaut: " + e3_g)
 	_assert(HollowFoliage.FLOWER_TYPES.size() == 8, "v0.8: 8 benannte Blumen definiert")
 	for extra_g in ["glass_lotus", "ash_mound"]:
 		_assert(HollowFoliage.get_ground_mesh(extra_g) != null, "v0.8: Exklusiver Bodenbewuchs gebaut: " + extra_g)

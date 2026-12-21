@@ -176,6 +176,18 @@ static func build_smooth_chunk(
 							var f_yaw := float(r_hash % 360) * (PI / 180.0)
 							var f_kind := "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"
 							_append_tr(ground_by_type, f_kind, Transform3D(Basis(Vector3.UP, f_yaw).scaled(Vector3.ONE * f_sc), Vector3(fx, sy - 0.22, fz)))
+					elif biome == TerrainGenerator.BIOME_SAND_MOUNTAIN:
+						if (r_hash % 17) == 0:
+							var sm_sc := 0.80 + float(r_hash % 42) * 0.015
+							var sm_yaw := float(r_hash % 360) * (PI / 180.0)
+							_append_tr(ground_by_type, "dry_shrub", Transform3D(Basis(Vector3.UP, sm_yaw).scaled(Vector3.ONE * sm_sc), Vector3(fx, sy - 0.16, fz)))
+					elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
+						if (r_hash % 8) == 0:
+							var df_sc := 0.82 + float(r_hash % 46) * 0.014
+							var df_yaw := float(r_hash % 360) * (PI / 180.0)
+							var df_m := r_hash % 10
+							var df_kind := "moss_patch" if df_m <= 2 else ("mushroom_cluster" if df_m <= 4 else ("fallen_leaves" if df_m <= 7 else "twigs"))
+							_append_tr(ground_by_type, df_kind, Transform3D(Basis(Vector3.UP, df_yaw).scaled(Vector3.ONE * df_sc), Vector3(fx, sy - 0.18, fz)))
 					elif patch > -0.15 and (r_hash % 7) == 0:
 						var g_kind := _pick_natural_ground(biome, r_hash)
 						var gsc := 0.78 + float(r_hash % 45) * 0.012
@@ -448,11 +460,21 @@ static func _pick_tree_species(biome: int, sy: float, h: int) -> String:
 	if biome == TerrainGenerator.BIOME_GLIMMER:
 		return "glass_tree"
 	if biome == TerrainGenerator.BIOME_ASH_FOREST:
-		return "charred_tree"
+		return "burned_tree" if (h % 3 == 0) else "charred_tree"
 	if biome == TerrainGenerator.BIOME_FUTURO:
 		return "futuro_pylon" if (h % 4 != 0) else "dead_tree"
 	if biome == TerrainGenerator.BIOME_CRYSTAL_SHORE:
 		return "crystal_spire_shore"
+	if biome == TerrainGenerator.BIOME_DWARF_FOREST:
+		var dm := h % 16
+		if dm <= 3: return "dwarf_oak"
+		if dm <= 6: return "dwarf_birch"
+		if dm <= 9: return "dwarf_pine"
+		if dm <= 11: return "ancient_gnarled"
+		if dm == 12: return "decayed_tree"
+		if dm == 13: return "fallen_log"
+		if dm == 14: return "stump"
+		return "root_cluster"
 	if sy <= float(TerrainGenerator.SEA_LEVEL + 4) and (h % 3 == 0):
 		return "willow" if (h % 2 == 0) else "alder"
 	if biome == TerrainGenerator.BIOME_BEECH_FOREST:
