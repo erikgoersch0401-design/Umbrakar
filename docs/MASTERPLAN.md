@@ -1,6 +1,6 @@
 # Umbrakar: Hollow — Strukturierter Masterplan
 
-**Stand:** 21.12.2026, 06:13 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
+**Stand:** 21.12.2026, 07:03 Uhr (MEZ / Europe/Berlin) · **Farbcode:** Blauer Umbrakar-Stil · **Engine:** Godot 4.8 Standard (GDScript)  
 **Grundprinzip:** Prozedurale Welt im Code (Seed + Noise + Threaded Chunks + Delta-Speicherung) — **kein Welteditor zuerst**.  
 **Fokus (Erik, 20.12.2026):** **Singleplayer zuerst** — Online/Multiplayer folgt in Zukunft nach Vorgrath.
 
@@ -10,8 +10,8 @@
 
 1. **Strikte Projekttrennung:** Eigenständiges Projekt, eigenes Repository (`erikgoersch0401-design/Umbrakar`), eigener Google-Drive-Ordner (`Umbrakar`).
 2. **Code-first Weltgenerierung:** Die Regeln (Seed, Biome, Höhen, Wälder, Berge, Wasser, Sonder-Chunks, Gezeiten) liegen im Code. Gleicher Seed + gleiche Regeln = reproduzierbar identische Welt.
-3. **Festgelegte Voxel-Architektur (Entscheidung #2, erweitert in v0.9.0/v0.10.0):** Blockgröße `1,0 m`; Chunks `16 × 256 × 16` (intern `16 × 16 × 16` Sub-Chunks für hohe Gigant-Berge & flüssiges `WorkerThreadPool`-Meshing). Performance-Stufen: `Mittel` = 8, `Hoch` = 12, `Ultra` = 16 Chunks + **21 parallele Start-Chunks (25 im Ladebildschirm)**, **Vorausschau-Streaming (`+2..+4` Chunks voraus)** & **Non-Deleting LRU-Cache (`MAX_CACHED_CHUNKS = 900`)**.
-4. **Delta-Speicherung:** Aus dem Seed generierte Chunks werden nicht voll abgespeichert; gespeichert werden nur Spieleränderungen (abgebaute/gesetzte Blöcke, platzierte Objekte, Chunk-Bebauungsmarker für Vorgrath).
+3. **Festgelegte Voxel-Architektur (Entscheidung #2, erweitert in v0.9.0–v0.11.0):** Blockgröße `1,0 m`; Chunks `16 × 256 × 16` (intern `16 × 16 × 16` Sub-Chunks für hohe Gigant-Berge & flüssiges `WorkerThreadPool`-Meshing). Performance-Stufen: `Mittel` = 8, `Hoch` = 12, `Ultra` = 16 Chunks + **21 parallele Start-Chunks (25 im Ladebildschirm)**, **Vorausschau-Streaming (`+2..+4` Chunks voraus)** & **Preset-skalierter Non-Deleting LRU-Cache (`220 / 400 / 600`)**.
+4. **Delta-Speicherung:** Aus dem Seed generierte Chunks werden nicht voll abgespeichert; gespeichert werden nur Spieleränderungen (abgebaute/gesetzte Blöcke, platzierte Objekte, `world_objects.json`, Chunk-Bebauungsmarker für Vorgrath).
 5. **Modulare Multi-Welt-Struktur:** Gemeinsamer Kern `Umbrakar`; jede Welt/jeder Teil ist ein eigenes Modul mit Untertitel, Biom-Profil und genau einem Superboss (Startteil: **`Hollow`** mit Superboss **Vorgrath**; spätere Teile z. B. **`Neon`**).
 6. **Vorschau- & Ehrlichkeitspflicht:** Vor jedem großen Schritt erfolgt eine Vorschau / ein Mockup für Erik. Jede Phase endet mit einem real getesteten Stand und einer ehrlichen Abgrenzung (*Was läuft / Was nur Oberfläche ist / Was fehlt*).
 
@@ -31,7 +31,8 @@
 | **Phase 3.8** | Bugfix, Höhlen & Grafik-Politur (`v0.7.0`) — Seed `344220139` | **Erledigt (erweitert durch 3.9)** | Referenzvideo `ref_video.mp4` + 6 `v0.7.0`-Ist-PNGs | `dd6fd89` · 187/187 Tests grün, Bericht `v07`, Win64-CI `50720896817` |
 | **Phase 3.9** | Biome, 14 Bäume, Verrottung, 320 Gesteine, Flugmodus & Kollisions-Fix (`v0.8.0`) | **Erledigt (erweitert durch 3.10/3.11)** | 4 `v0.8.0`-Biom-PNGs in Drive `Grafik-Referenzen` | `7c46bcd` · 291/291 Tests grün, Bericht `v08`, Win64-CI `50726085085` |
 | **Phase 3.10** | Neues Hauptmenü, 12+-Chunk-Vorablader, Vorausschau-Streaming & Futuro-Netz (`v0.9.0`) | **Erledigt (erweitert durch 3.11)** | Drive `menu_01.jpg` / `menu_video.mp4` + 2 `v0.9.0`-Ist-PNGs | `33b732a` · 311/311 Tests grün, Bericht `v09`, Win64-CI `50728666980` |
-| **Phase 3.11** | **3D-Spielfigur, Feuerhöhle, Chunk-Cache & Einheitliches Menü (`v0.10.0`)** | **Fertig — bereit zum GPU-Test** | 4 `v0.10.0`-Ist-PNGs in Drive `Grafik-Referenzen` | **`f9a99a5`** · **337/337 Tests grün**, Bericht `Umbrakar-Bericht-Charakter-Feuerhoehle-v010-2026-12-21.pdf`, Win64-CI **`50733159228`** **GRÜN** |
+| **Phase 3.11** | 3D-Spielfigur, Feuerhöhle, Chunk-Cache & Einheitliches Menü (`v0.10.0`) | **Erledigt (erweitert durch 3.12)** | 4 `v0.10.0`-Ist-PNGs in Drive `Grafik-Referenzen` | `f9a99a5` · 337/337 Tests grün, Win64-CI `50733159228` GRÜN |
+| **Phase 3.12** | **Abschluss Phase 3 (`v0.11.0`, Etappe 0–7)** | **Teilweise erledigt — bereit zum Windows-Test** | 8 `E1..E6` Live-PNGs in Drive `Grafik-Referenzen` | **`f5af7ea`** · **439/439 Tests grün**, Win64-CI **`50739228582`** **GRÜN**, Bericht `Umbrakar-Bericht-Grosses-Goal-Phase3-Abschluss-2026-12-21.pdf` (Offen: RTX-3080 Forward+-Test & Blender-Weight-Painting) |
 | **Phase 4** | Normale Mobs, Survival & unzerstörbarer Block | **Nächster Schritt** | **Pflicht vor Start:** 10-HP-HUD, Ressourcen & Mob-Vorschau | 10 Spieler-Leben ohne Auto-Regen (auch `Sanft`!), normale Mobs & Kampf, Ressourcen, unzerstörbarer Block blockt Spieler-Abbau |
 | **Phase 5** | Unangekündigte Events & Mob-Bossfights *(vorgezogen)* | Geplant | **Pflicht vor Start:** Event-Atmosphäre & Boss-Konzept | Unangekündigte Events/Bossfights (Souls-Stil) aktiv; bei deaktiviertem Schalter in Einstellungen 100 % aus |
 | **Phase 6** | Superboss Vorgrath (`Hollow`-Finale) *(vorgezogen)* | Geplant *(Nest-Regel vorbereitet)* | **Pflicht vor Start:** Vorgrath-Visual, Ausbruch & Nest | ~30.000 HP vs. 10 HP, keine Regeneration, ~40-Min-Graben, meidet bebaute Chunks, durchbricht unzerstörbaren Block, Jagd/Rückzug (je 100 Schaden)/Nest, steigende Aggression, biom-übergreifendes Nest (5 % / 70-Chunks-Sperrkreis) |
