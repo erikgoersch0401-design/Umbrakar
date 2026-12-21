@@ -7,6 +7,9 @@ extends RefCounted
 ## - Unterteiltes 8x8-Wasser-Mesh mit echter Wassertiefe in COLOR.r (tuerkis -> tiefblau + Schaumkante)
 ## - Verteilt 9 Baum-/Buscharten, Bodenbewuchs & 9 Steinarten deterministisch aus dem Seed
 
+const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
+const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
+
 const CHUNK_SIZE := 16
 const WATER_DROP := 0.15
 
@@ -251,11 +254,11 @@ static func build_smooth_chunk(
 						var d_ob := generator.sample_density_with_surface(fwx, oy_t - 1.8, fwz, sy)
 						if d_oa < -0.45 and d_ob >= 0.0:
 							var ctype := generator.get_cave_type_at(fwx, oy_t, fwz)
-							var oid := OreCatalog.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t))
+							var oid: String = OreCatalogRef.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t))
 							if not oid.is_empty():
 								ore_nodes.append({"ore_id": oid, "pos": Vector3(fx, oy_t - 1.35, fz), "yaw": float(ch % 360) * 0.017})
 								if treasure_nodes.is_empty() and (ch % 7) == 0:
-									var tid := CaveTreasureCatalog.pick_treasure_for_cave(ctype, ch)
+									var tid: String = CaveTreasureCatalogRef.pick_treasure_for_cave(ctype, ch)
 									treasure_nodes.append({"treasure_id": tid, "pos": Vector3(fx + 1.6, oy_t - 1.35, fz + 1.2), "yaw": float(ch % 180) * 0.017})
 								break
 

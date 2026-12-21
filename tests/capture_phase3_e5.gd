@@ -2,6 +2,9 @@ extends SceneTree
 
 ## Live-Screenshot-Capture fuer Etappe 5 (Orvex-Kaverne, Faust-Hoehle, 7 Erze & 6 Hoehlenschaetze).
 
+const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
+const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
+
 const SEED_STR := "482917305"
 const TEST_BASE := "user://test_cap_p3_e5"
 const OUT_DIR := "res://docs/grafik-referenzen"
@@ -45,17 +48,17 @@ func _run() -> void:
 	light1.light_energy = 4.2
 	light1.omni_range = 34.0
 	world.add_child(light1)
-	var ores := OreCatalog.get_all_ores()
+	var ores: Array[String] = OreCatalogRef.get_all_ores()
 	for i in ores.size():
 		var om := MeshInstance3D.new()
-		om.mesh = OreCatalog.build_ore_vein_mesh(ores[i])
+		om.mesh = OreCatalogRef.build_ore_vein_mesh(ores[i])
 		om.scale = Vector3.ONE * 1.4
 		om.position = ov_pos + Vector3(float(i - 3) * 1.65, -1.6, -5.8)
 		world.add_child(om)
-	var trs := CaveTreasureCatalog.get_all_treasures()
+	var trs: Array[String] = CaveTreasureCatalogRef.get_all_treasures()
 	for i in trs.size():
 		var tm := MeshInstance3D.new()
-		tm.mesh = CaveTreasureCatalog.build_treasure_mesh(trs[i])
+		tm.mesh = CaveTreasureCatalogRef.build_treasure_mesh(trs[i])
 		tm.position = ov_pos + Vector3(float(i - 2.5) * 1.9, -1.6, -8.2)
 		world.add_child(tm)
 	world.chunk_manager.update_player_position(ov_pos, Vector3(-sin(0.35), 0.0, -cos(0.35)))

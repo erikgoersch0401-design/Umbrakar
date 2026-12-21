@@ -9,6 +9,10 @@ extends Node3D
 
 signal chunk_loaded(coord: Vector2i)
 
+const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
+const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
+const HarvestDurabilityCatalogRef := preload("res://scripts/world/HarvestDurabilityCatalog.gd")
+
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
@@ -374,7 +378,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var ore_nodes: Array = mesh_data.get("ore_nodes", [])
 	for o_rec in ore_nodes:
 		var omi := MeshInstance3D.new()
-		omi.mesh = OreCatalog.build_ore_vein_mesh(str(o_rec["ore_id"]))
+		omi.mesh = OreCatalogRef.build_ore_vein_mesh(str(o_rec["ore_id"]))
 		omi.position = o_rec["pos"]
 		omi.rotation.y = float(o_rec["yaw"])
 		props_root.add_child(omi)
@@ -382,7 +386,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var treasure_nodes: Array = mesh_data.get("treasure_nodes", [])
 	for t_rec in treasure_nodes:
 		var tmi := MeshInstance3D.new()
-		tmi.mesh = CaveTreasureCatalog.build_treasure_mesh(str(t_rec["treasure_id"]))
+		tmi.mesh = CaveTreasureCatalogRef.build_treasure_mesh(str(t_rec["treasure_id"]))
 		tmi.position = t_rec["pos"]
 		tmi.rotation.y = float(t_rec["yaw"])
 		props_root.add_child(tmi)
@@ -758,7 +762,7 @@ func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: floa
 	var r: Dictionary = hit["record"]
 	var sp := str(r["species"])
 	var obj_key := str(r.get("obj_key", DeltaStorage.object_key(r["world_pos"])))
-	var max_hits := HarvestDurabilityCatalog.get_tree_hits(sp, tool_tier)
+	var max_hits: int = HarvestDurabilityCatalogRef.get_tree_hits(sp, tool_tier)
 	var cur_hits := (delta_storage.get_tree_damage(obj_key) if delta_storage != null else int(r.get("hits", 0))) + 1
 	r["hits"] = cur_hits
 	var label := str(HollowFoliage.TREE_LABELS.get(sp, sp))
@@ -771,7 +775,7 @@ func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: floa
 			"felled": false,
 			"hits": cur_hits,
 			"max_hits": max_hits,
-			"crack_stage": HarvestDurabilityCatalog.get_crack_stage(cur_hits, max_hits),
+			"crack_stage": HarvestDurabilityCatalogRef.get_crack_stage(cur_hits, max_hits),
 			"species": sp,
 			"label": label,
 			"obj_key": obj_key,
@@ -812,9 +816,9 @@ func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: floa
 
 ## Mehrstufiger Fels-/Erzabbau mit Rissstufen 1..3 und Persistenz in DeltaStorage.
 func hit_rock_at(obj_key: String, kind_id: String = "rock", tool_tier: String = "stein") -> Dictionary:
-	var max_hits := HarvestDurabilityCatalog.get_rock_hits(kind_id, tool_tier)
+	var max_hits: int = HarvestDurabilityCatalogRef.get_rock_hits(kind_id, tool_tier)
 	var cur_hits := (delta_storage.get_rock_damage(obj_key) if delta_storage != null else 0) + 1
-	var stage := HarvestDurabilityCatalog.get_crack_stage(cur_hits, max_hits)
+	var stage: int = HarvestDurabilityCatalogRef.get_crack_stage(cur_hits, max_hits)
 	if cur_hits < max_hits:
 		if delta_storage != null:
 			delta_storage.set_rock_damage(obj_key, cur_hits)

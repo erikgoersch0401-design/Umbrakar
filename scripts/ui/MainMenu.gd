@@ -225,18 +225,24 @@ func _on_singleplayer_pressed() -> void:
 	singleplayer_button.disabled = true
 	start_world_button.disabled = true
 	var prev_start_text := start_world_button.text
-	var prev_sp_text := singleplayer_button.text
+	var sp_sub := singleplayer_button.get_node_or_null("SPVBox/Sub") as Label
+	var prev_sp_sub_text := sp_sub.text if sp_sub != null else ""
 	start_world_button.text = "WELT WIRD GEÖFFNET…"
-	singleplayer_button.text = "LÄDT…"
+	if sp_sub != null:
+		sp_sub.text = "Welt wird geladen…"
 	status_label.text = "Welt „%s“ wird geöffnet…" % str(selected.get("name", "Welt"))
 	if is_inside_tree():
 		await get_tree().process_frame
-	var err := get_tree().change_scene_to_file(WORLD_SCENE_PATH)
+	var packed := ResourceLoader.load(WORLD_SCENE_PATH) as PackedScene
+	var err := ERR_CANT_OPEN
+	if packed != null:
+		err = get_tree().change_scene_to_packed(packed)
 	if err != OK:
 		singleplayer_button.disabled = false
 		start_world_button.disabled = false
 		start_world_button.text = prev_start_text
-		singleplayer_button.text = prev_sp_text
+		if sp_sub != null:
+			sp_sub.text = prev_sp_sub_text
 		mode_preview_dialog.open_info(
 			"Welt konnte nicht gestartet werden",
 			"Fehlercode %d" % err,

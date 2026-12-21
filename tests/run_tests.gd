@@ -4,6 +4,10 @@ extends SceneTree
 ## Prueft WorldStore, SettingsStore, UI-Szenen, WorldSeed, TerrainGenerator,
 ## GigantMountain, TideCycle, DebugOverlay, ChunkMesher, DeltaStorage-Roundtrip und WorldScene.
 
+const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
+const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
+const HarvestDurabilityCatalogRef := preload("res://scripts/world/HarvestDurabilityCatalog.gd")
+
 var _passed := 0
 var _failed := 0
 
@@ -920,19 +924,19 @@ func _test_phase3_e4_weather() -> void:
 
 
 func _test_phase3_e5_underworld_ores_treasures() -> void:
-	var ores := OreCatalog.get_all_ores()
+	var ores: Array[String] = OreCatalogRef.get_all_ores()
 	_assert(ores.size() == 7, "E5: Exakt 7 Erze in OreCatalog definiert")
 	for oid in ores:
-		var m := OreCatalog.build_ore_vein_mesh(oid)
+		var m: ArrayMesh = OreCatalogRef.build_ore_vein_mesh(oid)
 		_assert(m != null and m.get_surface_count() >= 1, "E5: Erz-Mesh gebaut: " + oid)
-	_assert(OreCatalog.can_spawn_in("umbrakit", 20, "orvex"), "E5: Umbrakit spawnt tief in Orvex-Kaverne")
-	_assert(not OreCatalog.can_spawn_in("umbrakit", 20, "faust"), "E5: Umbrakit ist Orvex-exklusiv (nicht Faust)")
-	_assert(not OreCatalog.can_spawn_in("umbrakit", 50, "orvex"), "E5: Umbrakit spawnt nicht an der Oberflaeche")
+	_assert(OreCatalogRef.can_spawn_in("umbrakit", 20, "orvex"), "E5: Umbrakit spawnt tief in Orvex-Kaverne")
+	_assert(not OreCatalogRef.can_spawn_in("umbrakit", 20, "faust"), "E5: Umbrakit ist Orvex-exklusiv (nicht Faust)")
+	_assert(not OreCatalogRef.can_spawn_in("umbrakit", 50, "orvex"), "E5: Umbrakit spawnt nicht an der Oberflaeche")
 
-	var trs := CaveTreasureCatalog.get_all_treasures()
+	var trs: Array[String] = CaveTreasureCatalogRef.get_all_treasures()
 	_assert(trs.size() == 6, "E5: Exakt 6 Hoehlenschaetze definiert")
 	for tid in trs:
-		var tm := CaveTreasureCatalog.build_treasure_mesh(tid)
+		var tm: ArrayMesh = CaveTreasureCatalogRef.build_treasure_mesh(tid)
 		_assert(tm != null and tm.get_surface_count() >= 1, "E5: Schatz-Mesh gebaut: " + tid)
 
 	var gen := TerrainGenerator.new("482917305")
@@ -945,19 +949,19 @@ func _test_phase3_e5_underworld_ores_treasures() -> void:
 
 
 func _test_phase3_e6_multi_hit_harvest() -> void:
-	var rows := HarvestDurabilityCatalog.get_table_summary()
+	var rows: Array[Dictionary] = HarvestDurabilityCatalogRef.get_table_summary()
 	_assert(rows.size() >= 30, "E6: Editierbare Haltbarkeits-Tabelle vollstaendig (%d Eintraege)" % rows.size())
 	var all_ge_2 := true
 	for r in rows:
 		if int(r["hand"]) < 2 or int(r["stein"]) < 2 or int(r["eisen"]) < 2:
 			all_ge_2 = false
 	_assert(all_ge_2, "E6: KEIN Baum/Fels/Erz bricht nach 1 Treffer (alle >= 2)")
-	_assert(HarvestDurabilityCatalog.get_tree_hits("spruce", "stein") == 7, "E6: Fichte (Steinaxt) braucht 7 Schlaege")
-	_assert(HarvestDurabilityCatalog.get_tree_hits("ancient_gnarled", "stein") == 11, "E6: Uralter Knorrenbaum braucht 11 Schlaege")
-	_assert(HarvestDurabilityCatalog.get_crack_stage(0, 7) == 0, "E6: Rissstufe 0 vor Treffer 1")
-	_assert(HarvestDurabilityCatalog.get_crack_stage(2, 7) == 1, "E6: Rissstufe 1 bei 2/7")
-	_assert(HarvestDurabilityCatalog.get_crack_stage(4, 7) == 2, "E6: Rissstufe 2 bei 4/7")
-	_assert(HarvestDurabilityCatalog.get_crack_stage(6, 7) == 3, "E6: Rissstufe 3 bei 6/7")
+	_assert(HarvestDurabilityCatalogRef.get_tree_hits("spruce", "stein") == 7, "E6: Fichte (Steinaxt) braucht 7 Schlaege")
+	_assert(HarvestDurabilityCatalogRef.get_tree_hits("ancient_gnarled", "stein") == 11, "E6: Uralter Knorrenbaum braucht 11 Schlaege")
+	_assert(HarvestDurabilityCatalogRef.get_crack_stage(0, 7) == 0, "E6: Rissstufe 0 vor Treffer 1")
+	_assert(HarvestDurabilityCatalogRef.get_crack_stage(2, 7) == 1, "E6: Rissstufe 1 bei 2/7")
+	_assert(HarvestDurabilityCatalogRef.get_crack_stage(4, 7) == 2, "E6: Rissstufe 2 bei 4/7")
+	_assert(HarvestDurabilityCatalogRef.get_crack_stage(6, 7) == 3, "E6: Rissstufe 3 bei 6/7")
 
 	var base := "user://test_p3_e6_harvest"
 	var abs_base := ProjectSettings.globalize_path(base)

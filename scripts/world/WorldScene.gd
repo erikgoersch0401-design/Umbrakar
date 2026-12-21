@@ -5,6 +5,8 @@ extends Node3D
 ## DeltaStorage, WorldHUD, DebugOverlay (F3) & PauseMenu.
 
 const AUTOSAVE_INTERVAL := 60.0
+const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
+const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
 
 var world_data: Dictionary = {}
 var delta_storage: DeltaStorage = null
@@ -79,6 +81,15 @@ func _ready() -> void:
 		if selected.is_empty():
 			WorldStore.load_worlds()
 			selected = WorldStore.get_selected_world()
+		if DisplayServer.get_name() != "headless" and loading_overlay != null:
+			loading_overlay.visible = true
+			loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+			world_hud.visible = false
+			if loading_status_label != null:
+				loading_status_label.text = "Welt „%s“ wird vorbereitet… (Start-Chunks)" % str(selected.get("name", "Welt"))
+			if loading_progress_bar != null:
+				loading_progress_bar.value = 5.0
+			await get_tree().process_frame
 		load_world(selected)
 
 
@@ -777,14 +788,14 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
 		"ores":
 			var o_names: Array[String] = []
-			for oid in OreCatalog.get_all_ores():
-				var oi := OreCatalog.get_ore_info(oid)
+			for oid in OreCatalogRef.get_all_ores():
+				var oi: Dictionary = OreCatalogRef.get_ore_info(oid)
 				o_names.append("%s (%s, Y=%d..%d)" % [str(oi["name"]), str(oi["rarity"]), int(oi["min_y"]), int(oi["max_y"])])
 			return _log_con("7 Erze: " + " | ".join(o_names))
 		"treasures":
 			var t_names: Array[String] = []
-			for tid in CaveTreasureCatalog.get_all_treasures():
-				t_names.append(str(CaveTreasureCatalog.get_treasure_info(tid)["name"]))
+			for tid in CaveTreasureCatalogRef.get_all_treasures():
+				t_names.append(str(CaveTreasureCatalogRef.get_treasure_info(tid)["name"]))
 			return _log_con("6 Hoehlenschaetze: " + ", ".join(t_names))
 		"time":
 			if parts.size() < 2:
