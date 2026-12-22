@@ -133,7 +133,18 @@ func _setup_environment() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.38
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 0.98
+	e.tonemap_exposure = 0.92
+	e.ssao_enabled = true
+	e.ssao_radius = 1.6
+	e.ssao_intensity = 1.4
+	e.ssil_enabled = true
+	e.ssil_intensity = 0.6
+	e.ssr_enabled = true
+	e.glow_enabled = true
+	e.glow_intensity = 0.12
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.07
+	e.adjustment_saturation = 1.06
 	e.fog_enabled = true
 	e.fog_density = 0.00052
 	e.fog_light_color = Color("#A8B2B8")
@@ -319,8 +330,9 @@ func _apply_camera_preset(preset_name: String) -> void:
 		var pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
 		var tgt := Vector3(float(t[0]), float(t[1]), float(t[2]))
 		var gh := layer_data.sample_height_world(pos.x, pos.z)
-		if pos.y < gh + 1.65:
-			pos.y = gh + 1.75
+		var min_clear := 12.0 if preset_name == "overview" else 1.65
+		if pos.y < gh + min_clear:
+			pos.y = gh + min_clear + 1.0
 		_cam.global_position = pos
 		_cam.look_at(tgt, Vector3.UP)
 		_orbit_focus = tgt
