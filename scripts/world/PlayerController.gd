@@ -19,6 +19,18 @@ signal pause_requested
 
 const MOVE_SPEED := 6.0
 const SPRINT_SPEED := 9.8
+const ICE_ACCEL := 4.8
+const ICE_DECEL := 1.65          # niedrige Reibung -> Spieler rutscht einige Meter weiter
+const THIN_ICE_BREAK_TIME := 0.55 # -5..0 Grad C: knacken/reissen vor Einbruch
+
+var is_on_ice: bool = false
+var ice_layer: String = TerrainGenerator.ICE_NONE
+var thin_ice_cracking: bool = false
+var ice_break_count: int = 0
+var _thin_ice_crack_timer: float = 0.0
+var _broken_ice_cells: Dictionary = {}
+var _ice_fx_nodes: Array[Node3D] = []
+var _ice_shake_amp: float = 0.0
 const JUMP_VELOCITY := 7.8
 const GRAVITY := 19.6
 const MOUSE_SENSITIVITY := 0.0024
@@ -268,16 +280,66 @@ func _physics_process(delta: float) -> void:
 		chunk_manager.ensure_chunk_collision_sync(my_chunk)
 
 	var in_water := is_in_open_water()
-	if in_water:
-		velocity.y -= GRAVITY * 0.22 * delta
-		velocity.y = maxf(velocity.y, -2.6)
-		if Input.is_action_pressed("jump"):
-			velocity.y = 4.4
-	else:
-		if not is_on_floor():
-			velocity.y -= GRAVITY * delta
-		elif Input.is_action_just_pressed("jump"):
+	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
+	var col_info_here := chunk_manager.generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))
+	var cur_ice_state := str(col_info_here.get("ice_state", TerrainGenerator.ICE_NONE))
+	var cell_key := Vector2i(int(floor(global_position.x / 2.0)), int(floor(global_position.z / 2.0)))
+	var over_open_water_col := float(col_info_here["surface_y"]) < water_lvl - 0.15
+	var standing_on_ice := (
+		over_open_water_col
+		and cur_ice_state != TerrainGenerator.ICE_NONE
+		and not _broken_ice_cells.has(cell_key)
+		and global_position.y >= water_lvl - 0.35
+		and global_position.y <= water_lvl + 0.65
+	)
+
+	is_on_ice = standing_on_ice
+	ice_layer = cur_ice_state if standing_on_ice else TerrainGenerator.ICE_NONE
+
+	if standing_on_ice:
+		in_water = false
+		if global_position.y < water_lvl:
+			global_position.y = water_lvl
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+		if Input.is_action_just_pressed("jump"):
 			velocity.y = JUMP_VELOCITY
+
+		# Zwei Eis-Schichten:
+		# - solid (< -5 Grad C): traegt Spieler sicher, KEINE Einbruch-Animation
+		# - thin (-5..0 Grad C): bricht unter dem Spieler ein inkl. Riss-/Einbruch-Animation
+		if cur_ice_state == TerrainGenerator.ICE_THIN:
+			thin_ice_cracking = true
+			_thin_ice_crack_timer += delta
+			_ice_shake_amp = clampf(_thin_ice_crack_timer / THIN_ICE_BREAK_TIME, 0.0, 1.0) * 0.09
+			if _thin_ice_crack_timer >= THIN_ICE_BREAK_TIME:
+				_broken_ice_cells[cell_key] = true
+				ice_break_count += 1
+				thin_ice_cracking = false
+				_thin_ice_crack_timer = 0.0
+				_ice_shake_amp = 0.16
+				is_on_ice = false
+				ice_layer = TerrainGenerator.ICE_NONE
+				velocity.y = -2.4
+				_spawn_ice_crack_fx(Vector3(global_position.x, water_lvl + 0.02, global_position.z))
+		else:
+			thin_ice_cracking = false
+			_thin_ice_crack_timer = 0.0
+			_ice_shake_amp = maxf(0.0, _ice_shake_amp - delta * 0.8)
+	else:
+		thin_ice_cracking = false
+		_thin_ice_crack_timer = 0.0
+		_ice_shake_amp = maxf(0.0, _ice_shake_amp - delta * 0.8)
+		if in_water:
+			velocity.y -= GRAVITY * 0.22 * delta
+			velocity.y = maxf(velocity.y, -2.6)
+			if Input.is_action_pressed("jump"):
+				velocity.y = 4.4
+		else:
+			if not is_on_floor():
+				velocity.y -= GRAVITY * delta
+			elif Input.is_action_just_pressed("jump"):
+				velocity.y = JUMP_VELOCITY
 
 	var input_vec := Vector2.ZERO
 	if Input.is_action_pressed("move_forward"):
@@ -297,8 +359,16 @@ func _physics_process(delta: float) -> void:
 	var speed := SPRINT_SPEED if sprinting else MOVE_SPEED
 	if in_water:
 		speed *= 0.68
-	velocity.x = move_dir.x * speed
-	velocity.z = move_dir.z * speed
+	if standing_on_ice:
+		# Rutschiges Eis: niedrige Reibung, Spieler rutscht beim Stoppen einige Meter weiter
+		var target_vx := move_dir.x * speed
+		var target_vz := move_dir.z * speed
+		var accel := ICE_ACCEL if move_dir.length_squared() > 0.01 else ICE_DECEL
+		velocity.x = move_toward(velocity.x, target_vx, accel * delta)
+		velocity.z = move_toward(velocity.z, target_vz, accel * delta)
+	else:
+		velocity.x = move_dir.x * speed
+		velocity.z = move_dir.z * speed
 	var ws_node := get_parent().get_node_or_null("WeatherSystem") if get_parent() != null else null
 	if ws_node != null and ws_node.has_method("get_wind_push_vector"):
 		var wp: Vector3 = ws_node.get_wind_push_vector(global_position)
@@ -323,12 +393,45 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 	_turn_bank = lerpf(_turn_bank, 0.0, 1.0 - exp(-8.0 * delta))
 	if _camera != null:
 		_camera.fov = lerpf(_camera.fov, _target_fov, 1.0 - exp(-7.0 * delta))
+		if _ice_shake_amp > 0.001:
+			_camera.h_offset = randf_range(-_ice_shake_amp, _ice_shake_amp)
+			_camera.v_offset = randf_range(-_ice_shake_amp, _ice_shake_amp)
+		else:
+			_camera.h_offset = 0.0
+			_camera.v_offset = 0.0
 	if _avatar != null:
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
 		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank)
 		if third_person and _camera != null and _camera_pivot != null:
 			var cam_dist := _camera.global_position.distance_to(_camera_pivot.global_position)
 			_avatar.set_first_person_hidden(cam_dist < 0.75)
+
+
+func _spawn_ice_crack_fx(pos: Vector3) -> void:
+	var host := get_parent()
+	if host == null:
+		return
+	var fx := Node3D.new()
+	fx.name = "IceCrackFX"
+	fx.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.76, 0.91, 0.99, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.14
+	for i in 6:
+		var ang := float(i) * (TAU / 6.0)
+		var shard := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.45, 0.07, 0.35)
+		shard.mesh = bm
+		shard.material_override = mat
+		shard.position = Vector3(cos(ang) * 0.55, -0.02, sin(ang) * 0.55)
+		shard.rotation = Vector3(randf_range(-0.4, 0.4), ang, randf_range(-0.4, 0.4))
+		fx.add_child(shard)
+	host.add_child(fx)
+	var tw := host.create_tween()
+	tw.tween_property(fx, "position:y", pos.y - 1.6, 0.55)
+	tw.tween_callback(fx.queue_free)
 
 
 func _get_stream_forward_dir(move_dir: Vector3 = Vector3.ZERO) -> Vector3:

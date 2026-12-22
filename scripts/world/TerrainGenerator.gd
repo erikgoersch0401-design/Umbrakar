@@ -32,6 +32,18 @@ const BIOME_ASH_BORDER := 18
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
 
+# Biom-Groesse berechnet aus realer Sprint-Geschwindigkeit (PlayerController.SPRINT_SPEED = 9.8 m/s, Chunk = 16 m):
+#   2 Min. (120 s) = 1.176 m -> 74 Chunks Minimum je Richtung (13 Chunks waeren nur ~21 s!)
+#   6 Min. (360 s) = 3.528 m -> 221 Chunks Maximum je Richtung
+const BIOME_MIN_SPRINT_SECONDS := 120.0
+const BIOME_MAX_SPRINT_SECONDS := 360.0
+const BIOME_MIN_CHUNKS := 74
+const BIOME_MAX_CHUNKS := 221
+
+const ICE_NONE := "none"
+const ICE_THIN := "thin"   # -5..0 Grad C: gefroren, bricht unter Spieler ein
+const ICE_SOLID := "solid" # < -5 Grad C (z.B. -6, -7 Grad): traegt Spieler sicher, kein Einbruch
+
 var world_seed: WorldSeed
 var gigant_mountain: GigantMountain
 var _continent_noise: FastNoiseLite
@@ -95,6 +107,14 @@ static func get_biome_temperature_class(biome_id: int) -> Dictionary:
 			return {"zone": "heiss", "temp_min_c": 34, "temp_max_c": 48}
 		_:
 			return {"zone": "gemaessigt", "temp_min_c": 12, "temp_max_c": 22}
+
+
+static func get_ice_state_for_temp(temp_c: float) -> String:
+	if temp_c < -5.0:
+		return ICE_SOLID
+	if temp_c < 0.0:
+		return ICE_THIN
+	return ICE_NONE
 
 
 static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
@@ -169,29 +189,29 @@ func _init(seed_str: String = "482917305") -> void:
 	_biome_region_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_biome_region_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_biome_region_noise.fractal_octaves = 2
-	_biome_region_noise.frequency = 0.00095
+	_biome_region_noise.frequency = 0.00028
 
 	_biome_variant_noise = FastNoiseLite.new()
 	_biome_variant_noise.seed = WorldSeed.fnv1a_32("%s::biome_variant_v1" % seed_str)
 	_biome_variant_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_biome_variant_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_biome_variant_noise.fractal_octaves = 2
-	_biome_variant_noise.frequency = 0.00125
+	_biome_variant_noise.frequency = 0.00038
 
-	# Grosse, zusammenhaengende Klimazonen (Temperatur & Feuchtigkeit) -> keine Wueste neben Schnee!
+	# Grosse, zusammenhaengende Klimazonen (74-221 Chunks = 2-6 Min. Sprinten bei 9.8 m/s)
 	_temp_noise = FastNoiseLite.new()
 	_temp_noise.seed = WorldSeed.fnv1a_32("%s::climate_temp_v1" % seed_str)
 	_temp_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_temp_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_temp_noise.fractal_octaves = 2
-	_temp_noise.frequency = 0.00072
+	_temp_noise.frequency = 0.00021
 
 	_moist_noise = FastNoiseLite.new()
 	_moist_noise.seed = WorldSeed.fnv1a_32("%s::climate_moist_v1" % seed_str)
 	_moist_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_moist_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_moist_noise.fractal_octaves = 2
-	_moist_noise.frequency = 0.00088
+	_moist_noise.frequency = 0.00026
 
 	_ridge_erosion_noise = FastNoiseLite.new()
 	_ridge_erosion_noise.seed = WorldSeed.fnv1a_32("%s::ridge_erosion_v1" % seed_str)
@@ -520,6 +540,13 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 				has_tree = true
 				tree_height = 4 if biome == BIOME_DWARF_FOREST else (5 + (th % 3))
 
+	var tc_band := get_biome_temperature_class(biome)
+	var t_min := float(tc_band["temp_min_c"])
+	var t_max := float(tc_band["temp_max_c"])
+	var t_norm := clampf(temp * 0.5 + 0.5, 0.0, 1.0)
+	var temperature_c := lerpf(t_min, t_max, t_norm)
+	var ice_state := get_ice_state_for_temp(temperature_c)
+
 	return {
 		"surface_y": surface_y,
 		"surface_y_f": surface_y_f,
@@ -527,7 +554,9 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		"is_mountain": is_mountain,
 		"is_gigant": is_gigant,
 		"has_tree": has_tree,
-		"tree_height": tree_height
+		"tree_height": tree_height,
+		"temperature_c": temperature_c,
+		"ice_state": ice_state
 	}
 
 
@@ -577,11 +606,12 @@ func get_biome_weights(wx: float, wz: float) -> Dictionary:
 
 
 ## Deterministische Spiralsuche zum naechsten Biom (fuer Konsole 'biome <name>' & Tests).
-func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 1600) -> Dictionary:
+func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 4800) -> Dictionary:
 	var ox := int(round(origin_wx))
 	var oz := int(round(origin_wz))
-	var step := 16
-	for r in range(0, max_radius + 1, step):
+	var r := 0
+	while r <= max_radius:
+		var step := 16 if r <= 640 else (48 if r <= 1800 else 96)
 		var steps_on_side := maxi(1, int(floor(float(r * 2) / float(step))))
 		for i in range(steps_on_side + 1):
 			var candidates: Array[Vector2i] = []
@@ -605,6 +635,7 @@ func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, m
 						return {"found": true, "pos": Vector3(float(p.x) + 0.5, float(sy) + 1.4, float(p.y) + 0.5), "biome": target_biome}
 			if r == 0:
 				break
+		r += step
 	return {"found": false, "pos": Vector3.ZERO, "biome": target_biome}
 
 

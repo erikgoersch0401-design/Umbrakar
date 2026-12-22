@@ -685,7 +685,7 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 			sz_seen[gen.get_subzone_type(sx_i * 8, sy_i * 8)] = true
 	_assert(sz_seen.size() >= 3, "E2: Mehrere Sub-Zonen aktiv (%d)" % sz_seen.size())
 	for b_id in test_biomes:
-		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 2200)
+		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 4800)
 		_assert(bool(found_b.get("found", false)), "v0.8: Biom erreichbar auf Seed 482917305: " + TerrainGenerator.get_biome_name(b_id))
 		if b_id == TerrainGenerator.BIOME_GLIMMER and bool(found_b.get("found", false)):
 			var gp: Vector3 = found_b["pos"]
@@ -1496,6 +1496,18 @@ func _test_v020_menu_graphics_and_climate() -> void:
 				bad_sand += 1
 	_assert(bad_glimmer == 0, "v0.20.0: Glimmerstrand entsteht nur im Glimmer-Klima (bad=%d)" % bad_glimmer)
 	_assert(bad_sand == 0, "v0.20.0: Kein Sandgebirge in kalter Zone (bad=%d)" % bad_sand)
+
+	# 5. v0.21.0: Biom-Groesse aus Sprint-Geschwindigkeit (9.8 m/s -> 74..221 Chunks) & 2-Schichten-Eis
+	_assert(TerrainGenerator.BIOME_MIN_CHUNKS == 74 and TerrainGenerator.BIOME_MAX_CHUNKS == 221, "v0.21.0: Biom-Groesse 74..221 Chunks (2-6 Min. Sprinten)")
+	_assert(TerrainGenerator.get_ice_state_for_temp(2.0) == TerrainGenerator.ICE_NONE, "v0.21.0: >= 0 Grad C = fluessiges Wasser")
+	_assert(TerrainGenerator.get_ice_state_for_temp(0.0) == TerrainGenerator.ICE_NONE, "v0.21.0: 0.0 Grad C = fluessig")
+	_assert(TerrainGenerator.get_ice_state_for_temp(-2.5) == TerrainGenerator.ICE_THIN, "v0.21.0: -2.5 Grad C = duennes Eis (bricht ein)")
+	_assert(TerrainGenerator.get_ice_state_for_temp(-5.0) == TerrainGenerator.ICE_THIN, "v0.21.0: -5.0 Grad C = duennes Eis (bricht ein)")
+	_assert(TerrainGenerator.get_ice_state_for_temp(-6.0) == TerrainGenerator.ICE_SOLID, "v0.21.0: -6.0 Grad C = tragendes Eis (kein Einbruch)")
+	_assert(TerrainGenerator.get_ice_state_for_temp(-10.0) == TerrainGenerator.ICE_SOLID, "v0.21.0: -10.0 Grad C = tragendes Eis")
+	var sample_col := tg.get_column_info(0, 0)
+	_assert(sample_col.has("temperature_c") and sample_col.has("ice_state"), "v0.21.0: get_column_info() liefert temperature_c & ice_state")
+	_assert(PlayerController.ICE_DECEL < 2.5 and PlayerController.THIN_ICE_BREAK_TIME > 0.2, "v0.21.0: PlayerController Rutsch- & Einbruch-Parameter vorhanden")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
