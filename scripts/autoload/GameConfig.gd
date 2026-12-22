@@ -76,3 +76,7 @@ const COLOR_ARC_GREEN := Color("#2BD478")
 const COLOR_ARC_BLUE := Color("#339AF0")
 const COLOR_ARC_BLACK := Color("#05070A")
 const COLOR_ARC_GRAY := Color("#8B98A5")
+
+# Sicherer Schalter (Plan 22.12.2026, 18:20 Uhr): Alter Weg bleibt unveraendert aktiv,
+# bis Erik das neue 3-Schichten-Fundament (Erde, Wiese, Felsen) & die Biome einzeln abnimmt.
+var use_layer_terrain: bool = false

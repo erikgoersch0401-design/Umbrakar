@@ -44,6 +44,7 @@ func _run_all() -> void:
 	await _test_cold_start_and_world_create_e2e()
 	_test_v0173_glimmer_stutter_walls()
 	_test_v018_meshy_spruce_assets()
+	_test_v019_layer_foundation_and_editor()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -1380,6 +1381,76 @@ func _test_v018_meshy_spruce_assets() -> void:
 	TreeDecayCatalog.decay_time_scale = orig_ts
 	if is_instance_valid(ft):
 		ft.queue_free()
+
+
+func _test_v019_layer_foundation_and_editor() -> void:
+	# Schalter-Regel: alter Weg bleibt Standard bis Abnahme
+	var gc := root.get_node_or_null("GameConfig")
+	_assert(gc != null and gc.use_layer_terrain == false, "v0.19.0: Schalter use_layer_terrain steht sicher auf false")
+
+	# 3 Schicht-Definitionen & dehnbares Material
+	var defs := TerrainLayerMaterial.get_layer_definitions()
+	for lid in ["erde", "wiese", "felsen"]:
+		_assert(defs.has(lid), "v0.19.0: Schicht-Definition vorhanden: " + lid)
+		var d: Dictionary = defs[lid]
+		_assert(float(d.get("friction", 0.0)) > 0.0 and not str(d.get("footstep_sound", "")).is_empty(), "v0.19.0: Schicht hat Reibung & Schrittgeraeusch: " + lid)
+		_assert(not str(d.get("harvest_tool", "")).is_empty(), "v0.19.0: Schicht hat Abbau-Werkzeug: " + lid)
+	var mat := TerrainLayerMaterial.get_layered_terrain_material(true)
+	_assert(mat != null and mat.shader != null, "v0.19.0: layered_terrain.gdshader erfolgreich geladen")
+
+	# Biom-Profil Wiesen & Hochland v1
+	var prof := BiomeProfileIO.load_profile("res://data/biome_profiles/wiesen_hochland_v1.json")
+	_assert(not prof.is_empty() and str(prof.get("id", "")) == "wiesen_hochland", "v0.19.0: wiesen_hochland_v1.json geladen")
+
+	# Datenmodell & Mesh/Kollision aus identischen Daten
+	var ld := TerrainLayerData.new()
+	ld.allocate(65, 65, 1.0, Vector2(-32.0, -32.0))
+	LayeredTerrainBuilder.populate_from_profile(ld, prof, int(prof.get("seed", 482917305)))
+	var rep := ld.get_integrity_report()
+	_assert(int(rep["gap_count"]) == 0, "v0.19.0: 0 Hohlraeume/Stapelfehler (ist=%d)" % int(rep["gap_count"]))
+	_assert(float(rep["max_weight_err"]) < 0.0001, "v0.19.0: Schicht-Gewichte summieren exakt auf 1.0 (err=%.6f)" % float(rep["max_weight_err"]))
+	_assert(float(rep["walkable_pct"]) >= 60.0, "v0.19.0: Wiesen & Hochland >= 60%% begehbar (ist=%.1f%%)" % float(rep["walkable_pct"]))
+
+	var built := LayeredTerrainBuilder.build_mesh_and_collision(ld, true)
+	_assert(built["mesh"] is ArrayMesh and built["collision_shape"] is ConcavePolygonShape3D, "v0.19.0: Mesh und Kollision erzeugt")
+	_assert(float(built["max_collision_deviation_m"]) < 0.001, "v0.19.0: Kollisions-Abweichung == 0.000 m (ist=%.4f)" % float(built["max_collision_deviation_m"]))
+
+	# Chunk-Naht-Pruefung (2 benachbarte 16x16 m Stuecke)
+	var left_c := TerrainLayerData.new()
+	left_c.allocate(17, 17, 1.0, Vector2(0.0, 0.0))
+	LayeredTerrainBuilder.populate_from_profile(left_c, prof, 482917305)
+	var right_c := TerrainLayerData.new()
+	right_c.allocate(17, 17, 1.0, Vector2(16.0, 0.0))
+	LayeredTerrainBuilder.populate_from_profile(right_c, prof, 482917305)
+	var seam := LayeredTerrainBuilder.measure_chunk_seam_error(left_c, right_c)
+	_assert(float(seam["max_height_err_m"]) < 0.0001, "v0.19.0: Chunk-Naht ohne Hoehenspalt (err=%.6f)" % float(seam["max_height_err_m"]))
+	_assert(float(seam["max_weight_err"]) < 0.0001, "v0.19.0: Chunk-Naht ohne Materialbruch (err=%.6f)" % float(seam["max_weight_err"]))
+
+	# BiomLaborBrush: nicht-destruktive Korrektur, Stapelregel, Undo/Redo, Snapshot
+	var br := BiomLaborBrush.new()
+	var h_before := ld.sample_height_world(0.0, 0.0)
+	br.save_snapshot("vor_test", ld)
+	var aff := br.apply_brush(ld, BiomLaborBrush.MODE_RAISE, Vector3(0.0, h_before, 0.0), 6.0, 1.0, true)
+	var h_raised := ld.sample_height_world(0.0, 0.0)
+	_assert(aff > 0 and h_raised > h_before + 0.2, "v0.19.0: Formen-Pinsel Heben erhoeht Terrain")
+	br.apply_brush(ld, BiomLaborBrush.MODE_ROCK_EXPOSE, Vector3(0.0, h_raised, 0.0), 5.0, 1.0, true)
+	var rep_after := ld.get_integrity_report()
+	_assert(int(rep_after["gap_count"]) == 0, "v0.19.0: Abtragen bis Felsen erzeugt 0 Hohlraeume")
+	_assert(br.undo(ld) and absf(ld.sample_height_world(0.0, 0.0) - h_raised) < 0.05, "v0.19.0: Undo stellt vorherigen Zustand her")
+	_assert(br.redo(ld), "v0.19.0: Redo stellt Aenderung wieder her")
+	_assert(br.restore_snapshot("vor_test", ld) and absf(ld.sample_height_world(0.0, 0.0) - h_before) < 0.01, "v0.19.0: Benannter Sicherungsstand stellt exakte Hoehe her")
+
+	# Korrektur-Ebene deaktivierbar ohne Grundlage zu veraendern
+	br.apply_brush(ld, BiomLaborBrush.MODE_RAISE, Vector3(4.0, h_before, 4.0), 5.0, 1.0, true)
+	ld.override_enabled = false
+	ld.recompute()
+	_assert(absf(ld.sample_height_world(0.0, 0.0) - h_before) < 0.01, "v0.19.0: Nicht-destruktive Korrektur-Ebene laesst Grundlage unberuehrt")
+	ld.override_enabled = true
+	ld.recompute()
+
+	# BiomLabor.tscn ladbar
+	var lab_sc := load("res://scenes/dev/BiomLabor.tscn") as PackedScene
+	_assert(lab_sc != null, "v0.19.0: BiomLabor.tscn ladbar")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
