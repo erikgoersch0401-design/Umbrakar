@@ -1542,6 +1542,16 @@ func _test_v022_all_12_biome_profiles() -> void:
 	_assert(bad_weights == 0, "v0.22.0: Alle 12 Profile summieren exakt auf 1.0 (bad=%d)" % bad_weights)
 	_assert(bad_col == 0, "v0.22.0: Alle 12 Profile haben Kollisions-Abw. == 0.000 m (bad=%d)" % bad_col)
 
+	# Regressionstest: Kein Crash wenn PlayerController._physics_process() waehrend World-Start auf generator == null trifft
+	var pc := PlayerController.new()
+	var fake_cm := ChunkManager.new()
+	fake_cm.generator = null
+	pc.chunk_manager = fake_cm
+	pc._physics_process(0.016)
+	_assert(true, "v0.22.1: PlayerController._physics_process() crasht nicht bei generator == null")
+	pc.free()
+	fake_cm.free()
+
 
 func _remove_dir_recursive(abs_path: String) -> void:
 	if abs_path.is_empty() or not DirAccess.dir_exists_absolute(abs_path):

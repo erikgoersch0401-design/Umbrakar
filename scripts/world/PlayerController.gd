@@ -240,7 +240,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if paused or chunk_manager == null:
+	if paused or chunk_manager == null or chunk_manager.generator == null:
 		return
 
 	var sprinting := Input.is_action_pressed("sprint")
