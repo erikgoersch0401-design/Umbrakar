@@ -5,6 +5,7 @@ extends Control
 ## Vollhoehen-Sidebar links, schwebende Karte "WELT & SCHWIERIGKEIT", animierte Sturm-Kueste rechts.
 
 const WORLD_SCENE_PATH := "res://scenes/world/WorldScene.tscn"
+const BIOM_LABOR_SCENE_PATH := "res://scenes/dev/BiomLabor.tscn"
 const WORLD_CARD_SCENE := preload("res://scenes/main_menu/WorldCard.tscn")
 
 var _pending_difficulty: String = "Normal"
@@ -14,6 +15,8 @@ var _difficulty_buttons: Dictionary = {}
 @onready var settings_button: Button = %SettingsButton
 @onready var status_label: Label = %TopStatusLabel
 @onready var singleplayer_button: Button = %SingleplayerButton
+@onready var active_world_left_label: Label = %ActiveWorldLeftLabel
+@onready var biom_labor_button: Button = %BiomLaborButton
 @onready var host_button: Button = %HostButton
 @onready var server_button: Button = %ServerButton
 @onready var worlds_menu_button: Button = %WorldsMenuButton
@@ -59,6 +62,7 @@ func _ready() -> void:
 
 	settings_button.pressed.connect(func(): settings_dialog.open_dialog())
 	singleplayer_button.pressed.connect(_on_singleplayer_pressed)
+	biom_labor_button.pressed.connect(_on_biom_labor_pressed)
 	start_world_button.pressed.connect(_on_singleplayer_pressed)
 	host_button.pressed.connect(_on_host_pressed)
 	server_button.pressed.connect(_on_server_pressed)
@@ -156,6 +160,8 @@ func _on_selected_world_changed(world: Dictionary) -> void:
 		selected_world_title.text = "Keine Welt gewählt"
 		selected_world_meta.text = "Lege unten eine neue prozedurale Welt an."
 		worlds_menu_sub_label.text = "Keine Welt · " + _pending_difficulty
+		if active_world_left_label != null:
+			active_world_left_label.text = "Aktive Welt: Keine gewählt (klicke für Neue Welt)"
 		delete_world_button.disabled = true
 		preview_banner.set_world_preview("000000000", _pending_difficulty)
 		_refresh_difficulty_buttons(_pending_difficulty)
@@ -167,9 +173,24 @@ func _on_selected_world_changed(world: Dictionary) -> void:
 	selected_world_title.text = wname
 	selected_world_meta.text = "Seed: %s  ·  %s: ca. 30.000 Leben" % [seed_str, GameConfig.BOSS_NAME]
 	worlds_menu_sub_label.text = "%s · %s" % [wname, diff]
+	if active_world_left_label != null:
+		active_world_left_label.text = "Spielt: %s · %s · Seed %s" % [wname, diff, seed_str]
 	delete_world_button.disabled = false
 	preview_banner.set_world_preview(seed_str, diff)
 	_refresh_difficulty_buttons(diff)
+
+
+func _on_biom_labor_pressed() -> void:
+	var packed := ResourceLoader.load(BIOM_LABOR_SCENE_PATH) as PackedScene
+	if packed != null:
+		get_tree().change_scene_to_packed(packed)
+	else:
+		mode_preview_dialog.open_info(
+			"Biom-Labor (Editor)",
+			"Szene nicht gefunden",
+			"Die Editor-Szene (%s) konnte nicht geladen werden." % BIOM_LABOR_SCENE_PATH,
+			"Verstanden"
+		)
 
 
 func _on_difficulty_pressed(diff: String) -> void:

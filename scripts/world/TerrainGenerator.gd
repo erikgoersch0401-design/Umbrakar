@@ -23,6 +23,11 @@ const BIOME_SAND_MOUNTAIN := 11
 const BIOME_DWARF_FOREST := 12
 const BIOME_FAUST_CAVE := 13
 const BIOME_ORVEX_CAVERN := 14
+# Temperatur-Uebergangsbiome (v0.20.0):
+const BIOME_FROST_TUNDRA := 15
+const BIOME_ALPINE_MEADOW := 16
+const BIOME_STEPPE := 17
+const BIOME_ASH_BORDER := 18
 
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
@@ -37,6 +42,8 @@ var _cave_noise: FastNoiseLite
 var _cavern_noise: FastNoiseLite
 var _biome_region_noise: FastNoiseLite
 var _biome_variant_noise: FastNoiseLite
+var _temp_noise: FastNoiseLite
+var _moist_noise: FastNoiseLite
 var _ridge_erosion_noise: FastNoiseLite
 var _micro_relief_noise: FastNoiseLite
 var _spawn_cache_valid: bool = false
@@ -55,7 +62,7 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_GIGANT: return "Gigant-Berg"
 		BIOME_GLIMMER: return "Glimmer-Hain"
 		BIOME_FUTURO: return "Futuro-Sektor"
-		BIOME_CRYSTAL_SHORE: return "Kristallstrand"
+		BIOME_CRYSTAL_SHORE: return "Glimmerstrand"
 		BIOME_ASH_FOREST: return "Ascheforst"
 		BIOME_BEECH_FOREST: return "Buchenwald"
 		BIOME_FIRE_CAVE: return "Feuerhöhle"
@@ -63,23 +70,47 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_DWARF_FOREST: return "Zwergenwald"
 		BIOME_FAUST_CAVE: return "Faust-Höhle"
 		BIOME_ORVEX_CAVERN: return "Orvex-Kaverne"
+		BIOME_FROST_TUNDRA: return "Frosttundra"
+		BIOME_ALPINE_MEADOW: return "Bergwiese"
+		BIOME_STEPPE: return "Steppe & Savanne"
+		BIOME_ASH_BORDER: return "Aschensaum"
 		_: return "Fichtenwald"
+
+
+static func get_biome_temperature_class(biome_id: int) -> Dictionary:
+	match biome_id:
+		BIOME_GIGANT, BIOME_MOUNTAIN:
+			return {"zone": "kalt", "temp_min_c": -12, "temp_max_c": 2}
+		BIOME_FROST_TUNDRA:
+			return {"zone": "kalt", "temp_min_c": -6, "temp_max_c": 6}
+		BIOME_FOREST, BIOME_ALPINE_MEADOW, BIOME_DWARF_FOREST:
+			return {"zone": "kuehl", "temp_min_c": 4, "temp_max_c": 15}
+		BIOME_PLAINS, BIOME_BEECH_FOREST, BIOME_SHORE:
+			return {"zone": "gemaessigt", "temp_min_c": 12, "temp_max_c": 23}
+		BIOME_STEPPE, BIOME_GLIMMER, BIOME_CRYSTAL_SHORE, BIOME_FUTURO:
+			return {"zone": "warm", "temp_min_c": 20, "temp_max_c": 31}
+		BIOME_SAND_MOUNTAIN, BIOME_ASH_BORDER:
+			return {"zone": "heiss", "temp_min_c": 28, "temp_max_c": 40}
+		BIOME_ASH_FOREST, BIOME_FIRE_CAVE:
+			return {"zone": "heiss", "temp_min_c": 34, "temp_max_c": 48}
+		_:
+			return {"zone": "gemaessigt", "temp_min_c": 12, "temp_max_c": 22}
 
 
 static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 	match biome_id:
 		BIOME_SHORE: return "strand"
-		BIOME_PLAINS: return "buchenwald" if (hash_val & 1) == 0 else "fichtenwald"
-		BIOME_FOREST: return "fichtenwald"
+		BIOME_PLAINS, BIOME_ALPINE_MEADOW: return "buchenwald" if (hash_val & 1) == 0 else "fichtenwald"
+		BIOME_FOREST, BIOME_FROST_TUNDRA: return "fichtenwald"
 		BIOME_MOUNTAIN: return "berg"
 		BIOME_GIGANT: return "berg"
 		BIOME_GLIMMER: return "glimmer"
 		BIOME_FUTURO: return "futuro"
 		BIOME_CRYSTAL_SHORE: return "kristallstrand"
-		BIOME_ASH_FOREST: return "ascheforst"
+		BIOME_ASH_FOREST, BIOME_ASH_BORDER: return "ascheforst"
 		BIOME_BEECH_FOREST: return "buchenwald"
 		BIOME_FIRE_CAVE: return "feuerhoehle"
-		BIOME_SAND_MOUNTAIN: return "sandgebirge"
+		BIOME_SAND_MOUNTAIN, BIOME_STEPPE: return "sandgebirge"
 		BIOME_DWARF_FOREST: return "zwergenwald"
 		BIOME_FAUST_CAVE: return "berg"
 		BIOME_ORVEX_CAVERN: return "glimmer"
@@ -138,14 +169,29 @@ func _init(seed_str: String = "482917305") -> void:
 	_biome_region_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_biome_region_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_biome_region_noise.fractal_octaves = 2
-	_biome_region_noise.frequency = 0.0028
+	_biome_region_noise.frequency = 0.00095
 
 	_biome_variant_noise = FastNoiseLite.new()
 	_biome_variant_noise.seed = WorldSeed.fnv1a_32("%s::biome_variant_v1" % seed_str)
 	_biome_variant_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_biome_variant_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_biome_variant_noise.fractal_octaves = 2
-	_biome_variant_noise.frequency = 0.0036
+	_biome_variant_noise.frequency = 0.00125
+
+	# Grosse, zusammenhaengende Klimazonen (Temperatur & Feuchtigkeit) -> keine Wueste neben Schnee!
+	_temp_noise = FastNoiseLite.new()
+	_temp_noise.seed = WorldSeed.fnv1a_32("%s::climate_temp_v1" % seed_str)
+	_temp_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_temp_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_temp_noise.fractal_octaves = 2
+	_temp_noise.frequency = 0.00072
+
+	_moist_noise = FastNoiseLite.new()
+	_moist_noise.seed = WorldSeed.fnv1a_32("%s::climate_moist_v1" % seed_str)
+	_moist_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_moist_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_moist_noise.fractal_octaves = 2
+	_moist_noise.frequency = 0.00088
 
 	_ridge_erosion_noise = FastNoiseLite.new()
 	_ridge_erosion_noise.seed = WorldSeed.fnv1a_32("%s::ridge_erosion_v1" % seed_str)
@@ -389,31 +435,61 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
 	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
 
+	var temp := _temp_noise.get_noise_2d(float(wx), float(wz))
+	var moist := _moist_noise.get_noise_2d(float(wx), float(wz))
+	# Glimmer-Zone (warm-mystisch & feucht): Glimmerstrand darf NUR vor Glimmer-Hain entstehen!
+	var is_glimmer_climate := outside_spawn and temp >= 0.14 and moist >= 0.10 and reg > 0.06
+
 	var biome := BIOME_PLAINS
 	if is_gigant:
 		biome = BIOME_GIGANT
 	elif surface_y <= SEA_LEVEL + 2:
-		if outside_spawn and var_n > 0.16:
+		if is_glimmer_climate:
 			biome = BIOME_CRYSTAL_SHORE
 		else:
 			biome = BIOME_SHORE
-	elif sand_m_zone and surface_y >= SEA_LEVEL + 3:
+	elif sand_m_zone and surface_y >= SEA_LEVEL + 3 and temp >= 0.24 and moist < 0.10:
 		biome = BIOME_SAND_MOUNTAIN
 	elif is_mountain:
 		biome = BIOME_MOUNTAIN
 	elif outside_spawn:
-		if reg < -0.32:
-			biome = BIOME_ASH_FOREST
-		elif reg >= -0.29 and reg < -0.10 and var_n < 0.04:
-			biome = BIOME_DWARF_FOREST
-		elif reg > 0.32 and var_n >= 0.06:
-			biome = BIOME_GLIMMER
-		elif reg > 0.32 and var_n <= -0.10:
-			biome = BIOME_FUTURO
-		elif forest_val > -0.04:
-			biome = BIOME_BEECH_FOREST if var_n > 0.04 else BIOME_FOREST
+		if temp < -0.30:
+			# Kalte Zone: Frosttundra als Uebergang zwischen Gebirge/Schnee und Fichtenwald
+			biome = BIOME_FROST_TUNDRA
+		elif temp < -0.06:
+			# Kuehle Zone: Bergwiese, Fichtenwald oder feuchter Zwergenwald
+			if moist > 0.24 and reg < -0.04:
+				biome = BIOME_DWARF_FOREST
+			elif forest_val > -0.06:
+				biome = BIOME_FOREST
+			else:
+				biome = BIOME_ALPINE_MEADOW
+		elif temp < 0.16:
+			# Gemaessigte Zone: Wiesen & Hochland oder Buchenwald
+			if forest_val > -0.02 and moist >= -0.04:
+				biome = BIOME_BEECH_FOREST
+			else:
+				biome = BIOME_PLAINS
+		elif temp < 0.36:
+			# Warme Zone: Glimmer-Hain (feucht), Futuro-Sektor (seltener Sonderkern) oder Steppe (trocken)
+			if is_glimmer_climate:
+				biome = BIOME_GLIMMER
+			elif reg > 0.26 and var_n <= -0.14 and moist <= 0.02:
+				biome = BIOME_FUTURO
+			elif moist < 0.08:
+				biome = BIOME_STEPPE
+			else:
+				biome = BIOME_PLAINS
 		else:
-			biome = BIOME_PLAINS
+			# Heisse Zone: Ascheforst umgeben von Aschensaum, oder trockenes Sandgebirge (nie neben Schnee!)
+			if reg < -0.20:
+				biome = BIOME_ASH_FOREST
+			elif reg < -0.06:
+				biome = BIOME_ASH_BORDER
+			elif moist < 0.08:
+				biome = BIOME_SAND_MOUNTAIN
+			else:
+				biome = BIOME_STEPPE
 	elif forest_val > -0.04:
 		biome = BIOME_BEECH_FOREST if var_n > 0.08 else BIOME_FOREST
 
@@ -425,6 +501,7 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		or biome == BIOME_DWARF_FOREST
 		or biome == BIOME_GLIMMER
 		or biome == BIOME_ASH_FOREST
+		or biome == BIOME_ASH_BORDER
 		or biome == BIOME_FUTURO
 	)
 	if allows_trees and surface_y >= SEA_LEVEL + 3 and surface_y <= SEA_LEVEL + 28:
@@ -477,14 +554,18 @@ func get_biome_weights(wx: float, wz: float) -> Dictionary:
 	var spawn_fade := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
 	var reg := _biome_region_noise.get_noise_2d(wx, wz)
 	var var_n := _biome_variant_noise.get_noise_2d(wx, wz)
-	var w_a := clampf((-reg - 0.24) / 0.14, 0.0, 1.0) * spawn_fade
-	var hi_reg := clampf((reg - 0.26) / 0.12, 0.0, 1.0) * spawn_fade
-	var w_g := hi_reg * clampf((var_n - 0.02) / 0.12, 0.0, 1.0)
-	var w_f := hi_reg * clampf((-0.04 - var_n) / 0.12, 0.0, 1.0)
-	var w_c := clampf((var_n - 0.10) / 0.12, 0.0, 1.0) * spawn_fade
-	var mid_neg := clampf((reg + 0.31) / 0.06, 0.0, 1.0) * clampf((-reg - 0.08) / 0.08, 0.0, 1.0) * spawn_fade
-	var w_sm := mid_neg * clampf((var_n - 0.01) / 0.08, 0.0, 1.0)
-	var w_df := mid_neg * clampf((0.06 - var_n) / 0.08, 0.0, 1.0)
+	var temp := _temp_noise.get_noise_2d(wx, wz)
+	var moist := _moist_noise.get_noise_2d(wx, wz)
+	var warm_mask := clampf((temp - 0.12) / 0.12, 0.0, 1.0)
+	var hot_mask := clampf((temp - 0.32) / 0.12, 0.0, 1.0)
+	var cool_mask := clampf((-0.02 - temp) / 0.14, 0.0, 1.0)
+	var w_a := hot_mask * clampf((-reg - 0.04) / 0.18, 0.0, 1.0) * spawn_fade
+	var w_g := warm_mask * clampf((moist - 0.08) / 0.12, 0.0, 1.0) * clampf((reg - 0.04) / 0.12, 0.0, 1.0) * spawn_fade
+	var w_f := warm_mask * clampf((reg - 0.24) / 0.12, 0.0, 1.0) * clampf((-0.10 - var_n) / 0.10, 0.0, 1.0) * clampf((0.06 - moist) / 0.10, 0.0, 1.0) * spawn_fade
+	# Glimmerstrand (crystal_shore) nur da, wo auch Glimmer-Hain aktiv ist!
+	var w_c := w_g
+	var w_sm := clampf((temp - 0.20) / 0.16, 0.0, 1.0) * clampf((0.12 - moist) / 0.14, 0.0, 1.0) * spawn_fade
+	var w_df := cool_mask * clampf((moist - 0.18) / 0.14, 0.0, 1.0) * clampf((-reg - 0.02) / 0.12, 0.0, 1.0) * spawn_fade
 	return {
 		"glimmer": w_g,
 		"futuro": w_f,

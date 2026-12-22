@@ -45,6 +45,7 @@ func _run_all() -> void:
 	_test_v0173_glimmer_stutter_walls()
 	_test_v018_meshy_spruce_assets()
 	_test_v019_layer_foundation_and_editor()
+	_test_v020_menu_graphics_and_climate()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -1451,6 +1452,50 @@ func _test_v019_layer_foundation_and_editor() -> void:
 	# BiomLabor.tscn ladbar
 	var lab_sc := load("res://scenes/dev/BiomLabor.tscn") as PackedScene
 	_assert(lab_sc != null, "v0.19.0: BiomLabor.tscn ladbar")
+
+
+func _test_v020_menu_graphics_and_climate() -> void:
+	# 1. Hauptmenue: groessere Weltenliste, aktive Welt links, Editor-Button
+	var menu_sc := load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	var menu := menu_sc.instantiate()
+	_assert(menu != null, "v0.20.0: MainMenu.tscn instanziierbar")
+	var wp := menu.find_child("WorldPanel", true, false) as Control
+	var ws := menu.find_child("WorldScroll", true, false) as ScrollContainer
+	var awl := menu.find_child("ActiveWorldLeftLabel", true, false) as Label
+	var blb := menu.find_child("BiomLaborButton", true, false) as Button
+	_assert(wp != null and (wp.offset_bottom - wp.offset_top) >= 560.0, "v0.20.0: WorldPanel vergroessert (>= 560 px)")
+	_assert(ws != null and ws.custom_minimum_size.y >= 240.0, "v0.20.0: WorldScroll vergroessert (>= 240 px)")
+	_assert(awl != null, "v0.20.0: ActiveWorldLeftLabel links im Menue vorhanden")
+	_assert(blb != null, "v0.20.0: BiomLaborButton links im Menue vorhanden")
+	menu.free()
+
+	# 2. 4K-Schatten & AF in project.godot
+	var ptxt := FileAccess.get_file_as_string("res://project.godot")
+	_assert(ptxt.contains("directional_shadow/size=4096"), "v0.20.0: 4K-Schattenmap (4096) aktiv")
+	_assert(ptxt.contains("anisotropic_filtering_level=4"), "v0.20.0: 16x anisotropes Filtern aktiv")
+
+	# 3. Glimmerstrand & neue Temperatur-Uebergangsbiome
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_CRYSTAL_SHORE) == "Glimmerstrand", "v0.20.0: Kristallstrand in Glimmerstrand umbenannt")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_FROST_TUNDRA) == "Frosttundra", "v0.20.0: Frosttundra vorhanden")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_ALPINE_MEADOW) == "Bergwiese", "v0.20.0: Bergwiese vorhanden")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_STEPPE) == "Steppe & Savanne", "v0.20.0: Steppe & Savanne vorhanden")
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_ASH_BORDER) == "Aschensaum", "v0.20.0: Aschensaum vorhanden")
+
+	# 4. Glimmerstrand nur in Glimmer-Klima, kein Sandgebirge in kalter Zone
+	var tg := TerrainGenerator.new("482917305")
+	var bad_glimmer := 0
+	var bad_sand := 0
+	for gx in range(-1200, 1201, 120):
+		for gz in range(-1200, 1201, 120):
+			var info := tg.get_column_info(gx, gz)
+			var b := int(info["biome"])
+			var bw := tg.get_biome_weights(float(gx), float(gz))
+			if b == TerrainGenerator.BIOME_CRYSTAL_SHORE and float(bw["glimmer"]) <= 0.0:
+				bad_glimmer += 1
+			if b == TerrainGenerator.BIOME_SAND_MOUNTAIN and tg._temp_noise.get_noise_2d(float(gx), float(gz)) < 0.20:
+				bad_sand += 1
+	_assert(bad_glimmer == 0, "v0.20.0: Glimmerstrand entsteht nur im Glimmer-Klima (bad=%d)" % bad_glimmer)
+	_assert(bad_sand == 0, "v0.20.0: Kein Sandgebirge in kalter Zone (bad=%d)" % bad_sand)
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
