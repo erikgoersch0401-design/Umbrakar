@@ -144,26 +144,34 @@ void fragment() {
 		float high_light = clamp((wp.y - 72.0) / 38.0, 0.0, 0.22);
 		vec3 c_rock = r_tex * (u_rock_color.rgb * 1.55) * strata + vec3(high_light * 0.35);
 
-		// Natuerliches Ausfransen der Uebergaenge durch Mikro-Noise
-		float edge_jitter = (detail_n - 0.5) * 0.16;
-		float wm_b = clamp(w_m + edge_jitter * smoothstep(0.02, 0.25, w_m) * smoothstep(0.98, 0.72, w_m), 0.0, 1.0);
-		float we_b = clamp(w_e - edge_jitter * 0.5 * smoothstep(0.02, 0.25, w_e), 0.0, 1.0);
-		float wr_b = max(0.0, 1.0 - wm_b - we_b);
+		// Hoehenbasiertes PBR-Blending (2018-Stil: Gras/Erde/Fels brechen in Ritzen scharf statt teigig zu verschwimmen)
+		float h_m = dot(g_tex, vec3(0.299, 0.587, 0.114)) + detail_n * 0.18;
+		float h_e = dot(e_tex, vec3(0.299, 0.587, 0.114)) + (detail_n - 0.5) * 0.14;
+		float h_r = dot(r_tex, vec3(0.299, 0.587, 0.114)) + strata * 0.12 - 0.08;
+		float blend_depth = 0.22;
+		float ma = max(max(w_m + h_m * 0.42, w_e + h_e * 0.42), w_r + h_r * 0.42) - blend_depth;
+		float wm_b = max(0.0, (w_m + h_m * 0.42) - ma);
+		float we_b = max(0.0, (w_e + h_e * 0.42) - ma);
+		float wr_b = max(0.0, (w_r + h_r * 0.42) - ma);
 		float bs = max(0.0001, wr_b + we_b + wm_b);
 		wr_b /= bs; we_b /= bs; wm_b /= bs;
 
 		vec3 col = c_rock * wr_b + c_earth * we_b + c_meadow * wm_b;
+		// Subtile Mikro-AO in Vertiefungen fuer realistische Tiefe
+		float h_mix = h_m * wm_b + h_e * we_b + h_r * wr_b;
+		float micro_ao = mix(0.84, 1.04, clamp(h_mix, 0.0, 1.0));
+		col *= micro_ao;
 
 		// Regen & Naesse (dunkler + Pfuetzen nur auf Erde/Wiese, Ablauf auf Felsen)
 		float wet = clamp(u_rain_wetness + shore_wet * 0.65, 0.0, 1.0);
 		float darken = mix(1.0, mix(0.68, 0.76, wm_b), wet);
 		col *= darken;
 		float puddle_mask = smoothstep(0.68, 0.86, vnoise2(wp.xz * 0.24)) * u_rain_wetness * (wm_b + we_b) * smoothstep(0.88, 0.98, wn.y);
-		float rough = wr_b * 0.84 + we_b * 0.90 + wm_b * 0.92;
+		float rough = wr_b * 0.80 + we_b * 0.88 + wm_b * 0.90;
 		rough = mix(rough, 0.14, puddle_mask);
-		rough = mix(rough, rough * 0.58, wet * (0.4 + 0.6 * wr_b));
+		rough = mix(rough, rough * 0.56, wet * (0.4 + 0.6 * wr_b));
 
-		// Normalmaps kombiniert
+		// Normalmaps kombiniert mit knackigerer Tiefenwirkung
 		vec3 n_m = texture(tex_grass_nor, wp.xz * u_world_scale).rgb;
 		vec3 n_e = texture(tex_earth_nor, wp.xz * (u_world_scale * 1.15)).rgb;
 		vec3 n_r = triplanar_sample(tex_rock_nor, wp, wb, u_world_scale * 0.85);
@@ -171,8 +179,9 @@ void fragment() {
 
 		ALBEDO = clamp(col, vec3(0.0), vec3(1.0));
 		ROUGHNESS = clamp(rough, 0.12, 0.98);
-		SPECULAR = mix(0.32, 0.62, puddle_mask + wet * 0.25);
+		SPECULAR = mix(0.34, 0.66, puddle_mask + wet * 0.25);
 		NORMAL_MAP = n_mix;
-		NORMAL_MAP_DEPTH = 0.65 + wr_b * 0.35;
+		NORMAL_MAP_DEPTH = 0.85 + wr_b * 0.45;
+		AO = clamp(micro_ao, 0.78, 1.0);
 	}
 }

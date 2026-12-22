@@ -19,8 +19,8 @@
 		"Nie direkt neben kaltem Schneebiom"
 	],
 	"palette": {
-		"grass_deep": "#EAD0A2",
-		"grass_sun": "#F2DCAC",
+		"grass_deep": "#D6B786",
+		"grass_sun": "#E2C594",
 		"earth": "#C49354",
 		"rock": "#9D6639",
 		"fog": "#D8C6A2"
@@ -74,7 +74,7 @@
 		"allowed_trees": []
 	},
 	"lighting_weather": {
-		"sun_energy": 1.56,
+		"sun_energy": 1.22,
 		"sun_elevation_deg": 44.0,
 		"sun_azimuth_deg": 152.0,
 		"ambient_energy": 0.44,

@@ -19,8 +19,8 @@
 		"Weicher Einstieg ins Meer Y=64"
 	],
 	"palette": {
-		"grass_deep": "#D8C7A4",
-		"grass_sun": "#E4D5B5",
+		"grass_deep": "#C5B28E",
+		"grass_sun": "#D4C29E",
 		"earth": "#8C7E66",
 		"rock": "#6E7478",
 		"fog": "#B4C6D2"
@@ -97,7 +97,7 @@
 		]
 	},
 	"lighting_weather": {
-		"sun_energy": 1.48,
+		"sun_energy": 1.24,
 		"sun_elevation_deg": 38.0,
 		"sun_azimuth_deg": 146.0,
 		"ambient_energy": 0.42,
