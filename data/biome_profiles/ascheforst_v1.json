@@ -1,0 +1,113 @@
+{
+	"id": "ascheforst",
+	"name_de": "Ascheforst",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "heiss",
+	"temp_range_c": [
+		34,
+		48
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Ascheforst_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Verbrannte Senken & Huegel (6-24 Grad)",
+		"Graue Asche ueber verbrannter Erde ueber Basalt",
+		"Vorbereitet fuer Aschenregen, keine blauen Kristalle"
+	],
+	"palette": {
+		"grass_deep": "#5B5957",
+		"grass_sun": "#7B7876",
+		"earth": "#36312F",
+		"rock": "#1C1A1C",
+		"fog": "#6E6A68"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/basalt_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/basalt_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/sand_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/sand_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 68.0,
+		"hill_amplitude_m": 7.6,
+		"hill_frequency": 0.0125,
+		"highland_amplitude_m": 11.5
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.48,
+		"meadow_base_thickness_m": 0.16,
+		"rock_slope_start_deg": 20.0,
+		"rock_slope_full_deg": 35.0,
+		"earth_slope_full_deg": 28.0,
+		"meadow_min_moisture": 0.04,
+		"meadow_max_height_m": 120.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.08,
+		"micro_earth_amp_m": 0.3,
+		"micro_rock_step_m": 0.9,
+		"target_distribution_pct": {
+			"wiese": 36,
+			"erde": 38,
+			"felsen": 26
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 10,
+		"flowers_per_chunk": 4,
+		"bushes_per_chunk": 1,
+		"trees_per_chunk": 4.2,
+		"min_tree_spacing_m": 6.8,
+		"min_rock_spacing_m": 4.2,
+		"allowed_trees": [
+			"burned_tree",
+			"decayed_tree"
+		]
+	},
+	"lighting_weather": {
+		"sun_energy": 1.18,
+		"sun_elevation_deg": 26.0,
+		"sun_azimuth_deg": 138.0,
+		"ambient_energy": 0.35,
+		"fog_density": 0.00095,
+		"weather": "Aschenregen"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				70.6,
+				-18.0
+			],
+			"target": [
+				12.0,
+				70.2,
+				16.0
+			]
+		}
+	}
+}

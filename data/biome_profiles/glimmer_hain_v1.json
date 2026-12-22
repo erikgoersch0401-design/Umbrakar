@@ -1,0 +1,112 @@
+{
+	"id": "glimmer_hain",
+	"name_de": "Glimmer-Hain",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "warm",
+	"temp_range_c": [
+		20,
+		31
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Glimmer-Hain_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Sanfte Wellen (6-22 Grad)",
+		"Schiefermoos & Cyan-Glimmerboden",
+		"Kein Flackern, keine Futuro-Pylone"
+	],
+	"palette": {
+		"grass_deep": "#1E3E4E",
+		"grass_sun": "#2F697B",
+		"earth": "#19303E",
+		"rock": "#2C4555",
+		"fog": "#2D5A70"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/basalt_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/basalt_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/grass_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/grass_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 67.2,
+		"hill_amplitude_m": 6.4,
+		"hill_frequency": 0.012,
+		"highland_amplitude_m": 10.0
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.48,
+		"meadow_base_thickness_m": 0.18,
+		"rock_slope_start_deg": 22.0,
+		"rock_slope_full_deg": 38.0,
+		"earth_slope_full_deg": 30.0,
+		"meadow_min_moisture": 0.12,
+		"meadow_max_height_m": 112.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.07,
+		"micro_earth_amp_m": 0.25,
+		"micro_rock_step_m": 0.85,
+		"target_distribution_pct": {
+			"wiese": 40,
+			"erde": 36,
+			"felsen": 24
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 14,
+		"flowers_per_chunk": 12,
+		"bushes_per_chunk": 2,
+		"trees_per_chunk": 3.8,
+		"min_tree_spacing_m": 7.2,
+		"min_rock_spacing_m": 4.4,
+		"allowed_trees": [
+			"glass_tree"
+		]
+	},
+	"lighting_weather": {
+		"sun_energy": 1.08,
+		"sun_elevation_deg": 24.0,
+		"sun_azimuth_deg": 125.0,
+		"ambient_energy": 0.42,
+		"fog_density": 0.00086,
+		"weather": "Nebel"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				69.8,
+				-18.0
+			],
+			"target": [
+				12.0,
+				69.4,
+				16.0
+			]
+		}
+	}
+}

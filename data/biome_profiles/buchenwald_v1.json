@@ -1,0 +1,114 @@
+{
+	"id": "buchenwald",
+	"name_de": "Buchenwald",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "gemaessigt",
+	"temp_range_c": [
+		12,
+		23
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Waldboden_Buchenwald_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Breite Waldruecken (8-24 Grad)",
+		"Laubstreu & Moos ueber Humus",
+		"Warm-gruenes Licht unter Kronendach"
+	],
+	"palette": {
+		"grass_deep": "#3F5D24",
+		"grass_sun": "#627A36",
+		"earth": "#6B4C2C",
+		"rock": "#6E6A63",
+		"fog": "#9FA99C"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/rock_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/rock_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/grass_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/grass_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 67.5,
+		"hill_amplitude_m": 7.2,
+		"hill_frequency": 0.012,
+		"highland_amplitude_m": 10.0
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.48,
+		"meadow_base_thickness_m": 0.2,
+		"rock_slope_start_deg": 24.0,
+		"rock_slope_full_deg": 40.0,
+		"earth_slope_full_deg": 32.0,
+		"meadow_min_moisture": 0.16,
+		"meadow_max_height_m": 110.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.09,
+		"micro_earth_amp_m": 0.28,
+		"micro_rock_step_m": 0.85,
+		"target_distribution_pct": {
+			"wiese": 62,
+			"erde": 28,
+			"felsen": 10
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 26,
+		"flowers_per_chunk": 10,
+		"bushes_per_chunk": 4,
+		"trees_per_chunk": 5.5,
+		"min_tree_spacing_m": 6.5,
+		"min_rock_spacing_m": 4.8,
+		"allowed_trees": [
+			"beech",
+			"oak",
+			"maple"
+		]
+	},
+	"lighting_weather": {
+		"sun_energy": 1.28,
+		"sun_elevation_deg": 30.0,
+		"sun_azimuth_deg": 124.0,
+		"ambient_energy": 0.36,
+		"fog_density": 0.00062,
+		"weather": "Klar"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				70.1,
+				-18.0
+			],
+			"target": [
+				12.0,
+				69.7,
+				16.0
+			]
+		}
+	}
+}

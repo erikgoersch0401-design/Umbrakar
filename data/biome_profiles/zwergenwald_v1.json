@@ -1,0 +1,114 @@
+{
+	"id": "zwergenwald",
+	"name_de": "Zwergenwald",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "kuehl",
+	"temp_range_c": [
+		4,
+		15
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Zwergenwald_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Verwachsene Moos-Huegel (6-20 Grad)",
+		"Tiefmoos & Humus/Totholz",
+		"Aufgehelltes Ambient gegen dunkle Schatten"
+	],
+	"palette": {
+		"grass_deep": "#243D1F",
+		"grass_sun": "#526430",
+		"earth": "#3A2F22",
+		"rock": "#4E473D",
+		"fog": "#7E8E7A"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/rock_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/rock_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/grass_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/grass_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 67.8,
+		"hill_amplitude_m": 6.6,
+		"hill_frequency": 0.0135,
+		"highland_amplitude_m": 9.5
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.46,
+		"meadow_base_thickness_m": 0.22,
+		"rock_slope_start_deg": 22.0,
+		"rock_slope_full_deg": 38.0,
+		"earth_slope_full_deg": 30.0,
+		"meadow_min_moisture": 0.14,
+		"meadow_max_height_m": 108.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.1,
+		"micro_earth_amp_m": 0.28,
+		"micro_rock_step_m": 0.8,
+		"target_distribution_pct": {
+			"wiese": 58,
+			"erde": 26,
+			"felsen": 16
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 32,
+		"flowers_per_chunk": 10,
+		"bushes_per_chunk": 6,
+		"trees_per_chunk": 6.5,
+		"min_tree_spacing_m": 5.5,
+		"min_rock_spacing_m": 4.0,
+		"allowed_trees": [
+			"dwarf_oak",
+			"dwarf_birch",
+			"ancient_gnarled"
+		]
+	},
+	"lighting_weather": {
+		"sun_energy": 1.26,
+		"sun_elevation_deg": 30.0,
+		"sun_azimuth_deg": 122.0,
+		"ambient_energy": 0.46,
+		"fog_density": 0.00078,
+		"weather": "Nebel"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				70.39999999999999,
+				-18.0
+			],
+			"target": [
+				12.0,
+				70.0,
+				16.0
+			]
+		}
+	}
+}

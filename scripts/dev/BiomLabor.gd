@@ -153,8 +153,9 @@ func load_biome_profile(path: String) -> bool:
 	var half := float(size_m) * 0.5
 	layer_data.allocate(size_m + 1, size_m + 1, cell_m, Vector2(-half, -half))
 	var seed_val := int(profile.get("seed", 482917305))
+	layer_data.river_points.clear()
 	LayeredTerrainBuilder.populate_from_profile(layer_data, profile, seed_val)
-	TerrainLayerMaterial.apply_profile_colors(terrain_mat, profile.get("palette", {}))
+	TerrainLayerMaterial.apply_profile_materials(terrain_mat, profile)
 	var water_cfg: Dictionary = profile.get("water", {})
 	var wl := float(water_cfg.get("level_m", TerrainLayerData.DEFAULT_WATER_LEVEL))
 	layer_data.water_level = wl
@@ -268,11 +269,12 @@ func _rebuild_foliage_preview() -> void:
 						ok = false; break
 				if ok:
 					tree_pts.append(wp)
-					var allowed: Array = fol.get("allowed_trees", ["beech", "oak", "birch", "spruce"])
-					var sp := str(allowed[rng.randi() % allowed.size()])
-					if not tree_trs_by_sp.has(sp):
-						tree_trs_by_sp[sp] = []
-					tree_trs_by_sp[sp].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.82, 1.18)), Vector3(wp.x, h - 0.14, wp.y)))
+					var allowed: Array = fol.get("allowed_trees", [])
+					if not allowed.is_empty():
+						var sp := str(allowed[rng.randi() % allowed.size()])
+						if not tree_trs_by_sp.has(sp):
+							tree_trs_by_sp[sp] = []
+						tree_trs_by_sp[sp].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.82, 1.18)), Vector3(wp.x, h - 0.14, wp.y)))
 
 			# Felsen-Findlinge eingebettet nur auf Felsen/Haengen
 			if wr > 0.42 and rng.randf() < 0.04:
@@ -492,6 +494,36 @@ func _setup_ui() -> void:
 	_play_btn.text = "Spielen (Augenhoehe)"
 	_play_btn.pressed.connect(func(): set_play_mode(not _play_mode))
 	vb.add_child(_play_btn)
+
+	var back_btn := Button.new()
+	back_btn.text = "Zurueck ins Hauptmenue"
+	back_btn.pressed.connect(func():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().change_scene_to_file("res://scenes/main_menu/MainMenu.tscn")
+	)
+	vb.add_child(back_btn)
+
+	_add_section(vb, "Biom-Auswahl (alle 12 Profile)")
+	var prof_opt := OptionButton.new()
+	prof_opt.name = "BiomeProfileDropdown"
+	var prof_paths := BiomeProfileIO.list_profiles()
+	var sel_idx := 0
+	for p_i in prof_paths.size():
+		var pp := prof_paths[p_i]
+		var pdata := BiomeProfileIO.load_profile(pp)
+		prof_opt.add_item("%s (v%d)" % [str(pdata.get("name_de", pp.get_file())), int(pdata.get("version", 1))], p_i)
+		prof_opt.set_item_metadata(p_i, pp)
+		if pp == profile_path:
+			sel_idx = p_i
+	if prof_opt.item_count > 0:
+		prof_opt.select(sel_idx)
+	prof_opt.item_selected.connect(func(idx):
+		var chosen := str(prof_opt.get_item_metadata(idx))
+		if load_biome_profile(chosen):
+			_apply_camera_preset("overview")
+			_set_status("Biom geladen: " + str(profile.get("name_de", chosen)))
+	)
+	vb.add_child(prof_opt)
 
 	_add_section(vb, "1. Formen-Pinsel")
 	_add_mode_row(vb, [["Heben", BiomLaborBrush.MODE_RAISE], ["Senken", BiomLaborBrush.MODE_LOWER]])

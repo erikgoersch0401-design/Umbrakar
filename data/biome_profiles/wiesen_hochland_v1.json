@@ -3,16 +3,20 @@
 	"name_de": "Wiesen & Hochland",
 	"version": 1,
 	"approved": false,
-	"status": "Etappe 3 - wartet auf Eriks passt",
-	"created_at": "2026-12-22T18:20:00+01:00",
-	"changelog": "Erstversion fuer das neue 3-Schichten-Fundament (Erde, Wiese, Felsen) im Biom-Labor.",
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "gemaessigt",
+	"temp_range_c": [
+		12,
+		23
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
 	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Wiesen_21-12-2026.png",
-	"reference_image_alt": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Hochland_21-12-2026.png",
 	"seed": 482917305,
 	"three_key_features": [
-		"Weiche Huegelketten (6-22 Grad) mit flachen Ruhezonen > 8 m",
-		"Geschlossene Wiese ueber Erde ueber Felsen ohne Hohlraeume oder Graswaende",
-		"Natuerlicher Bachlauf/Uferuebergang Wiese -> Erde -> nasser Grund"
+		"Weiche Huegelketten (6-22 Grad)",
+		"Geschlossene Wiese ueber Erde ueber Felsen",
+		"Bachlauf mit Uferuebergang Wiese -> Erde -> nasser Grund"
 	],
 	"palette": {
 		"grass_deep": "#4E6E2F",
@@ -21,26 +25,34 @@
 		"rock": "#7C807E",
 		"fog": "#A8B2B8"
 	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/rock_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/rock_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/grass_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/grass_nor.jpg"
+	},
 	"shape": {
 		"size_m": 128,
 		"cell_size_m": 1.0,
 		"base_height_m": 66.2,
-		"hill_amplitude_m": 6.8,
-		"hill_frequency": 0.0115,
-		"highland_amplitude_m": 12.5
+		"hill_amplitude_m": 6.4,
+		"hill_frequency": 0.011,
+		"highland_amplitude_m": 11.0
 	},
 	"layers": {
-		"earth_base_thickness_m": 0.56,
-		"meadow_base_thickness_m": 0.14,
-		"rock_slope_start_deg": 22.0,
-		"rock_slope_full_deg": 38.0,
-		"earth_slope_full_deg": 29.0,
-		"meadow_min_moisture": 0.24,
-		"meadow_max_height_m": 108.0,
+		"earth_base_thickness_m": 0.42,
+		"meadow_base_thickness_m": 0.24,
+		"rock_slope_start_deg": 24.0,
+		"rock_slope_full_deg": 40.0,
+		"earth_slope_full_deg": 32.0,
+		"meadow_min_moisture": 0.14,
+		"meadow_max_height_m": 112.0,
 		"walk_max_slope_deg": 30.0,
 		"slide_max_slope_deg": 46.0,
 		"micro_meadow_amp_m": 0.08,
-		"micro_earth_amp_m": 0.32,
+		"micro_earth_amp_m": 0.24,
 		"micro_rock_step_m": 0.85,
 		"target_distribution_pct": {
 			"wiese": 68,
@@ -52,22 +64,39 @@
 		"has_stream": true,
 		"level_m": 64.0,
 		"stream_width_m": 6.5,
-		"stream_depth_m": 2.6,
+		"stream_depth_m": 2.4,
 		"stream_points": [
-			[-32.0, -40.0],
-			[-12.0, -14.0],
-			[10.0, 4.0],
-			[28.0, 26.0]
+			[
+				-32.0,
+				-40.0
+			],
+			[
+				-12.0,
+				-14.0
+			],
+			[
+				10.0,
+				4.0
+			],
+			[
+				28.0,
+				26.0
+			]
 		]
 	},
 	"foliage": {
-		"grass_per_chunk": 36,
-		"flowers_per_chunk": 18,
+		"grass_per_chunk": 38,
+		"flowers_per_chunk": 20,
 		"bushes_per_chunk": 3,
-		"trees_per_chunk": 1.5,
+		"trees_per_chunk": 1.8,
 		"min_tree_spacing_m": 7.5,
 		"min_rock_spacing_m": 4.2,
-		"allowed_trees": ["beech", "oak", "birch", "spruce"]
+		"allowed_trees": [
+			"beech",
+			"oak",
+			"birch",
+			"spruce"
+		]
 	},
 	"lighting_weather": {
 		"sun_energy": 1.42,
@@ -79,20 +108,28 @@
 	},
 	"camera_presets": {
 		"overview": {
-			"pos": [-28.0, 82.0, -34.0],
-			"target": [6.0, 68.0, 12.0]
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
 		},
-		"eye_level_wiesen": {
-			"pos": [-10.0, 68.8, -18.0],
-			"target": [12.0, 69.2, 16.0]
-		},
-		"eye_level_shore": {
-			"pos": [-6.0, 66.2, -10.0],
-			"target": [6.0, 64.4, 2.0]
-		},
-		"eye_level_hochland": {
-			"pos": [4.0, 74.5, 16.0],
-			"target": [14.0, 80.5, 42.0]
+		"eye_level": {
+			"pos": [
+				-10.0,
+				68.8,
+				-18.0
+			],
+			"target": [
+				12.0,
+				68.4,
+				16.0
+			]
 		}
 	}
 }

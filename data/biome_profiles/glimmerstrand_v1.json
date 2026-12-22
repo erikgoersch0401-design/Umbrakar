@@ -1,0 +1,131 @@
+{
+	"id": "glimmerstrand",
+	"name_de": "Glimmerstrand",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "warm",
+	"temp_range_c": [
+		20,
+		31
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Kristallstrand_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Flache VIP-Bucht (2-12 Grad)",
+		"Heller Quarzsand nur direkt vor Glimmer-Hain",
+		"Feiner Glanz, kein Schilf/Treibholz"
+	],
+	"palette": {
+		"grass_deep": "#F4F2E6",
+		"grass_sun": "#DCD8C8",
+		"earth": "#A5C4C4",
+		"rock": "#5FAAB0",
+		"fog": "#BEE4E6"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/rock_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/rock_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/sand_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/sand_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/sand_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/sand_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 64.2,
+		"hill_amplitude_m": 3.4,
+		"hill_frequency": 0.011,
+		"highland_amplitude_m": 5.0
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.42,
+		"meadow_base_thickness_m": 0.24,
+		"rock_slope_start_deg": 26.0,
+		"rock_slope_full_deg": 42.0,
+		"earth_slope_full_deg": 34.0,
+		"meadow_min_moisture": 0.05,
+		"meadow_max_height_m": 90.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.05,
+		"micro_earth_amp_m": 0.16,
+		"micro_rock_step_m": 0.7,
+		"target_distribution_pct": {
+			"wiese": 50,
+			"erde": 34,
+			"felsen": 16
+		}
+	},
+	"water": {
+		"has_stream": true,
+		"has_ocean": true,
+		"level_m": 64.0,
+		"stream_width_m": 18.0,
+		"stream_depth_m": 3.2,
+		"stream_points": [
+			[
+				-48.0,
+				-28.0
+			],
+			[
+				-10.0,
+				-22.0
+			],
+			[
+				26.0,
+				-16.0
+			],
+			[
+				52.0,
+				-12.0
+			]
+		]
+	},
+	"foliage": {
+		"grass_per_chunk": 0,
+		"flowers_per_chunk": 10,
+		"bushes_per_chunk": 0,
+		"trees_per_chunk": 0.0,
+		"min_tree_spacing_m": 12.0,
+		"min_rock_spacing_m": 4.2,
+		"allowed_trees": []
+	},
+	"lighting_weather": {
+		"sun_energy": 1.52,
+		"sun_elevation_deg": 40.0,
+		"sun_azimuth_deg": 150.0,
+		"ambient_energy": 0.46,
+		"fog_density": 0.00044,
+		"weather": "Klar"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				66.8,
+				-18.0
+			],
+			"target": [
+				12.0,
+				66.4,
+				16.0
+			]
+		}
+	}
+}

@@ -128,6 +128,25 @@ static func apply_profile_colors(mat: ShaderMaterial, palette: Dictionary) -> vo
 		mat.set_shader_parameter("u_rock_color", Color(str(palette["rock"])))
 
 
+static func apply_profile_materials(mat: ShaderMaterial, profile: Dictionary) -> void:
+	if mat == null:
+		return
+	apply_profile_colors(mat, profile.get("palette", {}))
+	var textures: Dictionary = profile.get("textures", {})
+	var tex_grass := str(textures.get("top_diff", "res://assets/textures/pbr/grass_diff.jpg"))
+	var tex_grass_nor := str(textures.get("top_nor", "res://assets/textures/pbr/grass_nor.jpg"))
+	var tex_earth := str(textures.get("mid_diff", "res://assets/textures/pbr/earth_diff.jpg"))
+	var tex_earth_nor := str(textures.get("mid_nor", "res://assets/textures/pbr/earth_nor.jpg"))
+	var tex_rock := str(textures.get("base_diff", "res://assets/textures/pbr/rock_diff.jpg"))
+	var tex_rock_nor := str(textures.get("base_nor", "res://assets/textures/pbr/rock_nor.jpg"))
+	var tg := _safe_tex(tex_grass); if tg != null: mat.set_shader_parameter("tex_grass", tg)
+	var tgn := _safe_tex(tex_grass_nor); if tgn != null: mat.set_shader_parameter("tex_grass_nor", tgn)
+	var te := _safe_tex(tex_earth); if te != null: mat.set_shader_parameter("tex_earth", te)
+	var ten := _safe_tex(tex_earth_nor); if ten != null: mat.set_shader_parameter("tex_earth_nor", ten)
+	var tr := _safe_tex(tex_rock); if tr != null: mat.set_shader_parameter("tex_rock", tr)
+	var trn := _safe_tex(tex_rock_nor); if trn != null: mat.set_shader_parameter("tex_rock_nor", trn)
+
+
 static func get_debug_mode_label(mode: int) -> String:
 	match mode:
 		DEBUG_NORMAL:

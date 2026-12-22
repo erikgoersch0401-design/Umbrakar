@@ -46,6 +46,7 @@ func _run_all() -> void:
 	_test_v018_meshy_spruce_assets()
 	_test_v019_layer_foundation_and_editor()
 	_test_v020_menu_graphics_and_climate()
+	_test_v022_all_12_biome_profiles()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -1508,6 +1509,38 @@ func _test_v020_menu_graphics_and_climate() -> void:
 	var sample_col := tg.get_column_info(0, 0)
 	_assert(sample_col.has("temperature_c") and sample_col.has("ice_state"), "v0.21.0: get_column_info() liefert temperature_c & ice_state")
 	_assert(PlayerController.ICE_DECEL < 2.5 and PlayerController.THIN_ICE_BREAK_TIME > 0.2, "v0.21.0: PlayerController Rutsch- & Einbruch-Parameter vorhanden")
+
+
+func _test_v022_all_12_biome_profiles() -> void:
+	var paths := BiomeProfileIO.list_profiles()
+	_assert(paths.size() == 12, "v0.22.0: Genau 12 Biom-Profile vorhanden (ist=%d)" % paths.size())
+	var bad_gaps := 0
+	var bad_weights := 0
+	var bad_tex := 0
+	var bad_col := 0
+	for p in paths:
+		var prof := BiomeProfileIO.load_profile(p)
+		if prof.is_empty():
+			bad_tex += 1; continue
+		var texs: Dictionary = prof.get("textures", {})
+		for k in ["base_diff", "base_nor", "mid_diff", "mid_nor", "top_diff", "top_nor"]:
+			if not ResourceLoader.exists(str(texs.get(k, ""))):
+				bad_tex += 1
+		var ld := TerrainLayerData.new()
+		ld.allocate(33, 33, 1.0, Vector2(-16.0, -16.0))
+		LayeredTerrainBuilder.populate_from_profile(ld, prof, int(prof.get("seed", 482917305)))
+		var rep := ld.get_integrity_report()
+		if int(rep["gap_count"]) != 0:
+			bad_gaps += 1
+		if float(rep["max_weight_err"]) >= 0.0001:
+			bad_weights += 1
+		var built := LayeredTerrainBuilder.build_mesh_and_collision(ld, true)
+		if float(built["max_collision_deviation_m"]) >= 0.001:
+			bad_col += 1
+	_assert(bad_tex == 0, "v0.22.0: Alle 12 Profile haben gueltige 3-Slot-PBR-Texturen (bad=%d)" % bad_tex)
+	_assert(bad_gaps == 0, "v0.22.0: Alle 12 Profile haben 0 Hohlraeume/Stapelfehler (bad=%d)" % bad_gaps)
+	_assert(bad_weights == 0, "v0.22.0: Alle 12 Profile summieren exakt auf 1.0 (bad=%d)" % bad_weights)
+	_assert(bad_col == 0, "v0.22.0: Alle 12 Profile haben Kollisions-Abw. == 0.000 m (bad=%d)" % bad_col)
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

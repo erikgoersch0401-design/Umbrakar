@@ -1,0 +1,110 @@
+{
+	"id": "sandgebirge",
+	"name_de": "Sandgebirge",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "heiss",
+	"temp_range_c": [
+		28,
+		40
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Sandgebirge_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Glatte C2-Duenenkaemme (12-32 Grad)",
+		"Sandstein geschichtet unter Duenensand",
+		"Nie direkt neben kaltem Schneebiom"
+	],
+	"palette": {
+		"grass_deep": "#EAD0A2",
+		"grass_sun": "#F2DCAC",
+		"earth": "#C49354",
+		"rock": "#9D6639",
+		"fog": "#D8C6A2"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/sandstone_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/sandstone_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/sand_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/sand_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/sand_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/sand_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 71.0,
+		"hill_amplitude_m": 10.5,
+		"hill_frequency": 0.0115,
+		"highland_amplitude_m": 14.0
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.55,
+		"meadow_base_thickness_m": 0.18,
+		"rock_slope_start_deg": 24.0,
+		"rock_slope_full_deg": 38.0,
+		"earth_slope_full_deg": 30.0,
+		"meadow_min_moisture": 0.02,
+		"meadow_max_height_m": 140.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.06,
+		"micro_earth_amp_m": 0.3,
+		"micro_rock_step_m": 0.95,
+		"target_distribution_pct": {
+			"wiese": 32,
+			"erde": 46,
+			"felsen": 22
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 3,
+		"flowers_per_chunk": 0,
+		"bushes_per_chunk": 2.0,
+		"trees_per_chunk": 0.0,
+		"min_tree_spacing_m": 14.0,
+		"min_rock_spacing_m": 5.0,
+		"allowed_trees": []
+	},
+	"lighting_weather": {
+		"sun_energy": 1.56,
+		"sun_elevation_deg": 44.0,
+		"sun_azimuth_deg": 152.0,
+		"ambient_energy": 0.44,
+		"fog_density": 0.00048,
+		"weather": "Klar"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				73.6,
+				-18.0
+			],
+			"target": [
+				12.0,
+				73.2,
+				16.0
+			]
+		}
+	}
+}

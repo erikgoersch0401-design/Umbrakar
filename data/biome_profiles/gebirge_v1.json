@@ -1,0 +1,113 @@
+{
+	"id": "gebirge",
+	"name_de": "Gebirge",
+	"version": 1,
+	"approved": false,
+	"status": "v1 - wartet auf Eriks Live-Test",
+	"created_at": "2026-12-23T00:40:00+01:00",
+	"temp_zone": "kalt",
+	"temp_range_c": [
+		-12,
+		2
+	],
+	"changelog": "Erstversion im 3-Schichten-Fundament (Erde/Wiese/Felsen + Biom-Slots).",
+	"reference_image": "res://docs/gelaende-referenzen/ziel/Umbrakar_Ziel_Gelaende_Gebirge_21-12-2026.png",
+	"seed": 482917305,
+	"three_key_features": [
+		"Zerklueftete Grate (22-48 Grad)",
+		"Granit triplanar ohne Verschmieren",
+		"Geröll & Alpenmoos/Gipfelschnee"
+	],
+	"palette": {
+		"grass_deep": "#D6DEE4",
+		"grass_sun": "#EEF3F7",
+		"earth": "#5A624A",
+		"rock": "#4E5358",
+		"fog": "#A5B5C4"
+	},
+	"textures": {
+		"base_diff": "res://assets/textures/pbr/rock_diff.jpg",
+		"base_nor": "res://assets/textures/pbr/rock_nor.jpg",
+		"mid_diff": "res://assets/textures/pbr/earth_diff.jpg",
+		"mid_nor": "res://assets/textures/pbr/earth_nor.jpg",
+		"top_diff": "res://assets/textures/pbr/snow_diff.jpg",
+		"top_nor": "res://assets/textures/pbr/snow_nor.jpg"
+	},
+	"shape": {
+		"size_m": 128,
+		"cell_size_m": 1.0,
+		"base_height_m": 82.0,
+		"hill_amplitude_m": 14.5,
+		"hill_frequency": 0.013,
+		"highland_amplitude_m": 22.0
+	},
+	"layers": {
+		"earth_base_thickness_m": 0.3,
+		"meadow_base_thickness_m": 0.14,
+		"rock_slope_start_deg": 16.0,
+		"rock_slope_full_deg": 30.0,
+		"earth_slope_full_deg": 24.0,
+		"meadow_min_moisture": 0.1,
+		"meadow_max_height_m": 160.0,
+		"walk_max_slope_deg": 30.0,
+		"slide_max_slope_deg": 46.0,
+		"micro_meadow_amp_m": 0.07,
+		"micro_earth_amp_m": 0.38,
+		"micro_rock_step_m": 1.15,
+		"target_distribution_pct": {
+			"wiese": 16,
+			"erde": 22,
+			"felsen": 62
+		}
+	},
+	"water": {
+		"has_stream": false,
+		"level_m": 64.0
+	},
+	"foliage": {
+		"grass_per_chunk": 6,
+		"flowers_per_chunk": 1,
+		"bushes_per_chunk": 0.5,
+		"trees_per_chunk": 0.2,
+		"min_tree_spacing_m": 11.0,
+		"min_rock_spacing_m": 3.5,
+		"allowed_trees": [
+			"spruce",
+			"pine"
+		]
+	},
+	"lighting_weather": {
+		"sun_energy": 1.46,
+		"sun_elevation_deg": 36.0,
+		"sun_azimuth_deg": 128.0,
+		"ambient_energy": 0.4,
+		"fog_density": 0.00042,
+		"weather": "Leichter Wind"
+	},
+	"camera_presets": {
+		"overview": {
+			"pos": [
+				-28.0,
+				82.0,
+				-34.0
+			],
+			"target": [
+				6.0,
+				68.0,
+				12.0
+			]
+		},
+		"eye_level": {
+			"pos": [
+				-10.0,
+				84.6,
+				-18.0
+			],
+			"target": [
+				12.0,
+				84.2,
+				16.0
+			]
+		}
+	}
+}
