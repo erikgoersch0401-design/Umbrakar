@@ -109,7 +109,7 @@ static func build_smooth_chunk(
 			var fwz := float(wz) + 0.5
 			var e_dx := fwx - ent_pos.x
 			var e_dz := fwz - ent_pos.z
-			var near_entrance := (e_dx * e_dx + e_dz * e_dz) < 14.0 * 14.0
+			var near_entrance := (e_dx * e_dx + e_dz * e_dz) < 14.0 * 14.0 or StructureCatalog.is_inside_clear_zone(fwx, fwz)
 			var ground_carved := false
 			if any_deltas and delta_cache.has(Vector2i(cx, cz)):
 				var cd_here: Dictionary = delta_cache[Vector2i(cx, cz)]

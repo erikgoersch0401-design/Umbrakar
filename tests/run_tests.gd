@@ -521,6 +521,22 @@ func _test_singleplayer_start_e2e() -> void:
 	var sg_test := TerrainGenerator.new("32052940")
 	ws_test.populate(sg_test, Vector3(0.0, 76.0, 0.0))
 	_assert(ws_test.has_landmark("dorf") and ws_test.has_landmark("mine") and ws_test.has_landmark("tresor"), "v0.27.0: WorldStructures platziert Dorf, Mine & Tresor")
+	_assert(StructureCatalog.clear_zones.size() >= 6, "v0.27.1: Aussparungszonen fuer Gebaeude registriert (ist=%d)" % StructureCatalog.clear_zones.size())
+	var terrace := ws_test.get_node_or_null("Village_Starter/Dorfplatz_Terrasse") as Node3D
+	_assert(terrace != null, "v0.27.1: Gemeinsame Dorfplatz_Terrasse vorhanden")
+	var buried_cnt := 0
+	for bname in ["haus_kirche_zwei_boegen", "haus_marktstand", "haus_schmied", "haus_bauer", "haus_zauberer"]:
+		var bn := ws_test.get_node_or_null("Village_Starter/" + bname) as Node3D
+		if bn != null:
+			var by := float(sg_test.get_column_info(int(floor(bn.position.x)), int(floor(bn.position.z)))["surface_y"])
+			if bn.position.y < by - 0.5:
+				buried_cnt += 1
+	_assert(buried_cnt == 0, "v0.27.1: Kein Dorfgebaeude im Hang versunken (versunken=%d)" % buried_cnt)
+	var d_p := ws_test.get_landmark("dorf")
+	var m_p := ws_test.get_landmark("mine")
+	var t_p := ws_test.get_landmark("tresor")
+	_assert(d_p.distance_to(m_p) >= 45.0, "v0.27.1: Mine sauber vom Dorf getrennt (dist=%.1fm)" % d_p.distance_to(m_p))
+	_assert(d_p.distance_to(t_p) >= 35.0 and m_p.distance_to(t_p) >= 30.0, "v0.27.1: Tresor sauber von Dorf & Mine getrennt (d=%.1fm, m=%.1fm)" % [d_p.distance_to(t_p), m_p.distance_to(t_p)])
 	ws_test.queue_free()
 	var hud_chk := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
 	root.add_child(hud_chk)

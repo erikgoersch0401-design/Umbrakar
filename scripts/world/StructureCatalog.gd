@@ -106,6 +106,24 @@ const CATALOG := {
 const VAULT_HINGE_OFFSET := Vector3(-0.82, -0.19, 0.0) # Exakte Scharnierachse laut INDEX_3D_ASSETS_v2.md (4 mm Spalt)
 
 static var _packed_cache: Dictionary = {}
+static var clear_zones: Array[Vector3] = [] # (world_x, world_z, radius_m)
+
+
+static func clear_all_zones() -> void:
+	clear_zones.clear()
+
+
+static func register_clear_zone(wx: float, wz: float, radius_m: float) -> void:
+	clear_zones.append(Vector3(wx, wz, radius_m))
+
+
+static func is_inside_clear_zone(wx: float, wz: float) -> bool:
+	for cz in clear_zones:
+		var dx := wx - cz.x
+		var dz := wz - cz.y
+		if dx * dx + dz * dz <= cz.z * cz.z:
+			return true
+	return false
 
 
 static func get_all_ids() -> Array[String]:
@@ -178,13 +196,10 @@ static func evaluate_site_placement(
 		return {"valid": false, "base_y": 0.0, "min_y": 0.0, "max_y": 0.0, "slope_diff": 999.0}
 	var hx := footprint_x * 0.5
 	var hz := footprint_z * 0.5
-	var pts := [
-		Vector2(center_wx, center_wz),
-		Vector2(center_wx - hx, center_wz - hz),
-		Vector2(center_wx + hx, center_wz - hz),
-		Vector2(center_wx - hx, center_wz + hz),
-		Vector2(center_wx + hx, center_wz + hz),
-	]
+	var pts: Array[Vector2] = []
+	for gz in [-hz, 0.0, hz]:
+		for gx in [-hx, 0.0, hx]:
+			pts.append(Vector2(center_wx + gx, center_wz + gz))
 	var min_y := 9999.0
 	var max_y := -9999.0
 	var sum_y := 0.0
