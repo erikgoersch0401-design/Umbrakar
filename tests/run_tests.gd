@@ -563,6 +563,22 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(DayNightCycle.is_allowed_start_hour(7) and DayNightCycle.is_allowed_start_hour(15) and DayNightCycle.is_allowed_start_hour(19), "v0.25.1: 7/15/19 Uhr sind erlaubt")
 	_assert(not DayNightCycle.is_allowed_start_hour(10) and not DayNightCycle.is_allowed_start_hour(22), "v0.25.1: 10/22 Uhr sind nicht als Startzeit erlaubt")
 	_assert(DayNightCycle.snap_to_allowed_start_hour(10.5) == 7 and DayNightCycle.snap_to_allowed_start_hour(14.0) == 15 and DayNightCycle.snap_to_allowed_start_hour(20.0) == 19, "v0.25.1: Startzeit-Snap liefert 7/15/19")
+	# v0.25.2: Abgegrabener Krater entfernt alle schwebenden Blumen/Gras/Buesche/Steine
+	var ds_carve := DeltaStorage.new("test_carve_no_float")
+	var carved_gen := TerrainGenerator.new("32052940")
+	for cz_i in range(0, 16):
+		for cx_i in range(0, 16):
+			var sy_c := int(floor(float(carved_gen.get_column_info(cx_i, cz_i)["surface_y"])))
+			ds_carve.set_block_delta(0, 0, TerrainGenerator.local_index(cx_i, clampi(sy_c, 0, 255), cz_i), BlockRegistry.AIR, BlockRegistry.STONE, false)
+	var cm_carved := SmoothChunkMesher.build_smooth_chunk(0, 0, carved_gen, ds_carve, false)
+	_assert((cm_carved["ground_by_type"] as Dictionary).is_empty(), "v0.25.2: Keine schwebenden Blumen/Gras/Buesche ueber abgegrabenem Krater")
+	var surface_rocks_left := 0
+	for _rk_key in (cm_carved["rocks_instanced"] as Dictionary).keys():
+		for rk_entry in (cm_carved["rocks_instanced"][_rk_key] as Array):
+			var rk_pos: Vector3 = (rk_entry["transform"] as Transform3D).origin if rk_entry is Dictionary else Vector3.ZERO
+			if rk_pos.y >= float(TerrainGenerator.SEA_LEVEL):
+				surface_rocks_left += 1
+	_assert(surface_rocks_left == 0, "v0.25.2: Keine schwebenden Oberflaechen-Steine ueber abgegrabenem Krater (ist=%d)" % surface_rocks_left)
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

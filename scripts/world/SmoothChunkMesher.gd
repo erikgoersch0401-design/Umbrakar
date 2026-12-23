@@ -110,7 +110,17 @@ static func build_smooth_chunk(
 			var e_dx := fwx - ent_pos.x
 			var e_dz := fwz - ent_pos.z
 			var near_entrance := (e_dx * e_dx + e_dz * e_dz) < 14.0 * 14.0
-			var solid_here := generator.sample_density_with_surface(fwx, sy - 0.6, fwz, sy) >= 0.0
+			var ground_carved := false
+			if any_deltas and delta_cache.has(Vector2i(cx, cz)):
+				var cd_here: Dictionary = delta_cache[Vector2i(cx, cz)]
+				var sy_i := int(floor(sy))
+				for dy_chk in [-1, 0, 1]:
+					var wy_chk := clampi(sy_i + dy_chk, 0, TerrainGenerator.CHUNK_HEIGHT - 1)
+					var li_chk := TerrainGenerator.local_index(lx - 1, wy_chk, lz - 1)
+					if cd_here.has(li_chk) and int(cd_here[li_chk]) == BlockRegistry.AIR:
+						ground_carved = true
+						break
+			var solid_here := (not ground_carved) and (generator.sample_density_with_surface(fwx, sy - 0.6, fwz, sy) >= 0.0)
 			var h_hash := WorldSeed.hash_2d(wx, wz, generator.world_seed.tree_seed)
 			var r_hash := WorldSeed.hash_2d(wx + 31, wz - 17, generator.world_seed.detail_seed)
 			var biome := int(info["biome"])
@@ -247,7 +257,17 @@ static func build_smooth_chunk(
 							var sat_d := 0.95 + float(sat_i) * 0.65
 							var sx_off := cos(sat_a) * sat_d
 							var sz_off := sin(sat_a) * sat_d
-							_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sy - sink - 0.16, fz + sz_off), 0.42 + float(sat_i) * 0.14, r_slope, "")
+							var slx := clampi(int(floor(fx + sx_off)), 0, CHUNK_SIZE - 1)
+							var slz := clampi(int(floor(fz + sz_off)), 0, CHUNK_SIZE - 1)
+							var sat_carved := false
+							if any_deltas and delta_cache.has(Vector2i(cx, cz)):
+								var cd_sat: Dictionary = delta_cache[Vector2i(cx, cz)]
+								var sy_s := clampi(int(floor(sy)), 0, TerrainGenerator.CHUNK_HEIGHT - 1)
+								var li_s := TerrainGenerator.local_index(slx, sy_s, slz)
+								if cd_sat.has(li_s) and int(cd_sat[li_s]) == BlockRegistry.AIR:
+									sat_carved = true
+							if not sat_carved:
+								_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sy - sink - 0.16, fz + sz_off), 0.42 + float(sat_i) * 0.14, r_slope, "")
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
 				var cs_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
 				var cs_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
