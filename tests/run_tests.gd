@@ -498,7 +498,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains("v0.17.0") and status_lbl.text.contains("Phase 3.18"), "E2E: Build-Banner zeigt v0.17.0 und Phase 3.18")
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.19"), "E2E: Build-Banner zeigt %s und Phase 3.19" % GameConfig.BUILD_VERSION)
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -685,8 +685,17 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 		for sx_i in range(-20, 21, 5):
 			sz_seen[gen.get_subzone_type(sx_i * 8, sy_i * 8)] = true
 	_assert(sz_seen.size() >= 3, "E2: Mehrere Sub-Zonen aktiv (%d)" % sz_seen.size())
+	# v0.24.0: Jede Richtung ab Spawn (0,0) muss mindestens 74 Chunks (1184 m, 2 Min. Sprinten) im Startbiom bleiben
+	var start_b := int(gen.get_column_info(0, 0)["biome"])
+	for dir_pair in [["Nord", 0, -1], ["Sued", 0, 1], ["Ost", 1, 0], ["West", -1, 0]]:
+		var first_change := 99999
+		for m in range(16, 2001, 16):
+			if int(gen.get_column_info(int(dir_pair[1]) * m, int(dir_pair[2]) * m)["biome"]) != start_b:
+				first_change = m
+				break
+		_assert(first_change >= 1184, "v0.24.0: Startbiom-Spannweite %s >= 74 Chunks (%d m = %.1f Ch)" % [str(dir_pair[0]), first_change, float(first_change) / 16.0])
 	for b_id in test_biomes:
-		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 4800)
+		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 12000)
 		_assert(bool(found_b.get("found", false)), "v0.8: Biom erreichbar auf Seed 482917305: " + TerrainGenerator.get_biome_name(b_id))
 		if b_id == TerrainGenerator.BIOME_GLIMMER and bool(found_b.get("found", false)):
 			var gp: Vector3 = found_b["pos"]

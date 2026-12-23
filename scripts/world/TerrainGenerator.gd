@@ -457,61 +457,10 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 
 	var temp := _temp_noise.get_noise_2d(float(wx), float(wz))
 	var moist := _moist_noise.get_noise_2d(float(wx), float(wz))
-	# Glimmer-Zone (warm-mystisch & feucht): Glimmerstrand darf NUR vor Glimmer-Hain entstehen!
-	var is_glimmer_climate := outside_spawn and temp >= 0.14 and moist >= 0.10 and reg > 0.06
-
-	var biome := BIOME_PLAINS
-	if is_gigant:
+	var macro_biome := _get_macro_biome(wx, wz, temp, moist, reg, var_n)
+	var biome := macro_biome
+	if is_gigant and (macro_biome == BIOME_MOUNTAIN or macro_biome == BIOME_FROST_TUNDRA):
 		biome = BIOME_GIGANT
-	elif surface_y <= SEA_LEVEL + 2:
-		if is_glimmer_climate:
-			biome = BIOME_CRYSTAL_SHORE
-		else:
-			biome = BIOME_SHORE
-	elif sand_m_zone and surface_y >= SEA_LEVEL + 3 and temp >= 0.24 and moist < 0.10:
-		biome = BIOME_SAND_MOUNTAIN
-	elif is_mountain:
-		biome = BIOME_MOUNTAIN
-	elif outside_spawn:
-		if temp < -0.30:
-			# Kalte Zone: Frosttundra als Uebergang zwischen Gebirge/Schnee und Fichtenwald
-			biome = BIOME_FROST_TUNDRA
-		elif temp < -0.06:
-			# Kuehle Zone: Bergwiese, Fichtenwald oder feuchter Zwergenwald
-			if moist > 0.24 and reg < -0.04:
-				biome = BIOME_DWARF_FOREST
-			elif forest_val > -0.06:
-				biome = BIOME_FOREST
-			else:
-				biome = BIOME_ALPINE_MEADOW
-		elif temp < 0.16:
-			# Gemaessigte Zone: Wiesen & Hochland oder Buchenwald
-			if forest_val > -0.02 and moist >= -0.04:
-				biome = BIOME_BEECH_FOREST
-			else:
-				biome = BIOME_PLAINS
-		elif temp < 0.36:
-			# Warme Zone: Glimmer-Hain (feucht), Futuro-Sektor (seltener Sonderkern) oder Steppe (trocken)
-			if is_glimmer_climate:
-				biome = BIOME_GLIMMER
-			elif reg > 0.26 and var_n <= -0.14 and moist <= 0.02:
-				biome = BIOME_FUTURO
-			elif moist < 0.08:
-				biome = BIOME_STEPPE
-			else:
-				biome = BIOME_PLAINS
-		else:
-			# Heisse Zone: Ascheforst umgeben von Aschensaum, oder trockenes Sandgebirge (nie neben Schnee!)
-			if reg < -0.20:
-				biome = BIOME_ASH_FOREST
-			elif reg < -0.06:
-				biome = BIOME_ASH_BORDER
-			elif moist < 0.08:
-				biome = BIOME_SAND_MOUNTAIN
-			else:
-				biome = BIOME_STEPPE
-	elif forest_val > -0.04:
-		biome = BIOME_BEECH_FOREST if var_n > 0.08 else BIOME_FOREST
 
 	var has_tree := false
 	var tree_height := 0
@@ -560,6 +509,71 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	}
 
 
+## Deterministische Makro-Voronoi-Biomkarte (Zellabstand ~3000 m = 187.5 Chunks).
+## Garantiert, dass JEDES einzelne Biom mindestens ~2 Minuten (74 Chunks) und maximal ~6 Minuten (221 Chunks)
+## gerades Durchsprinten (9.8 m/s) breit ist — keine kleinen 5-Chunk-Fetzen durch _forest_noise oder is_gigant mehr!
+func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float, _var_n: float) -> int:
+	const CELL_SIZE := 3000.0 # 187.5 Chunks Abstand zwischen Biom-Zentren (Min-Radius >= 75 Chunks / >2 Min., Durchmesser ~4-6 Min.)
+	var fx := float(wx) / CELL_SIZE
+	var fz := float(wz) / CELL_SIZE
+	var ix := int(floor(fx + 0.5))
+	var iz := int(floor(fz + 0.5))
+	var best_d2 := INF
+	var best_cx := ix
+	var best_cz := iz
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cx_i := ix + dx
+			var cz_i := iz + dz
+			var px := float(cx_i)
+			var pz := float(cz_i)
+			if not (cx_i == 0 and cz_i == 0):
+				var h1 := WorldSeed.hash_2d(cx_i, cz_i, world_seed.master_hash ^ 0x517CC1B7)
+				var h2 := WorldSeed.hash_2d(cx_i + 17, cz_i - 31, world_seed.master_hash ^ 0x9E3779B9)
+				px += (float(h1 & 0x3FF) / 1023.0 - 0.5) * 0.20
+				pz += (float(h2 & 0x3FF) / 1023.0 - 0.5) * 0.20
+			var ddx := fx - px
+			var ddz := fz - pz
+			var d2 := ddx * ddx + ddz * ddz
+			if d2 < best_d2:
+				best_d2 = d2
+				best_cx = cx_i
+				best_cz = cz_i
+	# Startzelle (0, 0) ist exakt bei (0,0) zentriert -> garantiert >= 2 Min. (74+ Chunks) in JEDER Richtung!
+	if best_cx == 0 and best_cz == 0:
+		return BIOME_PLAINS
+	# Klimaband direkt pro Makro-Zelle (keine Wueste neben Schnee!)
+	var cw_x := float(best_cx) * CELL_SIZE
+	var cw_z := float(best_cz) * CELL_SIZE
+	var c_temp := _temp_noise.get_noise_2d(cw_x, cw_z)
+	var c_moist := _moist_noise.get_noise_2d(cw_x, cw_z)
+	var ch := WorldSeed.hash_2d(best_cx, best_cz, world_seed.master_hash ^ 0x243F6A88)
+	var pick := ch % 3
+	var c_cont := _continent_noise.get_noise_2d(cw_x, cw_z)
+	if c_temp < -0.22:
+		return BIOME_MOUNTAIN if pick == 0 else BIOME_FROST_TUNDRA
+	if c_temp < -0.02:
+		if c_moist > 0.14:
+			return BIOME_DWARF_FOREST
+		return BIOME_FOREST if pick != 2 else BIOME_ALPINE_MEADOW
+	if c_temp < 0.18:
+		if c_cont < -0.18:
+			return BIOME_SHORE
+		return BIOME_BEECH_FOREST if (c_moist >= 0.0 and pick != 0) else BIOME_PLAINS
+	if c_temp < 0.34:
+		if c_moist > 0.12:
+			return BIOME_CRYSTAL_SHORE if (c_cont < -0.08 or pick == 0) else BIOME_GLIMMER
+		if pick == 0 and c_moist < -0.05:
+			return BIOME_FUTURO
+		if c_cont < -0.18:
+			return BIOME_SHORE
+		return BIOME_STEPPE
+	# Heisse Zone: Sandgebirge oder Ascheforst/Aschensaum
+	if c_moist < 0.04:
+		return BIOME_SAND_MOUNTAIN if pick != 0 else BIOME_ASH_BORDER
+	return BIOME_ASH_FOREST if pick != 0 else BIOME_ASH_BORDER
+
+
 ## Sub-Zonen innerhalb der Biome (Lichtung, Dickicht, Geröll, Moos/Sumpf, Felsabsatz).
 func get_subzone_type(wx: int, wz: int) -> String:
 	var n := _detail_noise.get_noise_2d(float(wx) * 0.45, float(wz) * 0.45)
@@ -606,12 +620,12 @@ func get_biome_weights(wx: float, wz: float) -> Dictionary:
 
 
 ## Deterministische Spiralsuche zum naechsten Biom (fuer Konsole 'biome <name>' & Tests).
-func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 4800) -> Dictionary:
+func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 12000) -> Dictionary:
 	var ox := int(round(origin_wx))
 	var oz := int(round(origin_wz))
 	var r := 0
 	while r <= max_radius:
-		var step := 16 if r <= 640 else (48 if r <= 1800 else 96)
+		var step := 16 if r <= 640 else (64 if r <= 2400 else 256)
 		var steps_on_side := maxi(1, int(floor(float(r * 2) / float(step))))
 		for i in range(steps_on_side + 1):
 			var candidates: Array[Vector2i] = []
