@@ -214,6 +214,13 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	var interactive_async := (DisplayServer.get_name() != "headless")
 	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async)
+	var old_ws := get_node_or_null("WorldStructures")
+	if old_ws != null:
+		old_ws.queue_free()
+	var ws_node := WorldStructures.new()
+	ws_node.name = "WorldStructures"
+	add_child(ws_node)
+	ws_node.populate(chunk_manager.generator, spawn_pos)
 	day_night.set_time_state(tod, day_num)
 	tide_cycle.set_tide_phase(tide_phase)
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
@@ -708,7 +715,21 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf | mine | iglu | tresor | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+		"dorf", "mine", "iglu", "tresor":
+			var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+			if ws_l == null or not ws_l.has_landmark(cmd):
+				return _log_con("Ort '%s' nicht gefunden." % cmd)
+			var dest_l := ws_l.get_landmark(cmd)
+			var prev_cl := ChunkManager.world_to_chunk(player.global_position)
+			player.global_position = dest_l
+			player.velocity = Vector3.ZERO
+			chunk_manager.update_player_position(dest_l)
+			var next_cl := ChunkManager.world_to_chunk(dest_l)
+			if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
+				_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)
+			_refresh_hud_meta()
+			return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [cmd, dest_l.x, dest_l.y, dest_l.z])
 		"cam":
 			player.toggle_camera_mode()
 			return _log_con("Kamera: %s (Taste V)" % ("3rd-Person" if player.third_person else "1st-Person"))

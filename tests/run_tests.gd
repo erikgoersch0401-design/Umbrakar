@@ -498,7 +498,30 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.21"), "E2E: Build-Banner zeigt %s und Phase 3.21" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.22"), "E2E: Build-Banner zeigt %s und Phase 3.22" % GameConfig.BUILD_VERSION)
+	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
+	var struct_ids := StructureCatalog.get_all_ids()
+	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
+	var struct_missing := 0
+	for sid in struct_ids:
+		if not StructureCatalog.has_asset(sid):
+			struct_missing += 1
+	_assert(struct_missing == 0, "v0.27.0: Alle 12 Gebaeude-/Struktur-GLBs vorhanden (fehlend=%d)" % struct_missing)
+	var church_inst := StructureCatalog.instantiate_structure("haus_kirche_zwei_boegen", false)
+	_assert(church_inst != null, "v0.27.0: Heiligtum Bund der Zwei Boegen instanziierbar")
+	if church_inst != null:
+		church_inst.queue_free()
+	var vault_frame := StructureCatalog.instantiate_structure("tresor_tuer_rahmen", false)
+	var vault_door := StructureCatalog.instantiate_structure("tresor_tuer_blatt", false)
+	_assert(vault_frame != null and vault_door != null, "v0.27.0: Eisen-Tresor Rahmen & Tuer instanziierbar")
+	if vault_frame != null: vault_frame.queue_free()
+	if vault_door != null: vault_door.queue_free()
+	var ws_test := WorldStructures.new()
+	root.add_child(ws_test)
+	var sg_test := TerrainGenerator.new("32052940")
+	ws_test.populate(sg_test, Vector3(0.0, 76.0, 0.0))
+	_assert(ws_test.has_landmark("dorf") and ws_test.has_landmark("mine") and ws_test.has_landmark("tresor"), "v0.27.0: WorldStructures platziert Dorf, Mine & Tresor")
+	ws_test.queue_free()
 	var hud_chk := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
 	root.add_child(hud_chk)
 	await process_frame

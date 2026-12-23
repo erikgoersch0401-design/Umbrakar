@@ -1,0 +1,205 @@
+class_name StructureCatalog
+extends RefCounted
+
+## Zentraler Katalog fuer alle 12 Gebaeude- & Struktur-GLBs (v0.27.0).
+## Quelle: Umbrakar/3D-Assets/06_Strukturen_Minen_Tresor & 07_Dorf_Haeuser.
+
+const CATALOG := {
+	"haus_kirche_zwei_boegen": {
+		"path": "res://assets/models/buildings/haus_kirche_zwei_boegen.glb",
+		"label": "Heiligtum · Bund der Zwei Boegen",
+		"category": "village",
+		"size": Vector3(8.59, 12.87, 10.21),
+		"light_pos": Vector3(0.0, 2.2, 0.0),
+		"light_color": Color(0.28, 0.72, 1.0),
+		"light_energy": 2.4,
+		"light_range": 10.5,
+	},
+	"haus_marktstand": {
+		"path": "res://assets/models/buildings/haus_marktstand.glb",
+		"label": "Marktstand (Umbrakar-Blau)",
+		"category": "village",
+		"size": Vector3(4.62, 3.09, 2.71),
+	},
+	"haus_schmied": {
+		"path": "res://assets/models/buildings/haus_schmied.glb",
+		"label": "Schmiede (begehbar)",
+		"category": "village",
+		"size": Vector3(9.56, 6.73, 6.13),
+		"light_pos": Vector3(2.1, 1.5, 0.0),
+		"light_color": Color(1.0, 0.48, 0.14),
+		"light_energy": 2.8,
+		"light_range": 9.0,
+	},
+	"haus_bauer": {
+		"path": "res://assets/models/buildings/haus_bauer.glb",
+		"label": "Bauernhaus (Fachwerk)",
+		"category": "village",
+		"size": Vector3(7.68, 6.07, 6.60),
+		"light_pos": Vector3(0.0, 1.8, 0.0),
+		"light_color": Color(1.0, 0.76, 0.38),
+		"light_energy": 1.6,
+		"light_range": 7.5,
+	},
+	"haus_zauberer": {
+		"path": "res://assets/models/buildings/haus_zauberer.glb",
+		"label": "Magierturm",
+		"category": "village",
+		"size": Vector3(6.61, 12.79, 6.61),
+		"light_pos": Vector3(0.0, 11.4, 0.0),
+		"light_color": Color(0.32, 0.76, 1.0),
+		"light_energy": 2.2,
+		"light_range": 12.0,
+	},
+	"iglu_begehbar": {
+		"path": "res://assets/models/structures/iglu_begehbar.glb",
+		"label": "Begehbares Iglu",
+		"category": "cold_shelter",
+		"size": Vector3(5.90, 3.25, 7.30),
+		"light_pos": Vector3(0.0, 1.1, 0.0),
+		"light_color": Color(1.0, 0.54, 0.18),
+		"light_energy": 2.2,
+		"light_range": 7.0,
+	},
+	"schacht_eingang": {
+		"path": "res://assets/models/structures/schacht_eingang.glb",
+		"label": "Minenschacht-Eingang",
+		"category": "mine",
+		"size": Vector3(6.98, 4.91, 4.35),
+		"light_pos": Vector3(0.0, 2.3, 1.2),
+		"light_color": Color(1.0, 0.74, 0.32),
+		"light_energy": 2.0,
+		"light_range": 8.5,
+	},
+	"schiene_gerade": {
+		"path": "res://assets/models/structures/schiene_gerade.glb",
+		"label": "Schiene Gerade (2,0 m)",
+		"category": "mine",
+		"size": Vector3(1.56, 0.22, 2.00),
+	},
+	"schiene_kurve_90": {
+		"path": "res://assets/models/structures/schiene_kurve_90.glb",
+		"label": "Schiene 90°-Kurve",
+		"category": "mine",
+		"size": Vector3(3.28, 0.22, 3.28),
+	},
+	"schiene_prellbock": {
+		"path": "res://assets/models/structures/schiene_prellbock.glb",
+		"label": "Schiene Prellbock",
+		"category": "mine",
+		"size": Vector3(1.56, 0.90, 1.54),
+	},
+	"tresor_tuer_rahmen": {
+		"path": "res://assets/models/structures/tresor_tuer_rahmen.glb",
+		"label": "Eisen-Tresor-Rahmen",
+		"category": "vault",
+		"size": Vector3(2.24, 2.58, 0.48),
+	},
+	"tresor_tuer_blatt": {
+		"path": "res://assets/models/structures/tresor_tuer_blatt.glb",
+		"label": "Eisen-Tresor-Tuer (Scharnier)",
+		"category": "vault",
+		"size": Vector3(1.77, 2.22, 0.31),
+	},
+}
+
+const VAULT_HINGE_OFFSET := Vector3(-0.82, -0.19, 0.0) # Exakte Scharnierachse laut INDEX_3D_ASSETS_v2.md (4 mm Spalt)
+
+static var _packed_cache: Dictionary = {}
+
+
+static func get_all_ids() -> Array[String]:
+	var out: Array[String] = []
+	for k in CATALOG.keys():
+		out.append(str(k))
+	return out
+
+
+static func get_info(id: String) -> Dictionary:
+	return CATALOG.get(id, {})
+
+
+static func has_asset(id: String) -> bool:
+	var info := get_info(id)
+	if info.is_empty():
+		return false
+	return ResourceLoader.exists(str(info["path"]))
+
+
+static func instantiate_structure(id: String, add_collision: bool = true) -> Node3D:
+	var info := get_info(id)
+	if info.is_empty():
+		return null
+	var path := str(info["path"])
+	if not _packed_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		_packed_cache[path] = ResourceLoader.load(path)
+	var res = _packed_cache[path]
+	if not (res is PackedScene):
+		return null
+	var inst := (res as PackedScene).instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.name = id
+	if add_collision:
+		_add_trimesh_colliders(inst)
+	if info.has("light_pos"):
+		var pl := OmniLight3D.new()
+		pl.name = "InteriorLight"
+		pl.position = info["light_pos"]
+		pl.light_color = info["light_color"]
+		pl.light_energy = float(info["light_energy"])
+		pl.omni_range = float(info["light_range"])
+		pl.shadow_enabled = false
+		inst.add_child(pl)
+	return inst
+
+
+static func _add_trimesh_colliders(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			mi.create_trimesh_collision()
+	for ch in node.get_children():
+		_add_trimesh_colliders(ch)
+
+
+## Prueft, ob eine Grundflaeche (footprint_x x footprint_z) ueber Meeresspiegel und ausreichend eben ist.
+static func evaluate_site_placement(
+	center_wx: float,
+	center_wz: float,
+	footprint_x: float,
+	footprint_z: float,
+	generator: TerrainGenerator,
+	max_slope_diff: float = 2.6
+) -> Dictionary:
+	if generator == null:
+		return {"valid": false, "base_y": 0.0, "min_y": 0.0, "max_y": 0.0, "slope_diff": 999.0}
+	var hx := footprint_x * 0.5
+	var hz := footprint_z * 0.5
+	var pts := [
+		Vector2(center_wx, center_wz),
+		Vector2(center_wx - hx, center_wz - hz),
+		Vector2(center_wx + hx, center_wz - hz),
+		Vector2(center_wx - hx, center_wz + hz),
+		Vector2(center_wx + hx, center_wz + hz),
+	]
+	var min_y := 9999.0
+	var max_y := -9999.0
+	var sum_y := 0.0
+	for p in pts:
+		var sy := float(generator.get_column_info(int(floor(p.x)), int(floor(p.y)))["surface_y"])
+		min_y = minf(min_y, sy)
+		max_y = maxf(max_y, sy)
+		sum_y += sy
+	var slope_diff := max_y - min_y
+	var avg_y := sum_y / float(pts.size())
+	var above_sea := min_y >= float(TerrainGenerator.SEA_LEVEL) + 1.5
+	return {
+		"valid": above_sea and slope_diff <= max_slope_diff,
+		"base_y": min_y + 0.08 if slope_diff > 1.2 else avg_y - 0.12,
+		"min_y": min_y,
+		"max_y": max_y,
+		"slope_diff": slope_diff,
+	}
