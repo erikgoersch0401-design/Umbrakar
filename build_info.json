@@ -1,6 +1,6 @@
 {
-	"version": "v0.25.0",
-	"phase": "Phase 3.20 · Hang-Regel 45° & Wasser-/Lava-Nachfluss",
+	"version": "v0.26.0",
+	"phase": "Phase 3.21 · 100-Chunk-Vorladung & Streaming",
 	"commit": "local",
 	"built_at": "2026-12-23"
 }

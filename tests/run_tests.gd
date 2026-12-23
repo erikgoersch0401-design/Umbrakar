@@ -498,7 +498,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.20"), "E2E: Build-Banner zeigt %s und Phase 3.20" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.21"), "E2E: Build-Banner zeigt %s und Phase 3.21" % GameConfig.BUILD_VERSION)
 	# v0.25.0: Feste 45°-Hangregel + kein Spring-Exploit
 	_assert(is_equal_approx(PlayerController.MAX_WALKABLE_SLOPE_DEG, 45.0), "v0.25.0: MAX_WALKABLE_SLOPE_DEG == 45.0 (Branchenstandard)")
 	var n40 := Vector3(sin(deg_to_rad(40.0)), cos(deg_to_rad(40.0)), 0.0)
@@ -602,7 +602,7 @@ func _test_singleplayer_start_e2e() -> void:
 				await process_frame
 		_assert(not current_scene.is_world_preloading(), "E2E: Lade-Overlay nach Vorladen sauber beendet")
 		_assert(cm != null and cm.get_loaded_chunk_count() >= 9, "E2E: WorldScene hat 3x3-Sicherheitsring (>= 9 Chunks) geladen")
-		_assert(cm != null and int(cm.get_preload_status().get("target", 0)) == 12, "E2E: WorldScene Vorablader folgt der 12-Chunk-Regel (Ziel=12)")
+		_assert(cm != null and int(cm.get_preload_status().get("target", 0)) == 100, "E2E: WorldScene Vorablader folgt der 100-Chunk-Regel (Ziel=100)")
 		_assert(current_scene.find_child("WorldLoadingOverlay", true, false) != null, "E2E: WorldLoadingOverlay vorhanden")
 		_assert(current_scene.find_child("SkipPreloadButton", true, false) != null, "E2E: SkipPreloadButton vorhanden")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
@@ -838,7 +838,7 @@ func _test_v09_menu_streaming_and_futuro_web() -> void:
 	root.add_child(cm)
 	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 8)
 	_assert(cm.get_loaded_chunk_count() >= 9, "v0.16.0: ChunkManager laedt 3x3-Sicherheitsring (9 Chunks) vor Frame 1")
-	_assert(int(cm.get_preload_status().get("target", 0)) == 12, "v0.16.0: ChunkManager Vorablader folgt der 12-Chunk-Regel (Ziel=12, sync=" + str(cm.get_loaded_chunk_count()) + ")")
+	_assert(int(cm.get_preload_status().get("target", 0)) == 100, "v0.26.0: ChunkManager Vorablader folgt der 100-Chunk-Regel (Ziel=100, sync=" + str(cm.get_loaded_chunk_count()) + ")")
 	cm.update_player_position(Vector3(8.0, 72.0, 8.0), Vector3(0.0, 0.0, -1.0))
 	var q_snap: Array[Vector2i] = cm.get_pending_queue_snapshot()
 	var idx_fwd := q_snap.find(Vector2i(0, -6))
@@ -1246,7 +1246,7 @@ func _test_phase3_echte_spielwelt() -> void:
 
 func _test_phase3_17_chunks_and_loader() -> void:
 	_assert(ChunkManager.MIN_INITIAL_SYNC_CHUNKS == 9, "v0.16.0: Synchroner 3x3-Sicherheitsring = 9 Chunks")
-	_assert(ChunkManager.INTERACTIVE_PRELOAD_CHUNKS == 12, "v0.16.0: Interaktive Vorladung folgt der 12-Chunk-Regel")
+	_assert(ChunkManager.INTERACTIVE_PRELOAD_CHUNKS == 100, "v0.26.0: Interaktive Vorladung folgt der 100-Chunk-Regel")
 
 	var cm := ChunkManager.new()
 	var st := cm.get_preload_status()
@@ -1350,7 +1350,7 @@ func _test_cold_start_and_world_create_e2e() -> void:
 	_assert(start_cnt == 1, "v0.17.2: Interaktiver Start baut genau 1 Center-Chunk synchron (ist=%d)" % start_cnt)
 	var saw_increase := false
 	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 20000:
+	while Time.get_ticks_msec() - t0 < 45000:
 		OS.delay_msec(15)
 		await process_frame
 		if cm_async.get_loaded_chunk_count() > start_cnt:
@@ -1358,7 +1358,7 @@ func _test_cold_start_and_world_create_e2e() -> void:
 		if cm_async.is_preload_complete():
 			break
 	_assert(saw_increase, "v0.17.2: Async-Preload steigert Chunk-Zahl laufend im Hintergrund")
-	_assert(cm_async.is_preload_complete() and cm_async.get_loaded_chunk_count() >= 12, "v0.17.2: Async-Preload erreicht 12 Chunks (ist=%d)" % cm_async.get_loaded_chunk_count())
+	_assert(cm_async.is_preload_complete() and cm_async.get_loaded_chunk_count() >= 100, "v0.26.0: Async-Preload erreicht 100 Chunks (ist=%d)" % cm_async.get_loaded_chunk_count())
 	_assert(cm_async._is_safety_ring_loaded(ChunkManager.world_to_chunk(Vector3(8.0, 72.0, 8.0))), "v0.17.2: Async-Preload laedt 3x3-Sicherheitsring vollstaendig vor Abschluss")
 	cm_async.shutdown()
 	cm_async.queue_free()
