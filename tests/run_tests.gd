@@ -557,6 +557,12 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(la_sprint >= 37, "v0.25.0: Sprint-Vorausladung >= 37 Chunks (1 Min. bei 9.8 m/s, ist=%d)" % la_sprint)
 	_assert(la_fly >= 30, "v0.25.0: Flug-Vorausladung >= 30 Chunks (20 s bei 24 m/s, ist=%d)" % la_fly)
 	_assert(la_fly_fast >= 66, "v0.25.0: Sprint-Flug-Vorausladung == 66 Chunks (20 s bei 52.8 m/s, ist=%d)" % la_fly_fast)
+	# v0.25.1: 35-Minuten-Tag (2.100 s) & Startzeiten ausschliesslich 07:00, 15:00, 19:00
+	_assert(DayNightCycle.DAY_CYCLE_SECONDS >= 2100.0, "v0.25.1: Ingame-Tag dauert mindestens 35 Min. (%.0f s)" % DayNightCycle.DAY_CYCLE_SECONDS)
+	_assert(DayNightCycle.ALLOWED_START_HOURS == [7, 15, 19], "v0.25.1: Nur 3 Startzeiten erlaubt (7, 15, 19)")
+	_assert(DayNightCycle.is_allowed_start_hour(7) and DayNightCycle.is_allowed_start_hour(15) and DayNightCycle.is_allowed_start_hour(19), "v0.25.1: 7/15/19 Uhr sind erlaubt")
+	_assert(not DayNightCycle.is_allowed_start_hour(10) and not DayNightCycle.is_allowed_start_hour(22), "v0.25.1: 10/22 Uhr sind nicht als Startzeit erlaubt")
+	_assert(DayNightCycle.snap_to_allowed_start_hour(10.5) == 7 and DayNightCycle.snap_to_allowed_start_hour(14.0) == 15 and DayNightCycle.snap_to_allowed_start_hour(20.0) == 19, "v0.25.1: Startzeit-Snap liefert 7/15/19")
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null

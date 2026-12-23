@@ -1,10 +1,12 @@
 class_name DayNightCycle
 extends Node
 
-## Dynamischer 20-Minuten-Tag/Nacht-Zyklus (Sonne, Mond, Himmel, Nebel).
-## Startzeit neuer Welten: Tag 1, 10:30 Uhr.
+## Dynamischer 35-Minuten-Tag/Nacht-Zyklus (2.100 s Echtzeit; Sonne, Mond, Himmel, Nebel).
+## Zulaessige Spielstart-Zeiten: 07:00, 15:00 und 19:00 Uhr (Standard: Tag 1, 07:00 Uhr).
 
-var time_of_day: float = 10.5 / 24.0
+const ALLOWED_START_HOURS: Array[int] = [7, 15, 19]
+
+var time_of_day: float = 7.0 / 24.0
 var day_count: int = 1
 var paused: bool = false
 var weather_sun_mult: float = 1.0
@@ -65,7 +67,23 @@ func set_time_state(tod: float, day: int) -> void:
 	_apply_lighting()
 
 
-const DAY_CYCLE_SECONDS := 1200.0
+const DAY_CYCLE_SECONDS := 2100.0 # 35 Minuten Echtzeit = 2.100 Sekunden (87,5 s je Ingame-Stunde)
+
+
+static func is_allowed_start_hour(hour: int) -> bool:
+	return hour in ALLOWED_START_HOURS
+
+
+static func snap_to_allowed_start_hour(hour: float) -> int:
+	var h := fposmod(hour, 24.0)
+	var best_h := ALLOWED_START_HOURS[0]
+	var best_diff := INF
+	for cand in ALLOWED_START_HOURS:
+		var d := absf(h - float(cand))
+		if d < best_diff:
+			best_diff = d
+			best_h = cand
+	return best_h
 
 
 func _process(delta: float) -> void:

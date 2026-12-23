@@ -190,7 +190,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	var yaw := 0.25
 	var pitch := -0.14
 	var hotbar_slot := 0
-	var tod := 10.5 / 24.0
+	var tod := 7.0 / 24.0
 	var day_num := 1
 	var tide_phase := 0.0
 
@@ -204,7 +204,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		yaw = float(state.get("player_yaw", 0.25))
 		pitch = float(state.get("player_pitch", -0.14))
 		hotbar_slot = int(state.get("selected_hotbar_slot", 0))
-		tod = float(state.get("time_of_day", 10.5 / 24.0))
+		tod = float(state.get("time_of_day", 7.0 / 24.0))
 		day_num = int(state.get("day_count", 1))
 		tide_phase = float(state.get("tide_phase", 0.0))
 	else:
