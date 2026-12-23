@@ -19,9 +19,9 @@ const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
 const MAX_CONCURRENT_JOBS := 8
-const MAX_COMMITS_PER_FRAME := 2
-const PRELOAD_COMMITS_PER_FRAME := 6
-const COMMIT_TIME_BUDGET_USEC := 4000
+const MAX_COMMITS_PER_FRAME := 4
+const PRELOAD_COMMITS_PER_FRAME := 8
+const COMMIT_TIME_BUDGET_USEC := 6000
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 6
@@ -37,8 +37,8 @@ const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m
 const FLY_LOOKAHEAD_SECONDS := 20.0       # 20 Sekunden fliegend (24 m/s -> 30 Chunks, Sprint-Flug bis 66 Chunks!)
 const SPRINT_LOOKAHEAD_CHUNKS := 37
 const MAX_FLY_LOOKAHEAD_CHUNKS := 66
-const CORRIDOR_HALF_WIDTH_SPRINT := 7
-const CORRIDOR_HALF_WIDTH_FLY := 5
+const CORRIDOR_HALF_WIDTH_SPRINT := 5
+const CORRIDOR_HALF_WIDTH_FLY := 4
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -270,18 +270,9 @@ func _process(_delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
-	# Zuerst asynchrone Upgrades (Untergrund/Kollision fuer Nahbereich) abarbeiten, dann neue Oberwelt-Chunks
-	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _upgrade_queue.is_empty():
-		var up_coord: Vector2i = _upgrade_queue.pop_front()
-		_upgrade_queued_set.erase(up_coord)
-		if not _chunks.has(up_coord):
-			continue
-		var need_col_u := _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
-		var want_ug_u := _wants_underground(up_coord, _last_player_chunk)
-		var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u))
-		_inflight_tasks.append(tid_u)
-
-	while _inflight_tasks.size() < MAX_CONCURRENT_JOBS and not _pending_queue.is_empty():
+	var max_jobs := maxi(MAX_CONCURRENT_JOBS, OS.get_processor_count())
+	# Neue Oberwelt-Chunks in Laufrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
+	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
 		_queued_set.erase(next_coord)
 		if _chunks.has(next_coord):
@@ -293,6 +284,16 @@ func _process(_delta: float) -> void:
 		var want_ug := _wants_underground(next_coord, _last_player_chunk)
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug))
 		_inflight_tasks.append(tid)
+
+	# Untergrund-/Kollisions-Upgrades nur mit max. 1 Job pro Frame nachziehen, wenn der Horizont frei ist
+	if _inflight_tasks.size() < max_jobs and not _upgrade_queue.is_empty():
+		var up_coord: Vector2i = _upgrade_queue.pop_front()
+		_upgrade_queued_set.erase(up_coord)
+		if _chunks.has(up_coord):
+			var need_col_u := _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+			var want_ug_u := _wants_underground(up_coord, _last_player_chunk)
+			var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u))
+			_inflight_tasks.append(tid_u)
 
 	if not _preload_complete and ((_chunks.size() >= _preload_target_count and _is_safety_ring_loaded(_last_player_chunk)) or get_pending_count() == 0):
 		_preload_complete = true
@@ -615,10 +616,14 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	# Non-Deleting Chunk-Cache: entfernte Chunks werden ausgeblendet (node.visible=false + Kollision frei),
 	# bleiben aber warm im RAM, damit beim Zuruecklaufen nichts verschwindet oder neu berechnet werden muss!
 	var hidden_candidates: Array = []
+	var keep_360_r := maxi(target_render_distance + KEEP_VISIBLE_MARGIN, 22)
+	var keep_360_sq := float(keep_360_r * keep_360_r + 2)
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
 		var n: Node3D = rec.get("node", null)
-		var should_vis := _is_within_streaming_area(coord, center, KEEP_VISIBLE_MARGIN)
+		var ddx_v := float(coord.x - center.x)
+		var ddz_v := float(coord.y - center.y)
+		var should_vis := (ddx_v * ddx_v + ddz_v * ddz_v <= keep_360_sq) or _is_within_streaming_area(coord, center, KEEP_VISIBLE_MARGIN)
 		var cur_vis := bool(rec.get("is_visible", true))
 		if should_vis:
 			rec["last_used_tick"] = _access_tick
@@ -673,15 +678,18 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			_pending_queue.append(c)
 
 	var fwd := _look_dir_xz
+	var right_v := Vector2(-fwd.y, fwd.x)
 	_pending_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		var ra := Vector2(float(a.x - center.x), float(a.y - center.y))
 		var rb := Vector2(float(b.x - center.x), float(b.y - center.y))
 		var d2a := ra.length_squared()
 		var d2b := rb.length_squared()
-		var pa := ra.dot(fwd)
-		var pb := rb.dot(fwd)
-		var sa := (d2a - maxf(0.0, pa) * 0.05) if d2a <= 10.0 else (100.0 + d2a - maxf(0.0, pa) * 7.5 + maxf(0.0, -pa) * 2.5)
-		var sb := (d2b - maxf(0.0, pb) * 0.05) if d2b <= 10.0 else (100.0 + d2b - maxf(0.0, pb) * 7.5 + maxf(0.0, -pb) * 2.5)
+		var ahead_a := ra.dot(fwd)
+		var ahead_b := rb.dot(fwd)
+		var lat_a := absf(ra.dot(right_v))
+		var lat_b := absf(rb.dot(right_v))
+		var sa := d2a if d2a <= 16.0 else ((20.0 + ahead_a * 2.0 + lat_a * 18.0) if ahead_a >= 0.0 else (2000.0 + d2a))
+		var sb := d2b if d2b <= 16.0 else ((20.0 + ahead_b * 2.0 + lat_b * 18.0) if ahead_b >= 0.0 else (2000.0 + d2b))
 		return sa < sb
 	)
 

@@ -1133,8 +1133,8 @@ func _test_phase3_1124_supplement() -> void:
 	_assert(dn.base_fog_density <= 0.0015, "11:24: Klareres Forward+-Licht (base_fog_density=%.5f <= 0.0015)" % dn.base_fog_density)
 	dn.queue_free()
 
-	_assert(ChunkManager.MAX_COMMITS_PER_FRAME <= 2, "v0.25.0: Streaming-Commit auf max. 2 Chunks/Frame begrenzt")
-	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 4000, "v0.25.0: Commit-Budget <= 4000 us")
+	_assert(ChunkManager.MAX_COMMITS_PER_FRAME <= 4, "v0.26.2: Streaming-Commit auf max. 4 Chunks/Frame begrenzt")
+	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 6000, "v0.26.2: Commit-Budget <= 6000 us")
 	_assert(ChunkManager.ROT_REFRESH_COOLDOWN_MS >= 300, "11:24: Rotations-Hysterese aktiv (%d ms)" % ChunkManager.ROT_REFRESH_COOLDOWN_MS)
 	var cm := ChunkManager.new()
 	_assert("_pending_collision_queue" in cm, "11:24: Verzoegerte Kollisions-Queue in ChunkManager vorhanden")
