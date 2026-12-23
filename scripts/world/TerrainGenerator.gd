@@ -28,6 +28,7 @@ const BIOME_FROST_TUNDRA := 15
 const BIOME_ALPINE_MEADOW := 16
 const BIOME_STEPPE := 17
 const BIOME_ASH_BORDER := 18
+const BIOME_OCEAN := 19
 
 const VORGRATH_NEST_CHANCE_PERCENT := 5
 const VORGRATH_NEST_EXCLUSION_CHUNKS := 70
@@ -86,6 +87,7 @@ static func get_biome_name(biome_id: int) -> String:
 		BIOME_ALPINE_MEADOW: return "Bergwiese"
 		BIOME_STEPPE: return "Steppe & Savanne"
 		BIOME_ASH_BORDER: return "Aschensaum"
+		BIOME_OCEAN: return "Meer"
 		_: return "Fichtenwald"
 
 
@@ -97,8 +99,8 @@ static func get_biome_temperature_class(biome_id: int) -> Dictionary:
 			return {"zone": "kalt", "temp_min_c": -6, "temp_max_c": 6}
 		BIOME_FOREST, BIOME_ALPINE_MEADOW, BIOME_DWARF_FOREST:
 			return {"zone": "kuehl", "temp_min_c": 4, "temp_max_c": 15}
-		BIOME_PLAINS, BIOME_BEECH_FOREST, BIOME_SHORE:
-			return {"zone": "gemaessigt", "temp_min_c": 12, "temp_max_c": 23}
+		BIOME_PLAINS, BIOME_BEECH_FOREST, BIOME_SHORE, BIOME_OCEAN:
+			return {"zone": "gemaessigt", "temp_min_c": 10, "temp_max_c": 21}
 		BIOME_STEPPE, BIOME_GLIMMER, BIOME_CRYSTAL_SHORE, BIOME_FUTURO:
 			return {"zone": "warm", "temp_min_c": 20, "temp_max_c": 31}
 		BIOME_SAND_MOUNTAIN, BIOME_ASH_BORDER:
@@ -119,7 +121,7 @@ static func get_ice_state_for_temp(temp_c: float) -> String:
 
 static func get_biome_catalog_key(biome_id: int, hash_val: int = 0) -> String:
 	match biome_id:
-		BIOME_SHORE: return "strand"
+		BIOME_SHORE, BIOME_OCEAN: return "strand"
 		BIOME_PLAINS, BIOME_ALPINE_MEADOW: return "buchenwald" if (hash_val & 1) == 0 else "fichtenwald"
 		BIOME_FOREST, BIOME_FROST_TUNDRA: return "fichtenwald"
 		BIOME_MOUNTAIN: return "berg"
@@ -462,6 +464,13 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	if is_gigant and (macro_biome == BIOME_MOUNTAIN or macro_biome == BIOME_FROST_TUNDRA):
 		biome = BIOME_GIGANT
 
+	if biome == BIOME_OCEAN:
+		# Tiefes, sanft welliges Meeresbett unterhalb von SEA_LEVEL (echtes Meer-Biom!)
+		var seabed := float(SEA_LEVEL) - 10.0 + _detail_noise.get_noise_2d(float(wx) * 0.55, float(wz) * 0.55) * 4.5
+		surface_y_f = clampf(minf(surface_y_f, seabed), 24.0, float(SEA_LEVEL) - 3.0)
+		surface_y = clampi(int(round(surface_y_f)), 24, SEA_LEVEL - 3)
+		is_mountain = false
+
 	var has_tree := false
 	var tree_height := 0
 	var allows_trees := (
@@ -557,15 +566,19 @@ func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float
 			return BIOME_DWARF_FOREST
 		return BIOME_FOREST if pick != 2 else BIOME_ALPINE_MEADOW
 	if c_temp < 0.18:
-		if c_cont < -0.18:
+		if c_cont < -0.26:
+			return BIOME_OCEAN
+		if c_cont < -0.16:
 			return BIOME_SHORE
 		return BIOME_BEECH_FOREST if (c_moist >= 0.0 and pick != 0) else BIOME_PLAINS
 	if c_temp < 0.34:
+		if c_cont < -0.26:
+			return BIOME_OCEAN
 		if c_moist > 0.12:
 			return BIOME_CRYSTAL_SHORE if (c_cont < -0.08 or pick == 0) else BIOME_GLIMMER
 		if pick == 0 and c_moist < -0.05:
 			return BIOME_FUTURO
-		if c_cont < -0.18:
+		if c_cont < -0.16:
 			return BIOME_SHORE
 		return BIOME_STEPPE
 	# Heisse Zone: Sandgebirge oder Ascheforst/Aschensaum

@@ -98,6 +98,13 @@ func set_target_block(block_name: String) -> void:
 		target_hint_panel.visible = true
 
 
+func set_interaction_prompt(prompt_text: String) -> void:
+	if prompt_text.is_empty():
+		return
+	target_hint_label.text = prompt_text
+	target_hint_panel.visible = true
+
+
 func set_active_slot(active_idx: int) -> void:
 	for i in _slot_panels.size():
 		var panel := _slot_panels[i]

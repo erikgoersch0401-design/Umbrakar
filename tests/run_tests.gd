@@ -498,7 +498,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.22"), "E2E: Build-Banner zeigt %s und Phase 3.22" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.23"), "E2E: Build-Banner zeigt %s und Phase 3.23" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -516,6 +516,8 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(vault_frame != null and vault_door != null, "v0.27.0: Eisen-Tresor Rahmen & Tuer instanziierbar")
 	if vault_frame != null: vault_frame.queue_free()
 	if vault_door != null: vault_door.queue_free()
+	# v0.28.0: Neues Biom Meer
+	_assert(TerrainGenerator.get_biome_name(TerrainGenerator.BIOME_OCEAN) == "Meer", "v0.28.0: BIOME_OCEAN heisst Meer")
 	var ws_test := WorldStructures.new()
 	root.add_child(ws_test)
 	var sg_test := TerrainGenerator.new("32052940")
@@ -537,6 +539,15 @@ func _test_singleplayer_start_e2e() -> void:
 	var t_p := ws_test.get_landmark("tresor")
 	_assert(d_p.distance_to(m_p) >= 45.0, "v0.27.1: Mine sauber vom Dorf getrennt (dist=%.1fm)" % d_p.distance_to(m_p))
 	_assert(d_p.distance_to(t_p) >= 35.0 and m_p.distance_to(t_p) >= 30.0, "v0.27.1: Tresor sauber von Dorf & Mine getrennt (d=%.1fm, m=%.1fm)" % [d_p.distance_to(t_p), m_p.distance_to(t_p)])
+	_assert(ws_test.village_count >= 6, "v0.28.0: Optisch passende Doerfer in mehreren Biomen platziert (ist=%d)" % ws_test.village_count)
+	_assert(ws_test.has_landmark("hafen") and ws_test.boats.size() >= 1, "v0.28.0: Meer-Hafen mit Holzsteg & benutzbarem Fischerboot vorhanden (boote=%d)" % ws_test.boats.size())
+	_assert(ws_test.is_mine_in_rock_face(), "v0.28.0: Mine steht in einem Fels-Eingang / Steilhang")
+	var bl := ws_test.get_bunker_layer_id()
+	_assert(bl == "fels" or bl == "tiefenfels" or bl == "kristalltiefe" or bl == "hollow", "v0.28.0: Bunker liegt in Hoehlen-Ebene (ist=%s)" % bl)
+	_assert(ws_test.get_node_or_null("Underground_Bunker/Innen_Boden") != null and ws_test.get_node_or_null("Underground_Bunker/Schaltpult") != null, "v0.28.0: Bunker besitzt begehbaren Innenraum & Schaltpult")
+	_assert(not ws_test.is_vault_open(), "v0.28.0: Tresortuer startet geschlossen")
+	_assert(ws_test.toggle_vault_door() == true and ws_test.is_vault_open(), "v0.28.0: E-Taste/Toggle oeffnet Tresortuer")
+	_assert(ws_test.toggle_vault_door() == false and not ws_test.is_vault_open(), "v0.28.0: E-Taste/Toggle schliesst Tresortuer")
 	ws_test.queue_free()
 	var hud_chk := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
 	root.add_child(hud_chk)

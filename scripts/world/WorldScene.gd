@@ -34,6 +34,7 @@ var _distant_ocean: MeshInstance3D = null
 @onready var loading_progress_bar: ProgressBar = %LoadingProgressBar
 
 var _console_open: bool = false
+var _active_boat: FishingBoat = null
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
 var _preload_start_ms: int = 0
@@ -175,6 +176,9 @@ func _input(event: InputEvent) -> void:
 			weather_system.cycle_weather()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_E and not _is_paused:
+			if _handle_interact_key():
+				get_viewport().set_input_as_handled()
 
 
 func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
@@ -362,6 +366,7 @@ func _process(delta: float) -> void:
 	_update_distant_ocean()
 	_update_underwater_mood()
 	_update_compass_bar()
+	_step_structures_and_interactions(delta)
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
 		_hud_timer = 0.0
@@ -372,6 +377,60 @@ func _process(delta: float) -> void:
 		if _autosave_timer >= AUTOSAVE_INTERVAL:
 			_autosave_timer = 0.0
 			save_current_world()
+
+
+func _handle_interact_key() -> bool:
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_l == null or player == null:
+		return false
+	if _active_boat != null and is_instance_valid(_active_boat):
+		_active_boat.dismount()
+		_active_boat = null
+		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
+		return true
+	var vp := ws_l.get_vault_door_pos()
+	if vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
+		var opened := ws_l.toggle_vault_door()
+		world_hud.show_status_toast("Tresortür wird %s." % ("geöffnet" if opened else "geschlossen"), 2.0)
+		return true
+	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+	if boat != null:
+		if boat.toggle_board(player):
+			_active_boat = boat
+			world_hud.show_status_toast("Fischerboot aktiv · W/S/A/D fahren · E aussteigen", 2.8)
+			return true
+	return false
+
+
+func _step_structures_and_interactions(delta: float) -> void:
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_l == null or player == null:
+		return
+	ws_l.step_animations(delta)
+	var fwd_in := 0.0
+	var turn_in := 0.0
+	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open:
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): fwd_in += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn_in -= 1.0
+	for b in ws_l.boats:
+		if is_instance_valid(b):
+			if b == _active_boat:
+				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator)
+			else:
+				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator)
+	if world_hud != null and not _is_paused and not _console_open:
+		if _active_boat != null and is_instance_valid(_active_boat):
+			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [E] Aussteigen")
+		else:
+			var vp := ws_l.get_vault_door_pos()
+			if vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
+				world_hud.set_interaction_prompt("[E] Tresortür %s" % ("schließen" if ws_l.is_vault_open() else "öffnen"))
+			else:
+				var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+				if near_boat != null:
+					world_hud.set_interaction_prompt("[E] Fischerboot fahren")
 
 
 func _notification(what: int) -> void:
@@ -715,12 +774,31 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf | mine | iglu | tresor | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
-		"dorf", "mine", "iglu", "tresor":
+			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+		"door", "tresortuer":
+			var ws_d := get_node_or_null("WorldStructures") as WorldStructures
+			if ws_d == null:
+				return _log_con("WorldStructures nicht verfuegbar.")
+			var opened := ws_d.toggle_vault_door()
+			return _log_con("Tresortuer: %s" % ("GEOEFFNET (-95°)" if opened else "GESCHLOSSEN (0°)"))
+		"dorf", "mine", "iglu", "tresor", "hafen", "steg", "boot":
 			var ws_l := get_node_or_null("WorldStructures") as WorldStructures
-			if ws_l == null or not ws_l.has_landmark(cmd):
-				return _log_con("Ort '%s' nicht gefunden." % cmd)
-			var dest_l := ws_l.get_landmark(cmd)
+			if ws_l == null:
+				return _log_con("WorldStructures nicht verfuegbar.")
+			var key := cmd
+			if cmd == "dorf" and parts.size() >= 2:
+				var arg_d := str(parts[1]).to_lower()
+				if arg_d == "list" or arg_d == "liste":
+					return _log_con("Doerfer: " + ", ".join(ws_l.get_village_keys()))
+				key = "dorf_" + arg_d
+				if not ws_l.has_landmark(key):
+					for vk in ws_l.get_village_keys():
+						if vk.contains(arg_d):
+							key = vk
+							break
+			if not ws_l.has_landmark(key):
+				return _log_con("Ort '%s' nicht gefunden. (dorf list)" % key)
+			var dest_l := ws_l.get_landmark(key)
 			var prev_cl := ChunkManager.world_to_chunk(player.global_position)
 			player.global_position = dest_l
 			player.velocity = Vector3.ZERO
@@ -729,7 +807,7 @@ func execute_console_command(cmd_line: String) -> String:
 			if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
 				_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)
 			_refresh_hud_meta()
-			return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [cmd, dest_l.x, dest_l.y, dest_l.z])
+			return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [key, dest_l.x, dest_l.y, dest_l.z])
 		"cam":
 			player.toggle_camera_mode()
 			return _log_con("Kamera: %s (Taste V)" % ("3rd-Person" if player.third_person else "1st-Person"))
@@ -770,10 +848,11 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
-				return _log_con("Biome: glimmer, futuro, glimmerstrand, ascheforst, aschensaum, buchenwald, fichtenwald, frosttundra, bergwiese, steppe, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
+				return _log_con("Biome: meer, glimmer, futuro, glimmerstrand, ascheforst, aschensaum, buchenwald, fichtenwald, frosttundra, bergwiese, steppe, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
 			var bname := str(parts[1]).to_lower()
 			var target_id := -1
-			if bname.begins_with("glimmers") or bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
+			if bname.begins_with("meer") or bname.begins_with("ozean") or bname.begins_with("ocean"): target_id = TerrainGenerator.BIOME_OCEAN
+			elif bname.begins_with("glimmers") or bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
 			elif bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
 			elif bname.begins_with("fut"): target_id = TerrainGenerator.BIOME_FUTURO
 			elif bname.begins_with("aschens"): target_id = TerrainGenerator.BIOME_ASH_BORDER
