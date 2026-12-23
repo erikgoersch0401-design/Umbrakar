@@ -499,6 +499,14 @@ func _test_singleplayer_start_e2e() -> void:
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
 	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.21"), "E2E: Build-Banner zeigt %s und Phase 3.21" % GameConfig.BUILD_VERSION)
+	var hud_chk := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
+	root.add_child(hud_chk)
+	await process_frame
+	var badge_lbl := hud_chk.get_node_or_null("PhaseBadge/Label") as Label
+	if badge_lbl == null:
+		badge_lbl = hud_chk.get("phase_badge_label") as Label
+	_assert(badge_lbl != null and badge_lbl.text.contains(GameConfig.BUILD_VERSION) and not badge_lbl.text.contains("v0.17.0"), "v0.26.1: WorldHUD zeigt dynamisch %s (kein altes v0.17.0)" % GameConfig.BUILD_VERSION)
+	hud_chk.queue_free()
 	# v0.25.0: Feste 45°-Hangregel + kein Spring-Exploit
 	_assert(is_equal_approx(PlayerController.MAX_WALKABLE_SLOPE_DEG, 45.0), "v0.25.0: MAX_WALKABLE_SLOPE_DEG == 45.0 (Branchenstandard)")
 	var n40 := Vector3(sin(deg_to_rad(40.0)), cos(deg_to_rad(40.0)), 0.0)
