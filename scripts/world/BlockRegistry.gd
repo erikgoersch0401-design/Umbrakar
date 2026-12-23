@@ -15,6 +15,7 @@ const WATER := 7
 const SNOW := 8
 const BEDROCK := 9
 const GRAVEL := 10
+const LAVA := 11
 
 ## Normal-Indizes (passend zu ChunkMesher):
 ## 0 = +Y (oben), 1 = -Y (unten), 2 = +X, 3 = -X, 4 = +Z, 5 = -Z
@@ -34,7 +35,8 @@ const NAMES := {
 	WATER: "Wasser",
 	SNOW: "Schnee",
 	BEDROCK: "Grundgestein",
-	GRAVEL: "Kies"
+	GRAVEL: "Kies",
+	LAVA: "Lava"
 }
 
 const SWATCH_TOP := {
@@ -61,19 +63,27 @@ static func get_block_name(block_id: int) -> String:
 
 
 static func is_solid(block_id: int) -> bool:
-	return block_id != AIR and block_id != WATER
+	return block_id != AIR and block_id != WATER and block_id != LAVA
 
 
 static func is_opaque(block_id: int) -> bool:
-	return block_id != AIR and block_id != WATER
+	return block_id != AIR and block_id != WATER and block_id != LAVA
 
 
 static func is_breakable(block_id: int) -> bool:
-	return block_id != AIR and block_id != WATER and block_id != BEDROCK
+	return block_id != AIR and block_id != WATER and block_id != LAVA and block_id != BEDROCK
 
 
 static func is_water(block_id: int) -> bool:
 	return block_id == WATER
+
+
+static func is_lava(block_id: int) -> bool:
+	return block_id == LAVA
+
+
+static func is_fluid(block_id: int) -> bool:
+	return block_id == WATER or block_id == LAVA
 
 
 ## Atlas-Kachel-Index (4x4 Grid in BlockAtlas):

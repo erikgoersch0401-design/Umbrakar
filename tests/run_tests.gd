@@ -498,7 +498,65 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.19"), "E2E: Build-Banner zeigt %s und Phase 3.19" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.20"), "E2E: Build-Banner zeigt %s und Phase 3.20" % GameConfig.BUILD_VERSION)
+	# v0.25.0: Feste 45°-Hangregel + kein Spring-Exploit
+	_assert(is_equal_approx(PlayerController.MAX_WALKABLE_SLOPE_DEG, 45.0), "v0.25.0: MAX_WALKABLE_SLOPE_DEG == 45.0 (Branchenstandard)")
+	var n40 := Vector3(sin(deg_to_rad(40.0)), cos(deg_to_rad(40.0)), 0.0)
+	var r40 := PlayerController.evaluate_slope_response(n40, Vector3(-6.0, 0.0, 0.0), 0.0, true, 0.016)
+	_assert(not bool(r40["steep"]) and bool(r40["can_jump"]), "v0.25.0: 40°-Hang ist normal begehbar & springbar")
+	var n45 := Vector3(sin(deg_to_rad(45.0)), cos(deg_to_rad(45.0)), 0.0)
+	var r45 := PlayerController.evaluate_slope_response(n45, Vector3(-6.0, 0.0, 0.0), 0.0, true, 0.016)
+	_assert(not bool(r45["steep"]) and bool(r45["can_jump"]), "v0.25.0: 45°-Grenze ist noch begehbar")
+	var n50 := Vector3(sin(deg_to_rad(50.0)), cos(deg_to_rad(50.0)), 0.0)
+	var r50 := PlayerController.evaluate_slope_response(n50, Vector3(-9.8, 0.0, 0.0), 7.8, true, 0.1)
+	_assert(bool(r50["steep"]) and not bool(r50["can_jump"]), "v0.25.0: 50°-Hang sperrt Springen & markiert Rutschen")
+	_assert((r50["h_vel"] as Vector3).x > 0.0 and float(r50["vel_y"]) < 0.0, "v0.25.0: Auf 50°-Hang rutscht Spieler trotz Sprint & Sprung hangabwaerts")
+	# v0.25.0: Dynamischer Wasser- & Lava-Nachfluss
+	_assert(BlockRegistry.is_lava(BlockRegistry.LAVA) and BlockRegistry.is_fluid(BlockRegistry.LAVA) and not BlockRegistry.is_solid(BlockRegistry.LAVA), "v0.25.0: BlockRegistry.LAVA als nicht-solides Fluid registriert")
+	var ff := FluidFlowSystem.new()
+	var ff_gen := TerrainGenerator.new("32052940")
+	var air_cb := func(_p: Vector3i) -> bool: return false
+	# Finde echten Punkt <= SEA_LEVEL oder nutze direkten Lava-Nachbar-Check (y <= 11 = tiefes Lava-Becken)
+	var lava_carved: Array[Vector3i] = [Vector3i(0, 10, 0)]
+	var l_chunks := ff.on_terrain_carved(lava_carved, ff_gen, air_cb)
+	_assert(not l_chunks.is_empty() and ff.get_fluid_at(Vector3i(0, 10, 0)) == BlockRegistry.LAVA, "v0.25.0: Lava fliesst beim Abbauen in geoeffnete Kammer nach")
+	var shore_res := ff_gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_SHORE, 12000)
+	if bool(shore_res.get("found", false)):
+		var sp: Vector3 = shore_res["pos"]
+		var sea_p := Vector3i(int(floor(sp.x)), TerrainGenerator.SEA_LEVEL, int(floor(sp.z)))
+		var found_wet := false
+		for oz in range(-160, 161, 8):
+			for ox in range(-160, 161, 8):
+				var tx := int(floor(sp.x)) + ox
+				var tz := int(floor(sp.z)) + oz
+				if int(ff_gen.get_column_info(tx, tz)["surface_y"]) <= TerrainGenerator.SEA_LEVEL:
+					sea_p = Vector3i(tx + 1, TerrainGenerator.SEA_LEVEL, tz)
+					found_wet = true
+					break
+			if found_wet:
+				break
+		if found_wet:
+			var w_chunks := ff.on_terrain_carved([sea_p], ff_gen, air_cb)
+			_assert(not w_chunks.is_empty() and ff.get_fluid_at(sea_p) == BlockRegistry.WATER, "v0.25.0: Wasser fliesst beim Abbauen am Strand nach")
+	# v0.25.0: Trennung Umgebung vs. Map-Elemente (5 cm Grenze + 70-%-Stuetzflaechen-Regel)
+	_assert(MapElementSupportSystem.classify_element("erde", 1.0) == MapElementSupportSystem.CATEGORY_ENVIRONMENT, "v0.25.0: Erde zaehlt als Umgebung-Schicht")
+	_assert(MapElementSupportSystem.classify_element("blume", 0.04) == MapElementSupportSystem.CATEGORY_ELEMENT_SMALL, "v0.25.0: <= 5 cm Blume zaehlt als kleines Element")
+	_assert(MapElementSupportSystem.should_dissolve_instantly("blume", 0.05), "v0.25.0: <= 5 cm Element loest sich sofort ohne Fallanimation auf")
+	_assert(MapElementSupportSystem.classify_element("spruce", 11.0) == MapElementSupportSystem.CATEGORY_ELEMENT_LARGE, "v0.25.0: > 5 cm Baum zaehlt als grosses Element")
+	_assert(MapElementSupportSystem.classify_element("felsbrocken", 0.8) == MapElementSupportSystem.CATEGORY_ELEMENT_LARGE, "v0.25.0: > 5 cm Felsbrocken zaehlt als grosses Element")
+	var partial_solid := func(p: Vector3i) -> bool: return p.x <= 0 # Ostseite weg, Rest da (< 70 % fehlt)
+	var sup_ok := MapElementSupportSystem.evaluate_ground_support(Vector3(0.5, 10.0, 0.5), 1.0, partial_solid)
+	_assert(bool(sup_ok["supported"]), "v0.25.0: Bei < 70 % fehlendem Untergrund bleibt Element stehen")
+	var mostly_gone := func(p: Vector3i) -> bool: return p.x <= -1 and p.z == 0 # >= 70 % fehlt
+	var sup_tip := MapElementSupportSystem.evaluate_ground_support(Vector3(0.5, 10.0, 0.5), 1.0, mostly_gone)
+	_assert(not bool(sup_tip["supported"]) and (sup_tip["tip_direction"] as Vector3).x > 0.0, "v0.25.0: Bei >= 70 % fehlendem Untergrund kippt Element in Richtung Loch")
+	# v0.25.0: Vorausschauendes Nachladen (1 Min. Sprint = 37 Chunks, 20 Sek. Flug = 30..66 Chunks)
+	var la_sprint := ChunkManager.compute_lookahead_chunks(false, PlayerController.SPRINT_SPEED)
+	var la_fly := ChunkManager.compute_lookahead_chunks(true, 24.0)
+	var la_fly_fast := ChunkManager.compute_lookahead_chunks(true, 52.8)
+	_assert(la_sprint >= 37, "v0.25.0: Sprint-Vorausladung >= 37 Chunks (1 Min. bei 9.8 m/s, ist=%d)" % la_sprint)
+	_assert(la_fly >= 30, "v0.25.0: Flug-Vorausladung >= 30 Chunks (20 s bei 24 m/s, ist=%d)" % la_fly)
+	_assert(la_fly_fast >= 66, "v0.25.0: Sprint-Flug-Vorausladung == 66 Chunks (20 s bei 52.8 m/s, ist=%d)" % la_fly_fast)
 	var sp_btn := menu.find_child("SingleplayerButton", true, false) as Button
 	_assert(sp_btn != null, "E2E: SingleplayerButton vorhanden")
 	var sp_sub := sp_btn.find_child("Sub", true, false) as Label if sp_btn != null else null
@@ -912,7 +970,7 @@ func _test_phase3_e1_chunks_and_progress() -> void:
 
 	var cm := ChunkManager.new()
 	root.add_child(cm)
-	_assert(cm.get_max_cached_chunks() >= 220 and cm.get_max_cached_chunks() <= 600, "E1: Preset-abhaengiges Cache-Limit aktiv (%d)" % cm.get_max_cached_chunks())
+	_assert(cm.get_max_cached_chunks() >= 220 and cm.get_max_cached_chunks() <= 900, "E1: Preset-abhaengiges Cache-Limit aktiv (%d)" % cm.get_max_cached_chunks())
 	var sp := cm.get_streaming_progress()
 	_assert(sp.has("active") and sp.has("loaded") and sp.has("total") and sp.has("percent"), "E1: ChunkManager liefert Streaming-Fortschrittsdaten")
 	var lp := cm.get_local_area_progress(Vector2i.ZERO, 1)
@@ -1045,8 +1103,8 @@ func _test_phase3_1124_supplement() -> void:
 	_assert(dn.base_fog_density <= 0.0015, "11:24: Klareres Forward+-Licht (base_fog_density=%.5f <= 0.0015)" % dn.base_fog_density)
 	dn.queue_free()
 
-	_assert(ChunkManager.MAX_COMMITS_PER_FRAME == 1, "11:24: Streaming-Commit auf 1 Chunk/Frame begrenzt")
-	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 2500, "11:24: Commit-Budget <= 2500 us")
+	_assert(ChunkManager.MAX_COMMITS_PER_FRAME <= 2, "v0.25.0: Streaming-Commit auf max. 2 Chunks/Frame begrenzt")
+	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 4000, "v0.25.0: Commit-Budget <= 4000 us")
 	_assert(ChunkManager.ROT_REFRESH_COOLDOWN_MS >= 300, "11:24: Rotations-Hysterese aktiv (%d ms)" % ChunkManager.ROT_REFRESH_COOLDOWN_MS)
 	var cm := ChunkManager.new()
 	_assert("_pending_collision_queue" in cm, "11:24: Verzoegerte Kollisions-Queue in ChunkManager vorhanden")

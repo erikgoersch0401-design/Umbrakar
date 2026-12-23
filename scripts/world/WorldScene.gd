@@ -57,6 +57,7 @@ func _ready() -> void:
 	player.pause_requested.connect(_toggle_pause)
 	player.block_modified.connect(_on_block_modified)
 	player.tree_chopped.connect(_on_tree_chopped)
+	chunk_manager.tree_undermined.connect(_on_tree_chopped)
 	player.fly_mode_changed.connect(func(_e): _refresh_hud_meta())
 
 	if dev_console != null:
@@ -748,15 +749,19 @@ func execute_console_command(cmd_line: String) -> String:
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
 		"biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
-				return _log_con("Biome: glimmer, futuro, kristallstrand, ascheforst, buchenwald, fichtenwald, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
+				return _log_con("Biome: glimmer, futuro, glimmerstrand, ascheforst, aschensaum, buchenwald, fichtenwald, frosttundra, bergwiese, steppe, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
 			var bname := str(parts[1]).to_lower()
 			var target_id := -1
-			if bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
+			if bname.begins_with("glimmers") or bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
+			elif bname.begins_with("glim"): target_id = TerrainGenerator.BIOME_GLIMMER
 			elif bname.begins_with("fut"): target_id = TerrainGenerator.BIOME_FUTURO
-			elif bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
+			elif bname.begins_with("aschens"): target_id = TerrainGenerator.BIOME_ASH_BORDER
 			elif bname.begins_with("asch"): target_id = TerrainGenerator.BIOME_ASH_FOREST
 			elif bname.begins_with("buch"): target_id = TerrainGenerator.BIOME_BEECH_FOREST
 			elif bname.begins_with("fich"): target_id = TerrainGenerator.BIOME_FOREST
+			elif bname.begins_with("frost") or bname.begins_with("tund") or bname.begins_with("eis"): target_id = TerrainGenerator.BIOME_FROST_TUNDRA
+			elif bname.begins_with("bergw"): target_id = TerrainGenerator.BIOME_ALPINE_MEADOW
+			elif bname.begins_with("step"): target_id = TerrainGenerator.BIOME_STEPPE
 			elif bname.begins_with("str"): target_id = TerrainGenerator.BIOME_SHORE
 			elif bname.begins_with("wie") or bname.begins_with("pla"): target_id = TerrainGenerator.BIOME_PLAINS
 			elif bname.begins_with("sand"): target_id = TerrainGenerator.BIOME_SAND_MOUNTAIN
@@ -791,7 +796,7 @@ func execute_console_command(cmd_line: String) -> String:
 					dest = Vector3(gwx, float(gsy) + 2.5, gwz)
 					found = true
 			else:
-				var res := chunk_manager.generator.find_nearest_biome(player.global_position.x, player.global_position.z, target_id, 1800)
+				var res := chunk_manager.generator.find_nearest_biome(player.global_position.x, player.global_position.z, target_id, 12000)
 				found = bool(res.get("found", false))
 				dest = res.get("pos", Vector3.ZERO)
 			if not found:

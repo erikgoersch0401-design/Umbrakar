@@ -22,11 +22,18 @@ const SPRINT_SPEED := 9.8
 const ICE_ACCEL := 4.8
 const ICE_DECEL := 1.65          # niedrige Reibung -> Spieler rutscht einige Meter weiter
 const THIN_ICE_BREAK_TIME := 0.55 # -5..0 Grad C: knacken/reissen vor Einbruch
+# Branchenstandard Videospiele: Godot 4.8 floor_max_angle = 45°, Unity slopeLimit = 45°, Unreal WalkableFloorAngle ≈ 44.77°
+const MAX_WALKABLE_SLOPE_DEG := 45.0
+const SLOPE_SLIDE_ACCEL := 26.0
+const SLOPE_SLIDE_MAX_SPEED := 14.5
 
 var is_on_ice: bool = false
 var ice_layer: String = TerrainGenerator.ICE_NONE
 var thin_ice_cracking: bool = false
 var ice_break_count: int = 0
+var is_on_steep_slope: bool = false
+var current_slope_deg: float = 0.0
+var _steep_slope_normal: Vector3 = Vector3.UP
 var _thin_ice_crack_timer: float = 0.0
 var _broken_ice_cells: Dictionary = {}
 var _ice_fx_nodes: Array[Node3D] = []
@@ -65,7 +72,7 @@ var _current_hit: Dictionary = {"hit": false}
 
 func _ready() -> void:
 	_ensure_input_actions()
-	floor_max_angle = deg_to_rad(52.0)
+	floor_max_angle = deg_to_rad(MAX_WALKABLE_SLOPE_DEG)
 	floor_snap_length = 0.25
 	floor_stop_on_slope = true
 	wall_min_slide_angle = 0.0
@@ -150,12 +157,72 @@ func get_eye_position() -> Vector3:
 func is_in_open_water() -> bool:
 	if chunk_manager == null or chunk_manager.generator == null:
 		return false
+	var wp := Vector3i(int(floor(global_position.x)), int(floor(global_position.y + 0.35)), int(floor(global_position.z)))
+	if chunk_manager.has_method("get_fluid_at") and chunk_manager.get_fluid_at(wp) == BlockRegistry.WATER:
+		return true
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
 	if global_position.y >= water_lvl - 0.15:
 		return false
 	var col_sy := int(chunk_manager.generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
 	# Trockene unterirdische Hollow-Hoehlen unter Y=64 haben normales Gehen & Schwerkraft!
 	return float(col_sy) < water_lvl + 0.5
+
+
+func is_in_lava() -> bool:
+	if chunk_manager == null or not chunk_manager.has_method("get_fluid_at"):
+		return false
+	var wp := Vector3i(int(floor(global_position.x)), int(floor(global_position.y + 0.25)), int(floor(global_position.z)))
+	return chunk_manager.get_fluid_at(wp) == BlockRegistry.LAVA
+
+
+## Feste Videospiel-Hangregel (Branchenstandard: 45°).
+## Bei > 45° (und < 88° nicht-senkrechter Wand): Springen wird gesperrt, Bergauf-Bewegung entfernt
+## und der Spieler rutscht immer hangabwaerts zurueck (kein Jump-Spam-Exploit!).
+static func evaluate_slope_response(
+	normal: Vector3,
+	desired_h_vel: Vector3,
+	cur_vel_y: float,
+	wants_jump: bool,
+	delta: float
+) -> Dictionary:
+	var n := normal.normalized() if normal.length_squared() > 0.0001 else Vector3.UP
+	var slope_deg := rad_to_deg(acos(clampf(n.y, -1.0, 1.0)))
+	if slope_deg <= MAX_WALKABLE_SLOPE_DEG or slope_deg >= 88.0:
+		return {
+			"steep": false,
+			"slope_deg": slope_deg,
+			"h_vel": Vector3(desired_h_vel.x, 0.0, desired_h_vel.z),
+			"vel_y": cur_vel_y,
+			"can_jump": slope_deg <= MAX_WALKABLE_SLOPE_DEG,
+		}
+	# Steiler Hang (> 45°): Hangabwaerts-Richtung berechnen
+	var down_h := Vector3(n.x, 0.0, n.z)
+	if down_h.length_squared() > 0.0001:
+		down_h = down_h.normalized()
+	var hv := Vector3(desired_h_vel.x, 0.0, desired_h_vel.z)
+	# Bergauf-Anteil vollstaendig streichen (auch mit Shift/Sprint kein Hochklettern)
+	var uphill_dot := hv.dot(down_h)
+	if uphill_dot < 0.0:
+		hv -= down_h * uphill_dot
+	# Hangabwaerts-Rutschbeschleunigung entlang der Flaechentangente
+	var down_tangent := Vector3.DOWN - n * Vector3.DOWN.dot(n)
+	if down_tangent.length_squared() > 0.0001:
+		down_tangent = down_tangent.normalized()
+	var steep_factor := clampf((slope_deg - MAX_WALKABLE_SLOPE_DEG) / 25.0, 0.35, 1.0)
+	var slide_step := SLOPE_SLIDE_ACCEL * steep_factor * maxf(delta, 0.0)
+	hv += Vector3(down_tangent.x, 0.0, down_tangent.z) * slide_step
+	if hv.length() > SLOPE_SLIDE_MAX_SPEED:
+		hv = hv.normalized() * SLOPE_SLIDE_MAX_SPEED
+	# Kein Spring-Exploit: Aufwaertsimpuls auf > 45°-Hang wird blockiert und abwaerts gedrueckt
+	var out_vy := minf(cur_vel_y, 0.0) if wants_jump else cur_vel_y
+	out_vy = minf(out_vy, down_tangent.y * maxf(2.0, hv.length() * 0.65))
+	return {
+		"steep": true,
+		"slope_deg": slope_deg,
+		"h_vel": hv,
+		"vel_y": out_vy,
+		"can_jump": false,
+	}
 
 
 func set_paused(is_paused: bool) -> void:
@@ -271,7 +338,7 @@ func _physics_process(delta: float) -> void:
 		var spd_ratio := clampf(_fly_velocity.length() / maxf(1.0, fly_speed * 2.2), 0.0, 1.0)
 		_target_fov = lerpf(72.0, 80.0, spd_ratio)
 		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting)
-		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir))
+		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
 		_update_target_ray()
 		return
 
@@ -338,7 +405,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			if not is_on_floor():
 				velocity.y -= GRAVITY * delta
-			elif Input.is_action_just_pressed("jump"):
+			elif Input.is_action_just_pressed("jump") and not is_on_steep_slope:
 				velocity.y = JUMP_VELOCITY
 
 	var input_vec := Vector2.ZERO
@@ -369,6 +436,21 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = move_dir.x * speed
 		velocity.z = move_dir.z * speed
+
+	if is_on_steep_slope and not in_water and not standing_on_ice:
+		var wants_jump := Input.is_action_pressed("jump") or Input.is_action_just_pressed("jump")
+		var slope_res := evaluate_slope_response(
+			_steep_slope_normal,
+			Vector3(velocity.x, 0.0, velocity.z),
+			velocity.y,
+			wants_jump,
+			delta
+		)
+		var shv: Vector3 = slope_res["h_vel"]
+		velocity.x = shv.x
+		velocity.z = shv.z
+		velocity.y = float(slope_res["vel_y"])
+
 	var ws_node := get_parent().get_node_or_null("WeatherSystem") if get_parent() != null else null
 	if ws_node != null and ws_node.has_method("get_wind_push_vector"):
 		var wp: Vector3 = ws_node.get_wind_push_vector(global_position)
@@ -376,6 +458,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z += wp.z * 0.45
 
 	move_and_slide()
+	_update_steep_slope_contact()
 	_anti_stuck_depenetrate()
 
 	# Absturz-Schutz unter Weltboden
@@ -385,7 +468,7 @@ func _physics_process(delta: float) -> void:
 
 	_target_fov = 76.0 if (sprinting and move_dir.length_squared() > 0.01) else 72.0
 	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting)
-	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir))
+	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
 	_update_target_ray()
 
 
@@ -443,6 +526,33 @@ func _get_stream_forward_dir(move_dir: Vector3 = Vector3.ZERO) -> Vector3:
 	if cam_fwd.length_squared() > 0.01:
 		return cam_fwd.normalized()
 	return Vector3(0.0, 0.0, -1.0)
+
+
+func _update_steep_slope_contact() -> void:
+	is_on_steep_slope = false
+	current_slope_deg = 0.0
+	_steep_slope_normal = Vector3.UP
+	var best_deg := 0.0
+	var best_normal := Vector3.UP
+	var col_count := get_slide_collision_count()
+	for i in col_count:
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var n := col.get_normal().normalized()
+		if n.y <= 0.03:
+			continue
+		var deg := rad_to_deg(acos(clampf(n.y, -1.0, 1.0)))
+		if deg > MAX_WALKABLE_SLOPE_DEG and deg < 88.0 and deg > best_deg:
+			best_deg = deg
+			best_normal = n
+	if best_deg > MAX_WALKABLE_SLOPE_DEG:
+		is_on_steep_slope = true
+		current_slope_deg = best_deg
+		_steep_slope_normal = best_normal
+	elif is_on_floor():
+		var fn := get_floor_normal().normalized()
+		current_slope_deg = rad_to_deg(acos(clampf(fn.y, -1.0, 1.0)))
 
 
 func _anti_stuck_depenetrate() -> void:

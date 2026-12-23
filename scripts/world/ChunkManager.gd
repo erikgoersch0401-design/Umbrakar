@@ -8,6 +8,7 @@ extends Node3D
 ## - Ruckel-Fix: MAX_COMMITS_PER_FRAME = 1 & vorkalkulierte Kollisionen
 
 signal chunk_loaded(coord: Vector2i)
+signal tree_undermined(tree_info: Dictionary, fall_dir: Vector3)
 
 const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
 const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
@@ -17,28 +18,38 @@ const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 6
-const MAX_COMMITS_PER_FRAME := 1
-const PRELOAD_COMMITS_PER_FRAME := 3
-const COMMIT_TIME_BUDGET_USEC := 2500
+const MAX_CONCURRENT_JOBS := 8
+const MAX_COMMITS_PER_FRAME := 2
+const PRELOAD_COMMITS_PER_FRAME := 4
+const COMMIT_TIME_BUDGET_USEC := 4000
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 12
 const KEEP_VISIBLE_MARGIN := 6
-const MAX_CACHED_CHUNKS := 400
-const MAX_CACHED_CHUNKS_MITTEL := 220
-const MAX_CACHED_CHUNKS_HOCH := 400
-const MAX_CACHED_CHUNKS_ULTRA := 600
+const MAX_CACHED_CHUNKS := 650
+const MAX_CACHED_CHUNKS_MITTEL := 360
+const MAX_CACHED_CHUNKS_HOCH := 650
+const MAX_CACHED_CHUNKS_ULTRA := 900
 const UNDERGROUND_SURFACE_RADIUS := 2
 const UNDERGROUND_CAVE_RADIUS := 4
 const ROT_REFRESH_MIN_DOT := 0.65
-const ROT_REFRESH_COOLDOWN_MS := 900
+const ROT_REFRESH_COOLDOWN_MS := 600
+const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
+const FLY_LOOKAHEAD_SECONDS := 20.0       # 20 Sekunden fliegend (24 m/s -> 30 Chunks, Sprint-Flug bis 66 Chunks!)
+const SPRINT_LOOKAHEAD_CHUNKS := 37
+const MAX_FLY_LOOKAHEAD_CHUNKS := 66
+const CORRIDOR_HALF_WIDTH_SPRINT := 7
+const CORRIDOR_HALF_WIDTH_FLY := 5
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
 var target_render_distance: int = 12
 var override_render_distance: int = -1
 var water_level_offset: float = 0.0
+var fluid_flow := FluidFlowSystem.new()
+var _player_flying: bool = false
+var _player_speed: float = 9.8
 
+var _fluid_root: Node3D = null
 var _chunks: Dictionary = {}
 var _queued_set: Dictionary = {}
 var _pending_queue: Array[Vector2i] = []
@@ -65,6 +76,9 @@ var _initialized: bool = false
 
 
 func _ready() -> void:
+	_fluid_root = Node3D.new()
+	_fluid_root.name = "FluidFlowRoot"
+	add_child(_fluid_root)
 	var ss := get_node_or_null("/root/SettingsStore")
 	if ss != null:
 		ss.settings_changed.connect(_on_settings_changed)
@@ -174,21 +188,26 @@ func shutdown() -> void:
 		if root_node != null and is_instance_valid(root_node):
 			root_node.queue_free()
 	_chunks.clear()
+	if fluid_flow != null:
+		fluid_flow.clear(_fluid_root)
 	_evicted_count = 0
 	_preload_complete = false
 	_min_radius_dirty = true
 	_initialized = false
 
 
-func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.ZERO) -> void:
+func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.ZERO, is_flying: bool = false, current_speed: float = 9.8) -> void:
 	if not _initialized or _shutting_down:
 		return
+	var mode_changed := (is_flying != _player_flying)
+	_player_flying = is_flying
+	_player_speed = maxf(9.8, current_speed)
 	var fwd_2d := Vector2(forward_dir.x, forward_dir.z)
 	if fwd_2d.length_squared() > 0.01:
 		_look_dir_xz = fwd_2d.normalized()
 	var pc := world_to_chunk(player_pos)
 	var now_ug := player_pos.y < float(TerrainGenerator.SEA_LEVEL - 4)
-	if pc != _last_player_chunk:
+	if pc != _last_player_chunk or mode_changed:
 		_last_player_chunk = pc
 		_player_underground = now_ug
 		_min_radius_dirty = true
@@ -561,8 +580,15 @@ func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shad
 	return mmi
 
 
+static func compute_lookahead_chunks(is_flying: bool, speed_mps: float) -> int:
+	if is_flying:
+		var spd := maxf(24.0, speed_mps)
+		return mini(MAX_FLY_LOOKAHEAD_CHUNKS, maxi(30, int(ceil((spd * FLY_LOOKAHEAD_SECONDS) / float(CHUNK_SIZE)))))
+	return maxi(SPRINT_LOOKAHEAD_CHUNKS, int(ceil((maxf(9.8, speed_mps) * SPRINT_LOOKAHEAD_SECONDS) / float(CHUNK_SIZE))))
+
+
 func _get_look_ahead_distance() -> int:
-	return mini(4, maxi(2, int(target_render_distance / 3)))
+	return compute_lookahead_chunks(_player_flying, _player_speed)
 
 
 func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int = 0) -> bool:
@@ -572,14 +598,14 @@ func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int 
 	var dz := float(c.y - center.y)
 	if dx * dx + dz * dz <= r_sq:
 		return true
-	var look_ahead := float(_get_look_ahead_distance())
-	var max_r := float(r) + look_ahead
-	if dx * dx + dz * dz > max_r * max_r:
+	var look_ahead := float(_get_look_ahead_distance() + extra_margin)
+	var half_w := float((CORRIDOR_HALF_WIDTH_FLY if _player_flying else CORRIDOR_HALF_WIDTH_SPRINT) + extra_margin)
+	var fwd := _look_dir_xz
+	var proj := dx * fwd.x + dz * fwd.y
+	if proj < 0.0 or proj > look_ahead:
 		return false
-	var lead := Vector2(float(center.x) + _look_dir_xz.x * look_ahead, float(center.y) + _look_dir_xz.y * look_ahead)
-	var ldx := float(c.x) - lead.x
-	var ldz := float(c.y) - lead.y
-	return (ldx * ldx + ldz * ldz) <= r_sq
+	var perp := absf(dx * (-fwd.y) + dz * fwd.x)
+	return perp <= half_w
 
 
 func _refresh_chunk_targets(center: Vector2i) -> void:
@@ -1105,6 +1131,7 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 	var max_z := int(ceil(world_pos.z + radius))
 
 	var touched_chunks: Dictionary = {}
+	var carved_positions: Array[Vector3i] = []
 	var r_sq := radius * radius
 	var target_id := BlockRegistry.AIR if carve else BlockRegistry.STONE
 
@@ -1127,6 +1154,8 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 				if delta_storage != null:
 					var base_id := BlockRegistry.STONE if generator.sample_density(float(x), float(y), float(z)) >= 0.0 else BlockRegistry.AIR
 					delta_storage.set_block_delta(cx, cz, l_idx, target_id, base_id, not carve)
+				if carve:
+					carved_positions.append(Vector3i(x, y, z))
 				touched_chunks[key] = true
 				if lx == 0:
 					touched_chunks[Vector2i(cx - 1, cz)] = true
@@ -1143,7 +1172,75 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 	for key in touched_chunks.keys():
 		if _chunks.has(key):
 			_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
+
+	if carve and not carved_positions.is_empty():
+		var is_solid_cb := func(p: Vector3i) -> bool:
+			var bid := get_block_world(p.x, p.y, p.z)
+			return BlockRegistry.is_solid(bid)
+		if fluid_flow != null:
+			var fluid_chunks := fluid_flow.on_terrain_carved(carved_positions, generator, is_solid_cb)
+			var host := _fluid_root if _fluid_root != null else self
+			for fc in fluid_chunks:
+				fluid_flow.rebuild_chunk_mesh(fc, host)
+		_check_undermined_trees_near(world_pos, radius + 2.5, is_solid_cb)
 	return true
+
+
+func _check_undermined_trees_near(world_pos: Vector3, search_radius: float, is_solid_cb: Callable) -> void:
+	var r_sq := search_radius * search_radius
+	var min_c := world_to_chunk(world_pos - Vector3(search_radius, 0.0, search_radius))
+	var max_c := world_to_chunk(world_pos + Vector3(search_radius, 0.0, search_radius))
+	for cz in range(min_c.y, max_c.y + 1):
+		for cx in range(min_c.x, max_c.x + 1):
+			var rec: Dictionary = _chunks.get(Vector2i(cx, cz), {})
+			if rec.is_empty():
+				continue
+			var records: Array = rec.get("tree_records", [])
+			for t in records:
+				if bool(t.get("chopped", false)):
+					continue
+				var tpos: Vector3 = t.get("world_pos", Vector3.ZERO)
+				var dx := tpos.x - world_pos.x
+				var dz := tpos.z - world_pos.z
+				if dx * dx + dz * dz > r_sq:
+					continue
+				var sup := MapElementSupportSystem.evaluate_ground_support(tpos, 0.9, is_solid_cb)
+				if not bool(sup["supported"]):
+					t["chopped"] = true
+					var obj_key := str(t.get("obj_key", DeltaStorage.object_key(tpos)))
+					if delta_storage != null:
+						delta_storage.mark_tree_chopped(obj_key)
+					var sp := str(t.get("species", "spruce"))
+					var sp_idx := int(t.get("species_idx", -1))
+					var tree_mmis: Dictionary = rec.get("tree_mmis", {})
+					if tree_mmis.has(sp):
+						var mmi: MultiMeshInstance3D = tree_mmis[sp]
+						if mmi != null and is_instance_valid(mmi) and mmi.multimesh != null and sp_idx >= 0 and sp_idx < mmi.multimesh.instance_count:
+							mmi.multimesh.set_instance_transform(sp_idx, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -500.0, 0.0)))
+					var col_shapes: Array = rec.get("tree_collider_shapes", [])
+					var c_idx := int(t.get("collider_idx", -1))
+					if c_idx >= 0 and c_idx < col_shapes.size():
+						var cs: CollisionShape3D = col_shapes[c_idx]
+						if cs != null and is_instance_valid(cs):
+							cs.disabled = true
+					var tip_dir: Vector3 = sup["tip_direction"]
+					tree_undermined.emit({
+						"ok": true,
+						"felled": true,
+						"undermined": true,
+						"species": sp,
+						"label": str(HollowFoliage.TREE_LABELS.get(sp, sp)),
+						"obj_key": obj_key,
+						"world_pos": tpos,
+						"scale": t.get("scale", Vector3.ONE),
+						"yaw": float(t.get("yaw", 0.0)),
+					}, tip_dir)
+
+
+func get_fluid_at(world_pos: Vector3i) -> int:
+	if fluid_flow == null:
+		return BlockRegistry.AIR
+	return fluid_flow.get_fluid_at(world_pos)
 
 
 ## Fluessiger interner Terraforming-Pinsel (raise / lower / smooth) mit nahtlosem Chunk-Rand-Update (inkl. diagonal).

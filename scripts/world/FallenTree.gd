@@ -13,6 +13,11 @@ var elapsed_in_stage: float = 0.0
 var is_fully_decayed: bool = false
 var _fall_progress: float = 0.0
 var _falling: bool = true
+var _rolling: bool = false
+var _roll_dir := Vector3.ZERO
+var _roll_speed: float = 0.0
+var _roll_angle: float = 0.0
+var _generator_ref: TerrainGenerator = null
 var _target_fall_angle_deg: float = 86.0
 var _base_scale := Vector3.ONE
 var _base_mesh: Mesh = null
@@ -31,6 +36,7 @@ var _active_log_key: String = ""
 func setup(p_species: String, p_world_pos: Vector3, p_scale: Vector3, p_yaw: float, p_fall_dir: Vector3, instant_fallen: bool = false, p_generator: TerrainGenerator = null) -> void:
 	species = p_species
 	_base_scale = p_scale
+	_generator_ref = p_generator
 	var base_y := p_world_pos.y
 	if p_generator != null:
 		var base_sy := float(p_generator.get_column_info(int(floor(p_world_pos.x)), int(floor(p_world_pos.z)))["surface_y"])
@@ -160,7 +166,29 @@ func _process(delta: float) -> void:
 			_falling = false
 			if _dust != null:
 				_dust.emitting = true
+			if _generator_ref != null:
+				var rd := MapElementSupportSystem.compute_downhill_roll_dir(global_position, Vector3(sin(rotation.y), 0.0, cos(rotation.y)), _generator_ref)
+				var slope := float(rd["slope"])
+				if slope > 0.08:
+					_rolling = true
+					_roll_dir = rd["dir"]
+					_roll_speed = clampf(slope * 4.5, 0.8, 4.2)
 		_pivot.rotation.x = deg_to_rad(angle_deg)
+	elif _rolling:
+		var next_pos := global_position + _roll_dir * _roll_speed * delta
+		if _generator_ref != null:
+			var next_sy := float(_generator_ref.get_column_info(int(floor(next_pos.x)), int(floor(next_pos.z)))["surface_y"])
+			var cur_sy := float(_generator_ref.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+			if next_sy > cur_sy + 0.35:
+				_roll_speed = 0.0
+			else:
+				global_position = Vector3(next_pos.x, maxf(next_sy - 0.10, next_pos.y - 4.0 * delta), next_pos.z)
+				_roll_angle += _roll_speed * delta * 1.4
+				if _log_mi != null:
+					_log_mi.rotation.z = _roll_angle
+		_roll_speed = maxf(0.0, _roll_speed - delta * 1.65)
+		if _roll_speed <= 0.08:
+			_rolling = false
 	else:
 		advance_decay(delta * TreeDecayCatalog.decay_time_scale)
 
