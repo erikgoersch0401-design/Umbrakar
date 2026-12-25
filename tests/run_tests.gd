@@ -47,6 +47,7 @@ func _run_all() -> void:
 	_test_v019_layer_foundation_and_editor()
 	_test_v020_menu_graphics_and_climate()
 	_test_v022_all_12_biome_profiles()
+	_test_v030_view_distance_and_distant_terrain()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -157,7 +158,7 @@ func _test_settings_store() -> void:
 
 	_assert(ss.events_without_warning == false, "Events-Toggle false bleibt nach Reload erhalten")
 	_assert(ss.performance_preset == "Ultra", "Performance-Stufe Ultra bleibt nach Reload erhalten")
-	_assert(ss.render_distance_chunks == 16, "Render-Distanz fuer Ultra ist 16 Chunks")
+	_assert(ss.render_distance_chunks == 28, "Render-Distanz fuer Ultra ist 28 Chunks")
 	_assert(absf(ss.master_volume - 0.35) < 0.01, "Lautstaerke 0.35 bleibt nach Reload erhalten")
 
 	ss.reset_defaults()
@@ -498,7 +499,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.24"), "E2E: Build-Banner zeigt %s und Phase 3.24" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.25"), "E2E: Build-Banner zeigt %s und Phase 3.25" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -736,6 +737,9 @@ func _test_singleplayer_start_e2e() -> void:
 
 			# DevConsole-Befehle
 			_assert(str(current_scene.execute_console_command("help")).contains("vorgrath"), "E2E Konsole: help")
+			_assert(str(current_scene.execute_console_command("sichtweite")).contains("Fern-Terrain"), "E2E Konsole: sichtweite zeigt Fern-Terrain & Werte")
+			var sw_out := str(current_scene.execute_console_command("sichtweite 24"))
+			_assert(sw_out.contains("24 Chunks") and cm.target_render_distance == 24, "E2E Konsole: sichtweite 24 setzt target_render_distance=24")
 			_assert(str(current_scene.execute_console_command("cam")).contains("1st-Person"), "E2E Konsole: cam schaltet auf 1st-Person")
 			_assert(str(current_scene.execute_console_command("cam")).contains("3rd-Person"), "E2E Konsole: cam schaltet zurueck auf 3rd-Person")
 			_assert(str(current_scene.execute_console_command("fly on")).contains("AN"), "E2E Konsole: fly on")
@@ -1076,8 +1080,8 @@ func _test_v010_character_firecave_cache_and_trees() -> void:
 	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 6)
 	var origin_chunk := Vector2i(0, 0)
 	_assert(cm.is_chunk_ready(0, 0), "v0.10: Startchunk (0,0) geladen")
-	cm.update_player_position(Vector3(24.0 * 16.0 + 8.0, 72.0, 8.0), Vector3(1.0, 0.0, 0.0))
-	_assert(cm.is_chunk_ready(origin_chunk.x, origin_chunk.y), "v0.10: Chunk (0,0) bleibt nach +24 Chunks im RAM-Cache erhalten")
+	cm.update_player_position(Vector3(28.0 * 16.0 + 8.0, 72.0, 8.0), Vector3(1.0, 0.0, 0.0))
+	_assert(cm.is_chunk_ready(origin_chunk.x, origin_chunk.y), "v0.10: Chunk (0,0) bleibt nach +28 Chunks im RAM-Cache erhalten")
 	_assert(cm.get_evicted_chunk_count() == 0, "v0.10: Keine Chunks geloescht (evicted=0)")
 	_assert(cm.get_cached_hidden_chunk_count() >= 1, "v0.10: Entfernte Chunks als warm-versteckt markiert (hidden=" + str(cm.get_cached_hidden_chunk_count()) + ")")
 	cm.update_player_position(Vector3(8.0, 72.0, 8.0), Vector3(-1.0, 0.0, 0.0))
@@ -1131,7 +1135,7 @@ func _test_phase3_e1_chunks_and_progress() -> void:
 
 	var cm := ChunkManager.new()
 	root.add_child(cm)
-	_assert(cm.get_max_cached_chunks() >= 220 and cm.get_max_cached_chunks() <= 900, "E1: Preset-abhaengiges Cache-Limit aktiv (%d)" % cm.get_max_cached_chunks())
+	_assert(cm.get_max_cached_chunks() >= 900 and cm.get_max_cached_chunks() <= 2600, "E1: Preset-abhaengiges Cache-Limit aktiv (%d)" % cm.get_max_cached_chunks())
 	var sp := cm.get_streaming_progress()
 	_assert(sp.has("active") and sp.has("loaded") and sp.has("total") and sp.has("percent"), "E1: ChunkManager liefert Streaming-Fortschrittsdaten")
 	var lp := cm.get_local_area_progress(Vector2i.ZERO, 1)
@@ -1264,8 +1268,8 @@ func _test_phase3_1124_supplement() -> void:
 	_assert(dn.base_fog_density <= 0.0015, "11:24: Klareres Forward+-Licht (base_fog_density=%.5f <= 0.0015)" % dn.base_fog_density)
 	dn.queue_free()
 
-	_assert(ChunkManager.MAX_COMMITS_PER_FRAME <= 4, "v0.26.2: Streaming-Commit auf max. 4 Chunks/Frame begrenzt")
-	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 6000, "v0.26.2: Commit-Budget <= 6000 us")
+	_assert(ChunkManager.MAX_COMMITS_PER_FRAME <= 6, "v0.30.0: Streaming-Commit auf max. 6 Chunks/Frame begrenzt")
+	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 8000, "v0.30.0: Commit-Budget <= 8000 us")
 	_assert(ChunkManager.ROT_REFRESH_COOLDOWN_MS >= 300, "11:24: Rotations-Hysterese aktiv (%d ms)" % ChunkManager.ROT_REFRESH_COOLDOWN_MS)
 	var cm := ChunkManager.new()
 	_assert("_pending_collision_queue" in cm, "11:24: Verzoegerte Kollisions-Queue in ChunkManager vorhanden")
@@ -1404,8 +1408,8 @@ func _test_phase3_17_chunks_and_loader() -> void:
 	if bp_f != null: bp_f.close()
 	_assert(bp_txt.contains("Terrain3D") and bp_txt.contains("Domain Warping") and bp_txt.contains("#"), "v0.16.0: Recherche-Tabelle und Hex-Paletten in Profilblaettern")
 
-	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Mittel", 0) == 8, "v0.16.0: Preset Mittel = Radius 8")
-	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Hoch", 0) == 12, "v0.16.0: Preset Hoch = Radius 12")
+	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Mittel", 0) == 14, "v0.30.0: Preset Mittel = Radius 14")
+	_assert(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Hoch", 0) == 20, "v0.30.0: Preset Hoch = Radius 20")
 
 
 func _test_phase3_18_underground_layers() -> void:
@@ -1779,6 +1783,48 @@ func _test_v022_all_12_biome_profiles() -> void:
 	_assert(true, "v0.22.1: PlayerController._physics_process() crasht nicht bei generator == null")
 	pc.free()
 	fake_cm.free()
+
+
+func _test_v030_view_distance_and_distant_terrain() -> void:
+	_assert(int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Mittel", 0)) == 14, "v0.30.0: Preset Mittel = 14 Chunks (224 m)")
+	_assert(int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Hoch", 0)) == 20, "v0.30.0: Preset Hoch = 20 Chunks (320 m)")
+	_assert(int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get("Ultra", 0)) == 28, "v0.30.0: Preset Ultra = 28 Chunks (448 m)")
+	var ss := root.get_node_or_null("SettingsStore")
+	_assert(ss != null and int(ss.render_distance_chunks) == 20, "v0.30.0: SettingsStore Standard-Sichtweite = 20 Chunks")
+	_assert(ChunkManager.MAX_CACHED_CHUNKS_MITTEL == 900 and ChunkManager.MAX_CACHED_CHUNKS_HOCH == 1600 and ChunkManager.MAX_CACHED_CHUNKS_ULTRA == 2600, "v0.30.0: Cache-Limits auf 900/1600/2600 angehoben")
+
+	# Laser-Beam-Fix: (5, 5) vorn-diagonal muss strikt vor (50, 0) in Blickrichtung (+X) sortiert werden!
+	var s_diag := ChunkManager.score_chunk_priority(Vector2(5.0, 5.0), Vector2(1.0, 0.0))
+	var s_far := ChunkManager.score_chunk_priority(Vector2(50.0, 0.0), Vector2(1.0, 0.0))
+	_assert(s_diag < s_far, "v0.30.0: Wellen-Sortierung laedt (5,5) vor (50,0) (%.1f < %.1f)" % [s_diag, s_far])
+
+	# Breiter Sichtkegel: (18, 9) mit Blickrichtung (+X) liegt innerhalb des Streaming-Kegels
+	var cm := ChunkManager.new()
+	cm.target_render_distance = 20
+	cm._look_dir_xz = Vector2(1.0, 0.0)
+	_assert(cm._is_within_streaming_area(Vector2i(18, 9), Vector2i.ZERO, 0), "v0.30.0: Sichtkegel deckt (18,9) bei Blickrichtung +X ab")
+
+	# Prop-Sichtweiten skalieren mit Sichtweite (>= 300 m Baeume bei 20 Chunks)
+	var vr := cm.get_prop_visibility_ranges()
+	_assert(float(vr["tree_end"]) >= 300.0 and float(vr["rock_end"]) >= 210.0, "v0.30.0: Prop-Sichtweiten skaliert (Baeume=%.0fm, Felsen=%.0fm)" % [float(vr["tree_end"]), float(vr["rock_end"])])
+
+	# Loaded-Chunk-Maske: 128x128 ImageTexture mit Zentrum-Chunk > 0.5
+	cm._last_player_chunk = Vector2i.ZERO
+	cm._chunks[Vector2i.ZERO] = {"is_visible": true}
+	cm._mask_dirty = true
+	var mask_info := cm.sync_loaded_mask_texture()
+	var m_tex: ImageTexture = mask_info.get("texture", null) as ImageTexture
+	var m_img: Image = m_tex.get_image() if m_tex != null else null
+	_assert(m_img != null and m_img.get_width() == 128 and m_img.get_height() == 128 and m_img.get_pixel(64, 64).r > 0.5, "v0.30.0: 128x128 Chunk-Maske markiert Zentrum-Chunk aktiv")
+	cm.free()
+
+	# DistantTerrain (81x81 = 6.561 Vertices, Radius 1.152 m) synchron pruefen
+	var gen := TerrainGenerator.new("482917305")
+	var dt := DistantTerrain.new()
+	dt.setup(gen, Vector3(0.0, 70.0, 0.0), true)
+	_assert(dt.is_ready() and dt.get_vertex_count() == 6561 and DistantTerrain.MAX_RADIUS_M >= 1000.0, "v0.30.0: DistantTerrain erzeugt 6.561 Vertices (Radius %.0f m)" % DistantTerrain.MAX_RADIUS_M)
+	dt.shutdown()
+	dt.free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

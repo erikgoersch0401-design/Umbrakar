@@ -15,6 +15,7 @@ var _hud_timer: float = 0.0
 var _is_paused: bool = false
 var _initialized: bool = false
 var _distant_ocean: MeshInstance3D = null
+var _distant_terrain: DistantTerrain = null
 
 @onready var chunk_manager: ChunkManager = $ChunkManager
 @onready var fallen_trees_root: Node3D = $FallenTrees
@@ -181,6 +182,11 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 
+func _exit_tree() -> void:
+	if _distant_terrain != null and is_instance_valid(_distant_terrain):
+		_distant_terrain.shutdown()
+
+
 func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
 	world_data = p_world_data.duplicate(true)
 	var world_id := str(world_data.get("id", "hollow-initial-world"))
@@ -218,6 +224,14 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	var interactive_async := (DisplayServer.get_name() != "headless")
 	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async)
+	if _distant_terrain != null and is_instance_valid(_distant_terrain):
+		_distant_terrain.shutdown()
+		_distant_terrain.queue_free()
+		_distant_terrain = null
+	_distant_terrain = DistantTerrain.new()
+	_distant_terrain.name = "DistantTerrain"
+	add_child(_distant_terrain)
+	_distant_terrain.setup(chunk_manager.generator, spawn_pos, DisplayServer.get_name() == "headless")
 	var old_ws := get_node_or_null("WorldStructures")
 	if old_ws != null:
 		old_ws.queue_free()
@@ -461,10 +475,30 @@ func _update_distant_ocean() -> void:
 	var wy := float(TerrainGenerator.SEA_LEVEL) + tide_cycle.get_tide_offset() + 0.14
 	_distant_ocean.position = Vector3(px, wy, pz)
 	var mat := _distant_ocean.material_override as ShaderMaterial
-	if mat != null and chunk_manager != null:
-		mat.set_shader_parameter("u_ocean_center", Vector2(player.global_position.x, player.global_position.z))
-		var inner_r := maxf(24.0, chunk_manager.get_loaded_min_radius_meters() - 6.0)
-		mat.set_shader_parameter("u_ocean_inner_radius", inner_r)
+	if chunk_manager != null:
+		var mask_info := chunk_manager.sync_loaded_mask_texture()
+		var mask_tex: Texture2D = mask_info.get("texture", null)
+		var mask_origin: Vector2 = mask_info.get("origin", Vector2.ZERO)
+		var mask_size: float = float(mask_info.get("size", 128.0))
+		if mat != null:
+			mat.set_shader_parameter("u_ocean_center", Vector2(player.global_position.x, player.global_position.z))
+			var inner_r := maxf(24.0, chunk_manager.get_loaded_min_radius_meters() - 6.0)
+			mat.set_shader_parameter("u_ocean_inner_radius", inner_r)
+			if mask_tex != null:
+				mat.set_shader_parameter("u_use_chunk_mask", 1.0)
+				mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
+				mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
+				mat.set_shader_parameter("u_mask_size", mask_size)
+		var dt_mat := HollowMaterials.get_distant_terrain_material()
+		if dt_mat != null and mask_tex != null:
+			dt_mat.set_shader_parameter("u_is_distant_terrain", 1.0)
+			dt_mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
+			dt_mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
+			dt_mat.set_shader_parameter("u_mask_size", mask_size)
+			dt_mat.set_shader_parameter("u_distant_center", Vector2(player.global_position.x, player.global_position.z))
+			dt_mat.set_shader_parameter("u_distant_max_radius", DistantTerrain.MAX_RADIUS_M - 12.0)
+	if _distant_terrain != null and is_instance_valid(_distant_terrain):
+		_distant_terrain.update_player_position(player.global_position)
 
 
 func _update_underwater_mood() -> void:
@@ -500,7 +534,7 @@ func _apply_performance_tuning() -> void:
 	if world_env == null or world_env.environment == null:
 		return
 	var r := chunk_manager.target_render_distance
-	day_night.base_fog_density = clampf(1.0 / maxf(52.0, float(r) * 18.0), 0.0018, 0.0044)
+	day_night.base_fog_density = clampf(1.0 / maxf(200.0, float(r) * 32.0), 0.00095, 0.0020)
 	if weather_system != null:
 		_on_weather_changed(weather_system.current_weather)
 
@@ -774,7 +808,29 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | biominfo | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+			return _log_con("Befehle: help | sichtweite [8..48] | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | biominfo | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+		"sichtweite", "viewdist":
+			if parts.size() >= 2:
+				var req_r := clampi(int(parts[1]), 8, 48)
+				chunk_manager.set_render_distance_override(req_r)
+				_apply_performance_tuning()
+				_refresh_hud_meta()
+				var vr_new := chunk_manager.get_prop_visibility_ranges()
+				return _log_con("Sichtweite gesetzt: %d Chunks (%d m) | Baeume=%.0f m | Felsen=%.0f m | Fern-Terrain=%.0f m" % [
+					req_r, req_r * ChunkManager.CHUNK_SIZE, float(vr_new["tree_end"]), float(vr_new["rock_end"]), DistantTerrain.MAX_RADIUS_M
+				])
+			var vr_cur := chunk_manager.get_prop_visibility_ranges()
+			var dt_info := ("aktiv (%d Vertices)" % _distant_terrain.get_vertex_count()) if (_distant_terrain != null and _distant_terrain.is_ready()) else "laedt"
+			return _log_con("Sichtweite: %d Chunks (%d m) | Baeume=%.0f m | Felsen=%.0f m | Boden=%.0f m | Fern-Terrain=%.0f m (%s) | Cache-Limit=%d" % [
+				chunk_manager.target_render_distance,
+				chunk_manager.target_render_distance * ChunkManager.CHUNK_SIZE,
+				float(vr_cur["tree_end"]),
+				float(vr_cur["rock_end"]),
+				float(vr_cur["ground_end"]),
+				DistantTerrain.MAX_RADIUS_M,
+				dt_info,
+				chunk_manager.get_max_cached_chunks()
+			])
 		"biominfo":
 			if chunk_manager.generator == null:
 				return _log_con("Generator nicht verfuegbar.")

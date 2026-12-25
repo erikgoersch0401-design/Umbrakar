@@ -12,9 +12,22 @@ uniform float u_wind_strength = 0.35;
 uniform float u_is_distant = 0.0;
 uniform vec2 u_ocean_center = vec2(0.0, 0.0);
 uniform float u_ocean_inner_radius = 80.0;
+uniform float u_use_chunk_mask = 0.0;
+uniform sampler2D u_loaded_chunk_mask : filter_nearest, repeat_disable;
+uniform vec2 u_mask_origin_chunk = vec2(0.0, 0.0);
+uniform float u_mask_size = 128.0;
 
 varying vec3 v_world_pos;
 varying float v_depth;
+
+float _chunk_loaded_at(vec2 wxz) {
+	vec2 c_coord = floor(wxz / 16.0);
+	vec2 m_uv = (c_coord - u_mask_origin_chunk + 0.5) / max(u_mask_size, 1.0);
+	if (m_uv.x < 0.0 || m_uv.x > 1.0 || m_uv.y < 0.0 || m_uv.y > 1.0) {
+		return 0.0;
+	}
+	return texture(u_loaded_chunk_mask, m_uv).r;
+}
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -32,11 +45,22 @@ void fragment() {
 	}
 	float distant_fade = 1.0;
 	if (u_is_distant > 0.5) {
-		float dist_xz = length(v_world_pos.xz - u_ocean_center);
-		if (dist_xz < u_ocean_inner_radius - 4.0) {
-			discard;
+		if (u_use_chunk_mask > 0.5) {
+			float l0 = _chunk_loaded_at(v_world_pos.xz + vec2(-1.5, -1.5));
+			float l1 = _chunk_loaded_at(v_world_pos.xz + vec2(1.5, -1.5));
+			float l2 = _chunk_loaded_at(v_world_pos.xz + vec2(-1.5, 1.5));
+			float l3 = _chunk_loaded_at(v_world_pos.xz + vec2(1.5, 1.5));
+			if (min(min(l0, l1), min(l2, l3)) > 0.5) {
+				discard;
+			}
+			distant_fade = 1.0;
+		} else {
+			float dist_xz = length(v_world_pos.xz - u_ocean_center);
+			if (dist_xz < u_ocean_inner_radius - 4.0) {
+				discard;
+			}
+			distant_fade = smoothstep(u_ocean_inner_radius - 4.0, u_ocean_inner_radius + 14.0, dist_xz);
 		}
-		distant_fade = smoothstep(u_ocean_inner_radius - 4.0, u_ocean_inner_radius + 14.0, dist_xz);
 	}
 	vec2 uv_a = v_world_pos.xz * 0.055 + vec2(TIME * 0.022, TIME * 0.013);
 	vec2 uv_b = v_world_pos.xz * 0.082 + vec2(-TIME * 0.016, TIME * 0.025);
@@ -76,7 +100,7 @@ void fragment() {
 			water_col = mix(water_col, u_foam_color, foam);
 		}
 
-		float horizon_fade = mix(1.0, 1.0 - smoothstep(260.0, 520.0, cam_dist), u_is_distant);
+		float horizon_fade = mix(1.0, 1.0 - smoothstep(780.0, 1180.0, cam_dist), u_is_distant);
 		ALBEDO = water_col;
 		ALPHA = mix(clamp(mix(0.46, 0.92, depth_t) + foam * 0.40, 0.38, 0.94), 0.96 * distant_fade * horizon_fade, u_is_distant);
 		ROUGHNESS = mix(0.14, 0.42, foam);

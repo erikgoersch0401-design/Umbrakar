@@ -16,6 +16,12 @@ uniform float u_water_level = 64.0;
 uniform float u_snow_line = 108.0;
 uniform float u_rain_wetness = 0.0;
 uniform float u_triplanar_scale = 0.16;
+uniform float u_is_distant_terrain = 0.0;
+uniform sampler2D u_loaded_chunk_mask : filter_nearest, repeat_disable;
+uniform vec2 u_mask_origin_chunk = vec2(0.0, 0.0);
+uniform float u_mask_size = 128.0;
+uniform vec2 u_distant_center = vec2(0.0, 0.0);
+uniform float u_distant_max_radius = 1140.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
@@ -85,6 +91,15 @@ vec3 sample_triplanar_dual(sampler2D tex, vec3 wp, vec3 w_blend, float scale_nea
 	return mix(near_s, far_s, macro_mix);
 }
 
+float _chunk_loaded_at(vec2 wxz) {
+	vec2 c_coord = floor(wxz / 16.0);
+	vec2 m_uv = (c_coord - u_mask_origin_chunk + 0.5) / max(u_mask_size, 1.0);
+	if (m_uv.x < 0.0 || m_uv.x > 1.0 || m_uv.y < 0.0 || m_uv.y > 1.0) {
+		return 0.0;
+	}
+	return texture(u_loaded_chunk_mask, m_uv).r;
+}
+
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -96,6 +111,22 @@ void vertex() {
 
 void fragment() {
 	vec3 wp = v_world_pos;
+	if (u_is_distant_terrain > 0.5) {
+		if (!FRONT_FACING) {
+			discard;
+		}
+		float d_xz = length(wp.xz - u_distant_center);
+		if (d_xz > u_distant_max_radius) {
+			discard;
+		}
+		float l0 = _chunk_loaded_at(wp.xz + vec2(-2.0, -2.0));
+		float l1 = _chunk_loaded_at(wp.xz + vec2(2.0, -2.0));
+		float l2 = _chunk_loaded_at(wp.xz + vec2(-2.0, 2.0));
+		float l3 = _chunk_loaded_at(wp.xz + vec2(2.0, 2.0));
+		if (min(min(l0, l1), min(l2, l3)) > 0.5) {
+			discard;
+		}
+	}
 	vec3 wn = normalize(v_world_norm);
 	float slope = clamp(wn.y, -1.0, 1.0);
 

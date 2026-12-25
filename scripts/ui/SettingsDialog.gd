@@ -18,8 +18,8 @@ func _ready() -> void:
 	visible = false
 	performance_option.clear()
 	for preset in GameConfig.PERFORMANCE_PRESETS:
-		var radius := int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 10))
-		performance_option.add_item("%s (%d Chunks)" % [preset, radius])
+		var radius := int(GameConfig.PERFORMANCE_CHUNK_RADIUS.get(preset, 20))
+		performance_option.add_item("%s (%d Chunks / %d m)" % [preset, radius, radius * 16])
 	events_toggle.toggled.connect(_on_events_toggled)
 	weather_toggle.toggled.connect(_on_weather_toggled)
 	performance_option.item_selected.connect(_on_performance_selected)

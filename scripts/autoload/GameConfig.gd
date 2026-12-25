@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.29.0"
-const BUILD_PHASE := "Phase 3.24 · 3 Biomgroessen (1/2/4 Doerfer), Zufalls-Startbiom & Schwimm-Animation"
+const BUILD_VERSION := "v0.30.0"
+const BUILD_PHASE := "Phase 3.25 · Erhoehte Sichtweite (14/20/28 Chunks), Sichtkegel-Streaming & Fern-Terrain (1.150 m)"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 
@@ -55,9 +55,9 @@ const DIFFICULTY_DESCRIPTIONS := {
 const PERFORMANCE_PRESETS := ["Mittel", "Hoch", "Ultra"]
 
 const PERFORMANCE_CHUNK_RADIUS := {
-	"Mittel": 8,
-	"Hoch": 12,
-	"Ultra": 16
+	"Mittel": 14,
+	"Hoch": 20,
+	"Ultra": 28
 }
 
 const COLOR_NAVY := Color("#0B2545")

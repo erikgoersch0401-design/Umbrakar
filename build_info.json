@@ -1,6 +1,6 @@
 {
-	"version": "v0.29.0",
-	"phase": "Phase 3.24 · 3 Biomgroessen (1/2/4 Doerfer), Zufalls-Startbiom & Schwimm-Animation",
+	"version": "v0.30.0",
+	"phase": "Phase 3.25 · Erhoehte Sichtweite (14/20/28 Chunks), Sichtkegel-Streaming & Fern-Terrain (1.150 m)",
 	"commit": "local",
 	"built_at": "2026-12-25"
 }

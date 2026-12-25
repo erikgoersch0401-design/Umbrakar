@@ -10,8 +10,10 @@ const WATER_TEX_SIZE := 256
 
 static var _initialized: bool = false
 static var _terrain_mat: ShaderMaterial = null
+static var _distant_terrain_mat: ShaderMaterial = null
 static var _water_mat: ShaderMaterial = null
 static var _distant_water_mat: ShaderMaterial = null
+static var _dummy_mask_tex: ImageTexture = null
 static var _foliage_mat: ShaderMaterial = null
 static var _grass_mat: ShaderMaterial = null
 static var _bark_dark_mat: StandardMaterial3D = null
@@ -31,6 +33,9 @@ static func ensure_initialized() -> void:
 	_load_pbr_textures()
 	_generate_water_normals()
 
+	var dummy_img := Image.create_from_data(1, 1, false, Image.FORMAT_R8, PackedByteArray([0]))
+	_dummy_mask_tex = ImageTexture.create_from_image(dummy_img)
+
 	var t_shader := load("res://shaders/hollow_terrain.gdshader") as Shader
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = t_shader
@@ -48,6 +53,27 @@ static func ensure_initialized() -> void:
 	_terrain_mat.set_shader_parameter("u_snow_line", 108.0)
 	_terrain_mat.set_shader_parameter("u_rain_wetness", 0.0)
 	_terrain_mat.set_shader_parameter("u_triplanar_scale", 0.16)
+	_terrain_mat.set_shader_parameter("u_is_distant_terrain", 0.0)
+	_terrain_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+
+	_distant_terrain_mat = ShaderMaterial.new()
+	_distant_terrain_mat.shader = t_shader
+	_distant_terrain_mat.set_shader_parameter("tex_grass", _tex_pbr["grass_diff"])
+	_distant_terrain_mat.set_shader_parameter("tex_grass_nor", _tex_pbr["grass_nor"])
+	_distant_terrain_mat.set_shader_parameter("tex_earth", _tex_pbr["earth_diff"])
+	_distant_terrain_mat.set_shader_parameter("tex_earth_nor", _tex_pbr["earth_nor"])
+	_distant_terrain_mat.set_shader_parameter("tex_sand", _tex_pbr["sand_diff"])
+	_distant_terrain_mat.set_shader_parameter("tex_sand_nor", _tex_pbr["sand_nor"])
+	_distant_terrain_mat.set_shader_parameter("tex_rock", _tex_pbr["rock_diff"])
+	_distant_terrain_mat.set_shader_parameter("tex_rock_nor", _tex_pbr["rock_nor"])
+	_distant_terrain_mat.set_shader_parameter("tex_snow", _tex_pbr["snow_diff"])
+	_distant_terrain_mat.set_shader_parameter("tex_snow_nor", _tex_pbr["snow_nor"])
+	_distant_terrain_mat.set_shader_parameter("u_water_level", 64.0)
+	_distant_terrain_mat.set_shader_parameter("u_snow_line", 108.0)
+	_distant_terrain_mat.set_shader_parameter("u_rain_wetness", 0.0)
+	_distant_terrain_mat.set_shader_parameter("u_triplanar_scale", 0.16)
+	_distant_terrain_mat.set_shader_parameter("u_is_distant_terrain", 1.0)
+	_distant_terrain_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
 	_water_mat = ShaderMaterial.new()
@@ -56,6 +82,8 @@ static func ensure_initialized() -> void:
 	_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
 	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_water_mat.set_shader_parameter("u_is_distant", 0.0)
+	_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
+	_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	_distant_water_mat = ShaderMaterial.new()
 	_distant_water_mat.shader = w_shader
@@ -63,6 +91,8 @@ static func ensure_initialized() -> void:
 	_distant_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
 	_distant_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_distant_water_mat.set_shader_parameter("u_is_distant", 1.0)
+	_distant_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
+	_distant_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	var f_shader := load("res://shaders/hollow_foliage.gdshader") as Shader
 	_foliage_mat = ShaderMaterial.new()
@@ -86,6 +116,11 @@ static func ensure_initialized() -> void:
 static func get_terrain_material() -> ShaderMaterial:
 	ensure_initialized()
 	return _terrain_mat
+
+
+static func get_distant_terrain_material() -> ShaderMaterial:
+	ensure_initialized()
+	return _distant_terrain_mat
 
 
 static func get_water_material() -> ShaderMaterial:
@@ -245,6 +280,8 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 	var w := clampf(wind_strength, 0.0, 1.5)
 	var r := clampf(rain_wetness, 0.0, 1.0)
 	_terrain_mat.set_shader_parameter("u_rain_wetness", r)
+	if _distant_terrain_mat != null:
+		_distant_terrain_mat.set_shader_parameter("u_rain_wetness", r)
 	_water_mat.set_shader_parameter("u_wind_strength", w)
 	_distant_water_mat.set_shader_parameter("u_wind_strength", w)
 	_foliage_mat.set_shader_parameter("u_wind_strength", w)
@@ -264,11 +301,15 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 		_inst_rock_mat.set_shader_parameter("u_rain_wetness", r)
 	if water_level > -100.0:
 		_terrain_mat.set_shader_parameter("u_water_level", water_level)
+		if _distant_terrain_mat != null:
+			_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
 
 static func set_water_level(water_level: float) -> void:
 	ensure_initialized()
 	_terrain_mat.set_shader_parameter("u_water_level", water_level)
+	if _distant_terrain_mat != null:
+		_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
 
 static func has_pbr_textures_loaded() -> bool:
