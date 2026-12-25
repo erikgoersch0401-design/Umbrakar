@@ -2183,6 +2183,35 @@ func _test_v040_phase4_fauna_elements_survival() -> void:
 	for cmd_s in ["/tiere", "/inventar", "/geben", "/heilen", "/schaden", "/rezepte"]:
 		_assert(DevConsole.KNOWN_COMMANDS.has(cmd_s), "v0.40.0: DevConsole enthaelt '%s'" % cmd_s)
 
+	# 10) v0.40.1: 3D-Griffhand-GLBs, EquippedToolRig & PlayerAvatar-Armschwung
+	var hand_paths := [EquippedToolRig.FP_ARM_GRIP_PATH, EquippedToolRig.FP_ARM_OPEN_PATH, EquippedToolRig.TP_FIST_WRAP_PATH]
+	var hands_ok := 0
+	for hp in hand_paths:
+		if ResourceLoader.exists(hp):
+			var hps := load(hp) as PackedScene
+			if hps != null:
+				var hi := hps.instantiate()
+				if hi != null:
+					hands_ok += 1
+					hi.free()
+	_assert(hands_ok == 3, "v0.40.1: Alle 3 Griffhand-/Arm-GLBs existieren & instanziieren (ok=%d/3)" % hands_ok)
+
+	var rig := EquippedToolRig.new()
+	root.add_child(rig)
+	rig.configure(true)
+	for test_item in ["steinschwert", "steinspitzhacke", "steinaxt", "fackel", ""]:
+		rig.set_equipped_item(test_item)
+		_assert(rig.has_gripping_hand(), "v0.40.1: 1st-Person EquippedToolRig zeigt Griffhand fuer '%s'" % (test_item if not test_item.is_empty() else "unbewaffnet"))
+	rig.queue_free()
+
+	var av_g := PlayerAvatar.new()
+	root.add_child(av_g)
+	av_g.set_equipped_item("steinschwert")
+	av_g.trigger_swing()
+	_assert(av_g._has_equipped_tool and av_g._swing_timer > 0.0, "v0.40.1: PlayerAvatar setzt Werkzeug-Tragehaltung & Schwung-Timer")
+	_assert(av_g._tool_rig != null and av_g._tool_rig.has_gripping_hand(), "v0.40.1: 3rd-Person PlayerAvatar haelt Werkzeug mit Griff-Faust")
+	av_g.queue_free()
+
 	cm_t.shutdown()
 	fm.clear_all()
 	fm.queue_free()

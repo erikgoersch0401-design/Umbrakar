@@ -168,7 +168,7 @@ func set_third_person(enabled: bool) -> void:
 	if _avatar != null:
 		_avatar.set_first_person_hidden(not third_person)
 	if _fp_tool_rig != null:
-		_fp_tool_rig.visible = (not third_person) and (not _fp_tool_rig.get_equipped_item().is_empty())
+		_fp_tool_rig.visible = (not third_person)
 	if _camera != null and not third_person:
 		_camera.position = Vector3.ZERO
 
@@ -327,7 +327,7 @@ func sync_equipped_tool() -> void:
 	var iid := get_equipped_item_id()
 	if _fp_tool_rig != null:
 		_fp_tool_rig.set_equipped_item(iid)
-		_fp_tool_rig.visible = (not third_person) and (not _fp_tool_rig.get_equipped_item().is_empty())
+		_fp_tool_rig.visible = (not third_person)
 	if _avatar != null:
 		_avatar.set_equipped_item(iid)
 		_avatar.set_first_person_hidden(not third_person)
@@ -668,6 +668,8 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 			_camera.v_offset = 0.0
 	if _avatar != null:
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
+		if _fp_tool_rig != null:
+			_fp_tool_rig.set_move_speed(h_vel.length())
 		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming)
 		if third_person and _camera != null and _camera_pivot != null:
 			var desired_d := THIRD_PERSON_ARM_LENGTH
