@@ -1,6 +1,6 @@
 {
-	"version": "v0.30.0",
-	"phase": "Phase 3.25 · Erhoehte Sichtweite (14/20/28 Chunks), Sichtkegel-Streaming & Fern-Terrain (1.150 m)",
+	"version": "v0.31.0",
+	"phase": "Phase 3.26 · Himmel-Texturen (Wolken/Sonne/Mond/Sterne) & F1-Slash-Konsole (/list)",
 	"commit": "local",
 	"built_at": "2026-12-25"
 }

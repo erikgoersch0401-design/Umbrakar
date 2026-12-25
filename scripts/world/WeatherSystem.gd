@@ -33,7 +33,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.02,
 		"sky_tint": Color(1.0, 0.99, 0.96),
 		"precip": "none",
-		"wind_push": 0.0
+		"wind_push": 0.0,
+		"cloud_fair": 1.0,
+		"cloud_normal": 0.0,
+		"cloud_storm": 0.0,
+		"cloud_density": 0.30
 	},
 	"Bewölkt": {
 		"wind_strength": 0.45,
@@ -43,7 +47,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.05,
 		"sky_tint": Color(0.76, 0.80, 0.85),
 		"precip": "none",
-		"wind_push": 0.0
+		"wind_push": 0.0,
+		"cloud_fair": 0.10,
+		"cloud_normal": 0.90,
+		"cloud_storm": 0.0,
+		"cloud_density": 0.72
 	},
 	"Niesel": {
 		"wind_strength": 0.52,
@@ -53,7 +61,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.96,
 		"sky_tint": Color(0.66, 0.72, 0.79),
 		"precip": "drizzle",
-		"wind_push": 0.25
+		"wind_push": 0.25,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.80,
+		"cloud_storm": 0.20,
+		"cloud_density": 0.80
 	},
 	"Regen": {
 		"wind_strength": 0.78,
@@ -63,7 +75,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.92,
 		"sky_tint": Color(0.56, 0.62, 0.70),
 		"precip": "rain",
-		"wind_push": 0.55
+		"wind_push": 0.55,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.30,
+		"cloud_storm": 0.70,
+		"cloud_density": 0.88
 	},
 	"Gewitter": {
 		"wind_strength": 1.32,
@@ -73,7 +89,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.76,
 		"sky_tint": Color(0.36, 0.42, 0.52),
 		"precip": "rain",
-		"wind_push": 1.4
+		"wind_push": 1.4,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.05,
+		"cloud_storm": 0.95,
+		"cloud_density": 0.96
 	},
 	"Nebel": {
 		"wind_strength": 0.18,
@@ -83,7 +103,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.02,
 		"sky_tint": Color(0.72, 0.78, 0.84),
 		"precip": "none",
-		"wind_push": 0.0
+		"wind_push": 0.0,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.85,
+		"cloud_storm": 0.15,
+		"cloud_density": 0.76
 	},
 	"Leichter Wind": {
 		"wind_strength": 0.88,
@@ -93,7 +117,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.0,
 		"sky_tint": Color(0.90, 0.94, 0.98),
 		"precip": "wind_leaves",
-		"wind_push": 0.85
+		"wind_push": 0.85,
+		"cloud_fair": 0.70,
+		"cloud_normal": 0.30,
+		"cloud_storm": 0.0,
+		"cloud_density": 0.44
 	},
 	"Starker Wind": {
 		"wind_strength": 1.65,
@@ -103,7 +131,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.94,
 		"sky_tint": Color(0.74, 0.78, 0.82),
 		"precip": "wind_sand",
-		"wind_push": 2.6
+		"wind_push": 2.6,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.70,
+		"cloud_storm": 0.30,
+		"cloud_density": 0.78
 	},
 	"Tornado": {
 		"wind_strength": 2.25,
@@ -113,7 +145,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.72,
 		"sky_tint": Color(0.42, 0.46, 0.50),
 		"precip": "wind_sand",
-		"wind_push": 4.2
+		"wind_push": 4.2,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.10,
+		"cloud_storm": 0.90,
+		"cloud_density": 0.95
 	},
 	"Schnee": {
 		"wind_strength": 0.55,
@@ -123,7 +159,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 1.12,
 		"sky_tint": Color(0.84, 0.89, 0.96),
 		"precip": "snow",
-		"wind_push": 0.35
+		"wind_push": 0.35,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.82,
+		"cloud_storm": 0.18,
+		"cloud_density": 0.82
 	},
 	"Aschenregen": {
 		"wind_strength": 0.42,
@@ -133,7 +173,11 @@ const WEATHER_STATES := {
 		"ambient_mult": 0.82,
 		"sky_tint": Color(0.68, 0.64, 0.62),
 		"precip": "ash",
-		"wind_push": 0.25
+		"wind_push": 0.25,
+		"cloud_fair": 0.0,
+		"cloud_normal": 0.15,
+		"cloud_storm": 0.85,
+		"cloud_density": 0.92
 	}
 }
 
@@ -191,6 +235,10 @@ func _process(delta: float) -> void:
 		_blend_params["ambient_mult"] = lerpf(float(_from_params["ambient_mult"]), float(tgt["ambient_mult"]), _transition_t)
 		_blend_params["wind_push"] = lerpf(float(_from_params.get("wind_push", 0.0)), float(tgt.get("wind_push", 0.0)), _transition_t)
 		_blend_params["sky_tint"] = (_from_params["sky_tint"] as Color).lerp(tgt["sky_tint"] as Color, _transition_t)
+		_blend_params["cloud_fair"] = lerpf(float(_from_params.get("cloud_fair", 1.0)), float(tgt.get("cloud_fair", 1.0)), _transition_t)
+		_blend_params["cloud_normal"] = lerpf(float(_from_params.get("cloud_normal", 0.0)), float(tgt.get("cloud_normal", 0.0)), _transition_t)
+		_blend_params["cloud_storm"] = lerpf(float(_from_params.get("cloud_storm", 0.0)), float(tgt.get("cloud_storm", 0.0)), _transition_t)
+		_blend_params["cloud_density"] = lerpf(float(_from_params.get("cloud_density", 0.30)), float(tgt.get("cloud_density", 0.30)), _transition_t)
 		HollowMaterials.set_global_weather_params(float(_blend_params["wind_strength"]), float(_blend_params["rain_wetness"]))
 
 	# Gewitter-3D-Blitzlicht
@@ -231,6 +279,18 @@ func _process(delta: float) -> void:
 		if _auto_timer >= AUTO_CYCLE_INTERVAL:
 			_auto_timer = 0.0
 			transition_to_weather(pick_biome_weighted_weather(TerrainGenerator.BIOME_FOREST))
+
+
+func get_sky_cloud_params() -> Dictionary:
+	var src: Dictionary = _blend_params if not _blend_params.is_empty() else WEATHER_STATES.get(current_weather, WEATHER_STATES["Klar"])
+	return {
+		"cloud_fair": float(src.get("cloud_fair", 1.0)),
+		"cloud_normal": float(src.get("cloud_normal", 0.0)),
+		"cloud_storm": float(src.get("cloud_storm", 0.0)),
+		"cloud_density": float(src.get("cloud_density", 0.30)),
+		"wind_strength": float(src.get("wind_strength", 0.22)),
+		"lightning_flash": _lightning_flash
+	}
 
 
 func trigger_lightning_flash(offset_xz: Vector2 = Vector2(18.0, -32.0)) -> void:

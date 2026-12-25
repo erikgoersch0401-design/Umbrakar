@@ -48,6 +48,7 @@ func _run_all() -> void:
 	_test_v020_menu_graphics_and_climate()
 	_test_v022_all_12_biome_profiles()
 	_test_v030_view_distance_and_distant_terrain()
+	_test_v031_sky_textures_and_slash_console()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -499,7 +500,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.25"), "E2E: Build-Banner zeigt %s und Phase 3.25" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.26"), "E2E: Build-Banner zeigt %s und Phase 3.26" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -735,27 +736,36 @@ func _test_singleplayer_start_e2e() -> void:
 			var f4_pos: Vector3 = current_scene.rescue_player_to_surface()
 			_assert(f4_pos.y >= float(TerrainGenerator.SEA_LEVEL + 1), "E2E: F4-Befreiung bringt Spieler über soliden Boden")
 
-			# DevConsole-Befehle
-			_assert(str(current_scene.execute_console_command("help")).contains("vorgrath"), "E2E Konsole: help")
-			_assert(str(current_scene.execute_console_command("sichtweite")).contains("Fern-Terrain"), "E2E Konsole: sichtweite zeigt Fern-Terrain & Werte")
-			var sw_out := str(current_scene.execute_console_command("sichtweite 24"))
-			_assert(sw_out.contains("24 Chunks") and cm.target_render_distance == 24, "E2E Konsole: sichtweite 24 setzt target_render_distance=24")
-			_assert(str(current_scene.execute_console_command("cam")).contains("1st-Person"), "E2E Konsole: cam schaltet auf 1st-Person")
-			_assert(str(current_scene.execute_console_command("cam")).contains("3rd-Person"), "E2E Konsole: cam schaltet zurueck auf 3rd-Person")
-			_assert(str(current_scene.execute_console_command("fly on")).contains("AN"), "E2E Konsole: fly on")
-			_assert(current_scene.player.fly_mode, "E2E Konsole: fly on aktiviert fly_mode")
-			_assert(str(current_scene.execute_console_command("speed 40")).contains("40.0"), "E2E Konsole: speed 40")
-			_assert(str(current_scene.execute_console_command("fly off")).contains("AUS"), "E2E Konsole: fly off")
-			_assert(str(current_scene.execute_console_command("weather Aschenregen")).contains("Aschenregen"), "E2E Konsole: weather Aschenregen")
-			_assert(str(current_scene.execute_console_command("time 14")).contains("14.00"), "E2E Konsole: time 14")
-			_assert(str(current_scene.execute_console_command("rocks")).contains("440"), "E2E Konsole: rocks zeigt 440 Gesteine")
-			_assert(str(current_scene.execute_console_command("trees")).contains("14 echte Baumarten"), "E2E Konsole: trees")
-			_assert(str(current_scene.execute_console_command("decay 60")).contains("60.0x"), "E2E Konsole: decay 60")
-			_assert(str(current_scene.execute_console_command("chop")).contains("6-Stufen-Verrottung"), "E2E Konsole: chop spawnt FallenTree")
+			# DevConsole-Befehle (v0.31.0: strikte '/'-Pflicht & /list)
+			_assert(str(current_scene.execute_console_command("fliegen")).contains("mit '/'"), "E2E Konsole: Befehl ohne '/' wird abgelehnt")
+			_assert(str(current_scene.execute_console_command("/list")).contains("/vorgrath") and str(current_scene.execute_console_command("/list")).contains("/sichtweite"), "E2E Konsole: /list zeigt Befehlsliste")
+			_assert(str(current_scene.execute_console_command("/sichtweite")).contains("Fern-Terrain"), "E2E Konsole: /sichtweite zeigt Fern-Terrain & Werte")
+			var sw_out := str(current_scene.execute_console_command("/sichtweite 24"))
+			_assert(sw_out.contains("24 Chunks") and cm.target_render_distance == 24, "E2E Konsole: /sichtweite 24 setzt target_render_distance=24")
+			_assert(str(current_scene.execute_console_command("/kamera")).contains("1st-Person"), "E2E Konsole: /kamera schaltet auf 1st-Person")
+			_assert(str(current_scene.execute_console_command("/kamera")).contains("3rd-Person"), "E2E Konsole: /kamera schaltet zurueck auf 3rd-Person")
+			_assert(str(current_scene.execute_console_command("/fliegen an")).contains("AN"), "E2E Konsole: /fliegen an")
+			_assert(current_scene.player.fly_mode, "E2E Konsole: /fliegen an aktiviert fly_mode")
+			_assert(str(current_scene.execute_console_command("/tempo 40")).contains("40.0"), "E2E Konsole: /tempo 40")
+			_assert(str(current_scene.execute_console_command("/fliegen aus")).contains("AUS"), "E2E Konsole: /fliegen aus")
+			_assert(str(current_scene.execute_console_command("/wetter Aschenregen")).contains("Aschenregen"), "E2E Konsole: /wetter Aschenregen")
+			_assert(str(current_scene.execute_console_command("/wetter bewoelkt")).contains("Bewölkt"), "E2E Konsole: /wetter bewoelkt (Umlaut-tolerant)")
+			_assert(str(current_scene.execute_console_command("/zeit 14")).contains("14.00"), "E2E Konsole: /zeit 14")
+			_assert(str(current_scene.execute_console_command("/zeit nacht")).contains("23.50"), "E2E Konsole: /zeit nacht")
+			_assert(str(current_scene.execute_console_command("/position")).contains("Chunk"), "E2E Konsole: /position")
+			_assert(str(current_scene.execute_console_command("/seed")).contains("Seed:"), "E2E Konsole: /seed")
+			_assert(str(current_scene.execute_console_command("/status")).contains("FPS"), "E2E Konsole: /status")
+			_assert(str(current_scene.execute_console_command("/gezeiten flut")).contains("Flut"), "E2E Konsole: /gezeiten flut")
+			_assert(str(current_scene.execute_console_command("/speichern")).contains("gespeichert"), "E2E Konsole: /speichern")
+			_assert(str(current_scene.execute_console_command("/clear")).contains("geleert"), "E2E Konsole: /clear")
+			_assert(str(current_scene.execute_console_command("/steine")).contains("440"), "E2E Konsole: /steine zeigt 440 Gesteine")
+			_assert(str(current_scene.execute_console_command("/baeume")).contains("14 echte Baumarten"), "E2E Konsole: /baeume")
+			_assert(str(current_scene.execute_console_command("/verrottung 60")).contains("60.0x"), "E2E Konsole: /verrottung 60")
+			_assert(str(current_scene.execute_console_command("/faellen")).contains("6-Stufen-Verrottung"), "E2E Konsole: /faellen spawnt FallenTree")
 			_assert(current_scene.fallen_trees_root.get_child_count() >= 1, "E2E Konsole: FallenTrees enthaelt gefaellten Baum")
-			_assert(str(current_scene.execute_console_command("vorgrath")).contains("70 Chunks"), "E2E Konsole: vorgrath")
-			_assert(str(current_scene.execute_console_command("biome glimmer")).contains("Glimmer-Hain"), "E2E Konsole: biome glimmer")
-			_assert(str(current_scene.execute_console_command("biome feuerhoehle")).contains("Feuerhöhle"), "E2E Konsole: biome feuerhoehle")
+			_assert(str(current_scene.execute_console_command("/vorgrath")).contains("70 Chunks"), "E2E Konsole: /vorgrath")
+			_assert(str(current_scene.execute_console_command("/biom glimmer")).contains("Glimmer-Hain"), "E2E Konsole: /biom glimmer")
+			_assert(str(current_scene.execute_console_command("/biom feuerhoehle")).contains("Feuerhöhle"), "E2E Konsole: /biom feuerhoehle")
 			TreeDecayCatalog.decay_time_scale = 1.0
 
 			cm.shutdown()
@@ -1825,6 +1835,81 @@ func _test_v030_view_distance_and_distant_terrain() -> void:
 	_assert(dt.is_ready() and dt.get_vertex_count() == 6561 and DistantTerrain.MAX_RADIUS_M >= 1000.0, "v0.30.0: DistantTerrain erzeugt 6.561 Vertices (Radius %.0f m)" % DistantTerrain.MAX_RADIUS_M)
 	dt.shutdown()
 	dt.free()
+
+
+func _test_v031_sky_textures_and_slash_console() -> void:
+	# 1) Alle 6 Himmel-Texturen existieren und lassen sich laden
+	var required_sky_tex := [
+		"res://assets/textures/sky/clouds_fair.png",
+		"res://assets/textures/sky/clouds_normal.png",
+		"res://assets/textures/sky/clouds_storm.png",
+		"res://assets/textures/sky/sun_disc.png",
+		"res://assets/textures/sky/moon_full.png",
+		"res://assets/textures/sky/starfield_night.png"
+	]
+	var missing_tex := 0
+	for p in required_sky_tex:
+		var abs_p := ProjectSettings.globalize_path(p)
+		if not FileAccess.file_exists(p) and not FileAccess.file_exists(abs_p):
+			missing_tex += 1
+		else:
+			var img := Image.load_from_file(abs_p)
+			if img == null or img.get_width() < 512 or img.get_height() < 512:
+				missing_tex += 1
+	_assert(missing_tex == 0, "v0.31.0: Alle 6 Himmel-Texturen vorhanden & >=512 px (fehlend=%d)" % missing_tex)
+
+	# 2) Sky-Shader enthaelt alle 6 Sampler & dynamische Uniforms
+	var sky_f := FileAccess.open("res://shaders/hollow_sky.gdshader", FileAccess.READ)
+	var sky_txt := sky_f.get_as_text() if sky_f != null else ""
+	if sky_f != null: sky_f.close()
+	var shader_ok := true
+	for token in [
+		"u_cloud_fair_tex", "u_cloud_normal_tex", "u_cloud_storm_tex",
+		"u_sun_tex", "u_moon_tex", "u_star_tex",
+		"u_moon_dir", "u_fair_weight", "u_normal_weight", "u_storm_weight",
+		"u_star_intensity", "u_lightning_flash"
+	]:
+		if not sky_txt.contains(token):
+			shader_ok = false
+	_assert(shader_ok, "v0.31.0: hollow_sky.gdshader deklariert alle 6 Textur-Sampler & Dynamik-Uniforms")
+
+	# 3) Wetter-Wolkenprofile fuer Klar, Bewoelkt und Gewitter
+	var clear_p: Dictionary = WeatherSystem.WEATHER_STATES.get("Klar", {})
+	var cloud_p: Dictionary = WeatherSystem.WEATHER_STATES.get("Bewölkt", {})
+	var storm_p: Dictionary = WeatherSystem.WEATHER_STATES.get("Gewitter", {})
+	_assert(float(clear_p.get("cloud_fair", 0.0)) == 1.0, "v0.31.0: Klar nutzt cloud_fair = 1.0")
+	_assert(float(cloud_p.get("cloud_normal", 0.0)) >= 0.8, "v0.31.0: Bewölkt nutzt cloud_normal >= 0.8")
+	_assert(float(storm_p.get("cloud_storm", 0.0)) >= 0.9, "v0.31.0: Gewitter nutzt cloud_storm >= 0.9")
+
+	# 4) DayNightCycle: Sterne & Mond nachts deutlich aktiv vs. mittags
+	var dn := DayNightCycle.new()
+	var sun_l := DirectionalLight3D.new()
+	var sky_res := Sky.new()
+	var smat := ShaderMaterial.new()
+	smat.shader = load("res://shaders/hollow_sky.gdshader")
+	sky_res.sky_material = smat
+	var wenv := WorldEnvironment.new()
+	var env := Environment.new()
+	env.sky = sky_res
+	wenv.environment = env
+	dn.setup(sun_l, wenv)
+	dn.set_time_state(12.0 / 24.0, 1)
+	var noon_stars := dn.last_star_intensity
+	dn.set_time_state(23.5 / 24.0, 1)
+	var night_stars := dn.last_star_intensity
+	var night_moon_y := dn.last_moon_dir.y
+	_assert(night_stars > noon_stars + 0.5, "v0.31.0: Sternenintensitaet nachts deutlich hoeher als mittags (%.2f > %.2f)" % [night_stars, noon_stars])
+	_assert(night_moon_y > 0.3, "v0.31.0: Mond steht um 23:30 Uhr deutlich ueber Horizont (y=%.2f)" % night_moon_y)
+	dn.free()
+	sun_l.free()
+	wenv.free()
+
+	# 5) DevConsole KNOWN_COMMANDS: Alle starten mit '/' und enthalten /list
+	var all_slash := true
+	for c in DevConsole.KNOWN_COMMANDS:
+		if not str(c).begins_with("/"):
+			all_slash = false
+	_assert(all_slash and DevConsole.KNOWN_COMMANDS.has("/list") and DevConsole.KNOWN_COMMANDS.size() >= 25, "v0.31.0: Alle %d DevConsole-Befehle starten mit '/' inkl. /list" % DevConsole.KNOWN_COMMANDS.size())
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

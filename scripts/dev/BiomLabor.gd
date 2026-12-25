@@ -128,6 +128,7 @@ func _setup_environment() -> void:
 	var sh := load("res://shaders/hollow_sky.gdshader") as Shader
 	if sh != null:
 		smat.shader = sh
+		DayNightCycle.apply_sky_textures(smat)
 	sky.sky_material = smat
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

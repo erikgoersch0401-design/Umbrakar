@@ -40,8 +40,8 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 18.0
-offset_top = -268.0
-offset_right = 590.0
+offset_top = -374.0
+offset_right = 790.0
 offset_bottom = -52.0
 grow_vertical = 0
 theme_override_styles/panel = SubResource("StyleBoxFlat_console")
@@ -55,18 +55,25 @@ theme_override_constants/separation = 6
 layout_mode = 2
 theme_override_colors/font_color = Color(0.86, 0.70, 0.42, 1)
 theme_override_font_sizes/font_size = 11
-text = "Konsole (F1 schließen) · help · fly · cam · speed · spawn · tp · biome · time · weather · rocks · trees · decay · chop"
+text = "Befehls-Chat (F1 schließen) · Alle Befehle starten mit '/' · Tippe /list + Enter für alle Befehle"
 
 [node name="ConsoleLog" type="RichTextLabel" parent="VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 140)
+custom_minimum_size = Vector2(0, 220)
 layout_mode = 2
 size_flags_vertical = 3
 bbcode_enabled = true
 scroll_following = true
 theme_override_colors/default_color = Color(0.92, 0.95, 0.98, 1)
 theme_override_font_sizes/normal_font_size = 12
-text = "Umbrakar: Hollow Konsole bereit. Tippe 'help' für alle Befehle.\n"
+text = "Befehls-Chat bereit. Jeder Befehl startet mit '/'. Tippe /list und Enter für alle Befehle.\n"
+
+[node name="HintLabel" type="Label" parent="VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.56, 0.80, 0.96, 0.92)
+theme_override_font_sizes/font_size = 11
+text = "Tipp: Mit '/' starten · Tab ergänzt den Vorschlag · Pfeil hoch/runter = Verlauf"
 
 [node name="ConsoleInput" type="LineEdit" parent="VBox"]
 unique_name_in_owner = true
@@ -75,4 +82,4 @@ theme_override_colors/font_color = Color(0.96, 0.98, 1, 1)
 theme_override_colors/font_placeholder_color = Color(0.56, 0.65, 0.74, 0.85)
 theme_override_font_sizes/font_size = 13
 theme_override_styles/normal = SubResource("StyleBoxFlat_input")
-placeholder_text = "Befehl eingeben (z. B. fly oder biome feuerhoehle)..."
+placeholder_text = "Mit '/' starten (z. B. /list, /fliegen, /wetter Gewitter, /zeit nacht)..."

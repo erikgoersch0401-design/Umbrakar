@@ -379,6 +379,16 @@ func _process(delta: float) -> void:
 		return
 	_update_distant_ocean()
 	_update_underwater_mood()
+	if weather_system != null and day_night != null:
+		var cp_live := weather_system.get_sky_cloud_params()
+		day_night.set_sky_weather_profile(
+			float(cp_live["cloud_fair"]),
+			float(cp_live["cloud_normal"]),
+			float(cp_live["cloud_storm"]),
+			float(cp_live["cloud_density"]),
+			float(cp_live["wind_strength"]),
+			float(cp_live["lightning_flash"])
+		)
 	_update_compass_bar()
 	_step_structures_and_interactions(delta)
 	_hud_timer += delta
@@ -522,11 +532,20 @@ func _on_weather_changed(state_name: String) -> void:
 	if weather_system == null or day_night == null:
 		return
 	var p: Dictionary = weather_system.get_state_params(state_name)
+	var cp := weather_system.get_sky_cloud_params()
 	day_night.set_weather_modifiers(
 		float(p["sun_energy_mult"]),
 		float(p["fog_density_mult"]),
 		float(p["ambient_mult"]),
 		p["sky_tint"]
+	)
+	day_night.set_sky_weather_profile(
+		float(cp["cloud_fair"]),
+		float(cp["cloud_normal"]),
+		float(cp["cloud_storm"]),
+		float(cp["cloud_density"]),
+		float(cp["wind_strength"]),
+		float(cp["lightning_flash"])
 	)
 
 
@@ -765,7 +784,6 @@ func _toggle_console() -> void:
 		_console_open = true
 		if dev_console != null:
 			dev_console.open_console()
-			dev_console.append_log("Konsole bereit. Tippe 'help' fuer Befehle (F1 schliessen).")
 		player.set_paused(true)
 
 
@@ -800,15 +818,69 @@ func _log_con(msg: String) -> String:
 	return msg
 
 
+static func _normalize_de(txt: String) -> String:
+	return txt.to_lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+
+
 func execute_console_command(cmd_line: String) -> String:
 	var clean := cmd_line.strip_edges()
 	if clean.is_empty():
 		return ""
-	var parts := clean.split(" ", false)
-	var cmd := str(parts[0]).to_lower()
+	if not clean.begins_with("/"):
+		return _log_con("Hinweis: Jeder Befehl muss mit '/' beginnen. Tippe '/list' fuer alle Befehle.")
+	var body := clean.substr(1).strip_edges()
+	if body.is_empty():
+		return _log_con("Tippe '/list' + Enter fuer die komplette Befehlsliste.")
+	var parts := body.split(" ", false)
+	var cmd := _normalize_de(str(parts[0]))
 	match cmd:
-		"help":
-			return _log_con("Befehle: help | sichtweite [8..48] | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | biominfo | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+		"list", "liste", "help", "hilfe":
+			var lines: Array[String] = [
+				"[b][color=#E6B86E]=== Umbrakar Befehlsliste (alle Befehle mit '/') ===[/color][/b]",
+				"[color=#7CD6FF]Allgemein:[/color]  /list · /clear · /speichern · /position · /seed · /status",
+				"[color=#7CD6FF]Bewegung:[/color]   /fliegen [an|aus] · /tempo <4..120> · /kamera · /befreien · /teleport <x> <y> <z>",
+				"[color=#7CD6FF]Umwelt:[/color]     /zeit <0..24|morgen|tag|mittag|nachmittag|abend|nacht|pause|weiter>",
+				"            /wetter <liste|name> · /gezeiten [normal|flut|ebbe] · /sichtweite [8..48]",
+				"[color=#7CD6FF]Welt/Orte:[/color]  /biom <name> · /biominfo · /dorf [list|biom] · /ort <hafen|steg|boot|mine|iglu|bunker|hollow> · /tuer",
+				"[color=#7CD6FF]Objekte:[/color]    /faellen · /verrottung <mult> · /formen <heben|senken|glaetten|reset> [radius] [staerke]",
+				"[color=#7CD6FF]Kataloge:[/color]   /baeume · /steine · /erze · /schaetze · /vorgrath"
+			]
+			return _log_con("\n".join(lines))
+		"clear", "leeren":
+			if dev_console != null:
+				dev_console.clear_log()
+			return "Chatfenster geleert."
+		"speichern", "save":
+			var ok_s := save_current_world()
+			return _log_con("Welt gespeichert (%s)." % ("OK" if ok_s else "Fehler"))
+		"position", "pos", "wo":
+			var pp := player.global_position
+			var pc := ChunkManager.world_to_chunk(pp)
+			var ci := chunk_manager.generator.get_column_info(int(floor(pp.x)), int(floor(pp.z))) if chunk_manager.generator != null else {}
+			var mc := chunk_manager.generator.get_macro_cell_info(pp.x, pp.z) if chunk_manager.generator != null else {}
+			var bname_p := TerrainGenerator.get_biome_name(int(ci.get("biome", 0))) if not ci.is_empty() else "-"
+			var sz_p := str(mc.get("size_name", "-"))
+			var sy_p := int(ci.get("surface_y", 0))
+			var temp_p := float(ci.get("temperature_c", 0.0))
+			return _log_con("Position: X=%.1f Y=%.1f Z=%.1f · Chunk (%d, %d) · Biom: %s (%s) · Boden Y=%d · Temp: %.1f °C" % [
+				pp.x, pp.y, pp.z, pc.x, pc.y, bname_p, sz_p, sy_p, temp_p
+			])
+		"seed":
+			var w_name := str(world_data.get("name", "Welt"))
+			var w_seed := str(world_data.get("seed", "-"))
+			var start_b := TerrainGenerator.get_biome_name(chunk_manager.generator.get_start_biome()) if chunk_manager.generator != null else "-"
+			return _log_con("Welt: %s · Seed: %s · Startbiom: %s" % [w_name, w_seed, start_b])
+		"status", "fps", "info":
+			var fps := Engine.get_frames_per_second()
+			var dt_txt := ("aktiv (%d V)" % _distant_terrain.get_vertex_count()) if (_distant_terrain != null and _distant_terrain.is_ready()) else "laedt"
+			var ci_s := chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z))) if chunk_manager.generator != null else {}
+			var temp_s := float(ci_s.get("temperature_c", 0.0))
+			var move_st := "Schwimmen" if player.is_swimming else ("Fliegen" if player.fly_mode else ("Eis" if player.is_on_ice else "Laufen"))
+			return _log_con("Status: %d FPS · Chunks: %d/%d · Sichtweite: %d (%d m) · Fern-Terrain: %s · %s Tag %d · Wetter: %s · %.1f °C · %s" % [
+				fps, chunk_manager.get_loaded_chunk_count(), chunk_manager.get_loaded_chunk_count() + chunk_manager.get_pending_count(),
+				chunk_manager.target_render_distance, chunk_manager.target_render_distance * ChunkManager.CHUNK_SIZE,
+				dt_txt, day_night.get_time_string(), day_night.day_count, weather_system.current_weather, temp_s, move_st
+			])
 		"sichtweite", "viewdist":
 			if parts.size() >= 2:
 				var req_r := clampi(int(parts[1]), 8, 48)
@@ -842,19 +914,31 @@ func execute_console_command(cmd_line: String) -> String:
 				b_cur, str(mc["size_name"]), int(mc["size_share_percent"]), int(mc["max_villages"]),
 				b_start, TerrainGenerator.SPAWN_BIOMES.size(), prob_pct
 			])
-		"door", "tresortuer":
+		"tuer", "door", "tresortuer":
 			var ws_d := get_node_or_null("WorldStructures") as WorldStructures
 			if ws_d == null:
 				return _log_con("WorldStructures nicht verfuegbar.")
 			var opened := ws_d.toggle_vault_door()
 			return _log_con("Tresortuer: %s" % ("GEOEFFNET (-95°)" if opened else "GESCHLOSSEN (0°)"))
-		"dorf", "mine", "iglu", "tresor", "hafen", "steg", "boot":
+		"ort":
+			if parts.size() < 2:
+				return _log_con("Nutzung: /ort <hafen|steg|boot|mine|iglu|bunker|tresor|hollow>")
+			var target_ort := _normalize_de(str(parts[1]))
+			if target_ort == "hollow":
+				if chunk_manager.generator == null:
+					return _log_con("Generator nicht verfuegbar.")
+				var hp := chunk_manager.generator.get_hollow_entrance_pos() + Vector3(0.0, 2.0, 0.0)
+				return _teleport_player_with_load(hp, "Hollow-Eingang")
+			if target_ort == "bunker":
+				target_ort = "tresor"
+			return execute_console_command("/" + target_ort)
+		"dorf", "mine", "iglu", "tresor", "bunker", "hafen", "steg", "boot":
 			var ws_l := get_node_or_null("WorldStructures") as WorldStructures
 			if ws_l == null:
 				return _log_con("WorldStructures nicht verfuegbar.")
-			var key := cmd
+			var key := "tresor" if cmd == "bunker" else cmd
 			if cmd == "dorf" and parts.size() >= 2:
-				var arg_d := str(parts[1]).to_lower()
+				var arg_d := _normalize_de(str(parts[1]))
 				if arg_d == "list" or arg_d == "liste":
 					var entries: Array[String] = []
 					for vk in ws_l.get_village_keys():
@@ -871,23 +955,15 @@ func execute_console_command(cmd_line: String) -> String:
 							key = vk
 							break
 			if not ws_l.has_landmark(key):
-				return _log_con("Ort '%s' nicht gefunden. (dorf list)" % key)
+				return _log_con("Ort '%s' nicht gefunden. (/dorf list)" % key)
 			var dest_l := ws_l.get_landmark(key)
-			var prev_cl := ChunkManager.world_to_chunk(player.global_position)
-			player.global_position = dest_l
-			player.velocity = Vector3.ZERO
-			chunk_manager.update_player_position(dest_l)
-			var next_cl := ChunkManager.world_to_chunk(dest_l)
-			if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
-				_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)
-			_refresh_hud_meta()
-			return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [key, dest_l.x, dest_l.y, dest_l.z])
-		"cam":
+			return _teleport_player_with_load(dest_l, key)
+		"kamera", "cam":
 			player.toggle_camera_mode()
 			return _log_con("Kamera: %s (Taste V)" % ("3rd-Person" if player.third_person else "1st-Person"))
-		"fly":
+		"fliegen", "fly":
 			if parts.size() >= 2:
-				var arg := str(parts[1]).to_lower()
+				var arg := _normalize_de(str(parts[1]))
 				if arg == "on" or arg == "1" or arg == "an":
 					player.set_fly_mode(true)
 				elif arg == "off" or arg == "0" or arg == "aus":
@@ -898,17 +974,17 @@ func execute_console_command(cmd_line: String) -> String:
 				player.toggle_fly_mode()
 			_refresh_hud_meta()
 			return _log_con("Flugmodus: %s (Tempo %.0f)" % ["AN" if player.fly_mode else "AUS", player.fly_speed])
-		"speed":
+		"tempo", "speed":
 			if parts.size() >= 2:
 				player.fly_speed = clampf(float(parts[1]), 4.0, 120.0)
 				return _log_con("Flugtempo gesetzt auf %.1f m/s" % player.fly_speed)
 			return _log_con("Aktuelles Flugtempo: %.1f m/s" % player.fly_speed)
-		"spawn":
+		"befreien", "spawn", "retten":
 			var sp := rescue_player_to_surface()
 			return _log_con("Befreit zur Oberflaeche: %.1f, %.1f, %.1f" % [sp.x, sp.y, sp.z])
-		"tp":
+		"teleport", "tp":
 			if parts.size() < 4:
-				return _log_con("Nutzung: tp <x> <y> <z>")
+				return _log_con("Nutzung: /teleport <x> <y> <z>")
 			var target := Vector3(float(parts[1]), float(parts[2]), float(parts[3]))
 			var prev_c := ChunkManager.world_to_chunk(player.global_position)
 			var next_c := ChunkManager.world_to_chunk(target)
@@ -920,10 +996,10 @@ func execute_console_command(cmd_line: String) -> String:
 				_begin_region_load("Region wird geladen…", target)
 			_refresh_hud_meta()
 			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
-		"biome":
+		"biom", "biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
 				return _log_con("Biome: meer, glimmer, futuro, glimmerstrand, ascheforst, aschensaum, buchenwald, fichtenwald, frosttundra, bergwiese, steppe, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
-			var bname := str(parts[1]).to_lower()
+			var bname := _normalize_de(str(parts[1]))
 			var target_id := -1
 			if bname.begins_with("meer") or bname.begins_with("ozean") or bname.begins_with("ocean"): target_id = TerrainGenerator.BIOME_OCEAN
 			elif bname.begins_with("glimmers") or bname.begins_with("kris"): target_id = TerrainGenerator.BIOME_CRYSTAL_SHORE
@@ -987,35 +1063,62 @@ func execute_console_command(cmd_line: String) -> String:
 			_update_underwater_mood()
 			_refresh_hud_meta()
 			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
-		"ores":
+		"erze", "ores":
 			var o_names: Array[String] = []
 			for oid in OreCatalogRef.get_all_ores():
 				var oi: Dictionary = OreCatalogRef.get_ore_info(oid)
 				o_names.append("%s (%s, Y=%d..%d)" % [str(oi["name"]), str(oi["rarity"]), int(oi["min_y"]), int(oi["max_y"])])
 			return _log_con("7 Erze: " + " | ".join(o_names))
-		"treasures":
+		"schaetze", "treasures":
 			var t_names: Array[String] = []
 			for tid in CaveTreasureCatalogRef.get_all_treasures():
 				t_names.append(str(CaveTreasureCatalogRef.get_treasure_info(tid)["name"]))
 			return _log_con("6 Hoehlenschaetze: " + ", ".join(t_names))
-		"time":
+		"zeit", "time":
 			if parts.size() < 2:
-				return _log_con("Zeit: %s (Tag %d)" % [day_night.get_time_string(), day_night.day_count])
-			var h := clampf(float(parts[1]), 0.0, 23.99)
+				return _log_con("Zeit: %s (Tag %d, %s)" % [day_night.get_time_string(), day_night.day_count, "pausiert" if day_night.paused else "laeuft"])
+			var arg_t := _normalize_de(str(parts[1]))
+			if arg_t == "pause" or arg_t == "stop":
+				day_night.paused = true
+				return _log_con("Tageszeit pausiert bei %s Uhr." % day_night.get_time_string())
+			elif arg_t == "weiter" or arg_t == "start":
+				day_night.paused = false
+				return _log_con("Tageszeit laeuft weiter (%s Uhr)." % day_night.get_time_string())
+			var h := -1.0
+			match arg_t:
+				"morgen", "frueh": h = 7.0
+				"tag", "mittag": h = 12.0
+				"nachmittag": h = 15.0
+				"abend", "sonnenuntergang": h = 19.0
+				"nacht", "mitternacht": h = 23.5
+				_: h = clampf(float(parts[1]), 0.0, 23.99)
 			day_night.set_time_state(h / 24.0, day_night.day_count)
 			_refresh_hud_meta()
-			return _log_con("Tageszeit gesetzt auf %.2f Uhr" % h)
-		"weather":
+			return _log_con("Tageszeit gesetzt auf %.2f Uhr (%s)" % [h, day_night.get_period_label()])
+		"gezeiten", "flut", "tide":
+			if parts.size() < 2:
+				return _log_con("Gezeiten: %s · Wasserstand Y=%.1f (Optionen: normal | flut | ebbe)" % [tide_cycle.get_tide_label(), tide_cycle.get_water_level()])
+			var gt := _normalize_de(str(parts[1]))
+			match gt:
+				"normal": tide_cycle.set_tide_phase(0.0)
+				"flut", "hoch": tide_cycle.set_tide_phase(0.25)
+				"ebbe", "tief": tide_cycle.set_tide_phase(0.75)
+				_: return _log_con("Nutzung: /gezeiten <normal|flut|ebbe>")
+			_refresh_hud_meta()
+			return _log_con("Gezeiten gesetzt: %s (Wasserstand Y=%.1f)" % [tide_cycle.get_tide_label(), tide_cycle.get_water_level()])
+		"wetter", "weather":
 			if parts.size() < 2:
 				return _log_con("Wetter: %s" % ", ".join(WeatherSystem.WEATHER_ORDER))
-			var wq := " ".join(parts.slice(1)).to_lower()
+			var wq := _normalize_de(" ".join(parts.slice(1)))
+			if wq == "list" or wq == "liste":
+				return _log_con("Wetter (%d): %s" % [WeatherSystem.WEATHER_ORDER.size(), ", ".join(WeatherSystem.WEATHER_ORDER)])
 			for wname in WeatherSystem.WEATHER_ORDER:
-				if str(wname).to_lower().begins_with(wq):
+				if _normalize_de(str(wname)).begins_with(wq):
 					weather_system.apply_weather(str(wname))
 					_refresh_hud_meta()
 					return _log_con("Wetter: %s" % str(wname))
-			return _log_con("Unbekanntes Wetter: %s" % wq)
-		"rocks":
+			return _log_con("Unbekanntes Wetter: %s (Tippe '/wetter liste')" % wq)
+		"steine", "rocks":
 			var bid := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
 			var bkey := TerrainGenerator.get_biome_catalog_key(bid)
 			var arr := BiomeRockCatalog.get_biome_rocks(bkey)
@@ -1023,13 +1126,13 @@ func execute_console_command(cmd_line: String) -> String:
 			for i in mini(5, arr.size()):
 				sample_names.append(str(arr[i]["name"]))
 			return _log_con("Gesteine %s: %d Arten (gesamt %d) — z. B. %s" % [bkey, arr.size(), BiomeRockCatalog.get_total_rock_count(), ", ".join(sample_names)])
-		"trees":
+		"baeume", "trees":
 			var tnames: Array[String] = []
 			for sp in HollowFoliage.REAL_TREE_SPECIES:
 				tnames.append(str(HollowFoliage.TREE_LABELS.get(sp, sp)))
 			var f_cnt := fallen_trees_root.get_child_count() if fallen_trees_root != null else 0
 			return _log_con("%d echte Baumarten: %s | Gefaellt aktiv: %d" % [tnames.size(), ", ".join(tnames), f_cnt])
-		"decay":
+		"verrottung", "decay":
 			if parts.size() >= 2:
 				TreeDecayCatalog.decay_time_scale = clampf(float(parts[1]), 0.1, 1000.0)
 			var info_list: Array[String] = []
@@ -1039,7 +1142,7 @@ func execute_console_command(cmd_line: String) -> String:
 						info_list.append((ch as FallenTree).get_status_text())
 			var tail := (" | " + "; ".join(info_list)) if not info_list.is_empty() else " | Keine gefaellten Baeume aktiv."
 			return _log_con("Verrottungs-Zeitraffer: %.1fx%s" % [TreeDecayCatalog.decay_time_scale, tail])
-		"chop":
+		"faellen", "chop":
 			var fwd := -player.global_transform.basis.z
 			fwd.y = 0.0
 			if fwd.length_squared() < 0.001:
@@ -1058,7 +1161,7 @@ func execute_console_command(cmd_line: String) -> String:
 			var dpos := player.global_position + fwd * 4.2
 			dpos.y = float(chunk_manager.generator.get_column_info(int(floor(dpos.x)), int(floor(dpos.z)))["surface_y"]) - 0.35
 			_on_tree_chopped({"species": demo_sp, "world_pos": dpos, "scale": Vector3.ONE, "yaw": 0.0}, fwd)
-			return _log_con("Demo-Baum gefaellt (%s) — 6-Stufen-Verrottung gestartet (testbar mit 'decay 60')." % str(HollowFoliage.TREE_LABELS.get(demo_sp, demo_sp)))
+			return _log_con("Demo-Baum gefaellt (%s) — 6-Stufen-Verrottung gestartet (testbar mit '/verrottung 60')." % str(HollowFoliage.TREE_LABELS.get(demo_sp, demo_sp)))
 		"vorgrath":
 			var pc := ChunkManager.world_to_chunk(player.global_position)
 			var n := chunk_manager.generator.find_nearest_vorgrath_nest(pc.x, pc.y, 12)
@@ -1066,10 +1169,13 @@ func execute_console_command(cmd_line: String) -> String:
 				var nc: Vector2i = n["chunk"]
 				return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Naechster Nest-Chunk: %d, %d (%.0f Chunks, Biom: %s)" % [nc.x, nc.y, float(n["distance_chunks"]), str(n["biome"])])
 			return _log_con("Vorgraths Nest (Phase 6 Vorbereitung): 5%% Chance, 70 Chunks (1.120 m) Sperrkreis. Kein Nest im Suchradius.")
-		"terraform":
+		"formen", "terraform":
 			if parts.size() < 2 or chunk_manager == null:
-				return _log_con("Nutzung (Debug/Galerie): terraform <raise|lower|smooth|reset> [radius] [staerke]")
-			var tmode := str(parts[1]).to_lower()
+				return _log_con("Nutzung: /formen <heben|senken|glaetten|reset> [radius] [staerke]")
+			var tmode := _normalize_de(str(parts[1]))
+			if tmode == "heben": tmode = "raise"
+			elif tmode == "senken": tmode = "lower"
+			elif tmode == "glaetten" or tmode == "glatt": tmode = "smooth"
 			if tmode == "reset":
 				if chunk_manager.delta_storage != null:
 					chunk_manager.delta_storage.clear_height_deltas()
@@ -1087,7 +1193,19 @@ func execute_console_command(cmd_line: String) -> String:
 			var target_t := player.global_position + fwd_t * 5.0
 			var tres := chunk_manager.apply_terraform_brush(target_t, tmode, trad, tstr)
 			if bool(tres.get("ok", false)):
-				return _log_con("Terraform %s: %d Zellen, %d Chunks aktualisiert (r=%.1f, s=%.2f)" % [tmode, int(tres["cells"]), int(tres["chunks"]), trad, tstr])
-			return _log_con("Terraform fehlgeschlagen. Nutzung: terraform <raise|lower|smooth|reset> [radius] [staerke]")
+				return _log_con("Formen %s: %d Zellen, %d Chunks aktualisiert (r=%.1f, s=%.2f)" % [tmode, int(tres["cells"]), int(tres["chunks"]), trad, tstr])
+			return _log_con("Formen fehlgeschlagen. Nutzung: /formen <heben|senken|glaetten|reset> [radius] [staerke]")
 		_:
-			return _log_con("Unbekannter Befehl '%s'. Tippe 'help'." % cmd)
+			return _log_con("Unbekannter Befehl '/%s'. Tippe '/list' fuer alle Befehle." % cmd)
+
+
+func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
+	var prev_cl := ChunkManager.world_to_chunk(player.global_position)
+	player.global_position = dest_l
+	player.velocity = Vector3.ZERO
+	chunk_manager.update_player_position(dest_l)
+	var next_cl := ChunkManager.world_to_chunk(dest_l)
+	if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
+		_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)
+	_refresh_hud_meta()
+	return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [label, dest_l.x, dest_l.y, dest_l.z])

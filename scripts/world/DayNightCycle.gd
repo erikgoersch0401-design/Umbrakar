@@ -5,6 +5,14 @@ extends Node
 ## Zulaessige Spielstart-Zeiten: 07:00, 15:00 und 19:00 Uhr (Standard: Tag 1, 07:00 Uhr).
 
 const ALLOWED_START_HOURS: Array[int] = [7, 15, 19]
+const SKY_TEX_PATHS := {
+	"u_cloud_fair_tex": "res://assets/textures/sky/clouds_fair.png",
+	"u_cloud_normal_tex": "res://assets/textures/sky/clouds_normal.png",
+	"u_cloud_storm_tex": "res://assets/textures/sky/clouds_storm.png",
+	"u_sun_tex": "res://assets/textures/sky/sun_disc.png",
+	"u_moon_tex": "res://assets/textures/sky/moon_full.png",
+	"u_star_tex": "res://assets/textures/sky/starfield_night.png"
+}
 
 var time_of_day: float = 7.0 / 24.0
 var day_count: int = 1
@@ -18,11 +26,31 @@ var is_underwater: bool = false
 var underwater_depth: float = 0.0
 var is_fire_cave: bool = false
 
+var cloud_fair_weight: float = 1.0
+var cloud_normal_weight: float = 0.0
+var cloud_storm_weight: float = 0.0
+var cloud_density_override: float = 0.30
+var cloud_speed: float = 0.55
+var lightning_flash_sky: float = 0.0
+var last_star_intensity: float = 0.0
+var last_moon_dir := Vector3(-0.3, 0.5, 0.7)
+
 var _sun_light: DirectionalLight3D = null
 var _world_env: WorldEnvironment = null
 var _sky_mat: ProceduralSkyMaterial = null
 var _sky_shader_mat: ShaderMaterial = null
 var _env: Environment = null
+
+
+static func apply_sky_textures(smat: ShaderMaterial) -> void:
+	if smat == null:
+		return
+	for param_name in SKY_TEX_PATHS.keys():
+		var path: String = SKY_TEX_PATHS[param_name]
+		if ResourceLoader.exists(path):
+			var tex := load(path) as Texture2D
+			if tex != null:
+				smat.set_shader_parameter(param_name, tex)
 
 
 func setup(sun_light: DirectionalLight3D, world_env: WorldEnvironment) -> void:
@@ -33,6 +61,7 @@ func setup(sun_light: DirectionalLight3D, world_env: WorldEnvironment) -> void:
 		if _env.sky != null:
 			if _env.sky.sky_material is ShaderMaterial:
 				_sky_shader_mat = _env.sky.sky_material as ShaderMaterial
+				apply_sky_textures(_sky_shader_mat)
 			elif _env.sky.sky_material is ProceduralSkyMaterial:
 				_sky_mat = _env.sky.sky_material as ProceduralSkyMaterial
 	_apply_lighting()
@@ -43,6 +72,16 @@ func set_weather_modifiers(sun_mult: float, fog_mult: float, amb_mult: float, sk
 	weather_fog_mult = fog_mult
 	weather_ambient_mult = amb_mult
 	weather_sky_tint = sky_tint
+	_apply_lighting()
+
+
+func set_sky_weather_profile(fair_w: float, normal_w: float, storm_w: float, density: float, speed: float, lightning: float = 0.0) -> void:
+	cloud_fair_weight = maxf(0.0, fair_w)
+	cloud_normal_weight = maxf(0.0, normal_w)
+	cloud_storm_weight = maxf(0.0, storm_w)
+	cloud_density_override = clampf(density, 0.0, 1.0)
+	cloud_speed = maxf(0.15, speed)
+	lightning_flash_sky = clampf(lightning, 0.0, 1.5)
 	_apply_lighting()
 
 
@@ -151,14 +190,28 @@ func _apply_lighting() -> void:
 	var ground_bot := Color("#06131E").lerp(Color("#1A303D"), day_factor)
 
 	if _sky_shader_mat != null:
+		var sky_sun_dir := Vector3(cos(sun_phase) * 0.85, sin(sun_phase), -0.52).normalized()
+		var sky_moon_dir := Vector3(-cos(sun_phase) * 0.85, -sin(sun_phase), 0.42).normalized()
+		var star_intensity := clampf(1.0 - day_factor * 1.45, 0.0, 1.0) * clampf(1.0 - cloud_storm_weight * 0.82 - cloud_normal_weight * 0.42, 0.08, 1.0)
+		last_star_intensity = star_intensity
+		last_moon_dir = sky_moon_dir
 		_sky_shader_mat.set_shader_parameter("u_sky_top", sky_top)
 		_sky_shader_mat.set_shader_parameter("u_sky_horizon", sky_hor)
 		_sky_shader_mat.set_shader_parameter("u_ground_horizon", ground_hor)
 		_sky_shader_mat.set_shader_parameter("u_ground_bottom", ground_bot)
-		_sky_shader_mat.set_shader_parameter("u_sun_dir", -_sun_light.global_transform.basis.z.normalized() if _sun_light.is_inside_tree() else Vector3(0.3, 0.6, -0.7).normalized())
-		_sky_shader_mat.set_shader_parameter("u_cloud_density", clampf(lerpf(0.38, 0.78, 1.0 - weather_sun_mult), 0.34, 0.85))
+		_sky_shader_mat.set_shader_parameter("u_sun_dir", sky_sun_dir)
+		_sky_shader_mat.set_shader_parameter("u_moon_dir", sky_moon_dir)
+		_sky_shader_mat.set_shader_parameter("u_cloud_density", cloud_density_override)
 		_sky_shader_mat.set_shader_parameter("u_cloud_color", Color("#F2F6FA").lerp(Color("#FFD5AC"), dusk_factor * 0.55) * weather_sky_tint)
 		_sky_shader_mat.set_shader_parameter("u_day_factor", day_factor)
+		_sky_shader_mat.set_shader_parameter("u_dusk_factor", dusk_factor)
+		_sky_shader_mat.set_shader_parameter("u_fair_weight", cloud_fair_weight)
+		_sky_shader_mat.set_shader_parameter("u_normal_weight", cloud_normal_weight)
+		_sky_shader_mat.set_shader_parameter("u_storm_weight", cloud_storm_weight)
+		_sky_shader_mat.set_shader_parameter("u_cloud_speed", cloud_speed)
+		_sky_shader_mat.set_shader_parameter("u_star_intensity", star_intensity)
+		_sky_shader_mat.set_shader_parameter("u_sky_time_angle", time_of_day * TAU)
+		_sky_shader_mat.set_shader_parameter("u_lightning_flash", lightning_flash_sky)
 	elif _sky_mat != null:
 		_sky_mat.sky_top_color = sky_top
 		_sky_mat.sky_horizon_color = sky_hor

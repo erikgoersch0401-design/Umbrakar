@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.30.0"
-const BUILD_PHASE := "Phase 3.25 · Erhoehte Sichtweite (14/20/28 Chunks), Sichtkegel-Streaming & Fern-Terrain (1.150 m)"
+const BUILD_VERSION := "v0.31.0"
+const BUILD_PHASE := "Phase 3.26 · Himmel-Texturen (Wolken/Sonne/Mond/Sterne) & F1-Slash-Konsole (/list)"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 
