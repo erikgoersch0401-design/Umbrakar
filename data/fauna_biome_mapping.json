@@ -1,0 +1,1488 @@
+{
+  "schema_version": "1.0",
+  "project": "Umbrakar: Hollow",
+  "source_terrain_version": "v0.30.0 (TerrainGenerator.gd)",
+  "godot_conventions": {
+    "forward_axis_gltf": "+Z (Blender -Y; drehen um PI wie PlayerAvatar.gd fuer -Z)",
+    "ground_pivot": "Y = 0.000",
+    "rig_node": "Skeleton3D (1 MeshInstance3D pro GLB, alle Vertices gewichtet)",
+    "animation_node": "AnimationPlayer (NLA-Clips direkt eingebettet)"
+  },
+  "climate_zones": {
+    "kalt": {
+      "temp_c": [
+        -12,
+        6
+      ],
+      "biomes": [
+        15,
+        3,
+        4
+      ]
+    },
+    "kuehl": {
+      "temp_c": [
+        4,
+        15
+      ],
+      "biomes": [
+        2,
+        16,
+        12
+      ]
+    },
+    "gemaessigt": {
+      "temp_c": [
+        10,
+        21
+      ],
+      "biomes": [
+        1,
+        9,
+        0
+      ]
+    },
+    "warm": {
+      "temp_c": [
+        20,
+        31
+      ],
+      "biomes": [
+        17,
+        5,
+        7,
+        6
+      ]
+    },
+    "heiss": {
+      "temp_c": [
+        28,
+        48
+      ],
+      "biomes": [
+        11,
+        18,
+        8,
+        10
+      ]
+    }
+  },
+  "biomes": {
+    "0": {
+      "const": "BIOME_SHORE",
+      "name": "Naturstrand",
+      "zone": "gemaessigt",
+      "temp_c": [
+        10,
+        21
+      ]
+    },
+    "1": {
+      "const": "BIOME_PLAINS",
+      "name": "Wiesen & Hochland",
+      "zone": "gemaessigt",
+      "temp_c": [
+        10,
+        21
+      ]
+    },
+    "2": {
+      "const": "BIOME_FOREST",
+      "name": "Fichtenwald",
+      "zone": "kuehl",
+      "temp_c": [
+        4,
+        15
+      ]
+    },
+    "3": {
+      "const": "BIOME_MOUNTAIN",
+      "name": "Gebirge",
+      "zone": "kalt",
+      "temp_c": [
+        -12,
+        2
+      ]
+    },
+    "4": {
+      "const": "BIOME_GIGANT",
+      "name": "Gigant-Berg",
+      "zone": "kalt",
+      "temp_c": [
+        -12,
+        2
+      ]
+    },
+    "5": {
+      "const": "BIOME_GLIMMER",
+      "name": "Glimmer-Hain",
+      "zone": "warm",
+      "temp_c": [
+        20,
+        31
+      ]
+    },
+    "6": {
+      "const": "BIOME_FUTURO",
+      "name": "Futuro-Sektor",
+      "zone": "warm",
+      "temp_c": [
+        20,
+        31
+      ]
+    },
+    "7": {
+      "const": "BIOME_CRYSTAL_SHORE",
+      "name": "Glimmerstrand",
+      "zone": "warm",
+      "temp_c": [
+        20,
+        31
+      ]
+    },
+    "8": {
+      "const": "BIOME_ASH_FOREST",
+      "name": "Ascheforst",
+      "zone": "heiss",
+      "temp_c": [
+        34,
+        48
+      ]
+    },
+    "9": {
+      "const": "BIOME_BEECH_FOREST",
+      "name": "Buchenwald",
+      "zone": "gemaessigt",
+      "temp_c": [
+        10,
+        21
+      ]
+    },
+    "10": {
+      "const": "BIOME_FIRE_CAVE",
+      "name": "Feuerhöhle",
+      "zone": "heiss",
+      "temp_c": [
+        34,
+        48
+      ]
+    },
+    "11": {
+      "const": "BIOME_SAND_MOUNTAIN",
+      "name": "Sandgebirge",
+      "zone": "heiss",
+      "temp_c": [
+        28,
+        40
+      ]
+    },
+    "12": {
+      "const": "BIOME_DWARF_FOREST",
+      "name": "Zwergenwald",
+      "zone": "kuehl",
+      "temp_c": [
+        4,
+        15
+      ]
+    },
+    "15": {
+      "const": "BIOME_FROST_TUNDRA",
+      "name": "Frosttundra",
+      "zone": "kalt",
+      "temp_c": [
+        -6,
+        6
+      ]
+    },
+    "16": {
+      "const": "BIOME_ALPINE_MEADOW",
+      "name": "Bergwiese",
+      "zone": "kuehl",
+      "temp_c": [
+        4,
+        15
+      ]
+    },
+    "17": {
+      "const": "BIOME_STEPPE",
+      "name": "Steppe & Savanne",
+      "zone": "warm",
+      "temp_c": [
+        20,
+        31
+      ]
+    },
+    "18": {
+      "const": "BIOME_ASH_BORDER",
+      "name": "Aschensaum",
+      "zone": "heiss",
+      "temp_c": [
+        28,
+        40
+      ]
+    }
+  },
+  "creatures": [
+    {
+      "file": "01_nutztiere/schwein_eber.glb",
+      "label": "Schwein · Eber (m)",
+      "group": "nutztier",
+      "species": "Schwein",
+      "variant": "maennlich",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        9,
+        2
+      ],
+      "village_farm": true,
+      "behavior": "herd_defensive",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Fichtenwald"
+      ],
+      "kb": 740.5,
+      "tris": 2988,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.728,
+      "height_m": 1.066,
+      "length_m": 1.735,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/schwein_sau.glb",
+      "label": "Schwein · Sau (w)",
+      "group": "nutztier",
+      "species": "Schwein",
+      "variant": "weiblich",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        9,
+        2
+      ],
+      "village_farm": true,
+      "behavior": "herd_passive",
+      "herd": [
+        2,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Fichtenwald"
+      ],
+      "kb": 705.9,
+      "tris": 2248,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.53,
+      "height_m": 0.829,
+      "length_m": 1.492,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/schwein_ferkel.glb",
+      "label": "Schwein · Ferkel (k)",
+      "group": "nutztier",
+      "species": "Schwein",
+      "variant": "kind",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        9,
+        2
+      ],
+      "village_farm": true,
+      "behavior": "follow_parent",
+      "herd": [
+        1,
+        3
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Fichtenwald"
+      ],
+      "kb": 662.6,
+      "tris": 1608,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.312,
+      "height_m": 0.456,
+      "length_m": 0.852,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/kuh_bulle.glb",
+      "label": "Rind · Bulle (m)",
+      "group": "nutztier",
+      "species": "Kuh",
+      "variant": "maennlich",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        16,
+        9
+      ],
+      "village_farm": true,
+      "behavior": "herd_defensive",
+      "herd": [
+        1,
+        1
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_BEECH_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Bergwiese",
+        "Buchenwald"
+      ],
+      "kb": 664.2,
+      "tris": 1604,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.997,
+      "height_m": 2.065,
+      "length_m": 2.598,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/kuh_weiblich.glb",
+      "label": "Rind · Kuh (w)",
+      "group": "nutztier",
+      "species": "Kuh",
+      "variant": "weiblich",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        16,
+        9
+      ],
+      "village_farm": true,
+      "behavior": "herd_passive",
+      "herd": [
+        2,
+        5
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_BEECH_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Bergwiese",
+        "Buchenwald"
+      ],
+      "kb": 682.2,
+      "tris": 2092,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.697,
+      "height_m": 1.546,
+      "length_m": 2.32,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/kuh_kalb.glb",
+      "label": "Rind · Kalb (k)",
+      "group": "nutztier",
+      "species": "Kuh",
+      "variant": "kind",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        1,
+        16,
+        9
+      ],
+      "village_farm": true,
+      "behavior": "follow_parent",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_BEECH_FOREST"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Bergwiese",
+        "Buchenwald"
+      ],
+      "kb": 666.0,
+      "tris": 1404,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.497,
+      "height_m": 0.945,
+      "length_m": 1.438,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/schaf_widder.glb",
+      "label": "Schaf · Widder (m)",
+      "group": "nutztier",
+      "species": "Schaf",
+      "variant": "maennlich",
+      "zones": [
+        "kuehl",
+        "gemaessigt",
+        "kalt"
+      ],
+      "biomes": [
+        16,
+        1,
+        3,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "herd_defensive",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_PLAINS",
+        "BIOME_MOUNTAIN",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Bergwiese",
+        "Wiesen & Hochland",
+        "Gebirge",
+        "Steppe & Savanne"
+      ],
+      "kb": 941.1,
+      "tris": 3180,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.734,
+      "height_m": 1.147,
+      "length_m": 1.615,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/schaf_weiblich.glb",
+      "label": "Schaf · Schaf (w)",
+      "group": "nutztier",
+      "species": "Schaf",
+      "variant": "weiblich",
+      "zones": [
+        "kuehl",
+        "gemaessigt",
+        "kalt"
+      ],
+      "biomes": [
+        16,
+        1,
+        3,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "herd_passive",
+      "herd": [
+        3,
+        6
+      ],
+      "biome_consts": [
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_PLAINS",
+        "BIOME_MOUNTAIN",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Bergwiese",
+        "Wiesen & Hochland",
+        "Gebirge",
+        "Steppe & Savanne"
+      ],
+      "kb": 921.8,
+      "tris": 2740,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.653,
+      "height_m": 0.951,
+      "length_m": 1.435,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/schaf_lamm.glb",
+      "label": "Schaf · Lamm (k)",
+      "group": "nutztier",
+      "species": "Schaf",
+      "variant": "kind",
+      "zones": [
+        "kuehl",
+        "gemaessigt",
+        "kalt"
+      ],
+      "biomes": [
+        16,
+        1,
+        3,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "follow_parent",
+      "herd": [
+        1,
+        3
+      ],
+      "biome_consts": [
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_PLAINS",
+        "BIOME_MOUNTAIN",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Bergwiese",
+        "Wiesen & Hochland",
+        "Gebirge",
+        "Steppe & Savanne"
+      ],
+      "kb": 916.6,
+      "tris": 2740,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.375,
+      "height_m": 0.589,
+      "length_m": 0.868,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/huhn_hahn.glb",
+      "label": "Huhn · Hahn (m)",
+      "group": "nutztier",
+      "species": "Huhn",
+      "variant": "maennlich",
+      "zones": [
+        "gemaessigt",
+        "warm"
+      ],
+      "biomes": [
+        1,
+        9,
+        0,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "flock_leader",
+      "herd": [
+        1,
+        1
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_SHORE",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Naturstrand",
+        "Steppe & Savanne"
+      ],
+      "kb": 895.2,
+      "tris": 2024,
+      "bones": 11,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Peck"
+      ],
+      "width_m": 0.407,
+      "height_m": 0.739,
+      "length_m": 0.96,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/huhn_henne.glb",
+      "label": "Huhn · Henne (w)",
+      "group": "nutztier",
+      "species": "Huhn",
+      "variant": "weiblich",
+      "zones": [
+        "gemaessigt",
+        "warm"
+      ],
+      "biomes": [
+        1,
+        9,
+        0,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "flock_passive",
+      "herd": [
+        3,
+        6
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_SHORE",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Naturstrand",
+        "Steppe & Savanne"
+      ],
+      "kb": 491.2,
+      "tris": 1848,
+      "bones": 11,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Peck"
+      ],
+      "width_m": 0.349,
+      "height_m": 0.539,
+      "length_m": 0.616,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "01_nutztiere/huhn_kueken.glb",
+      "label": "Huhn · Küken (k)",
+      "group": "nutztier",
+      "species": "Huhn",
+      "variant": "kind",
+      "zones": [
+        "gemaessigt",
+        "warm"
+      ],
+      "biomes": [
+        1,
+        9,
+        0,
+        17
+      ],
+      "village_farm": true,
+      "behavior": "follow_parent",
+      "herd": [
+        2,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_SHORE",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Naturstrand",
+        "Steppe & Savanne"
+      ],
+      "kb": 531.4,
+      "tris": 1304,
+      "bones": 11,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Peck"
+      ],
+      "width_m": 0.16,
+      "height_m": 0.236,
+      "length_m": 0.242,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/baer_braun.glb",
+      "label": "Braunbär",
+      "group": "wildtier",
+      "species": "Braunbär",
+      "variant": "neutral",
+      "zones": [
+        "kuehl",
+        "gemaessigt"
+      ],
+      "biomes": [
+        2,
+        9,
+        3,
+        16
+      ],
+      "village_farm": false,
+      "behavior": "territorial",
+      "herd": [
+        1,
+        1
+      ],
+      "biome_consts": [
+        "BIOME_FOREST",
+        "BIOME_BEECH_FOREST",
+        "BIOME_MOUNTAIN",
+        "BIOME_ALPINE_MEADOW"
+      ],
+      "biome_names": [
+        "Fichtenwald",
+        "Buchenwald",
+        "Gebirge",
+        "Bergwiese"
+      ],
+      "kb": 697.6,
+      "tris": 1932,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.935,
+      "height_m": 1.728,
+      "length_m": 2.232,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/eisbaer.glb",
+      "label": "Eisbär",
+      "group": "wildtier",
+      "species": "Eisbär",
+      "variant": "neutral",
+      "zones": [
+        "kalt"
+      ],
+      "biomes": [
+        15,
+        4,
+        3
+      ],
+      "village_farm": false,
+      "behavior": "territorial",
+      "herd": [
+        1,
+        1
+      ],
+      "biome_consts": [
+        "BIOME_FROST_TUNDRA",
+        "BIOME_GIGANT",
+        "BIOME_MOUNTAIN"
+      ],
+      "biome_names": [
+        "Frosttundra",
+        "Gigant-Berg",
+        "Gebirge"
+      ],
+      "kb": 677.4,
+      "tris": 1932,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 1.0,
+      "height_m": 1.672,
+      "length_m": 2.554,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/panda.glb",
+      "label": "Panda",
+      "group": "wildtier",
+      "species": "Panda",
+      "variant": "neutral",
+      "zones": [
+        "gemaessigt",
+        "kuehl",
+        "warm"
+      ],
+      "biomes": [
+        9,
+        16,
+        5
+      ],
+      "village_farm": false,
+      "behavior": "passive",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_BEECH_FOREST",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_GLIMMER"
+      ],
+      "biome_names": [
+        "Buchenwald",
+        "Bergwiese",
+        "Glimmer-Hain"
+      ],
+      "kb": 1085.9,
+      "tris": 2212,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.748,
+      "height_m": 1.191,
+      "length_m": 1.703,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/zwergbaer.glb",
+      "label": "Zwergbär",
+      "group": "wildtier",
+      "species": "Zwergbär",
+      "variant": "neutral",
+      "zones": [
+        "kuehl"
+      ],
+      "biomes": [
+        12
+      ],
+      "village_farm": false,
+      "behavior": "territorial",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_DWARF_FOREST"
+      ],
+      "biome_names": [
+        "Zwergenwald"
+      ],
+      "kb": 717.0,
+      "tris": 2412,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.499,
+      "height_m": 0.896,
+      "length_m": 1.164,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/polarfuchs.glb",
+      "label": "Polarfuchs",
+      "group": "wildtier",
+      "species": "Polarfuchs",
+      "variant": "neutral",
+      "zones": [
+        "kalt"
+      ],
+      "biomes": [
+        15,
+        3,
+        4
+      ],
+      "village_farm": false,
+      "behavior": "shy_flee",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_FROST_TUNDRA",
+        "BIOME_MOUNTAIN",
+        "BIOME_GIGANT"
+      ],
+      "biome_names": [
+        "Frosttundra",
+        "Gebirge",
+        "Gigant-Berg"
+      ],
+      "kb": 522.1,
+      "tris": 1312,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.268,
+      "height_m": 0.728,
+      "length_m": 1.421,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/husky.glb",
+      "label": "Husky",
+      "group": "wildtier",
+      "species": "Husky",
+      "variant": "neutral",
+      "zones": [
+        "kalt",
+        "kuehl"
+      ],
+      "biomes": [
+        15,
+        16,
+        2
+      ],
+      "village_farm": true,
+      "behavior": "tameable_pack",
+      "herd": [
+        2,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_FROST_TUNDRA",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_FOREST"
+      ],
+      "biome_names": [
+        "Frosttundra",
+        "Bergwiese",
+        "Fichtenwald"
+      ],
+      "kb": 945.3,
+      "tris": 1480,
+      "bones": 15,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.395,
+      "height_m": 1.041,
+      "length_m": 1.601,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/schlange_gruen.glb",
+      "label": "Schlange",
+      "group": "wildtier",
+      "species": "Schlange",
+      "variant": "neutral",
+      "zones": [
+        "warm",
+        "heiss"
+      ],
+      "biomes": [
+        17,
+        11,
+        5,
+        0
+      ],
+      "village_farm": false,
+      "behavior": "ambush",
+      "herd": [
+        1,
+        2
+      ],
+      "biome_consts": [
+        "BIOME_STEPPE",
+        "BIOME_SAND_MOUNTAIN",
+        "BIOME_GLIMMER",
+        "BIOME_SHORE"
+      ],
+      "biome_names": [
+        "Steppe & Savanne",
+        "Sandgebirge",
+        "Glimmer-Hain",
+        "Naturstrand"
+      ],
+      "kb": 485.1,
+      "tris": 1408,
+      "bones": 9,
+      "anims": [
+        "Idle",
+        "Slither",
+        "Attack"
+      ],
+      "width_m": 0.471,
+      "height_m": 0.224,
+      "length_m": 1.559,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/papagei.glb",
+      "label": "Papagei",
+      "group": "wildtier",
+      "species": "Papagei",
+      "variant": "neutral",
+      "zones": [
+        "warm"
+      ],
+      "biomes": [
+        7,
+        5,
+        0,
+        17
+      ],
+      "village_farm": false,
+      "behavior": "flying_flock",
+      "herd": [
+        2,
+        5
+      ],
+      "biome_consts": [
+        "BIOME_CRYSTAL_SHORE",
+        "BIOME_GLIMMER",
+        "BIOME_SHORE",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Glimmerstrand",
+        "Glimmer-Hain",
+        "Naturstrand",
+        "Steppe & Savanne"
+      ],
+      "kb": 915.1,
+      "tris": 1736,
+      "bones": 11,
+      "anims": [
+        "Idle",
+        "Fly",
+        "Walk"
+      ],
+      "width_m": 0.764,
+      "height_m": 0.489,
+      "length_m": 0.586,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/zwerg_dorf.glb",
+      "label": "Zwerg (NPC)",
+      "group": "zwerg_npc",
+      "species": "Zwerg",
+      "variant": "neutral",
+      "zones": [
+        "kuehl",
+        "kalt"
+      ],
+      "biomes": [
+        12,
+        3
+      ],
+      "village_farm": true,
+      "behavior": "friendly_npc",
+      "herd": [
+        2,
+        5
+      ],
+      "biome_consts": [
+        "BIOME_DWARF_FOREST",
+        "BIOME_MOUNTAIN"
+      ],
+      "biome_names": [
+        "Zwergenwald",
+        "Gebirge"
+      ],
+      "kb": 1208.6,
+      "tris": 3132,
+      "bones": 19,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Wave"
+      ],
+      "width_m": 1.112,
+      "height_m": 1.365,
+      "length_m": 0.387,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/hase_feld.glb",
+      "label": "Normaler Hase",
+      "group": "wildtier",
+      "species": "Feldhase",
+      "variant": "neutral",
+      "zones": [
+        "gemaessigt",
+        "kuehl",
+        "warm"
+      ],
+      "biomes": [
+        1,
+        9,
+        2,
+        16,
+        17
+      ],
+      "village_farm": false,
+      "behavior": "shy_flee",
+      "herd": [
+        1,
+        3
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_FOREST",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_STEPPE"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Buchenwald",
+        "Fichtenwald",
+        "Bergwiese",
+        "Steppe & Savanne"
+      ],
+      "kb": 935.8,
+      "tris": 1332,
+      "bones": 17,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.296,
+      "height_m": 0.58,
+      "length_m": 0.685,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "02_wildtiere_zwerge/zwerghase.glb",
+      "label": "Zwerghase",
+      "group": "wildtier",
+      "species": "Zwerghase",
+      "variant": "neutral",
+      "zones": [
+        "kuehl"
+      ],
+      "biomes": [
+        12
+      ],
+      "village_farm": false,
+      "behavior": "shy_flee",
+      "herd": [
+        2,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_DWARF_FOREST"
+      ],
+      "biome_names": [
+        "Zwergenwald"
+      ],
+      "kb": 930.4,
+      "tris": 1332,
+      "bones": 17,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Eat"
+      ],
+      "width_m": 0.185,
+      "height_m": 0.275,
+      "length_m": 0.384,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "03_insekten/insekt_schmetterling.glb",
+      "label": "Schmetterling",
+      "group": "insekt",
+      "species": "Schmetterling",
+      "variant": "neutral",
+      "zones": [
+        "gemaessigt",
+        "kuehl",
+        "warm"
+      ],
+      "biomes": [
+        1,
+        16,
+        9,
+        5,
+        12,
+        0
+      ],
+      "village_farm": false,
+      "behavior": "ambient_fly",
+      "herd": [
+        2,
+        5
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_BEECH_FOREST",
+        "BIOME_GLIMMER",
+        "BIOME_DWARF_FOREST",
+        "BIOME_SHORE"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Bergwiese",
+        "Buchenwald",
+        "Glimmer-Hain",
+        "Zwergenwald",
+        "Naturstrand"
+      ],
+      "kb": 322.4,
+      "tris": 1500,
+      "bones": 6,
+      "anims": [
+        "Idle",
+        "Fly",
+        "Perch"
+      ],
+      "width_m": 0.318,
+      "height_m": 0.08,
+      "length_m": 0.262,
+      "min_y": 0.05,
+      "errors": []
+    },
+    {
+      "file": "03_insekten/insekt_raupe.glb",
+      "label": "Raupe",
+      "group": "insekt",
+      "species": "Raupe",
+      "variant": "neutral",
+      "zones": [
+        "gemaessigt",
+        "kuehl"
+      ],
+      "biomes": [
+        9,
+        1,
+        12,
+        2
+      ],
+      "village_farm": false,
+      "behavior": "ambient_crawl",
+      "herd": [
+        1,
+        3
+      ],
+      "biome_consts": [
+        "BIOME_BEECH_FOREST",
+        "BIOME_PLAINS",
+        "BIOME_DWARF_FOREST",
+        "BIOME_FOREST"
+      ],
+      "biome_names": [
+        "Buchenwald",
+        "Wiesen & Hochland",
+        "Zwergenwald",
+        "Fichtenwald"
+      ],
+      "kb": 244.3,
+      "tris": 3016,
+      "bones": 7,
+      "anims": [
+        "Idle",
+        "Crawl",
+        "Eat"
+      ],
+      "width_m": 0.063,
+      "height_m": 0.079,
+      "length_m": 0.28,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "03_insekten/insekt_ameise.glb",
+      "label": "Ameise",
+      "group": "insekt",
+      "species": "Ameise",
+      "variant": "neutral",
+      "zones": [
+        "kuehl",
+        "gemaessigt",
+        "warm",
+        "heiss"
+      ],
+      "biomes": [
+        2,
+        9,
+        1,
+        17,
+        11,
+        12
+      ],
+      "village_farm": false,
+      "behavior": "ambient_colony",
+      "herd": [
+        4,
+        8
+      ],
+      "biome_consts": [
+        "BIOME_FOREST",
+        "BIOME_BEECH_FOREST",
+        "BIOME_PLAINS",
+        "BIOME_STEPPE",
+        "BIOME_SAND_MOUNTAIN",
+        "BIOME_DWARF_FOREST"
+      ],
+      "biome_names": [
+        "Fichtenwald",
+        "Buchenwald",
+        "Wiesen & Hochland",
+        "Steppe & Savanne",
+        "Sandgebirge",
+        "Zwergenwald"
+      ],
+      "kb": 156.2,
+      "tris": 1404,
+      "bones": 12,
+      "anims": [
+        "Idle",
+        "Walk",
+        "Attack"
+      ],
+      "width_m": 0.195,
+      "height_m": 0.1,
+      "length_m": 0.295,
+      "min_y": 0,
+      "errors": []
+    },
+    {
+      "file": "03_insekten/insekt_fliege.glb",
+      "label": "Fliege",
+      "group": "insekt",
+      "species": "Fliege",
+      "variant": "neutral",
+      "zones": [
+        "gemaessigt",
+        "warm",
+        "heiss"
+      ],
+      "biomes": [
+        1,
+        0,
+        17,
+        18
+      ],
+      "village_farm": true,
+      "behavior": "ambient_fly",
+      "herd": [
+        2,
+        6
+      ],
+      "biome_consts": [
+        "BIOME_PLAINS",
+        "BIOME_SHORE",
+        "BIOME_STEPPE",
+        "BIOME_ASH_BORDER"
+      ],
+      "biome_names": [
+        "Wiesen & Hochland",
+        "Naturstrand",
+        "Steppe & Savanne",
+        "Aschensaum"
+      ],
+      "kb": 157.3,
+      "tris": 1536,
+      "bones": 6,
+      "anims": [
+        "Idle",
+        "Fly",
+        "Hover"
+      ],
+      "width_m": 0.252,
+      "height_m": 0.084,
+      "length_m": 0.168,
+      "min_y": 0.04,
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,389 @@
+class_name InventoryPanel
+extends Control
+
+## Zweispaltiges Inventar- & Crafting-Fenster (I / Tab) im dunklen Petrol-/Gold-Stil.
+## Links: 8 Hotbar-Slots + 24 Rucksack-Slots (Klick zum Tauschen, Benutzen/Essen).
+## Rechts: Crafting-Liste aller Rezepte mit Zutaten-Check & Herstellen-Button.
+
+signal close_requested
+signal slot_consume_requested(slot_idx: int)
+signal craft_requested(recipe_id: String)
+
+var _inventory: PlayerInventory = null
+var _selected_slot: int = -1
+var _slot_buttons: Array[Button] = []
+var _info_label: Label = null
+var _consume_btn: Button = null
+var _recipe_list: VBoxContainer = null
+var _recipe_buttons: Dictionary = {}
+
+
+func _ready() -> void:
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_ui()
+
+
+func bind_inventory(inv: PlayerInventory) -> void:
+	if _inventory != null and _inventory.inventory_changed.is_connected(refresh):
+		_inventory.inventory_changed.disconnect(refresh)
+	_inventory = inv
+	if _inventory != null:
+		_inventory.inventory_changed.connect(refresh)
+	refresh()
+
+
+func open_panel() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	visible = true
+	_selected_slot = -1
+	refresh()
+
+
+func close_panel() -> void:
+	visible = false
+	_selected_slot = -1
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_I or event.keycode == KEY_TAB:
+			close_requested.emit()
+			get_viewport().set_input_as_handled()
+
+
+func _make_panel_style(bg: Color, border: Color, bw: int = 1) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = bg
+	b.border_color = border
+	b.border_width_left = bw
+	b.border_width_right = bw
+	b.border_width_top = bw
+	b.border_width_bottom = bw
+	b.corner_radius_top_left = 4
+	b.corner_radius_top_right = 4
+	b.corner_radius_bottom_left = 4
+	b.corner_radius_bottom_right = 4
+	return b
+
+
+func _build_ui() -> void:
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.04, 0.06, 0.68)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(960, 560)
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.043, 0.071, 0.102, 0.96), Color(0.79, 0.62, 0.33, 0.92), 2))
+	center.add_child(card)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 20)
+	pad.add_theme_constant_override("margin_top", 16)
+	pad.add_theme_constant_override("margin_right", 20)
+	pad.add_theme_constant_override("margin_bottom", 16)
+	card.add_child(pad)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.add_theme_constant_override("separation", 12)
+	pad.add_child(root_vb)
+
+	# Kopfleiste
+	var header := HBoxContainer.new()
+	root_vb.add_child(header)
+	var title := Label.new()
+	title.text = "INVENTAR & HANDWERK"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color("#F2DFBA"))
+	header.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "Schließen [I / ESC]"
+	close_btn.custom_minimum_size = Vector2(150, 32)
+	close_btn.pressed.connect(func(): close_requested.emit())
+	header.add_child(close_btn)
+
+	# Zwei Spalten
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 18)
+	root_vb.add_child(cols)
+
+	# Linke Spalte: Hotbar (1..8) + Rucksack (24) + Detailbox
+	var left_vb := VBoxContainer.new()
+	left_vb.custom_minimum_size = Vector2(540, 0)
+	left_vb.add_theme_constant_override("separation", 8)
+	cols.add_child(left_vb)
+
+	var hb_lbl := Label.new()
+	hb_lbl.text = "Hotbar (Tasten 1–8 · Klick zum Auswählen & Tauschen)"
+	hb_lbl.add_theme_font_size_override("font_size", 12)
+	hb_lbl.add_theme_color_override("font_color", Color("#C9A96E"))
+	left_vb.add_child(hb_lbl)
+
+	var hb_grid := GridContainer.new()
+	hb_grid.columns = 8
+	hb_grid.add_theme_constant_override("h_separation", 6)
+	hb_grid.add_theme_constant_override("v_separation", 6)
+	left_vb.add_child(hb_grid)
+
+	_slot_buttons.clear()
+	for i in PlayerInventory.HOTBAR_SIZE:
+		var b := _make_slot_button(i, str(i + 1))
+		hb_grid.add_child(b)
+		_slot_buttons.append(b)
+
+	var bp_lbl := Label.new()
+	bp_lbl.text = "Rucksack (24 Plätze)"
+	bp_lbl.add_theme_font_size_override("font_size", 12)
+	bp_lbl.add_theme_color_override("font_color", Color("#9CB8CF"))
+	left_vb.add_child(bp_lbl)
+
+	var bp_grid := GridContainer.new()
+	bp_grid.columns = 8
+	bp_grid.add_theme_constant_override("h_separation", 6)
+	bp_grid.add_theme_constant_override("v_separation", 6)
+	left_vb.add_child(bp_grid)
+
+	for i in range(PlayerInventory.HOTBAR_SIZE, PlayerInventory.TOTAL_SLOTS):
+		var b := _make_slot_button(i, "")
+		bp_grid.add_child(b)
+		_slot_buttons.append(b)
+
+	var info_box := PanelContainer.new()
+	info_box.custom_minimum_size = Vector2(0, 74)
+	info_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.10, 0.14, 0.92), Color(0.28, 0.36, 0.44, 0.85), 1))
+	left_vb.add_child(info_box)
+
+	var info_hb := HBoxContainer.new()
+	info_hb.add_theme_constant_override("separation", 10)
+	var ip := MarginContainer.new()
+	ip.add_theme_constant_override("margin_left", 10)
+	ip.add_theme_constant_override("margin_right", 10)
+	ip.add_theme_constant_override("margin_top", 8)
+	ip.add_theme_constant_override("margin_bottom", 8)
+	ip.add_child(info_hb)
+	info_box.add_child(ip)
+
+	_info_label = Label.new()
+	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_label.text = "Wähle einen Platz, um Details zu sehen oder ihn mit einem anderen Platz zu tauschen."
+	_info_label.add_theme_font_size_override("font_size", 12)
+	_info_label.add_theme_color_override("font_color", Color("#E4EEF5"))
+	info_hb.add_child(_info_label)
+
+	_consume_btn = Button.new()
+	_consume_btn.text = "Benutzen / Essen"
+	_consume_btn.custom_minimum_size = Vector2(138, 36)
+	_consume_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_consume_btn.visible = false
+	_consume_btn.pressed.connect(func():
+		if _selected_slot >= 0:
+			slot_consume_requested.emit(_selected_slot)
+	)
+	info_hb.add_child(_consume_btn)
+
+	# Rechte Spalte: Handwerk / Crafting
+	var right_vb := VBoxContainer.new()
+	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_theme_constant_override("separation", 8)
+	cols.add_child(right_vb)
+
+	var cr_lbl := Label.new()
+	cr_lbl.text = "Handwerk (Werkzeuge · Waffen · Überleben)"
+	cr_lbl.add_theme_font_size_override("font_size", 12)
+	cr_lbl.add_theme_color_override("font_color", Color("#C9A96E"))
+	right_vb.add_child(cr_lbl)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_vb.add_child(scroll)
+
+	_recipe_list = VBoxContainer.new()
+	_recipe_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recipe_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_recipe_list)
+
+
+func _make_slot_button(idx: int, corner_txt: String) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(62, 62)
+	btn.clip_contents = true
+	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.28, 0.36, 0.44, 0.85), 1))
+	btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.10, 0.18, 0.24, 0.96), Color(0.79, 0.62, 0.33, 0.95), 1))
+	btn.add_theme_stylebox_override("pressed", _make_panel_style(Color(0.12, 0.24, 0.30, 0.98), Color(0.95, 0.78, 0.42, 1.0), 2))
+	var icon := TextureRect.new()
+	icon.name = "Icon"
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 7
+	icon.offset_top = 7
+	icon.offset_right = -7
+	icon.offset_bottom = -9
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(icon)
+
+	var qty := Label.new()
+	qty.name = "Qty"
+	qty.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	qty.offset_left = -28
+	qty.offset_top = -18
+	qty.offset_right = -4
+	qty.offset_bottom = -2
+	qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	qty.add_theme_font_size_override("font_size", 11)
+	qty.add_theme_color_override("font_color", Color("#FFFFFF"))
+	qty.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	qty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(qty)
+
+	if not corner_txt.is_empty():
+		var num := Label.new()
+		num.text = corner_txt
+		num.position = Vector2(5, 2)
+		num.add_theme_font_size_override("font_size", 9)
+		num.add_theme_color_override("font_color", Color("#9CB8CF"))
+		num.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(num)
+
+	btn.pressed.connect(func(): _on_slot_clicked(idx))
+	return btn
+
+
+func _on_slot_clicked(idx: int) -> void:
+	if _inventory == null:
+		return
+	if _selected_slot == -1:
+		_selected_slot = idx
+	elif _selected_slot == idx:
+		_selected_slot = -1
+	else:
+		_inventory.swap_slots(_selected_slot, idx)
+		_selected_slot = -1
+	refresh()
+
+
+func refresh() -> void:
+	if _inventory == null:
+		return
+	for i in _slot_buttons.size():
+		var btn := _slot_buttons[i]
+		var slot := _inventory.get_slot(i)
+		var icon := btn.get_node_or_null("Icon") as TextureRect
+		var qty := btn.get_node_or_null("Qty") as Label
+		if slot.is_empty():
+			if icon != null: icon.texture = null
+			if qty != null: qty.text = ""
+			btn.tooltip_text = "Leer"
+		else:
+			var iid := str(slot["id"])
+			var cnt := int(slot["count"])
+			if icon != null: icon.texture = ItemCatalog.get_icon_texture(iid)
+			if qty != null: qty.text = str(cnt) if cnt > 1 else ""
+			btn.tooltip_text = "%s (×%d)" % [ItemCatalog.get_item_name(iid), cnt]
+		if i == _selected_slot:
+			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.11, 0.25, 0.31, 0.96), Color(0.95, 0.78, 0.42, 1.0), 2))
+		else:
+			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.28, 0.36, 0.44, 0.85), 1))
+
+	if _info_label != null and _consume_btn != null:
+		if _selected_slot >= 0:
+			var sl := _inventory.get_slot(_selected_slot)
+			if not sl.is_empty():
+				var iid := str(sl["id"])
+				var info := ItemCatalog.get_item(iid)
+				var extra := ""
+				if ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool(iid):
+					extra = " · Schaden: %.1f" % ItemCatalog.get_attack_damage(iid)
+				elif ItemCatalog.is_consumable(iid):
+					extra = " · Heilt +%.1f LP" % ItemCatalog.get_heal_amount(iid)
+				_info_label.text = "%s (×%d)%s\n%s" % [ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
+				_consume_btn.visible = ItemCatalog.is_consumable(iid)
+			else:
+				_info_label.text = "Leerer Platz — klicke einen belegten Platz, um ihn hierher zu verschieben."
+				_consume_btn.visible = false
+		else:
+			_info_label.text = "Klicke einen Platz, um Details zu sehen oder zwei Plätze zu tauschen."
+			_consume_btn.visible = false
+
+	_rebuild_recipes()
+
+
+func _rebuild_recipes() -> void:
+	if _recipe_list == null or _inventory == null:
+		return
+	for ch in _recipe_list.get_children():
+		ch.queue_free()
+	_recipe_buttons.clear()
+	for rec in CraftingCatalog.get_all_recipes():
+		var rid := str(rec["id"])
+		var can := _inventory.can_craft(rid)
+		var row_panel := PanelContainer.new()
+		row_panel.add_theme_stylebox_override("panel", _make_panel_style(
+			Color(0.06, 0.12, 0.16, 0.94) if can else Color(0.045, 0.07, 0.095, 0.86),
+			Color(0.79, 0.62, 0.33, 0.85) if can else Color(0.22, 0.28, 0.34, 0.72),
+			1
+		))
+		var mp := MarginContainer.new()
+		mp.add_theme_constant_override("margin_left", 8)
+		mp.add_theme_constant_override("margin_right", 8)
+		mp.add_theme_constant_override("margin_top", 6)
+		mp.add_theme_constant_override("margin_bottom", 6)
+		row_panel.add_child(mp)
+
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		mp.add_child(hb)
+
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(36, 36)
+		icon.texture = ItemCatalog.get_icon_texture(str(rec["output_id"]))
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hb.add_child(icon)
+
+		var tvb := VBoxContainer.new()
+		tvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(tvb)
+
+		var rname := Label.new()
+		rname.text = "%s  [%s]" % [str(rec["name"]), str(rec["category"])]
+		rname.add_theme_font_size_override("font_size", 12)
+		rname.add_theme_color_override("font_color", Color("#F2E6CE") if can else Color("#8CA0B2"))
+		tvb.add_child(rname)
+
+		var ing_parts: Array[String] = []
+		var inputs: Dictionary = rec["inputs"]
+		for k in inputs.keys():
+			var need := int(inputs[k])
+			var have := _inventory.count_item(str(k))
+			ing_parts.append("%s %d/%d" % [ItemCatalog.get_item_name(str(k)), have, need])
+		var ring := Label.new()
+		ring.text = " · ".join(ing_parts)
+		ring.add_theme_font_size_override("font_size", 10)
+		ring.add_theme_color_override("font_color", Color("#64D99B") if can else Color("#B87B72"))
+		tvb.add_child(ring)
+
+		var cbtn := Button.new()
+		cbtn.text = "Herstellen"
+		cbtn.disabled = not can
+		cbtn.custom_minimum_size = Vector2(88, 30)
+		cbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cbtn.pressed.connect(func(): craft_requested.emit(rid))
+		hb.add_child(cbtn)
+		_recipe_buttons[rid] = cbtn
+
+		_recipe_list.add_child(row_panel)

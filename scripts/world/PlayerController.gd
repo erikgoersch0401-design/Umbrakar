@@ -16,6 +16,18 @@ signal block_modified
 signal tree_chopped(tree_info: Dictionary, fall_dir: Vector3)
 signal fly_mode_changed(enabled: bool)
 signal pause_requested
+signal inventory_toggle_requested
+signal health_changed(current_hp: float, max_hp: float)
+signal stamina_changed(current_stamina: float, max_stamina: float)
+signal player_damaged(amount: float, source_label: String)
+signal player_died(cause: String)
+signal status_message(msg: String)
+signal items_collected(drops: Array)
+
+const MAX_HP := 10.0
+const AUTO_REGEN_ENABLED := false # Verbindliche Regel: KEINE automatische Regeneration (auch auf Sanft!)
+const MAX_STAMINA := 100.0
+const INVULN_SECONDS := 0.45
 
 const MOVE_SPEED := 6.0
 const SPRINT_SPEED := 9.8
@@ -46,6 +58,12 @@ const REACH_DISTANCE := 7.5
 const SCULPT_RADIUS := 1.7
 
 var chunk_manager: ChunkManager = null
+var inventory: PlayerInventory = null
+var difficulty: String = "Normal"
+var current_hp: float = MAX_HP
+var stamina: float = MAX_STAMINA
+var is_dead: bool = false
+var death_cause: String = ""
 var selected_slot: int = 0
 var paused: bool = false
 var mouse_captured_enabled: bool = true
@@ -53,6 +71,13 @@ var headlamp_enabled: bool = false
 var fly_mode: bool = false
 var fly_speed: float = 24.0
 var third_person: bool = true
+
+var _invuln_timer: float = 0.0
+var _attack_cooldown_timer: float = 0.0
+var _lava_dmg_timer: float = 0.0
+var _fall_peak_y: float = -9999.0
+var _was_airborne: bool = false
+var _fp_tool_rig: EquippedToolRig = null
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
@@ -68,10 +93,13 @@ var _turn_bank: float = 0.0
 var _target_fov: float = 72.0
 var _col_shape: CollisionShape3D = null
 var _selection_ring: MeshInstance3D = null
+var _selection_ring_mat: StandardMaterial3D = null
 var _sculpt_dust: CPUParticles3D = null
 var _headlamp: SpotLight3D = null
 var _last_target_name: String = ""
 var _current_hit: Dictionary = {"hit": false}
+var _current_element: Dictionary = {"found": false}
+var _current_fauna: FaunaCreature = null
 
 
 func _ready() -> void:
@@ -119,6 +147,11 @@ func _setup_camera_rig() -> void:
 		_camera.position = Vector3.ZERO
 		_camera.rotation = Vector3.ZERO
 		_camera.fov = _target_fov
+		_fp_tool_rig = EquippedToolRig.new()
+		_fp_tool_rig.name = "FirstPersonToolRig"
+		_fp_tool_rig.configure(true)
+		_fp_tool_rig.visible = false
+		_camera.add_child(_fp_tool_rig)
 
 
 func _setup_avatar() -> void:
@@ -134,6 +167,8 @@ func set_third_person(enabled: bool) -> void:
 		_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
 	if _avatar != null:
 		_avatar.set_first_person_hidden(not third_person)
+	if _fp_tool_rig != null:
+		_fp_tool_rig.visible = (not third_person) and (not _fp_tool_rig.get_equipped_item().is_empty())
 	if _camera != null and not third_person:
 		_camera.position = Vector3.ZERO
 
@@ -261,10 +296,99 @@ func get_pitch() -> float:
 	return _pitch
 
 
+static func get_difficulty_damage_multiplier(diff: String) -> float:
+	match diff:
+		"Sanft":
+			return 0.5
+		"Hart":
+			return 1.5
+		"Umbrakar":
+			return 2.0
+		_:
+			return 1.0
+
+
+func bind_inventory(inv: PlayerInventory) -> void:
+	if inventory != null and inventory.inventory_changed.is_connected(sync_equipped_tool):
+		inventory.inventory_changed.disconnect(sync_equipped_tool)
+	inventory = inv
+	if inventory != null:
+		inventory.inventory_changed.connect(sync_equipped_tool)
+	sync_equipped_tool()
+
+
+func get_equipped_item_id() -> String:
+	if inventory == null:
+		return ""
+	return inventory.get_slot_item_id(selected_slot)
+
+
+func sync_equipped_tool() -> void:
+	var iid := get_equipped_item_id()
+	if _fp_tool_rig != null:
+		_fp_tool_rig.set_equipped_item(iid)
+		_fp_tool_rig.visible = (not third_person) and (not _fp_tool_rig.get_equipped_item().is_empty())
+	if _avatar != null:
+		_avatar.set_equipped_item(iid)
+		_avatar.set_first_person_hidden(not third_person)
+
+
+func apply_damage(raw_amount: float, source_label: String = "", knockback: Vector3 = Vector3.ZERO) -> float:
+	if is_dead or fly_mode or _invuln_timer > 0.0 or raw_amount <= 0.0:
+		return 0.0
+	var mult := get_difficulty_damage_multiplier(difficulty)
+	var final_dmg := maxf(0.1, raw_amount * mult)
+	current_hp = maxf(0.0, current_hp - final_dmg)
+	_invuln_timer = INVULN_SECONDS
+	if knockback.length_squared() > 0.001:
+		var kb := knockback.normalized()
+		velocity.x += kb.x * 5.2
+		velocity.z += kb.z * 5.2
+		velocity.y = maxf(velocity.y, 2.8)
+	player_damaged.emit(final_dmg, source_label)
+	health_changed.emit(current_hp, MAX_HP)
+	if current_hp <= 0.0:
+		is_dead = true
+		death_cause = source_label if not source_label.is_empty() else "Unbekannte Gefahr"
+		player_died.emit(death_cause)
+	return final_dmg
+
+
+func heal(amount: float) -> float:
+	if is_dead or amount <= 0.0:
+		return 0.0
+	var before := current_hp
+	current_hp = minf(MAX_HP, current_hp + amount)
+	var gained := current_hp - before
+	if gained > 0.0:
+		health_changed.emit(current_hp, MAX_HP)
+	return gained
+
+
+func set_health_direct(val: float) -> void:
+	current_hp = clampf(val, 0.0, MAX_HP)
+	is_dead = (current_hp <= 0.0)
+	health_changed.emit(current_hp, MAX_HP)
+
+
+func respawn_at(pos: Vector3) -> void:
+	is_dead = false
+	death_cause = ""
+	current_hp = MAX_HP
+	stamina = MAX_STAMINA
+	_invuln_timer = 1.0
+	_was_airborne = false
+	_fall_peak_y = pos.y
+	global_position = pos
+	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
+	health_changed.emit(current_hp, MAX_HP)
+	stamina_changed.emit(stamina, MAX_STAMINA)
+
+
 func set_hotbar_slot(idx: int) -> void:
-	selected_slot = posmod(idx, 4)
-	if selected_slot == 2:
-		toggle_headlamp()
+	selected_slot = posmod(idx, PlayerInventory.HOTBAR_SIZE)
+	sync_equipped_tool()
 	hotbar_changed.emit(selected_slot)
 
 
@@ -280,7 +404,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	if paused:
+	if paused or is_dead:
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -291,8 +415,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode >= KEY_1 and event.keycode <= KEY_4:
+		if event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			set_hotbar_slot(int(event.keycode - KEY_1))
+			return
+		if event.keycode == KEY_I or event.keycode == KEY_TAB:
+			inventory_toggle_requested.emit()
+			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_L:
 			toggle_headlamp()
@@ -312,16 +440,49 @@ func _unhandled_input(event: InputEvent) -> void:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and mouse_captured_enabled and DisplayServer.get_name() != "headless":
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				return
-			_try_sculpt(true)
+			_try_primary_action()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_try_sculpt(false)
+			_try_secondary_action()
 
 
 func _physics_process(delta: float) -> void:
-	if paused or chunk_manager == null or chunk_manager.generator == null:
+	if _invuln_timer > 0.0:
+		_invuln_timer = maxf(0.0, _invuln_timer - delta)
+	if _attack_cooldown_timer > 0.0:
+		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
+	if paused or is_dead or chunk_manager == null or chunk_manager.generator == null:
 		return
 
-	var sprinting := Input.is_action_pressed("sprint")
+	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
+	var sprinting := Input.is_action_pressed("sprint") and stamina > 2.0
+	if not fly_mode:
+		if sprinting and (Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_back") or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")):
+			stamina = maxf(0.0, stamina - 18.0 * delta)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+		elif stamina < MAX_STAMINA:
+			stamina = minf(MAX_STAMINA, stamina + 14.0 * delta)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+		if is_in_lava():
+			_lava_dmg_timer += delta
+			if _lava_dmg_timer >= 0.75:
+				_lava_dmg_timer = 0.0
+				apply_damage(1.5, "Lava")
+		else:
+			_lava_dmg_timer = 0.0
+		# Fallschaden verfolgen (nur ausserhalb Wasser/Flugmodus)
+		if not is_on_floor() and not is_in_open_water() and not is_on_ice:
+			if not _was_airborne:
+				_was_airborne = true
+				_fall_peak_y = global_position.y
+			else:
+				_fall_peak_y = maxf(_fall_peak_y, global_position.y)
+		elif _was_airborne:
+			var fall_dist := _fall_peak_y - global_position.y
+			_was_airborne = false
+			if fall_dist > 6.5 and not is_in_open_water():
+				var fdmg := clampf((fall_dist - 6.0) * 0.65, 0.5, 6.0)
+				apply_damage(fdmg, "Sturz")
+
 	if fly_mode:
 		var fwd := -_camera_pivot.global_transform.basis.z if _camera_pivot != null else -transform.basis.z
 		var right := _camera_pivot.global_transform.basis.x if _camera_pivot != null else transform.basis.x
@@ -650,6 +811,11 @@ func _anti_stuck_depenetrate() -> void:
 			velocity = Vector3.ZERO
 
 
+func _set_ring_color(col: Color) -> void:
+	if _selection_ring_mat != null:
+		_selection_ring_mat.albedo_color = col
+
+
 func _update_target_ray() -> void:
 	if _camera == null or chunk_manager == null:
 		return
@@ -657,15 +823,102 @@ func _update_target_ray() -> void:
 	if space == null:
 		return
 	var origin := _camera.global_position
-	var end := origin + (-_camera.global_transform.basis.z) * REACH_DISTANCE
+	var ray_dir := -_camera.global_transform.basis.z
+	var end := origin + ray_dir * REACH_DISTANCE
 	var query := PhysicsRayQueryParameters3D.create(origin, end)
+	query.collision_mask = 1 | FaunaCreature.FAUNA_COLLISION_LAYER
 	query.exclude = [get_rid()]
 	var hit := space.intersect_ray(query)
+
+	_current_fauna = null
+	_current_element = {"found": false}
+
+	var terrain_dist := REACH_DISTANCE
+	var collider = null
+	var hp := Vector3.ZERO
+	var hn := Vector3.UP
 	if not hit.is_empty():
-		var hp: Vector3 = hit["position"]
-		var hn: Vector3 = (hit["normal"] as Vector3).normalized()
-		var collider = hit.get("collider", null)
+		hp = hit["position"]
+		hn = (hit["normal"] as Vector3).normalized()
+		collider = hit.get("collider", null)
+		terrain_dist = origin.distance_to(hp)
 		_current_hit = {"hit": true, "position": hp, "normal": hn, "collider": collider}
+	else:
+		_current_hit = {"hit": false}
+
+	var target_lbl := ""
+	var eq_id := get_equipped_item_id()
+
+	# 1) Fauna / Gegner (hoechste Prioritaet beim Zielen)
+	if collider is Object and (collider as Object).has_meta("fauna_creature"):
+		var fc = (collider as Object).get_meta("fauna_creature")
+		if fc is FaunaCreature and is_instance_valid(fc) and not (fc as FaunaCreature).is_dead:
+			_current_fauna = fc as FaunaCreature
+			target_lbl = _current_fauna.get_target_hud_text()
+			_set_ring_color(Color(0.95, 0.28, 0.24, 0.85))
+			if _selection_ring != null:
+				_selection_ring.visible = true
+				_selection_ring.global_position = _current_fauna.global_position + Vector3(0.0, 0.14, 0.0)
+				_selection_ring.global_transform.basis = Basis.IDENTITY
+			if target_lbl != _last_target_name:
+				_last_target_name = target_lbl
+				target_block_changed.emit(target_lbl)
+			return
+
+	# 2) Liegender gefaellter Stamm
+	if collider is Object and (collider as Object).has_meta("fallen_tree"):
+		var ft = (collider as Object).get_meta("fallen_tree")
+		if ft != null and is_instance_valid(ft) and ft.has_method("get_status_text"):
+			target_lbl = "%s · LMB Holz hacken" % str(ft.get_status_text())
+			_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+	# 3) Unzerstoerbarer Block (Vorgrath-Vorbereitung)
+	elif collider is Object and (collider as Object).has_meta("unbreakable_block"):
+		target_lbl = "Unzerstörbarer Block · Nur ein Superboss kann ihn brechen"
+		_set_ring_color(Color(0.62, 0.34, 0.96, 0.90))
+	# 4) Stehender Baumstamm
+	elif collider is Object and (collider as Object).has_meta("tree_colliders"):
+		var tinfo := chunk_manager.get_nearest_tree_info(hp, 2.4)
+		if bool(tinfo.get("ok", false)):
+			var sp := str(tinfo["species"])
+			target_lbl = "[Baum] %s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+		else:
+			target_lbl = "[Baum] Baumstamm · LMB Fällen"
+		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+	else:
+		# 5) Individuelles Element (Erz, Kristall, Schatz, Stein, Busch, Blume, Pilz, Treibholz)
+		var elem := chunk_manager.pick_element_along_ray(origin, ray_dir, REACH_DISTANCE, terrain_dist)
+		if bool(elem.get("found", false)):
+			_current_element = elem
+			var etype := str(elem["element_type"])
+			match etype:
+				"ore":
+					target_lbl = "[Erz] %s · LMB Abbauen" % str(elem["label"])
+					_set_ring_color(Color(0.95, 0.78, 0.32, 0.88))
+				"crystal":
+					target_lbl = "[Kristall] %s · LMB Abbauen" % str(elem["label"])
+					_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
+				"treasure":
+					target_lbl = "[Schatz] %s · LMB Aufheben" % str(elem["label"])
+					_set_ring_color(Color(1.0, 0.82, 0.25, 0.92))
+				"rock":
+					target_lbl = "[Fels] %s · LMB Abbauen" % str(elem["label"])
+					_set_ring_color(Color(0.92, 0.72, 0.36, 0.85))
+				"bush":
+					target_lbl = "[Busch] %s · LMB Ernten" % str(elem["label"])
+					_set_ring_color(Color(0.42, 0.86, 0.48, 0.85))
+				_:
+					target_lbl = "[Pflanze] %s · LMB Pflücken" % str(elem["label"])
+					_set_ring_color(Color(0.42, 0.92, 0.62, 0.85))
+			if _selection_ring != null:
+				_selection_ring.visible = true
+				_selection_ring.global_position = (elem["world_pos"] as Vector3) + Vector3(0.0, 0.16, 0.0)
+				_selection_ring.global_transform.basis = Basis.IDENTITY
+			if target_lbl != _last_target_name:
+				_last_target_name = target_lbl
+				target_block_changed.emit(target_lbl)
+			return
+
+	if not hit.is_empty():
 		if _selection_ring != null:
 			_selection_ring.visible = true
 			_selection_ring.global_position = hp + hn * 0.06
@@ -674,56 +927,148 @@ func _update_target_ray() -> void:
 			var fwd := hn.cross(right).normalized()
 			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
 
-		var target_lbl := ""
-		if collider is Object and (collider as Object).has_meta("fallen_tree"):
-			var ft = (collider as Object).get_meta("fallen_tree")
-			if ft != null and is_instance_valid(ft) and ft.has_method("get_status_text"):
-				target_lbl = str(ft.get_status_text())
-		elif collider is Object and (collider as Object).has_meta("tree_colliders"):
-			var tinfo := chunk_manager.get_nearest_tree_info(hp, 2.4)
-			if bool(tinfo.get("ok", false)):
-				var sp := str(tinfo["species"])
-				target_lbl = "%s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+		if target_lbl.is_empty():
+			var can_dig := fly_mode or ItemCatalog.can_dig_earth(eq_id)
+			_set_ring_color(Color(0.28, 0.68, 0.96, 0.72) if can_dig else Color(0.55, 0.62, 0.70, 0.50))
+			if hp.y < 56.0:
+				target_lbl = "[Erde/Fels] Schiefer / Hollow · %s" % ("LMB Graben" if can_dig else "Schaufel/Spitzhacke wählen")
+			elif chunk_manager.generator != null:
+				var b_id := int(chunk_manager.generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["biome"])
+				var b_name := TerrainGenerator.get_biome_name(b_id)
+				target_lbl = "[Boden] %s · %s" % [b_name, "LMB Graben" if can_dig else "Schaufel/Spitzhacke wählen"]
 			else:
-				target_lbl = "Baumstamm · LMB Fällen"
-		elif hp.y < 56.0:
-			target_lbl = "Schiefer / Hollow"
-		elif chunk_manager.generator != null:
-			var b_id := int(chunk_manager.generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["biome"])
-			var b_name := TerrainGenerator.get_biome_name(b_id)
-			var r_h := WorldSeed.hash_2d(int(floor(hp.x)) + 31, int(floor(hp.z)) - 17, chunk_manager.generator.world_seed.detail_seed)
-			var rk: Dictionary = BiomeRockCatalog.pick_rock(b_id, r_h)
-			target_lbl = "%s · %s" % [b_name, str(rk["name"])]
-		else:
-			target_lbl = "Gestein / Boden"
-
-		if target_lbl != _last_target_name:
-			_last_target_name = target_lbl
-			target_block_changed.emit(target_lbl)
+				target_lbl = "[Boden] Erde / Gestein"
 	else:
-		_current_hit = {"hit": false}
 		if _selection_ring != null:
 			_selection_ring.visible = false
-		if not _last_target_name.is_empty():
-			_last_target_name = ""
-			target_block_changed.emit("")
+
+	if target_lbl != _last_target_name:
+		_last_target_name = target_lbl
+		target_block_changed.emit(target_lbl)
 
 
-func _try_sculpt(carve: bool) -> void:
-	_update_target_ray()
-	if not bool(_current_hit.get("hit", false)):
+func trigger_swing_visuals() -> void:
+	if _fp_tool_rig != null:
+		_fp_tool_rig.trigger_swing()
+	if _avatar != null:
+		_avatar.trigger_swing()
+
+
+func _grant_drops(drops: Array) -> void:
+	if drops.is_empty():
 		return
-	var hp: Vector3 = _current_hit["position"]
-	var hn: Vector3 = _current_hit["normal"]
+	if inventory != null:
+		var labels: Array[String] = []
+		for d in drops:
+			var iid := str(d.get("id", ""))
+			var cnt := int(d.get("count", 0))
+			if cnt > 0 and ItemCatalog.has_item(iid):
+				var added := inventory.add_item(iid, cnt)
+				if added > 0:
+					labels.append("+%d %s" % [added, ItemCatalog.get_item_name(iid)])
+		if not labels.is_empty():
+			status_message.emit(", ".join(labels))
+	items_collected.emit(drops)
+
+
+func _spawn_dust_at(pos: Vector3) -> void:
+	if _sculpt_dust != null:
+		_sculpt_dust.global_position = pos
+		_sculpt_dust.restart()
+		_sculpt_dust.emitting = true
+
+
+func _try_primary_action() -> void:
+	if is_dead or paused:
+		return
+	if _attack_cooldown_timer > 0.0:
+		return
+	var eq_id := get_equipped_item_id()
+	var tool_cat := ItemCatalog.get_tool_category(eq_id)
+	var tool_tier := ItemCatalog.get_harvest_tier(eq_id)
+	_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(eq_id)
+	trigger_swing_visuals()
+	_update_target_ray()
+
+	# 1) Kampf gegen Fauna-Kreatur (oder Nahkampfkegel vor Spieler)
+	if _current_fauna != null and is_instance_valid(_current_fauna) and not _current_fauna.is_dead:
+		var max_r := ItemCatalog.get_attack_range(eq_id) + 1.2
+		if global_position.distance_to(_current_fauna.global_position) <= max_r:
+			var dmg := ItemCatalog.get_attack_damage(eq_id)
+			var res := _current_fauna.take_damage(dmg, global_position, ItemCatalog.get_item_name(eq_id))
+			_spawn_dust_at(_current_fauna.global_position + Vector3(0.0, 0.7, 0.0))
+			stamina = maxf(0.0, stamina - 6.0)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+			if bool(res.get("protected", false)):
+				status_message.emit(str(res.get("message", "Dieses Wesen ist freundlich.")))
+			elif bool(res.get("killed", false)):
+				status_message.emit("%s besiegt!" % str(res.get("label", "Tier")))
+				_grant_drops(res.get("drops", []))
+			else:
+				status_message.emit("Treffer %.1f auf %s (%.1f/%.0f LP)" % [dmg, str(res.get("label", "Tier")), float(res.get("hp", 0.0)), float(res.get("max_hp", 1.0))])
+			_update_target_ray()
+			return
+
 	var collider = _current_hit.get("collider", null)
-	if carve:
+	var hp: Vector3 = _current_hit.get("position", global_position)
+	var hn: Vector3 = _current_hit.get("normal", Vector3.UP)
+
+	# 2) Unzerstoerbarer Block (nicht abbaubar fuer Spieler!)
+	if collider is Object and (collider as Object).has_meta("unbreakable_block"):
+		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
+		return
+
+	# 3) Liegender gefaellter Stamm
+	if collider is Object and (collider as Object).has_meta("fallen_tree"):
+		var ft = (collider as Object).get_meta("fallen_tree")
+		if ft != null and is_instance_valid(ft) and ft.has_method("take_chop_hit"):
+			var f_res: Dictionary = ft.take_chop_hit()
+			_spawn_dust_at(hp + hn * 0.12)
+			var hud_f := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+			if hud_f != null and hud_f.has_method("show_harvest_progress"):
+				hud_f.show_harvest_progress("Liegender Stamm", int(f_res["hits"]), int(f_res["max_hits"]), "Schnitt")
+			if bool(f_res.get("harvested", false)):
+				_grant_drops(f_res.get("drops", []))
+			return
+
+	# 4) Individuelles Element abbauen/pfluecken (OHNE Erdloch!)
+	if bool(_current_element.get("found", false)):
+		var etype := str(_current_element["element_type"])
+		var cc: Vector2i = _current_element["chunk_coord"]
+		var rec: Dictionary = _current_element["record"]
+		var el_wp: Vector3 = _current_element["world_pos"]
+		_spawn_dust_at(el_wp + Vector3(0.0, 0.25, 0.0))
+		var hud_e := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+		if etype == "rock":
+			var r_tier := tool_tier if tool_cat == "pickaxe" else "hand"
+			var r_res := chunk_manager.hit_rock_record(cc, rec, r_tier)
+			if hud_e != null and hud_e.has_method("show_harvest_progress"):
+				hud_e.show_harvest_progress(str(r_res["label"]), int(r_res["hits"]), int(r_res["max_hits"]), "Riss")
+			if bool(r_res.get("broken", false)):
+				_grant_drops(r_res.get("drops", []))
+		elif etype == "ore" or etype == "crystal" or etype == "treasure":
+			var o_tier := tool_tier if tool_cat == "pickaxe" else "hand"
+			var o_res := chunk_manager.hit_ore_or_crystal(cc, rec, etype, o_tier)
+			if hud_e != null and hud_e.has_method("show_harvest_progress"):
+				hud_e.show_harvest_progress(str(o_res["label"]), int(o_res["hits"]), int(o_res["max_hits"]), "Abbau")
+			if bool(o_res.get("broken", false)):
+				_grant_drops(o_res.get("drops", []))
+		else:
+			var g_res := chunk_manager.pick_ground_element(cc, rec, tool_tier)
+			if hud_e != null and hud_e.has_method("show_harvest_progress") and int(g_res["max_hits"]) > 1:
+				hud_e.show_harvest_progress(str(g_res["label"]), int(g_res["hits"]), int(g_res["max_hits"]), "Schnitt")
+			if bool(g_res.get("picked", false)):
+				_grant_drops(g_res.get("drops", []))
+		_update_target_ray()
+		return
+
+	# 5) Stehenden Baum faellen
+	if bool(_current_hit.get("hit", false)):
 		var hit_tree_col := (collider is Object and (collider as Object).has_meta("tree_colliders"))
-		var hit_res := chunk_manager.hit_tree_at(hp, "stein", 2.8 if hit_tree_col else 2.4)
+		var tree_tier := tool_tier if tool_cat == "axe" else "hand"
+		var hit_res := chunk_manager.hit_tree_at(hp, tree_tier, 2.8 if hit_tree_col else 2.2)
 		if bool(hit_res.get("hit", false)):
-			if _sculpt_dust != null:
-				_sculpt_dust.global_position = hp + hn * 0.12
-				_sculpt_dust.restart()
-				_sculpt_dust.emitting = true
+			_spawn_dust_at(hp + hn * 0.12)
 			var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 			if hud_node != null and hud_node.has_method("show_harvest_progress"):
 				hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Kerbe")
@@ -733,18 +1078,77 @@ func _try_sculpt(carve: bool) -> void:
 				if fall_dir.length_squared() < 0.001:
 					fall_dir = Vector3.FORWARD
 				tree_chopped.emit(hit_res, fall_dir.normalized())
+				var t_drops: Array = [{"id": "holz", "count": 3}]
+				if str(hit_res.get("species", "")) == "glass_tree":
+					t_drops = [{"id": "glas_splitter", "count": 3}, {"id": "kristall", "count": 1}]
+				elif str(hit_res.get("species", "")) == "charred_tree" or str(hit_res.get("species", "")) == "burned_tree":
+					t_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
+				elif absi(str(hit_res.get("obj_key", "")).hash()) % 2 == 0:
+					t_drops.append({"id": "harz", "count": 1})
+				_grant_drops(t_drops)
 			_update_target_ray()
 			return
+
+	# 6) Erde / Terrain graben (NUR mit Schaufel/Spitzhacke oder im Flugmodus!)
+	if not fly_mode and not ItemCatalog.can_dig_earth(eq_id):
+		status_message.emit("Wähle Schaufel (3) oder Spitzhacke (2), um Erde/Boden zu graben.")
+		return
+	_try_sculpt(true)
+
+
+func _try_secondary_action() -> void:
+	if is_dead or paused:
+		return
+	var eq_id := get_equipped_item_id()
+	if not eq_id.is_empty() and ItemCatalog.is_consumable(eq_id) and inventory != null:
+		if current_hp >= MAX_HP:
+			status_message.emit("Du hast bereits volle 10/10 LP.")
+			return
+		var c_res := inventory.consume_slot(selected_slot)
+		if bool(c_res.get("ok", false)):
+			var gained := heal(float(c_res.get("heal", 0.0)))
+			status_message.emit("%s genutzt (+%.1f LP)" % [str(c_res.get("name", "")), gained])
+			return
+	if not fly_mode and inventory != null:
+		if inventory.has_item("erde", 1):
+			if _try_sculpt(false):
+				inventory.remove_item("erde", 1)
+		elif inventory.has_item("stein", 1):
+			if _try_sculpt(false):
+				inventory.remove_item("stein", 1)
+		else:
+			status_message.emit("Keine Erde oder Stein zum Aufschütten im Inventar.")
+		return
+	_try_sculpt(false)
+
+
+func _try_sculpt(carve: bool) -> bool:
+	_update_target_ray()
+	if not bool(_current_hit.get("hit", false)):
+		return false
+	var hp: Vector3 = _current_hit["position"]
+	var hn: Vector3 = _current_hit["normal"]
 	var center := hp - hn * 0.35 if carve else hp + hn * 0.85
 	if not carve and center.distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < SCULPT_RADIUS + 0.65:
-		return
+		return false
+	if carve and chunk_manager.is_near_unbreakable_block(center, 1.85):
+		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
+		return false
 	if chunk_manager.sculpt_sphere(center, SCULPT_RADIUS, carve):
-		if _sculpt_dust != null:
-			_sculpt_dust.global_position = hp + hn * 0.12
-			_sculpt_dust.restart()
-			_sculpt_dust.emitting = true
+		_spawn_dust_at(hp + hn * 0.12)
+		if carve and not fly_mode and inventory != null:
+			var earth_item := "erde"
+			if chunk_manager.generator != null:
+				var col_b := int(chunk_manager.generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["biome"])
+				if col_b == TerrainGenerator.BIOME_SHORE or col_b == TerrainGenerator.BIOME_SAND_MOUNTAIN or col_b == TerrainGenerator.BIOME_CRYSTAL_SHORE:
+					earth_item = "sand"
+				elif hp.y < 54.0 or col_b == TerrainGenerator.BIOME_MOUNTAIN or col_b == TerrainGenerator.BIOME_GIGANT:
+					earth_item = "stein"
+			inventory.add_item(earth_item, 1)
 		block_modified.emit()
 		_update_target_ray()
+		return true
+	return false
 
 
 func _apply_look_rotation() -> void:
@@ -765,11 +1169,11 @@ func _build_selection_ring() -> void:
 	torus.outer_radius = 0.60
 	torus.rings = 24
 	torus.ring_segments = 8
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.28, 0.68, 0.96, 0.72)
-	torus.material = mat
+	_selection_ring_mat = StandardMaterial3D.new()
+	_selection_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_selection_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_selection_ring_mat.albedo_color = Color(0.28, 0.68, 0.96, 0.72)
+	torus.material = _selection_ring_mat
 	_selection_ring.mesh = torus
 	add_child(_selection_ring)
 

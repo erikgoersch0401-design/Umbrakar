@@ -16,6 +16,7 @@ const SNOW := 8
 const BEDROCK := 9
 const GRAVEL := 10
 const LAVA := 11
+const UNBREAKABLE := 12
 
 ## Normal-Indizes (passend zu ChunkMesher):
 ## 0 = +Y (oben), 1 = -Y (unten), 2 = +X, 3 = -X, 4 = +Z, 5 = -Z
@@ -36,7 +37,8 @@ const NAMES := {
 	SNOW: "Schnee",
 	BEDROCK: "Grundgestein",
 	GRAVEL: "Kies",
-	LAVA: "Lava"
+	LAVA: "Lava",
+	UNBREAKABLE: "Unzerstörbarer Block"
 }
 
 const SWATCH_TOP := {
@@ -71,7 +73,31 @@ static func is_opaque(block_id: int) -> bool:
 
 
 static func is_breakable(block_id: int) -> bool:
-	return block_id != AIR and block_id != WATER and block_id != LAVA and block_id != BEDROCK
+	return block_id != AIR and block_id != WATER and block_id != LAVA and block_id != BEDROCK and block_id != UNBREAKABLE
+
+
+static func is_breakable_by_supermob(block_id: int) -> bool:
+	return block_id == UNBREAKABLE or is_breakable(block_id)
+
+
+static func get_hardness(block_id: int) -> float:
+	if block_id == UNBREAKABLE or block_id == BEDROCK:
+		return INF
+	if block_id == AIR or block_id == WATER or block_id == LAVA:
+		return 0.0
+	match block_id:
+		SAND, GRAVEL:
+			return 0.6
+		GRASS, DIRT, SNOW:
+			return 0.9
+		LEAVES:
+			return 0.4
+		WOOD:
+			return 2.0
+		STONE:
+			return 3.0
+		_:
+			return 1.5
 
 
 static func is_water(block_id: int) -> bool:

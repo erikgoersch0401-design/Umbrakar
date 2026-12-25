@@ -14,7 +14,8 @@ const KNOWN_COMMANDS: Array[String] = [
 	"/zeit", "/wetter", "/gezeiten", "/sichtweite", "/status",
 	"/biom", "/biominfo", "/dorf", "/ort", "/tuer",
 	"/faellen", "/verrottung", "/formen", "/baeume", "/steine",
-	"/erze", "/schaetze", "/vorgrath"
+	"/erze", "/schaetze", "/vorgrath",
+	"/tiere", "/inventar", "/geben", "/heilen", "/schaden", "/rezepte"
 ]
 
 @onready var log_label: RichTextLabel = %ConsoleLog

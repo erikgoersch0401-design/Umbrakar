@@ -305,3 +305,14 @@ func _apply_decay_visuals() -> void:
 			_stump_mi.scale = Vector3(_base_scale.x, _base_scale.y * lerpf(1.0, 0.45, decay_frac), _base_scale.z)
 		else:
 			_stump_mi.scale = Vector3(1.0, lerpf(1.0, 0.30, decay_frac), 1.0)
+
+
+var _log_chop_hits: int = 0
+
+func take_chop_hit() -> Dictionary:
+	_log_chop_hits += 1
+	if _log_chop_hits < 3:
+		return {"ok": true, "harvested": false, "hits": _log_chop_hits, "max_hits": 3, "drops": []}
+	is_fully_decayed = true
+	queue_free()
+	return {"ok": true, "harvested": true, "hits": 3, "max_hits": 3, "drops": [{"id": "holz", "count": 2}, {"id": "stock", "count": 2}]}

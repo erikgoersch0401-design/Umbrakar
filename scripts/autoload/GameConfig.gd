@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.32.0"
-const BUILD_PHASE := "Phase 3.27 · Hang-Kollision & Kamera-Stabilitaet + 1K Wasser-Texturen ohne Schaumkante"
+const BUILD_VERSION := "v0.40.0"
+const BUILD_PHASE := "Phase 4.0 · Fauna-Assets, Element-Trennung, 10-LP-Survival, Inventar, Werkzeuge & Kampf"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 
@@ -46,10 +46,10 @@ const DAY_CYCLE_SECONDS := 1200.0
 const DIFFICULTIES := ["Sanft", "Normal", "Hart", "Umbrakar"]
 
 const DIFFICULTY_DESCRIPTIONS := {
-	"Sanft": "10 Leben, keine Regeneration; geringerer Mob-Schaden & mehr Ressourcen (ab Phase 4).",
+	"Sanft": "10 Leben, keine Regeneration; 0,5× Schaden & mehr Ressourcen.",
 	"Normal": "Standard-Balance: 10 Leben, keine Regeneration, normale Spawns.",
-	"Hart": "10 Leben, keine Regeneration; höherer Mob-Schaden & häufigere Spawns (ab Phase 4).",
-	"Umbrakar": "10 Leben, keine Regeneration; maximale Gefahr & höchste Aggression (ab Phase 4)."
+	"Hart": "10 Leben, keine Regeneration; 1,5× Schaden & häufigere Spawns.",
+	"Umbrakar": "10 Leben, keine Regeneration; 2,0× Schaden & höchste Aggression."
 }
 
 const PERFORMANCE_PRESETS := ["Mittel", "Hoch", "Ultra"]

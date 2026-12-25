@@ -23,6 +23,7 @@ var _chopped_trees: Dictionary = {}
 var _tree_damage: Dictionary = {}
 var _broken_rocks: Dictionary = {}
 var _rock_damage: Dictionary = {}
+var _picked_props: Dictionary = {}
 var _fallen_trees: Array = []
 var _objects_dirty: bool = false
 ## key: Vector2i(cx, cz) -> { "dirty": bool, "cells": Dictionary (lx + lz*16 -> float) }
@@ -322,6 +323,7 @@ func load_world_objects() -> void:
 	_tree_damage.clear()
 	_broken_rocks.clear()
 	_rock_damage.clear()
+	_picked_props.clear()
 	_fallen_trees.clear()
 	_objects_dirty = false
 	var abs_path := ProjectSettings.globalize_path(_objects_file_path())
@@ -347,6 +349,10 @@ func load_world_objects() -> void:
 				if typeof(rd) == TYPE_DICTIONARY:
 					for k in rd.keys():
 						_rock_damage[str(k)] = int(rd[k])
+				var pp = parsed.get("picked_props", [])
+				if typeof(pp) == TYPE_ARRAY:
+					for k in pp:
+						_picked_props[str(k)] = true
 				var ft = parsed.get("fallen_trees", [])
 				if typeof(ft) == TYPE_ARRAY:
 					_fallen_trees = ft.duplicate(true)
@@ -364,6 +370,7 @@ func save_world_objects(force: bool = false) -> bool:
 		"tree_damage": _tree_damage.duplicate(),
 		"broken_rocks": _broken_rocks.keys(),
 		"rock_damage": _rock_damage.duplicate(),
+		"picked_props": _picked_props.keys(),
 		"fallen_trees": _fallen_trees.duplicate(true)
 	}
 	_objects_dirty = false
@@ -443,6 +450,20 @@ func get_rock_damage(key: String) -> int:
 	return res
 
 
+func mark_prop_picked(key: String) -> void:
+	_mutex.lock()
+	_picked_props[key] = true
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func is_prop_picked(key: String) -> bool:
+	_mutex.lock()
+	var res := _picked_props.has(key)
+	_mutex.unlock()
+	return res
+
+
 func save_fallen_trees(list: Array) -> void:
 	_mutex.lock()
 	_fallen_trees = list.duplicate(true)
@@ -464,6 +485,7 @@ func get_object_stats() -> Dictionary:
 		"tree_damage": _tree_damage.size(),
 		"broken_rocks": _broken_rocks.size(),
 		"rock_damage": _rock_damage.size(),
+		"picked_props": _picked_props.size(),
 		"fallen_trees": _fallen_trees.size()
 	}
 	_mutex.unlock()

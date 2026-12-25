@@ -429,6 +429,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		tree_mmis[sp] = tmmi
 
 	# MultiMesh GPU-Instancing: Gras, Farn, 8 Blumen, Schilf, Treibholz, Glas-Lotus, Aschehaufen
+	var ground_mmis: Dictionary = {}
 	var g_dict: Dictionary = mesh_data.get("ground_by_type", {})
 	for kind in g_dict.keys():
 		var g_list: Array = g_dict[kind]
@@ -436,8 +437,10 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			continue
 		var gmmi := _spawn_multimesh(props_root, HollowFoliage.get_ground_mesh(kind), g_list, false, float(vr["ground_end"]), float(vr["ground_margin"]))
 		gmmi.set_meta("prop_group", "ground")
+		ground_mmis[kind] = gmmi
 
 	# MultiMesh GPU-Instancing: 440 Biom-Gesteine (40 pro Biom ueber 10 Archetypen)
+	var rock_mmis: Dictionary = {}
 	var ri_dict: Dictionary = mesh_data.get("rocks_instanced", {})
 	for shape_key in ri_dict.keys():
 		var entries: Array = ri_dict[shape_key]
@@ -445,8 +448,10 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			continue
 		var rmmi := _spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, true, float(vr["rock_end"]), float(vr["rock_margin"]))
 		rmmi.set_meta("prop_group", "rock")
+		rock_mmis[shape_key] = rmmi
 
 	# Legacy Hollow-Hoehlensteine (Nachtglanz / Glutader)
+	var legacy_rock_mmis: Dictionary = {}
 	var r_dict: Dictionary = mesh_data.get("rocks_by_type", {})
 	for rt in r_dict.keys():
 		var r_list: Array = r_dict[rt]
@@ -454,6 +459,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			continue
 		var lrmmi := _spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, float(vr["rock_end"]), float(vr["rock_margin"]))
 		lrmmi.set_meta("prop_group", "rock")
+		legacy_rock_mmis[rt] = lrmmi
 
 	# Leichte Baumstamm-Kollisionen im nahen Spielerradius (in eigenem StaticBody3D!)
 	var tree_collider_shapes: Array[CollisionShape3D] = []
@@ -474,6 +480,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		props_root.add_child(tree_body)
 
 	# Leuchtende blaue Hollow-Kristalle in Hoehlen
+	var crystal_mmi: MultiMeshInstance3D = null
 	var crystals: Array = mesh_data.get("crystals", [])
 	if not crystals.is_empty():
 		var c_trs: Array = []
@@ -491,6 +498,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 				props_root.add_child(light)
 		var cmmi := _spawn_multimesh(props_root, HollowProps.get_crystal_mesh(), c_trs, false, float(vr["crystal_end"]), float(vr["crystal_margin"]))
 		cmmi.set_meta("prop_group", "crystal")
+		crystal_mmi = cmmi
 
 	# Warme Lava-/Glut-Lichter in der Feuerhoehle (Y=8..25)
 	var fc_lights: Array = mesh_data.get("fire_cave_lights", [])
@@ -508,21 +516,71 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		props_root.add_child(fl)
 
 	# Erzadern (7 Erze) & Hoehlenschaetze (6 Welt-Assets) in Faust / Orvex
+	var ore_records: Array[Dictionary] = []
 	var ore_nodes: Array = mesh_data.get("ore_nodes", [])
 	for o_rec in ore_nodes:
 		var omi := MeshInstance3D.new()
-		omi.mesh = OreCatalogRef.build_ore_vein_mesh(str(o_rec["ore_id"]))
+		var oid := str(o_rec["ore_id"])
+		omi.mesh = OreCatalogRef.build_ore_vein_mesh(oid)
 		omi.position = o_rec["pos"]
 		omi.rotation.y = float(o_rec["yaw"])
 		props_root.add_child(omi)
+		ore_records.append({
+			"obj_key": str(o_rec.get("obj_key", DeltaStorage.object_key(o_rec.get("world_pos", o_rec["pos"])))),
+			"ore_id": oid,
+			"label": str(OreCatalogRef.get_ore_info(oid).get("name", oid)) + "-Erz",
+			"world_pos": o_rec.get("world_pos", node.position + (o_rec["pos"] as Vector3)),
+			"mesh_node": omi,
+			"broken": false
+		})
 
+	var treasure_records: Array[Dictionary] = []
 	var treasure_nodes: Array = mesh_data.get("treasure_nodes", [])
 	for t_rec in treasure_nodes:
 		var tmi := MeshInstance3D.new()
-		tmi.mesh = CaveTreasureCatalogRef.build_treasure_mesh(str(t_rec["treasure_id"]))
+		var tid := str(t_rec["treasure_id"])
+		tmi.mesh = CaveTreasureCatalogRef.build_treasure_mesh(tid)
 		tmi.position = t_rec["pos"]
 		tmi.rotation.y = float(t_rec["yaw"])
 		props_root.add_child(tmi)
+		treasure_records.append({
+			"obj_key": str(t_rec.get("obj_key", DeltaStorage.object_key(t_rec.get("world_pos", t_rec["pos"])))),
+			"treasure_id": tid,
+			"label": str(CaveTreasureCatalogRef.get_treasure_info(tid).get("name", tid)),
+			"world_pos": t_rec.get("world_pos", node.position + (t_rec["pos"] as Vector3)),
+			"mesh_node": tmi,
+			"picked": false
+		})
+
+	# Unzerstoerbare Bloecke (Phase 4 / Vorgrath-Vorbereitung: nur Superboss kann durchbrechen)
+	var unbreakable_positions: Array[Vector3] = []
+	var ub_nodes: Array = mesh_data.get("unbreakable_nodes", [])
+	if not ub_nodes.is_empty():
+		var ub_mat := HollowMaterials.get_cached_standard_material(
+			"unbreakable_obsidian", Color(0.11, 0.09, 0.16), 0.28, 0.72, Color(0.46, 0.22, 0.88), 0.55
+		)
+		var ub_box := BoxMesh.new()
+		ub_box.size = Vector3(1.9, 1.9, 1.9)
+		var ub_col_shape := BoxShape3D.new()
+		ub_col_shape.size = Vector3(1.9, 1.9, 1.9)
+		for ub in ub_nodes:
+			var lp: Vector3 = ub["local_pos"]
+			var wp: Vector3 = ub["world_pos"]
+			unbreakable_positions.append(wp)
+			var ub_mi := MeshInstance3D.new()
+			ub_mi.mesh = ub_box
+			ub_mi.material_override = ub_mat
+			ub_mi.position = lp
+			props_root.add_child(ub_mi)
+			var ub_body := StaticBody3D.new()
+			ub_body.position = lp
+			ub_body.collision_layer = 1
+			ub_body.set_meta("unbreakable_block", true)
+			ub_body.set_meta("reward_ore", str(ub.get("reward_ore", "umbrakit")))
+			var ucs := CollisionShape3D.new()
+			ucs.shape = ub_col_shape
+			ub_body.add_child(ucs)
+			props_root.add_child(ub_body)
 
 	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
 	node.visible = is_vis
@@ -544,8 +602,19 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"is_visible": is_vis,
 		"last_used_tick": _access_tick,
 		"tree_mmis": tree_mmis,
+		"ground_mmis": ground_mmis,
+		"rock_mmis": rock_mmis,
+		"legacy_rock_mmis": legacy_rock_mmis,
+		"crystal_mmi": crystal_mmi,
 		"tree_collider_shapes": tree_collider_shapes,
-		"tree_records": t_recs
+		"tree_records": t_recs,
+		"bush_records": mesh_data.get("bush_records", []),
+		"rock_records": mesh_data.get("rock_records", []),
+		"ground_records": mesh_data.get("ground_records", []),
+		"crystal_records": mesh_data.get("crystal_records", []),
+		"ore_records": ore_records,
+		"treasure_records": treasure_records,
+		"unbreakable_positions": unbreakable_positions
 	}
 	_upgrade_queued_set.erase(coord)
 	_min_radius_dirty = true
@@ -1180,6 +1249,256 @@ func hit_rock_at(obj_key: String, kind_id: String = "rock", tool_tier: String = 
 	return {"ok": true, "broken": true, "hits": cur_hits, "max_hits": max_hits, "crack_stage": 3}
 
 
+func is_near_unbreakable_block(world_pos: Vector3, margin: float = 1.65) -> bool:
+	var cc := world_to_chunk(world_pos)
+	var m_sq := margin * margin
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var rec: Dictionary = _chunks.get(Vector2i(cc.x + dx, cc.y + dz), {})
+			if rec.is_empty():
+				continue
+			for up in (rec.get("unbreakable_positions", []) as Array):
+				if (up as Vector3).distance_squared_to(world_pos) <= m_sq:
+					return true
+	return false
+
+
+static func _ray_point_hit_dist(ray_origin: Vector3, ray_dir: Vector3, point: Vector3, hit_radius: float, max_dist: float) -> float:
+	var to_p := point - ray_origin
+	var proj := to_p.dot(ray_dir)
+	if proj < 0.0 or proj > max_dist:
+		return -1.0
+	var closest := ray_origin + ray_dir * proj
+	if closest.distance_squared_to(point) <= hit_radius * hit_radius:
+		return proj
+	return -1.0
+
+
+## Trennung Erde/Boden vs. einzelne abbaubare Elemente:
+## Sucht entlang des Zielstrahls gezielt nach Erzen, Kristallen, Schaetzen, Steinen,
+## Bueschen, Blumen, Pilzen, Treibholz oder Baeumen (OHNE Erdreich anzutasten).
+func pick_element_along_ray(ray_origin: Vector3, ray_dir: Vector3, max_dist: float, terrain_dist: float) -> Dictionary:
+	var rdir := ray_dir.normalized() if ray_dir.length_squared() > 0.0001 else Vector3.FORWARD
+	var limit := minf(max_dist, terrain_dist + 0.65)
+	var cc := world_to_chunk(ray_origin + rdir * minf(limit * 0.5, 4.0))
+	var best := {"found": false}
+	var best_score := 999999.0
+
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var coord := Vector2i(cc.x + dx, cc.y + dz)
+			if not _chunks.has(coord):
+				continue
+			var chunk_rec: Dictionary = _chunks[coord]
+
+			# 1) Erzadern
+			for o in (chunk_rec.get("ore_records", []) as Array):
+				if bool(o.get("broken", false)):
+					continue
+				var wp: Vector3 = o["world_pos"]
+				var d := _ray_point_hit_dist(ray_origin, rdir, wp, 0.78, limit)
+				if d >= 0.0:
+					var score := d + 0.0
+					if score < best_score:
+						best_score = score
+						best = {"found": true, "element_type": "ore", "label": str(o["label"]), "kind": str(o["ore_id"]), "obj_key": str(o["obj_key"]), "world_pos": wp, "chunk_coord": coord, "record": o}
+
+			# 2) Hoehlen-Kristalle
+			for cr in (chunk_rec.get("crystal_records", []) as Array):
+				if bool(cr.get("broken", false)):
+					continue
+				var wp_c: Vector3 = cr["world_pos"]
+				var dc := _ray_point_hit_dist(ray_origin, rdir, wp_c, 0.76, limit)
+				if dc >= 0.0:
+					var score_c := dc + 0.05
+					if score_c < best_score:
+						best_score = score_c
+						best = {"found": true, "element_type": "crystal", "label": str(cr["label"]), "kind": "kristall", "obj_key": str(cr["obj_key"]), "world_pos": wp_c, "chunk_coord": coord, "record": cr}
+
+			# 3) Hoehlen-Schaetze
+			for tr in (chunk_rec.get("treasure_records", []) as Array):
+				if bool(tr.get("picked", false)):
+					continue
+				var wp_t: Vector3 = tr["world_pos"]
+				var dt := _ray_point_hit_dist(ray_origin, rdir, wp_t, 0.78, limit)
+				if dt >= 0.0:
+					var score_t := dt + 0.02
+					if score_t < best_score:
+						best_score = score_t
+						best = {"found": true, "element_type": "treasure", "label": str(tr["label"]), "kind": str(tr["treasure_id"]), "obj_key": str(tr["obj_key"]), "world_pos": wp_t, "chunk_coord": coord, "record": tr}
+
+			# 4) Einzelne Steine / Felsen (nur wenn oberhalb oder nahe am Terrain)
+			for rk in (chunk_rec.get("rock_records", []) as Array):
+				if bool(rk.get("broken", false)):
+					continue
+				var wp_r: Vector3 = rk["world_pos"]
+				var rad_r := maxf(0.58, float(rk.get("radius", 0.75)))
+				var dr := _ray_point_hit_dist(ray_origin, rdir, wp_r + Vector3(0.0, 0.22, 0.0), rad_r, limit + 0.2)
+				if dr >= 0.0:
+					var score_r := dr + 0.35
+					if score_r < best_score:
+						best_score = score_r
+						best = {"found": true, "element_type": "rock", "label": str(rk["name"]), "kind": str(rk.get("shape_key", "rock")), "obj_key": str(rk["obj_key"]), "world_pos": wp_r, "chunk_coord": coord, "record": rk}
+
+			# 5) Buesche, Setzlinge & Strand-Kristallsaeulen
+			for br in (chunk_rec.get("bush_records", []) as Array):
+				if bool(br.get("picked", false)):
+					continue
+				var wp_b: Vector3 = br["world_pos"]
+				var db := _ray_point_hit_dist(ray_origin, rdir, wp_b + Vector3(0.0, 0.45, 0.0), 0.72, limit + 0.2)
+				if db >= 0.0:
+					var b_kind := str(br["kind"])
+					var etype := "crystal" if b_kind == "crystal_spire_shore" else "bush"
+					var score_b := db + (0.25 if etype == "crystal" else 0.65)
+					if score_b < best_score:
+						best_score = score_b
+						best = {"found": true, "element_type": etype, "label": str(br["label"]), "kind": b_kind, "obj_key": str(br["obj_key"]), "world_pos": wp_b, "chunk_coord": coord, "record": br}
+
+			# 6) Boden-Elemente (Blumen, Pilze, Treibholz, Schilf, Farn, Glas-Lotus, Asche, Gras)
+			for gr in (chunk_rec.get("ground_records", []) as Array):
+				if bool(gr.get("picked", false)):
+					continue
+				var wp_g: Vector3 = gr["world_pos"]
+				var dg := _ray_point_hit_dist(ray_origin, rdir, wp_g + Vector3(0.0, 0.20, 0.0), 0.56, limit + 0.25)
+				if dg >= 0.0:
+					var prio := float(gr.get("priority", 5))
+					var score_g := dg + 0.8 + prio * 0.14
+					if score_g < best_score:
+						best_score = score_g
+						best = {"found": true, "element_type": "ground", "label": str(gr["label"]), "kind": str(gr["kind"]), "obj_key": str(gr["obj_key"]), "world_pos": wp_g, "chunk_coord": coord, "record": gr}
+	return best
+
+
+func _hide_mmi_instance(mmi: MultiMeshInstance3D, idx: int) -> void:
+	if mmi != null and is_instance_valid(mmi) and mmi.multimesh != null and idx >= 0 and idx < mmi.multimesh.instance_count:
+		mmi.multimesh.set_instance_transform(idx, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0.0, -500.0, 0.0)))
+
+
+static func get_ground_drop_items(kind: String) -> Array:
+	match kind:
+		"daisy", "rose", "bluebell", "dandelion", "lavender", "poppy", "wildflower":
+			return [{"id": "blume", "count": 1}, {"id": "heilkraeuter", "count": 1}]
+		"dead_rose":
+			return [{"id": "blume", "count": 1}, {"id": "fasern", "count": 1}]
+		"crystal_blossom", "glass_lotus":
+			return [{"id": "glas_splitter", "count": 2}, {"id": "kristall", "count": 1}]
+		"mushroom_cluster":
+			return [{"id": "pilz", "count": 2}]
+		"ash_mound":
+			return [{"id": "asche", "count": 2}]
+		"driftwood", "twigs":
+			return [{"id": "stock", "count": 2}]
+		"bush":
+			return [{"id": "beeren", "count": 2}, {"id": "fasern", "count": 2}, {"id": "stock", "count": 1}]
+		"sapling":
+			return [{"id": "stock", "count": 2}, {"id": "fasern", "count": 1}]
+		"reeds", "fern", "moss_patch", "fallen_leaves", "dry_shrub", "grass_tuft":
+			return [{"id": "fasern", "count": 1}]
+		_:
+			return [{"id": "fasern", "count": 1}]
+
+
+## Baut GENAU diesen einen Stein/Fels ab (OHNE Erdloch!), nutzt HarvestDurabilityCatalog (>= 2 Treffer!).
+func hit_rock_record(coord: Vector2i, record: Dictionary, tool_tier: String = "stein") -> Dictionary:
+	var obj_key := str(record.get("obj_key", ""))
+	var kind := str(record.get("shape_key", "rock"))
+	var res := hit_rock_at(obj_key, "rock", tool_tier)
+	res["label"] = str(record.get("name", "Fels"))
+	res["drops"] = []
+	if bool(res.get("broken", false)):
+		record["broken"] = true
+		var chunk_rec: Dictionary = _chunks.get(coord, {})
+		if not chunk_rec.is_empty():
+			var idx := int(record.get("inst_idx", -1))
+			if bool(record.get("legacy", false)):
+				var lmmis: Dictionary = chunk_rec.get("legacy_rock_mmis", {})
+				if lmmis.has(kind):
+					_hide_mmi_instance(lmmis[kind], idx)
+			else:
+				var rmmis: Dictionary = chunk_rec.get("rock_mmis", {})
+				if rmmis.has(kind):
+					_hide_mmi_instance(rmmis[kind], idx)
+		var drops: Array = [{"id": "stein", "count": 2}]
+		if absi(obj_key.hash()) % 3 == 0:
+			drops.append({"id": "feuerstein", "count": 1})
+		res["drops"] = drops
+	return res
+
+
+## Baut GENAU eine Erzader / Kristall / Hoehlenschatz ab (OHNE Erdloch!).
+func hit_ore_or_crystal(coord: Vector2i, record: Dictionary, element_type: String, tool_tier: String = "stein") -> Dictionary:
+	var obj_key := str(record.get("obj_key", ""))
+	var chunk_rec: Dictionary = _chunks.get(coord, {})
+	if element_type == "treasure":
+		record["picked"] = true
+		if delta_storage != null:
+			delta_storage.mark_prop_picked(obj_key)
+		var tnode: Node = record.get("mesh_node", null)
+		if tnode != null and is_instance_valid(tnode):
+			tnode.queue_free()
+		return {
+			"ok": true, "broken": true, "hits": 1, "max_hits": 1,
+			"label": str(record.get("label", "Schatz")),
+			"drops": [{"id": "gold", "count": 2}, {"id": "kristall", "count": 1}]
+		}
+
+	var kind_id := str(record.get("ore_id", record.get("kind", "kristall")))
+	if kind_id == "crystal_spire_shore":
+		kind_id = "kristall"
+	var res := hit_rock_at(obj_key, kind_id, tool_tier)
+	res["label"] = str(record.get("label", kind_id))
+	res["drops"] = []
+	if bool(res.get("broken", false)):
+		record["broken"] = true
+		record["picked"] = true
+		if element_type == "ore":
+			var onode: Node = record.get("mesh_node", null)
+			if onode != null and is_instance_valid(onode):
+				onode.queue_free()
+		else:
+			if not chunk_rec.is_empty():
+				if str(record.get("mmi_group", "")) == "tree":
+					var tmmis: Dictionary = chunk_rec.get("tree_mmis", {})
+					if tmmis.has("crystal_spire_shore"):
+						_hide_mmi_instance(tmmis["crystal_spire_shore"], int(record.get("inst_idx", -1)))
+				else:
+					var c_mmi: MultiMeshInstance3D = chunk_rec.get("crystal_mmi", null)
+					_hide_mmi_instance(c_mmi, int(record.get("inst_idx", -1)))
+		var drop_id := kind_id if ItemCatalog.has_item(kind_id) else "kristall"
+		res["drops"] = [{"id": drop_id, "count": 2}]
+	return res
+
+
+## Pflueckt / erntet GENAU eine Blume, Pilz, Treibholz, Glas-Lotus, Busch oder Setzling (OHNE Erdloch!).
+func pick_ground_element(coord: Vector2i, record: Dictionary, tool_tier: String = "hand") -> Dictionary:
+	var obj_key := str(record.get("obj_key", ""))
+	var kind := str(record.get("kind", "grass_tuft"))
+	var lbl := str(record.get("label", kind))
+	var chunk_rec: Dictionary = _chunks.get(coord, {})
+	if kind == "bush" or kind == "sapling":
+		var max_h: int = HarvestDurabilityCatalogRef.get_tree_hits(kind, tool_tier)
+		var cur_h := (delta_storage.get_tree_damage(obj_key) if delta_storage != null else int(record.get("hits", 0))) + 1
+		record["hits"] = cur_h
+		if cur_h < max_h:
+			if delta_storage != null:
+				delta_storage.set_tree_damage(obj_key, cur_h)
+			return {"ok": true, "picked": false, "hits": cur_h, "max_hits": max_h, "label": lbl, "drops": []}
+	record["picked"] = true
+	if delta_storage != null:
+		delta_storage.mark_prop_picked(obj_key)
+	if not chunk_rec.is_empty():
+		var idx := int(record.get("inst_idx", -1))
+		if str(record.get("mmi_group", "ground")) == "tree":
+			var tmmis: Dictionary = chunk_rec.get("tree_mmis", {})
+			if tmmis.has(kind):
+				_hide_mmi_instance(tmmis[kind], idx)
+		else:
+			var gmmis: Dictionary = chunk_rec.get("ground_mmis", {})
+			if gmmis.has(kind):
+				_hide_mmi_instance(gmmis[kind], idx)
+	return {"ok": true, "picked": true, "hits": 1, "max_hits": 1, "label": lbl, "drops": get_ground_drop_items(kind)}
+
+
 func get_loaded_min_radius_meters() -> float:
 	if not _initialized:
 		return float(target_render_distance) * float(CHUNK_SIZE)
@@ -1359,6 +1678,8 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 				var dy := float(y) - world_pos.y
 				var dz := float(z) - world_pos.z
 				if dx * dx + dy * dy + dz * dz > r_sq:
+					continue
+				if carve and is_near_unbreakable_block(Vector3(float(x), float(y), float(z)), 1.45):
 					continue
 				var cx := int(floor(float(x) / float(CHUNK_SIZE)))
 				var cz := int(floor(float(z) / float(CHUNK_SIZE)))

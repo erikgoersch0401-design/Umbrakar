@@ -49,10 +49,15 @@ static func build_smooth_chunk(
 	var rocks_instanced: Dictionary = {}  # shape_key -> Array[Dictionary] (320-rock catalog)
 	var tree_colliders: Array[Vector3] = []
 	var tree_records: Array[Dictionary] = []
+	var bush_records: Array[Dictionary] = []
+	var rock_records: Array[Dictionary] = []
+	var ground_records: Array[Dictionary] = []
 	var prop_crystals: Array[Vector3] = []
+	var crystal_records: Array[Dictionary] = []
 	var fire_cave_lights: Array[Vector3] = []
 	var ore_nodes: Array[Dictionary] = []
 	var treasure_nodes: Array[Dictionary] = []
+	var unbreakable_nodes: Array[Dictionary] = []
 
 	var ent_pos := generator.get_hollow_entrance_pos()
 
@@ -155,19 +160,44 @@ static func build_smooth_chunk(
 							"collider_idx": col_idx,
 							"chopped": false
 						})
+				else:
+					bush_records.append({
+						"obj_key": obj_key,
+						"world_pos": Vector3(fwx, sy, fwz),
+						"kind": species,
+						"label": str(HollowFoliage.TREE_LABELS.get(species, species)),
+						"mmi_group": "tree",
+						"inst_idx": (trees_by_species[species] as Array).size() - 1,
+						"priority": 4,
+						"picked": false
+					})
 
 			# Strand-Kristallsaeulen & Kristallblueten exklusiv am VIP-Kristallstrand
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.1 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.8:
 				var c_sx := float(generator.get_column_info(wx + 1, wz)["surface_y"])
 				var c_sz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
 				if (r_hash % 29) == 0 and absf(sy - c_sx) <= 1.8 and absf(sy - c_sz) <= 1.8:
-					var cyaw := float(r_hash % 360) * (PI / 180.0)
-					var csc := 0.78 + float(r_hash % 35) * 0.016
-					_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
+					var cs_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.72, fwz))
+					if delta_storage == null or not delta_storage.is_rock_broken(cs_key):
+						var cyaw := float(r_hash % 360) * (PI / 180.0)
+						var csc := 0.78 + float(r_hash % 35) * 0.016
+						_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
+						bush_records.append({
+							"obj_key": cs_key,
+							"world_pos": Vector3(fwx, sy, fwz),
+							"kind": "crystal_spire_shore",
+							"label": "Strand-Kristall",
+							"mmi_group": "tree",
+							"inst_idx": (trees_by_species["crystal_spire_shore"] as Array).size() - 1,
+							"priority": 2,
+							"picked": false
+						})
 				elif (r_hash % 9) == 0:
-					var byaw := float(r_hash % 360) * (PI / 180.0)
-					var bsc := 0.85 + float(r_hash % 30) * 0.015
-					_append_tr(ground_by_type, "crystal_blossom", Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.14, fz)))
+					var cb_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.14, fwz))
+					if delta_storage == null or not delta_storage.is_prop_picked(cb_key):
+						var byaw := float(r_hash % 360) * (PI / 180.0)
+						var bsc := 0.85 + float(r_hash % 30) * 0.015
+						_append_ground_tracked(ground_by_type, ground_records, "crystal_blossom", Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.14, fz)), Vector3(fwx, sy, fwz), cb_key)
 
 			# Buesche & Setzlinge nur in natuerlichen Biomen (Cluster-Dichte fuer echtes Unterholz!)
 			elif solid_here and not near_entrance and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_DWARF_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= float(TerrainGenerator.SEA_LEVEL + 2) and sy <= 104.0 and (r_hash % 19) == 0:
@@ -177,9 +207,21 @@ static func build_smooth_chunk(
 				)
 				if b_max_s <= 1.15:
 					var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
-					var bsc := 0.75 + float(r_hash % 42) * 0.016
-					var byaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
+					var bs_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.42, fwz))
+					if delta_storage == null or not delta_storage.is_prop_picked(bs_key):
+						var bsc := 0.75 + float(r_hash % 42) * 0.016
+						var byaw := float(r_hash % 360) * (PI / 180.0)
+						_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
+						bush_records.append({
+							"obj_key": bs_key,
+							"world_pos": Vector3(fwx, sy, fwz),
+							"kind": b_sp,
+							"label": str(HollowFoliage.TREE_LABELS.get(b_sp, b_sp)),
+							"mmi_group": "tree",
+							"inst_idx": (trees_by_species[b_sp] as Array).size() - 1,
+							"priority": 4,
+							"picked": false
+						})
 
 			# Schilf, Kiesel & Treibholz dichter am flachen Natur-Ufer (nicht auf VIP-Kristallstrand!)
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.6 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.2:
@@ -187,13 +229,20 @@ static func build_smooth_chunk(
 				var nb_max := maxf(maxf(h_px, h_mx), maxf(h_pz, h_mz))
 				var is_gentle := (nb_max - nb_min) <= 2.4
 				if is_gentle and (r_hash % 7) == 0:
-					var ryaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, "reeds" if sy <= float(TerrainGenerator.SEA_LEVEL) + 1.2 else "grass_tuft", Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)))
+					var sh_kind := "reeds" if sy <= float(TerrainGenerator.SEA_LEVEL) + 1.2 else "grass_tuft"
+					var sh_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.25, fwz))
+					if delta_storage == null or not delta_storage.is_prop_picked(sh_key):
+						var ryaw := float(r_hash % 360) * (PI / 180.0)
+						_append_ground_tracked(ground_by_type, ground_records, sh_kind, Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)), Vector3(fwx, sy, fwz), sh_key)
 				elif is_gentle and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.3 and (r_hash % 27) == 0:
-					var dyaw := float(r_hash % 360) * (PI / 180.0)
-					_append_tr(ground_by_type, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.14, fz)))
+					var dw_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.14, fwz))
+					if delta_storage == null or not delta_storage.is_prop_picked(dw_key):
+						var dyaw := float(r_hash % 360) * (PI / 180.0)
+						_append_ground_tracked(ground_by_type, ground_records, "driftwood", Transform3D(Basis(Vector3.UP, dyaw), Vector3(fx, sy - 0.14, fz)), Vector3(fwx, sy, fwz), dw_key)
 				elif is_gentle and (r_hash % 11) == 0:
-					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.56)
+					var sr_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.48, fwz))
+					if delta_storage == null or not delta_storage.is_rock_broken(sr_key):
+						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - 0.48, fz), 0.56, 0.0, sr_key, rock_records, Vector3(fwx, sy, fwz))
 
 			# Geclusterter Bodenbewuchs & Blumen (Vordergrund/Mittelgrund dichter — keine leeren Bildhaelften!)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 1.5) and sy <= 106.0:
@@ -201,40 +250,33 @@ static func build_smooth_chunk(
 				var g_max_slope := maxf(maxf(absf(sy - h_px), absf(sy - h_mx)), maxf(absf(sy - h_pz), absf(sy - h_mz)))
 				var is_flat := g_max_slope <= 1.22
 				if is_flat:
+					var gp_kind := ""
+					var gp_sc := 1.0
+					var gp_y_off := -0.22
 					if biome == TerrainGenerator.BIOME_GLIMMER:
 						if (r_hash % 5) == 0:
-							var gl_sc := 0.85 + float(r_hash % 48) * 0.016
-							var gl_yaw := float(r_hash % 360) * (PI / 180.0)
-							_append_tr(ground_by_type, "glass_lotus", Transform3D(Basis(Vector3.UP, gl_yaw).scaled(Vector3.ONE * gl_sc), Vector3(fx, sy - 0.18, fz)))
+							gp_kind = "glass_lotus"; gp_sc = 0.85 + float(r_hash % 48) * 0.016; gp_y_off = -0.18
 					elif biome == TerrainGenerator.BIOME_ASH_FOREST:
 						if (r_hash % 6) == 0:
-							var am_sc := 0.82 + float(r_hash % 48) * 0.016
-							var am_yaw := float(r_hash % 360) * (PI / 180.0)
-							var a_kind := "dead_rose" if (r_hash % 6 == 0) else "ash_mound"
-							_append_tr(ground_by_type, a_kind, Transform3D(Basis(Vector3.UP, am_yaw).scaled(Vector3.ONE * am_sc), Vector3(fx, sy - 0.22, fz)))
+							gp_kind = "dead_rose" if (r_hash % 6 == 0) else "ash_mound"; gp_sc = 0.82 + float(r_hash % 48) * 0.016; gp_y_off = -0.22
 					elif biome == TerrainGenerator.BIOME_FUTURO:
 						if (r_hash % 13) == 0:
-							var f_sc := 0.78 + float(r_hash % 30) * 0.014
-							var f_yaw := float(r_hash % 360) * (PI / 180.0)
-							var f_kind := "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"
-							_append_tr(ground_by_type, f_kind, Transform3D(Basis(Vector3.UP, f_yaw).scaled(Vector3.ONE * f_sc), Vector3(fx, sy - 0.22, fz)))
+							gp_kind = "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"; gp_sc = 0.78 + float(r_hash % 30) * 0.014; gp_y_off = -0.22
 					elif biome == TerrainGenerator.BIOME_SAND_MOUNTAIN:
 						if (r_hash % 11) == 0:
-							var sm_sc := 0.80 + float(r_hash % 42) * 0.015
-							var sm_yaw := float(r_hash % 360) * (PI / 180.0)
-							_append_tr(ground_by_type, "dry_shrub", Transform3D(Basis(Vector3.UP, sm_yaw).scaled(Vector3.ONE * sm_sc), Vector3(fx, sy - 0.16, fz)))
+							gp_kind = "dry_shrub"; gp_sc = 0.80 + float(r_hash % 42) * 0.015; gp_y_off = -0.16
 					elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
 						if (r_hash % 3) == 0:
-							var df_sc := 0.82 + float(r_hash % 46) * 0.014
-							var df_yaw := float(r_hash % 360) * (PI / 180.0)
 							var df_m := r_hash % 10
-							var df_kind := "moss_patch" if df_m <= 2 else ("mushroom_cluster" if df_m <= 4 else ("fallen_leaves" if df_m <= 7 else "twigs"))
-							_append_tr(ground_by_type, df_kind, Transform3D(Basis(Vector3.UP, df_yaw).scaled(Vector3.ONE * df_sc), Vector3(fx, sy - 0.18, fz)))
+							gp_kind = "moss_patch" if df_m <= 2 else ("mushroom_cluster" if df_m <= 4 else ("fallen_leaves" if df_m <= 7 else "twigs"))
+							gp_sc = 0.82 + float(r_hash % 46) * 0.014; gp_y_off = -0.18
 					elif cluster_n > -0.75 and ((r_hash % 3) == 0 or (cluster_n > 0.45 and (r_hash % 2) == 0)):
-						var g_kind := _pick_natural_ground(biome, r_hash)
-						var gsc := 0.82 + float(r_hash % 52) * 0.014
-						var gyaw := float(r_hash % 360) * (PI / 180.0)
-						_append_tr(ground_by_type, g_kind, Transform3D(Basis(Vector3.UP, gyaw).scaled(Vector3.ONE * gsc), Vector3(fx, sy - 0.24, fz)))
+						gp_kind = _pick_natural_ground(biome, r_hash); gp_sc = 0.82 + float(r_hash % 52) * 0.014; gp_y_off = -0.24
+					if not gp_kind.is_empty():
+						var gp_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) + gp_y_off, fwz))
+						if delta_storage == null or not delta_storage.is_prop_picked(gp_key):
+							var gp_yaw := float(r_hash % 360) * (PI / 180.0)
+							_append_ground_tracked(ground_by_type, ground_records, gp_kind, Transform3D(Basis(Vector3.UP, gp_yaw).scaled(Vector3.ONE * gp_sc), Vector3(fx, sy + gp_y_off, fz)), Vector3(fwx, sy, fwz), gp_key)
 
 			# Biom-Gesteine in natuerlichen Gruppen (Hauptfels + 2 kleinere Begleitsteine am Fuss)
 			if solid_here and not near_entrance and sy >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 29) == 0:
@@ -251,23 +293,24 @@ static func build_smooth_chunk(
 					var rpos_w := Vector3(fx, sy - sink, fz)
 					var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
-						_append_instanced_rock(rocks_instanced, biome, r_hash, rpos_w, 1.0, r_slope, rk_key)
-						for sat_i in 2:
-							var sat_a := float((r_hash + sat_i * 137) % 360) * (PI / 180.0)
-							var sat_d := 0.95 + float(sat_i) * 0.65
-							var sx_off := cos(sat_a) * sat_d
-							var sz_off := sin(sat_a) * sat_d
-							var slx := clampi(int(floor(fx + sx_off)), 0, CHUNK_SIZE - 1)
-							var slz := clampi(int(floor(fz + sz_off)), 0, CHUNK_SIZE - 1)
-							var sat_carved := false
-							if any_deltas and delta_cache.has(Vector2i(cx, cz)):
-								var cd_sat: Dictionary = delta_cache[Vector2i(cx, cz)]
-								var sy_s := clampi(int(floor(sy)), 0, TerrainGenerator.CHUNK_HEIGHT - 1)
-								var li_s := TerrainGenerator.local_index(slx, sy_s, slz)
-								if cd_sat.has(li_s) and int(cd_sat[li_s]) == BlockRegistry.AIR:
-									sat_carved = true
-							if not sat_carved:
-								_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sy - sink - 0.16, fz + sz_off), 0.42 + float(sat_i) * 0.14, r_slope, "")
+						_append_instanced_rock(rocks_instanced, biome, r_hash, rpos_w, 1.0, r_slope, rk_key, rock_records, Vector3(fwx, sy, fwz))
+					for sat_i in 2:
+						var sat_a := float((r_hash + sat_i * 137) % 360) * (PI / 180.0)
+						var sat_d := 0.95 + float(sat_i) * 0.65
+						var sx_off := cos(sat_a) * sat_d
+						var sz_off := sin(sat_a) * sat_d
+						var slx := clampi(int(floor(fx + sx_off)), 0, CHUNK_SIZE - 1)
+						var slz := clampi(int(floor(fz + sz_off)), 0, CHUNK_SIZE - 1)
+						var sat_carved := false
+						if any_deltas and delta_cache.has(Vector2i(cx, cz)):
+							var cd_sat: Dictionary = delta_cache[Vector2i(cx, cz)]
+							var sy_s := clampi(int(floor(sy)), 0, TerrainGenerator.CHUNK_HEIGHT - 1)
+							var li_s := TerrainGenerator.local_index(slx, sy_s, slz)
+							if cd_sat.has(li_s) and int(cd_sat[li_s]) == BlockRegistry.AIR:
+								sat_carved = true
+						var sat_key := DeltaStorage.object_key(Vector3(fwx + sx_off, sy - sink - 0.16, fwz + sz_off))
+						if not sat_carved and (delta_storage == null or not delta_storage.is_rock_broken(sat_key)):
+							_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sy - sink - 0.16, fz + sz_off), 0.42 + float(sat_i) * 0.14, r_slope, sat_key, rock_records, Vector3(fwx + sx_off, sy, fwz + sz_off))
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
 				var cs_px := absf(sy - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
 				var cs_mx := absf(sy - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
@@ -278,7 +321,7 @@ static func build_smooth_chunk(
 					var c_sink := 0.72 + cs_slope * 0.38
 					var crk_key := DeltaStorage.object_key(Vector3(fwx, sy - c_sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(crk_key):
-						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - c_sink, fz), 0.78, cs_slope, crk_key)
+						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - c_sink, fz), 0.78, cs_slope, crk_key, rock_records, Vector3(fwx, sy, fwz))
 
 			# Leuchtende blaue Hollow-Kristalle (obere Hoehle Y=34..54) & Feuerhoehlen-Felsen/Lichter (Y=8..25)
 			if eff_underground and lx % 5 == 2 and lz % 5 == 2:
@@ -288,21 +331,48 @@ static func build_smooth_chunk(
 						var d_here := generator.sample_density_with_surface(fwx, cy_test, fwz, sy)
 						var d_below := generator.sample_density_with_surface(fwx, cy_test - 2.0, fwz, sy)
 						if d_here < -0.5 and d_below >= 0.0:
-							prop_crystals.append(Vector3(fx, cy_test - 1.2, fz))
+							var cry_key := DeltaStorage.object_key(Vector3(fwx, cy_test - 1.2, fwz))
+							if delta_storage == null or not delta_storage.is_rock_broken(cry_key):
+								var c_idx := prop_crystals.size()
+								prop_crystals.append(Vector3(fx, cy_test - 1.2, fz))
+								crystal_records.append({
+									"obj_key": cry_key,
+									"world_pos": Vector3(fwx, cy_test - 0.6, fwz),
+									"kind": "kristall",
+									"label": "Hollow-Kristall",
+									"inst_idx": c_idx,
+									"broken": false
+								})
 							var sub_rt := "nachtglanz" if cy_test > 40.0 else "glutader"
-							_append_tr(rocks_by_type, sub_rt, Transform3D(Basis(Vector3.UP, float(ch % 360) * 0.017), Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8)))
+							var lr_key := DeltaStorage.object_key(Vector3(fwx + 1.1, cy_test - 1.4, fwz - 0.8))
+							if delta_storage == null or not delta_storage.is_rock_broken(lr_key):
+								_append_tr(rocks_by_type, sub_rt, Transform3D(Basis(Vector3.UP, float(ch % 360) * 0.017), Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8)))
+								rock_records.append({
+									"obj_key": lr_key,
+									"world_pos": Vector3(fwx + 1.1, cy_test - 1.0, fwz - 0.8),
+									"shape_key": sub_rt,
+									"inst_idx": (rocks_by_type[sub_rt] as Array).size() - 1,
+									"name": str(HollowRocks.ROCK_LABELS.get(sub_rt, "Höhlenstein")),
+									"radius": 0.90,
+									"legacy": true,
+									"broken": false
+								})
 							break
 				if fire_cave_lights.size() < 2 and (ch % 2) == 0:
 					var d_fc_air := generator.sample_density_with_surface(fwx, 13.0, fwz, sy)
 					var d_fc_floor := generator.sample_density_with_surface(fwx, 10.6, fwz, sy)
 					if d_fc_air < -0.35 and d_fc_floor >= -0.1:
 						fire_cave_lights.append(Vector3(fx, 13.8, fz))
-						_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch, Vector3(fx + 1.4, 10.4, fz - 1.1), 0.92)
+						var fcr_key := DeltaStorage.object_key(Vector3(fwx + 1.4, 10.4, fwz - 1.1))
+						if delta_storage == null or not delta_storage.is_rock_broken(fcr_key):
+							_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch, Vector3(fx + 1.4, 10.4, fz - 1.1), 0.92, 0.0, fcr_key, rock_records, Vector3(fwx + 1.4, 11.1, fwz - 1.1))
 				elif (ch % 5) == 0:
 					var d_fr_air := generator.sample_density_with_surface(fwx, 14.5, fwz, sy)
 					var d_fr_floor := generator.sample_density_with_surface(fwx, 11.2, fwz, sy)
 					if d_fr_air < -0.35 and d_fr_floor >= 0.0:
-						_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch + 13, Vector3(fx, 11.0, fz), 0.85)
+						var fr_key := DeltaStorage.object_key(Vector3(fwx, 11.0, fwz))
+						if delta_storage == null or not delta_storage.is_rock_broken(fr_key):
+							_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch + 13, Vector3(fx, 11.0, fz), 0.85, 0.0, fr_key, rock_records, Vector3(fwx, 11.6, fwz))
 				# Erze & Hoehlenschaetze (Faust / Orvex)
 				if ore_nodes.size() < 4 and (ch % 3) == 1:
 					for oy_t in [20.0, 26.0, 38.0, 44.0]:
@@ -312,11 +382,39 @@ static func build_smooth_chunk(
 							var ctype := generator.get_cave_type_at(fwx, oy_t, fwz)
 							var oid: String = OreCatalogRef.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t))
 							if not oid.is_empty():
-								ore_nodes.append({"ore_id": oid, "pos": Vector3(fx, oy_t - 1.35, fz), "yaw": float(ch % 360) * 0.017})
+								var ore_key := DeltaStorage.object_key(Vector3(fwx, oy_t - 1.35, fwz))
+								if delta_storage == null or not delta_storage.is_rock_broken(ore_key):
+									ore_nodes.append({
+										"ore_id": oid,
+										"obj_key": ore_key,
+										"pos": Vector3(fx, oy_t - 1.35, fz),
+										"world_pos": Vector3(fwx, oy_t - 0.85, fwz),
+										"yaw": float(ch % 360) * 0.017
+									})
 								if treasure_nodes.is_empty() and (ch % 7) == 0:
 									var tid: String = CaveTreasureCatalogRef.pick_treasure_for_cave(ctype, ch)
-									treasure_nodes.append({"treasure_id": tid, "pos": Vector3(fx + 1.6, oy_t - 1.35, fz + 1.2), "yaw": float(ch % 180) * 0.017})
+									var tr_key := DeltaStorage.object_key(Vector3(fwx + 1.6, oy_t - 1.35, fwz + 1.2))
+									if delta_storage == null or not delta_storage.is_prop_picked(tr_key):
+										treasure_nodes.append({
+											"treasure_id": tid,
+											"obj_key": tr_key,
+											"pos": Vector3(fx + 1.6, oy_t - 1.35, fz + 1.2),
+											"world_pos": Vector3(fwx + 1.6, oy_t - 0.85, fwz + 1.2),
+											"yaw": float(ch % 180) * 0.017
+										})
 								break
+				# Versiegelter unzerstoerbarer Block (Phase 4 / Vorgrath-Vorbereitung) in seltenen tiefen Hoehlen
+				if unbreakable_nodes.is_empty() and (ch % 19) == 0:
+					for ub_y in [18.0, 24.0, 30.0]:
+						var d_ub_air := generator.sample_density_with_surface(fwx, ub_y, fwz, sy)
+						var d_ub_fl := generator.sample_density_with_surface(fwx, ub_y - 1.8, fwz, sy)
+						if d_ub_air < -0.5 and d_ub_fl >= 0.0:
+							unbreakable_nodes.append({
+								"local_pos": Vector3(fx, ub_y - 0.4, fz),
+								"world_pos": Vector3(fwx, ub_y - 0.4, fwz),
+								"reward_ore": "umbrakit" if ub_y <= 24.0 else "kristall"
+							})
+							break
 
 	var min_y := 6 if eff_underground else maxi(6, int(floor(min_sy)) - 5)
 	var max_y := mini(248, int(ceil(max_sy)) + 3)
@@ -514,10 +612,15 @@ static func build_smooth_chunk(
 		"rocks_instanced": rocks_instanced,
 		"tree_colliders": tree_colliders,
 		"tree_records": tree_records,
+		"bush_records": bush_records,
+		"rock_records": rock_records,
+		"ground_records": ground_records,
 		"crystals": prop_crystals,
+		"crystal_records": crystal_records,
 		"fire_cave_lights": fire_cave_lights,
 		"ore_nodes": ore_nodes,
 		"treasure_nodes": treasure_nodes,
+		"unbreakable_nodes": unbreakable_nodes,
 		"has_underground": eff_underground
 	}
 
@@ -605,7 +708,56 @@ static func _pick_natural_ground(biome: int, r_hash: int) -> String:
 	return "grass_tuft"
 
 
-static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, pos: Vector3, scale_mult: float, r_slope: float = 0.0, obj_key: String = "") -> void:
+static func _append_ground_tracked(
+	dict: Dictionary,
+	records: Array[Dictionary],
+	kind: String,
+	tr: Transform3D,
+	world_pos: Vector3,
+	obj_key: String
+) -> void:
+	_append_tr(dict, kind, tr)
+	var idx := (dict[kind] as Array).size() - 1
+	var lbl := str(HollowFoliage.FLOWER_LABELS.get(kind, ""))
+	if lbl.is_empty():
+		match kind:
+			"grass_tuft": lbl = "Grasbüschel"
+			"fern": lbl = "Farn"
+			"wildflower": lbl = "Wildblume"
+			"reeds": lbl = "Schilf"
+			"driftwood": lbl = "Treibholz"
+			"glass_lotus": lbl = "Glas-Lotus"
+			"ash_mound": lbl = "Aschehaufen"
+			"mushroom_cluster": lbl = "Waldpilze"
+			"moss_patch": lbl = "Moospolster"
+			"fallen_leaves": lbl = "Laubhaufen"
+			"twigs": lbl = "Zweige"
+			"dry_shrub": lbl = "Trockenstrauch"
+			_: lbl = kind.capitalize()
+	var prio := 6 if kind == "grass_tuft" else (4 if kind == "fallen_leaves" or kind == "moss_patch" else 3)
+	records.append({
+		"obj_key": obj_key,
+		"world_pos": world_pos,
+		"kind": kind,
+		"label": lbl,
+		"mmi_group": "ground",
+		"inst_idx": idx,
+		"priority": prio,
+		"picked": false
+	})
+
+
+static func _append_instanced_rock(
+	dict: Dictionary,
+	biome: int,
+	r_hash: int,
+	pos: Vector3,
+	scale_mult: float,
+	r_slope: float = 0.0,
+	obj_key: String = "",
+	rock_records: Array[Dictionary] = [],
+	world_pos: Vector3 = Vector3.ZERO
+) -> void:
 	var rk: Dictionary = BiomeRockCatalog.pick_rock(biome, r_hash)
 	var shape_key := str(rk["shape"])
 	if shape_key == "slab_flat" and r_slope > 0.65:
@@ -620,13 +772,25 @@ static func _append_instanced_rock(dict: Dictionary, biome: int, r_hash: int, po
 	var inst_custom := Color(float(rk["roughness"]), float(rk["coat_amount"]), float(rk["coat_type"]), float(rk["emissive_hue"]))
 	if not dict.has(shape_key):
 		dict[shape_key] = []
-	(dict[shape_key] as Array).append({
+	var arr: Array = dict[shape_key]
+	arr.append({
 		"transform": tr,
 		"color": inst_col,
 		"custom": inst_custom,
 		"name": str(rk["name"]),
 		"obj_key": obj_key
 	})
+	if not obj_key.is_empty():
+		rock_records.append({
+			"obj_key": obj_key,
+			"world_pos": world_pos,
+			"shape_key": shape_key,
+			"inst_idx": arr.size() - 1,
+			"name": str(rk["name"]),
+			"radius": clampf(maxf(sc_xyz.x, sc_xyz.z) * rsc * 0.85, 0.55, 1.65),
+			"legacy": false,
+			"broken": false
+		})
 
 
 static func _pick_rock_type(biome: int, sy: float, h: int) -> String:

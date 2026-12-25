@@ -35,7 +35,11 @@ var _distant_terrain: DistantTerrain = null
 @onready var loading_progress_bar: ProgressBar = %LoadingProgressBar
 
 var _console_open: bool = false
+var _inventory_open: bool = false
 var _active_boat: FishingBoat = null
+var inventory: PlayerInventory = null
+var fauna_manager: FaunaManager = null
+var inventory_panel: InventoryPanel = null
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
 var _preload_start_ms: int = 0
@@ -49,14 +53,40 @@ var _cached_nearest_gigant: Dictionary = {}
 
 func _ready() -> void:
 	_setup_distant_ocean()
+	inventory = PlayerInventory.new()
+	fauna_manager = FaunaManager.new()
+	fauna_manager.name = "FaunaManager"
+	add_child(fauna_manager)
+	fauna_manager.creature_attacked_player.connect(_on_creature_attacked_player)
+
+	inventory_panel = InventoryPanel.new()
+	inventory_panel.name = "InventoryPanel"
+	var ui_layer := get_node_or_null("UILayer")
+	if ui_layer != null:
+		ui_layer.add_child(inventory_panel)
+		ui_layer.move_child(inventory_panel, 2)
+	inventory_panel.bind_inventory(inventory)
+	inventory_panel.close_requested.connect(_close_inventory)
+	inventory_panel.slot_consume_requested.connect(_on_consume_slot)
+	inventory_panel.craft_requested.connect(_on_craft_recipe)
+
 	day_night.setup(sun_moon_light, world_env)
 	tide_cycle.tide_changed.connect(_on_tide_changed)
 	weather_system.weather_changed.connect(_on_weather_changed)
 	weather_system.set_follow_target(player)
 	player.chunk_manager = chunk_manager
+	player.bind_inventory(inventory)
+	world_hud.bind_inventory(inventory)
 	player.target_block_changed.connect(world_hud.set_target_block)
 	player.hotbar_changed.connect(world_hud.set_active_slot)
 	player.pause_requested.connect(_toggle_pause)
+	player.inventory_toggle_requested.connect(_toggle_inventory)
+	player.health_changed.connect(world_hud.update_health)
+	player.stamina_changed.connect(world_hud.update_stamina)
+	player.player_damaged.connect(_on_player_damaged)
+	player.player_died.connect(_on_player_died)
+	player.status_message.connect(func(msg: String): world_hud.show_status_toast(msg, 2.3))
+	world_hud.respawn_requested.connect(_respawn_player)
 	player.block_modified.connect(_on_block_modified)
 	player.tree_chopped.connect(_on_tree_chopped)
 	chunk_manager.tree_undermined.connect(_on_tree_chopped)
@@ -133,7 +163,7 @@ func _setup_loading_overlay_style() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _preloading_world:
+	if _preloading_world or player.is_dead:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F1:
@@ -141,6 +171,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		elif _console_open:
+			return
+		elif _inventory_open:
 			return
 		elif event.keycode == KEY_F2:
 			player.toggle_fly_mode()
@@ -239,16 +271,37 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	ws_node.name = "WorldStructures"
 	add_child(ws_node)
 	ws_node.populate(chunk_manager.generator, spawn_pos)
+
+	var diff_str := str(world_data.get("difficulty", "Normal"))
+	player.difficulty = diff_str
+	world_hud.set_difficulty_label(diff_str)
+	if not state.is_empty() and state.has("inventory") and inventory.deserialize(state.get("inventory")):
+		pass
+	else:
+		inventory.setup_starter_loadout()
+	var saved_hp := float(state.get("player_hp", PlayerController.MAX_HP)) if not state.is_empty() else PlayerController.MAX_HP
+	if saved_hp <= 0.0:
+		saved_hp = PlayerController.MAX_HP
+	player.set_health_direct(saved_hp)
+	world_hud.update_health(player.current_hp, PlayerController.MAX_HP)
+	world_hud.update_stamina(player.stamina, PlayerController.MAX_STAMINA)
+	world_hud.hide_death_screen()
+
 	day_night.set_time_state(tod, day_num)
 	tide_cycle.set_tide_phase(tide_phase)
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
 	world_hud.set_world_header(world_name, world_seed)
+	if fauna_manager != null:
+		fauna_manager.setup(chunk_manager, player, ws_node, world_seed)
 	_apply_performance_tuning()
 	_refresh_hud_meta()
 
 	_initialized = true
 	_is_paused = false
 	_console_open = false
+	_inventory_open = false
+	if inventory_panel != null:
+		inventory_panel.close_panel()
 	_preload_elapsed = 0.0
 	_preload_start_ms = 0
 	_last_compass_chunk = Vector2i(999999, 999999)
@@ -343,6 +396,9 @@ func save_current_world() -> bool:
 	var pos := player.global_position
 	var ok_state := delta_storage.save_world_state({
 		"seed": str(world_data.get("seed", "482917305")),
+		"difficulty": player.difficulty,
+		"player_hp": player.current_hp,
+		"inventory": inventory.serialize() if inventory != null else [],
 		"player_position": [pos.x, pos.y, pos.z],
 		"player_yaw": player.get_yaw(),
 		"player_pitch": player.get_pitch(),
@@ -404,8 +460,25 @@ func _process(delta: float) -> void:
 
 
 func _handle_interact_key() -> bool:
+	if player == null:
+		return false
+	if fauna_manager != null:
+		var npc := fauna_manager.find_nearest_interactable_npc(player.global_position, 4.5)
+		if npc != null:
+			if npc.behavior == "friendly_npc":
+				world_hud.show_status_toast("Dorfzwerg: „Hüte dich vor Bären & Schlangen — crafte Heilverbände mit [I]!“", 3.6)
+				return true
+			elif npc.behavior == "tameable_pack":
+				if npc.is_tamed:
+					world_hud.show_status_toast("Dein treuer Husky freut sich und folgt dir.", 2.2)
+				elif inventory != null and inventory.remove_item("rohes_fleisch", 1):
+					npc.is_tamed = true
+					world_hud.show_status_toast("Husky gefüttert und gezähmt! Er begleitet dich ab sofort.", 3.0)
+				else:
+					world_hud.show_status_toast("Husky: Gib ihm 1× Rohes Fleisch zum Zähmen.", 2.5)
+				return true
 	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
-	if ws_l == null or player == null:
+	if ws_l == null:
 		return false
 	if _active_boat != null and is_instance_valid(_active_boat):
 		_active_boat.dismount()
@@ -648,10 +721,13 @@ func _on_block_modified() -> void:
 
 
 func _toggle_pause() -> void:
-	if _preloading_world:
+	if _preloading_world or player.is_dead:
 		return
 	if _console_open:
 		_close_console()
+		return
+	if _inventory_open:
+		_close_inventory()
 		return
 	if settings_dialog.visible:
 		settings_dialog.close_dialog()
@@ -660,6 +736,96 @@ func _toggle_pause() -> void:
 		_resume_game()
 	else:
 		_open_pause()
+
+
+func _toggle_inventory() -> void:
+	if _preloading_world or _is_paused or _console_open or player.is_dead:
+		return
+	if _inventory_open:
+		_close_inventory()
+	else:
+		_open_inventory()
+
+
+func _open_inventory() -> void:
+	_inventory_open = true
+	if inventory_panel != null:
+		inventory_panel.open_panel()
+	player.set_paused(true)
+
+
+func _close_inventory() -> void:
+	_inventory_open = false
+	if inventory_panel != null:
+		inventory_panel.close_panel()
+	if not _is_paused and not _console_open and not player.is_dead:
+		if get_viewport() != null:
+			get_viewport().gui_release_focus()
+		player.set_paused(false)
+
+
+func _on_consume_slot(slot_idx: int) -> void:
+	if inventory == null or player == null:
+		return
+	if player.current_hp >= PlayerController.MAX_HP:
+		world_hud.show_status_toast("Du hast bereits volle 10/10 LP.", 1.8)
+		return
+	var res := inventory.consume_slot(slot_idx)
+	if bool(res.get("ok", false)):
+		var gained := player.heal(float(res.get("heal", 0.0)))
+		world_hud.show_status_toast("%s genutzt (+%.1f LP)" % [str(res["name"]), gained], 2.2)
+		if inventory_panel != null and inventory_panel.visible:
+			inventory_panel.refresh()
+
+
+func _on_craft_recipe(recipe_id: String) -> void:
+	if inventory == null:
+		return
+	var res := inventory.craft(recipe_id)
+	if bool(res.get("ok", false)):
+		world_hud.show_status_toast("Hergestellt: %s (×%d)" % [str(res["name"]), int(res["output_qty"])], 2.4)
+	else:
+		world_hud.show_status_toast(str(res.get("reason", "Herstellung nicht möglich.")), 2.2)
+	if inventory_panel != null and inventory_panel.visible:
+		inventory_panel.refresh()
+
+
+func _on_creature_attacked_player(damage: float, source_label: String, knockback_dir: Vector3) -> void:
+	if player != null and not player.is_dead:
+		player.apply_damage(damage, source_label, knockback_dir)
+
+
+func _on_player_damaged(amount: float, source_label: String) -> void:
+	if world_hud != null:
+		world_hud.trigger_damage_flash()
+		world_hud.show_status_toast("-%.1f LP (%s)" % [amount, source_label if not source_label.is_empty() else "Schaden"], 1.8)
+
+
+func _on_player_died(cause: String) -> void:
+	if _inventory_open:
+		_close_inventory()
+	if _console_open:
+		_close_console()
+	day_night.paused = true
+	tide_cycle.paused = true
+	player.set_paused(true)
+	if world_hud != null:
+		world_hud.show_death_screen(cause)
+
+
+func _respawn_player() -> void:
+	var sp := chunk_manager.generator.find_spawn_position() if chunk_manager.generator != null else Vector3(0.0, 72.0, 0.0)
+	sp = _ensure_safe_spawn_position(sp, chunk_manager.generator, delta_storage)
+	chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(sp))
+	player.respawn_at(sp)
+	chunk_manager.update_player_position(sp)
+	if world_hud != null:
+		world_hud.hide_death_screen()
+		world_hud.show_status_toast("Wiederbelebt am Startpunkt (10/10 LP)", 2.5)
+	day_night.paused = false
+	tide_cycle.paused = false
+	player.set_paused(false)
+	_refresh_hud_meta()
 
 
 func _open_pause() -> void:
@@ -843,6 +1009,7 @@ func execute_console_command(cmd_line: String) -> String:
 				"            /wetter <liste|name> · /gezeiten [normal|flut|ebbe] · /sichtweite [8..48]",
 				"[color=#7CD6FF]Welt/Orte:[/color]  /biom <name> · /biominfo · /dorf [list|biom] · /ort <hafen|steg|boot|mine|iglu|bunker|hollow> · /tuer",
 				"[color=#7CD6FF]Objekte:[/color]    /faellen · /verrottung <mult> · /formen <heben|senken|glaetten|reset> [radius] [staerke]",
+				"[color=#7CD6FF]Survival:[/color]   /tiere [liste|biom|<art>] · /inventar · /geben <item> [anzahl] · /rezepte · /heilen [n] · /schaden <n>",
 				"[color=#7CD6FF]Kataloge:[/color]   /baeume · /steine · /erze · /schaetze · /vorgrath"
 			]
 			return _log_con("\n".join(lines))
@@ -1195,6 +1362,57 @@ func execute_console_command(cmd_line: String) -> String:
 			if bool(tres.get("ok", false)):
 				return _log_con("Formen %s: %d Zellen, %d Chunks aktualisiert (r=%.1f, s=%.2f)" % [tmode, int(tres["cells"]), int(tres["chunks"]), trad, tstr])
 			return _log_con("Formen fehlgeschlagen. Nutzung: /formen <heben|senken|glaetten|reset> [radius] [staerke]")
+		"tiere", "fauna":
+			if fauna_manager == null:
+				return _log_con("FaunaManager nicht verfuegbar.")
+			if parts.size() < 2:
+				return _log_con("Aktive Tiere: %d / %d (27 Arten im Katalog · '/tiere liste', '/tiere biom', '/tiere <art>')" % [fauna_manager.get_active_count(), FaunaManager.MAX_ACTIVE_CREATURES])
+			var arg_f := _normalize_de(str(parts[1]))
+			if arg_f == "liste" or arg_f == "list":
+				return _log_con("Fauna-Arten (27): " + ", ".join(FaunaCatalog.get_all_ids()))
+			if arg_f == "biom":
+				var bi_f := int(chunk_manager.generator.get_column_info(int(floor(player.global_position.x)), int(floor(player.global_position.z)))["biome"])
+				var sp_list := FaunaCatalog.get_species_for_biome(bi_f)
+				return _log_con("Tiere im Biom %s (%d): %s" % [TerrainGenerator.get_biome_name(bi_f), sp_list.size(), ", ".join(sp_list)])
+			if not FaunaCatalog.has_creature(arg_f):
+				return _log_con("Unbekannte Tierart '%s'. Tippe '/tiere liste'." % arg_f)
+			var fwd_f := -player.global_transform.basis.z
+			fwd_f.y = 0.0
+			fwd_f = fwd_f.normalized() if fwd_f.length_squared() > 0.001 else Vector3.FORWARD
+			var sp_pos := player.global_position + fwd_f * 5.0
+			sp_pos.y = chunk_manager.get_surface_height_world(sp_pos.x, sp_pos.z) + (1.8 if bool(FaunaCatalog.get_info(arg_f).get("flying", false)) else 0.0)
+			var cr := fauna_manager.spawn_creature(arg_f, sp_pos)
+			if cr != null:
+				return _log_con("Gespawnt: %s bei %.0f, %.0f, %.0f" % [cr.label, sp_pos.x, sp_pos.y, sp_pos.z])
+			return _log_con("Spawn fehlgeschlagen fuer '%s'." % arg_f)
+		"inventar", "inv":
+			if inventory == null:
+				return _log_con("Inventar nicht verfuegbar.")
+			return _log_con("Inventar: " + inventory.get_summary_text())
+		"geben", "give":
+			if inventory == null or parts.size() < 2:
+				return _log_con("Nutzung: /geben <item_id> [anzahl] · Beispiel: /geben eisen 5")
+			var gi := _normalize_de(str(parts[1]))
+			if not ItemCatalog.has_item(gi):
+				return _log_con("Unbekanntes Item '%s'. Verfuegbar: %s" % [gi, ", ".join(ItemCatalog.get_all_ids())])
+			var gqty := clampi(int(parts[2]) if parts.size() >= 3 else 1, 1, 64)
+			var added_g := inventory.add_item(gi, gqty)
+			return _log_con("Erhalten: +%d %s" % [added_g, ItemCatalog.get_item_name(gi)])
+		"heilen", "heal":
+			var hamt := float(parts[1]) if parts.size() >= 2 else PlayerController.MAX_HP
+			var hg := player.heal(hamt)
+			return _log_con("Geheilt um +%.1f LP (aktuell %.1f / %.0f LP)" % [hg, player.current_hp, PlayerController.MAX_HP])
+		"schaden", "dmg":
+			if parts.size() < 2:
+				return _log_con("Nutzung: /schaden <menge>")
+			var sdmg := maxf(0.1, float(parts[1]))
+			var applied := player.apply_damage(sdmg, "Konsole")
+			return _log_con("Schaden %.1f LP (Schwierigkeit %s) -> %.1f / %.0f LP" % [applied, player.difficulty, player.current_hp, PlayerController.MAX_HP])
+		"rezepte", "recipes":
+			var r_names: Array[String] = []
+			for r in CraftingCatalog.get_all_recipes():
+				r_names.append(str(r["name"]))
+			return _log_con("Rezepte (%d): %s" % [r_names.size(), ", ".join(r_names)])
 		_:
 			return _log_con("Unbekannter Befehl '/%s'. Tippe '/list' fuer alle Befehle." % cmd)
 

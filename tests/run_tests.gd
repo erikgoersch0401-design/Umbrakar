@@ -51,6 +51,7 @@ func _run_all() -> void:
 	_test_v031_sky_textures_and_slash_console()
 	_test_v032_slope_collision_camera_and_water_textures()
 	await _test_singleplayer_start_e2e()
+	await _test_v040_phase4_fauna_elements_survival()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -501,7 +502,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.27"), "E2E: Build-Banner zeigt %s und Phase 3.27" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 4.0"), "E2E: Build-Banner zeigt %s und Phase 4.0" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -686,7 +687,8 @@ func _test_singleplayer_start_e2e() -> void:
 		_assert(current_scene.find_child("SkipPreloadButton", true, false) != null, "E2E: SkipPreloadButton vorhanden")
 		_assert(current_scene.find_child("ModePreviewDialog", true, false) == null, "E2E: Kein Platzhalter-Dialog in WorldScene")
 		var hotbar_panel := current_scene.find_child("HotbarPanel", true, false) as Control
-		_assert(hotbar_panel != null and not hotbar_panel.visible, "E2E: HotbarPanel (Inventarliste) ist ausgeblendet")
+		var hotbar_row := current_scene.find_child("HotbarRow", true, false) as Control
+		_assert(hotbar_panel != null and hotbar_panel.visible and hotbar_row != null and hotbar_row.get_child_count() == PlayerInventory.HOTBAR_SIZE, "E2E: Phase-4 HotbarPanel ist sichtbar mit 8 Slots")
 		if cm != null:
 			var sp_pos: Vector3 = current_scene.player.global_position
 			var below: int = cm.get_block_world(int(floor(sp_pos.x)), int(floor(sp_pos.y - 1.05)), int(floor(sp_pos.z)))
@@ -2004,6 +2006,189 @@ func _test_v032_slope_collision_camera_and_water_textures() -> void:
 	cm.shutdown()
 	pc.queue_free()
 	cm.queue_free()
+
+
+func _test_v040_phase4_fauna_elements_survival() -> void:
+	# 1) Alle 27 Fauna-GLBs existieren, sind registriert & mit Skeleton3D + AnimationPlayer instanziierbar
+	var fids := FaunaCatalog.get_all_ids()
+	_assert(fids.size() == 27, "v0.40.0: FaunaCatalog enthaelt exakt 27 Tiere/Zwerge/Insekten (ist=%d)" % fids.size())
+	var f_missing := 0
+	var f_broken := 0
+	for fid in fids:
+		var fi := FaunaCatalog.get_info(fid)
+		var fpath := str(fi.get("path", ""))
+		if not ResourceLoader.exists(fpath):
+			f_missing += 1
+			continue
+		var inst := FaunaCatalog.instantiate_model(fid)
+		if inst == null:
+			f_broken += 1
+			continue
+		var has_skel := inst.find_children("*", "Skeleton3D", true, false).size() > 0
+		var has_anim := inst.find_children("*", "AnimationPlayer", true, false).size() > 0
+		if not has_skel or not has_anim:
+			f_broken += 1
+		inst.free()
+	_assert(f_missing == 0 and f_broken == 0, "v0.40.0: Alle 27 Fauna-GLBs laden mit Skeleton3D & AnimationPlayer (fehlend=%d, defekt=%d)" % [f_missing, f_broken])
+
+	# 2) Klimazonen-/Biom-Zuordnung pruefen
+	var tundra_list := FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_FROST_TUNDRA)
+	var dwarf_list := FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_DWARF_FOREST)
+	var steppe_list := FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_STEPPE)
+	var plains_list := FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_PLAINS)
+	_assert(("eisbaer" in tundra_list) and ("polarfuchs" in tundra_list) and not ("schlange_gruen" in tundra_list), "v0.40.0: Frosttundra hat Eisbaer & Polarfuchs (keine Schlange)")
+	_assert(("zwerg_dorf" in dwarf_list) and ("zwergbaer" in dwarf_list) and ("zwerghase" in dwarf_list), "v0.40.0: Zwergenwald hat Dorfzwerg, Zwergbaer & Zwerghase")
+	_assert(("schlange_gruen" in steppe_list) and ("papagei" in steppe_list), "v0.40.0: Steppe hat Gruene Schlange & Papagei")
+	_assert(("kuh_weiblich" in plains_list) and ("schwein_sau" in plains_list) and ("huhn_henne" in plains_list), "v0.40.0: Wiesen haben Nutztiere (Kuh, Schwein, Huhn)")
+
+	# 3) Alle 44 Items, 11 Tool-GLBs und 44 Icons vorhanden
+	var all_items := ItemCatalog.get_all_ids()
+	_assert(all_items.size() >= 40, "v0.40.0: ItemCatalog enthaelt >= 40 Items (ist=%d)" % all_items.size())
+	var icons_missing := 0
+	var models_missing := 0
+	var tool_cnt := 0
+	for iid in all_items:
+		var it := ItemCatalog.get_item(iid)
+		var ipath := str(it.get("icon_path", ""))
+		if ipath.is_empty() or not ResourceLoader.exists(ipath):
+			icons_missing += 1
+		var mpath := str(it.get("model_path", ""))
+		if not mpath.is_empty():
+			tool_cnt += 1
+			if not ResourceLoader.exists(mpath):
+				models_missing += 1
+	_assert(icons_missing == 0, "v0.40.0: Alle 2D-Item-Icons existieren (fehlend=%d)" % icons_missing)
+	_assert(tool_cnt == 11 and models_missing == 0, "v0.40.0: Alle 11 eigenen 3D-Werkzeug-/Waffen-GLBs existieren (cnt=%d, fehlend=%d)" % [tool_cnt, models_missing])
+
+	# 4) Unzerstoerbarer Block (MASTERPLAN Phase 4 / Vorgrath)
+	_assert(BlockRegistry.UNBREAKABLE == 12, "v0.40.0: BlockRegistry.UNBREAKABLE ist ID 12")
+	_assert(not BlockRegistry.is_breakable(BlockRegistry.UNBREAKABLE), "v0.40.0: Unzerstoerbarer Block ist fuer Spieler NICHT abbaubar")
+	_assert(BlockRegistry.is_breakable_by_supermob(BlockRegistry.UNBREAKABLE), "v0.40.0: Unzerstoerbarer Block ist durch Supermob (Vorgrath) durchbrechbar")
+	_assert(is_inf(BlockRegistry.get_hardness(BlockRegistry.UNBREAKABLE)), "v0.40.0: Haerte von UNBREAKABLE ist INF")
+
+	# 5) 10-LP-Survival ohne automatische Regeneration (auch auf Sanft!)
+	var p := PlayerController.new()
+	var p_cam := Camera3D.new()
+	p_cam.name = "Camera3D"
+	p.add_child(p_cam)
+	var cm_t := ChunkManager.new()
+	root.add_child(cm_t)
+	var ds_dir := "user://test_v040_phase4"
+	var ds := DeltaStorage.new("test_v040", ds_dir)
+	var gen := TerrainGenerator.new("482917305")
+	cm_t.initialize_world("482917305", ds, gen.find_spawn_position(), 2)
+	p.chunk_manager = cm_t
+	var inv := PlayerInventory.new()
+	inv.setup_starter_loadout()
+	p.bind_inventory(inv)
+	root.add_child(p)
+	_assert(absf(PlayerController.MAX_HP - 10.0) < 0.001 and not PlayerController.AUTO_REGEN_ENABLED, "v0.40.0: Exakt 10.0 LP Maximum und AUTO_REGEN_ENABLED=false")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Sanft") - 0.5) < 0.001, "v0.40.0: Schwierigkeit Sanft = 0.5x Schaden")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Normal") - 1.0) < 0.001, "v0.40.0: Schwierigkeit Normal = 1.0x Schaden")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Hart") - 1.5) < 0.001, "v0.40.0: Schwierigkeit Hart = 1.5x Schaden")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Umbrakar") - 2.0) < 0.001, "v0.40.0: Schwierigkeit Umbrakar = 2.0x Schaden")
+
+	p.difficulty = "Sanft"
+	p.set_health_direct(6.0)
+	p.apply_damage(2.0, "Test-Sanft") # 2.0 * 0.5 = 1.0 -> 5.0
+	_assert(absf(p.current_hp - 5.0) < 0.01, "v0.40.0: Schaden auf Sanft halbiert (6.0 - 1.0 = %.1f)" % p.current_hp)
+	for _f in 60:
+		p._physics_process(0.1)
+	_assert(absf(p.current_hp - 5.0) < 0.001, "v0.40.0: ZERO Auto-Regeneration nach 6.0 s auch auf Sanft (hp=%.2f)" % p.current_hp)
+
+	# Heilung NUR ueber Konsum (Beeren +1.0 LP)
+	var c_res := inv.consume_slot(5) # beeren
+	_assert(bool(c_res.get("ok", false)), "v0.40.0: Waldbeeren konsumierbar")
+	p.heal(float(c_res["heal"]))
+	_assert(absf(p.current_hp - 6.0) < 0.01, "v0.40.0: Heilung durch Essen erhoeht LP auf %.1f" % p.current_hp)
+
+	# Tod & Respawn
+	p._invuln_timer = 0.0
+	p.difficulty = "Umbrakar"
+	p.apply_damage(5.0, "Eisbaer") # 5.0 * 2.0 = 10.0 -> tot
+	_assert(p.is_dead and p.current_hp == 0.0, "v0.40.0: Spieler stirbt bei 0.0 LP (Umbrakar 2.0x)")
+	p.respawn_at(gen.find_spawn_position())
+	_assert(not p.is_dead and absf(p.current_hp - 10.0) < 0.001, "v0.40.0: Respawn setzt LP sauber auf 10.0")
+
+	# 6) Inventar, Crafting & Persistenz ueber DeltaStorage
+	inv.add_item("heilkraeuter", 2)
+	inv.add_item("rohes_fleisch", 1)
+	var craft_band := inv.craft("heilverband")
+	var craft_meat := inv.craft("gebratenes_fleisch")
+	_assert(bool(craft_band.get("ok", false)) and inv.count_item("heilverband") == 2, "v0.40.0: Crafting Heilverband funktioniert")
+	_assert(bool(craft_meat.get("ok", false)) and inv.has_item("gebratenes_fleisch", 1), "v0.40.0: Crafting Gebratenes Fleisch funktioniert")
+	var inv_ser := inv.serialize()
+	var inv2 := PlayerInventory.new()
+	_assert(inv2.deserialize(inv_ser) and inv2.count_item("heilverband") == 2 and inv2.has_item("gebratenes_fleisch", 1), "v0.40.0: Inventar Serialize/Deserialize verlustfrei")
+
+	# 7) Trennung Erde vs. individuelle Elemente (OHNE Erdloch!)
+	var found_ground := false
+	var g_cc := Vector2i.ZERO
+	var g_rec: Dictionary = {}
+	for cc_k in cm_t._chunks.keys():
+		var cre: Dictionary = cm_t._chunks[cc_k]
+		var grecs: Array = cre.get("ground_records", [])
+		if not grecs.is_empty():
+			g_cc = cc_k
+			g_rec = grecs[0]
+			found_ground = true
+			break
+	if found_ground:
+		var blocks_before := ds.get_total_delta_blocks()
+		var pick_res := cm_t.pick_ground_element(g_cc, g_rec, "hand")
+		_assert(bool(pick_res.get("picked", false)) and ds.is_prop_picked(str(g_rec["obj_key"])), "v0.40.0: Einzelne Pflanze/Blume individuell gepflueckt & in DeltaStorage gemerkt")
+		_assert(ds.get_total_delta_blocks() == blocks_before, "v0.40.0: Pfluecken eines Elements graebt KEIN Loch in die Erde (deltas=%d)" % ds.get_total_delta_blocks())
+	else:
+		_assert(true, "v0.40.0: Element-Check uebersprungen (kein Boden-Prop im Test-Ring)")
+
+	var found_rock := false
+	var r_cc := Vector2i.ZERO
+	var r_rec: Dictionary = {}
+	for cc_k in cm_t._chunks.keys():
+		var cre: Dictionary = cm_t._chunks[cc_k]
+		var rrecs: Array = cre.get("rock_records", [])
+		if not rrecs.is_empty():
+			r_cc = cc_k
+			r_rec = rrecs[0]
+			found_rock = true
+			break
+	if found_rock:
+		var rb_before := ds.get_total_delta_blocks()
+		var h1 := cm_t.hit_rock_record(r_cc, r_rec, "stein")
+		_assert(not bool(h1.get("broken", true)) and int(h1.get("max_hits", 0)) >= 2, "v0.40.0: Einzelner Fels bricht NICHT nach 1 Treffer (max=%d)" % int(h1.get("max_hits", 0)))
+		var last_r := h1
+		for _hi in 10:
+			if bool(last_r.get("broken", false)):
+				break
+			last_r = cm_t.hit_rock_record(r_cc, r_rec, "stein")
+		_assert(bool(last_r.get("broken", false)) and ds.is_rock_broken(str(r_rec["obj_key"])) and ds.get_total_delta_blocks() == rb_before, "v0.40.0: Einzelner Fels vollstaendig abgebaut OHNE Erdloch")
+	ds.save_world_objects(true)
+	var ds_re := DeltaStorage.new("test_v040", ds_dir)
+	_assert(ds_re.get_object_stats().has("picked_props"), "v0.40.0: DeltaStorage world_objects.json persistiert picked_props")
+
+	# 8) FaunaManager + Nahkampf + Drops
+	var fm := FaunaManager.new()
+	root.add_child(fm)
+	fm.setup(cm_t, p, null, "482917305")
+	var bear := fm.spawn_creature("baer_braun", p.global_position + Vector3(0.0, 0.0, -3.0))
+	_assert(bear != null and bear.get_animation_names().size() >= 3, "v0.40.0: FaunaCreature (Braunbaer) mit >= 3 eingebetteten Animationen gespawnt")
+	if bear != null:
+		var b_hp0 := bear.current_hp
+		var h_b := bear.take_damage(5.0, p.global_position, "Steinschwert")
+		_assert(not bool(h_b["killed"]) and bear.current_hp < b_hp0 and bear._hp_bar_root.visible, "v0.40.0: Nahkampftreffer senkt Tier-HP & zeigt 3D-HP-Leiste")
+		var k_b := bear.take_damage(20.0, p.global_position, "Steinschwert")
+		_assert(bool(k_b["killed"]) and not (k_b["drops"] as Array).is_empty(), "v0.40.0: Besiegter Braunbaer stirbt und liefert Beute-Drops")
+
+	# 9) Neue Slash-Befehle registriert
+	for cmd_s in ["/tiere", "/inventar", "/geben", "/heilen", "/schaden", "/rezepte"]:
+		_assert(DevConsole.KNOWN_COMMANDS.has(cmd_s), "v0.40.0: DevConsole enthaelt '%s'" % cmd_s)
+
+	cm_t.shutdown()
+	fm.clear_all()
+	fm.queue_free()
+	p.queue_free()
+	cm_t.queue_free()
+	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

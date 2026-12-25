@@ -20,6 +20,8 @@ var _facing_yaw: float = 0.0
 var _first_person_hidden: bool = false
 var _loaded: bool = false
 var current_motion_state: String = "idle"
+var _hand_attach: BoneAttachment3D = null
+var _tool_rig: EquippedToolRig = null
 
 
 func _ready() -> void:
@@ -51,9 +53,28 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
+		if _bone_idx.has("Hand.R"):
+			_hand_attach = BoneAttachment3D.new()
+			_hand_attach.name = "RightHandAttachment"
+			_hand_attach.bone_name = "Hand.R"
+			_skeleton.add_child(_hand_attach)
+			_tool_rig = EquippedToolRig.new()
+			_tool_rig.name = "ThirdPersonToolRig"
+			_tool_rig.configure(false)
+			_hand_attach.add_child(_tool_rig)
 	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
+
+
+func set_equipped_item(item_id: String) -> void:
+	if _tool_rig != null:
+		_tool_rig.set_equipped_item(item_id)
+
+
+func trigger_swing() -> void:
+	if _tool_rig != null:
+		_tool_rig.trigger_swing()
 
 
 func _collect_nodes(node: Node) -> void:
@@ -78,6 +99,8 @@ func set_first_person_hidden(hidden: bool) -> void:
 	for mi in _mesh_instances:
 		if mi != null and is_instance_valid(mi):
 			mi.visible = not hidden
+	if _tool_rig != null:
+		_tool_rig.visible = (not hidden) and (not _tool_rig.get_equipped_item().is_empty())
 
 
 func update_motion(
