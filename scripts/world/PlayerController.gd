@@ -28,6 +28,7 @@ const SLOPE_SLIDE_ACCEL := 26.0
 const SLOPE_SLIDE_MAX_SPEED := 14.5
 
 var is_on_ice: bool = false
+var is_swimming: bool = false
 var ice_layer: String = TerrainGenerator.ICE_NONE
 var thin_ice_cracking: bool = false
 var ice_break_count: int = 0
@@ -337,7 +338,7 @@ func _physics_process(delta: float) -> void:
 		velocity = _fly_velocity
 		var spd_ratio := clampf(_fly_velocity.length() / maxf(1.0, fly_speed * 2.2), 0.0, 1.0)
 		_target_fov = lerpf(72.0, 80.0, spd_ratio)
-		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting)
+		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting, false)
 		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
 		_update_target_ray()
 		return
@@ -352,6 +353,7 @@ func _physics_process(delta: float) -> void:
 	var cur_ice_state := str(col_info_here.get("ice_state", TerrainGenerator.ICE_NONE))
 	var cell_key := Vector2i(int(floor(global_position.x / 2.0)), int(floor(global_position.z / 2.0)))
 	var over_open_water_col := float(col_info_here["surface_y"]) < water_lvl - 0.15
+	var water_depth := water_lvl - float(col_info_here["surface_y"])
 	var standing_on_ice := (
 		over_open_water_col
 		and cur_ice_state != TerrainGenerator.ICE_NONE
@@ -361,6 +363,7 @@ func _physics_process(delta: float) -> void:
 	)
 
 	is_on_ice = standing_on_ice
+	is_swimming = in_water and not standing_on_ice and water_depth >= 1.10
 	ice_layer = cur_ice_state if standing_on_ice else TerrainGenerator.ICE_NONE
 
 	if standing_on_ice:
@@ -397,7 +400,17 @@ func _physics_process(delta: float) -> void:
 		thin_ice_cracking = false
 		_thin_ice_crack_timer = 0.0
 		_ice_shake_amp = maxf(0.0, _ice_shake_amp - delta * 0.8)
-		if in_water:
+		if is_swimming:
+			# Echtes Schwimmen mit natuerlichem Auftrieb an der Wasseroberflaeche (kein Absinken zum Laufen am Grund!)
+			if Input.is_action_pressed("jump"):
+				velocity.y = 4.2
+			elif Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C):
+				velocity.y = -3.6
+			else:
+				var surface_swim_y := water_lvl - 1.00
+				var buoy := clampf((surface_swim_y - global_position.y) * 4.5, -1.8, 2.8)
+				velocity.y = lerpf(velocity.y, buoy, 1.0 - exp(-6.0 * delta))
+		elif in_water:
 			velocity.y -= GRAVITY * 0.22 * delta
 			velocity.y = maxf(velocity.y, -2.6)
 			if Input.is_action_pressed("jump"):
@@ -467,12 +480,12 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 	_target_fov = 76.0 if (sprinting and move_dir.length_squared() > 0.01) else 72.0
-	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting)
+	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting, is_swimming)
 	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
 	_update_target_ray()
 
 
-func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool) -> void:
+func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool, swimming: bool = false) -> void:
 	_turn_bank = lerpf(_turn_bank, 0.0, 1.0 - exp(-8.0 * delta))
 	if _camera != null:
 		_camera.fov = lerpf(_camera.fov, _target_fov, 1.0 - exp(-7.0 * delta))
@@ -484,7 +497,7 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 			_camera.v_offset = 0.0
 	if _avatar != null:
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
-		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank)
+		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming)
 		if third_person and _camera != null and _camera_pivot != null:
 			var cam_dist := _camera.global_position.distance_to(_camera_pivot.global_position)
 			_avatar.set_first_person_hidden(cam_dist < 0.75)

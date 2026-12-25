@@ -8,9 +8,12 @@ extends Node3D
 ## 4) Minenschacht NUR in Fels-Eingaengen (inkl. sauber ausgerichteter 90°-Schienenkurve)
 ## 5) Unterirdischer Bunker NUR in den Hoehlen-Ebenen (Fels/Tiefenfels) mit E-Tresortuer & Innenraum
 
-var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "hafen" / "boot" / "mine" / "iglu" / "tresor" -> Vector3
+var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" -> Vector3
 var village_centers: Array[Vector2] = []
 var village_count: int = 0
+var villages_by_cell: Dictionary = {} # "cx,cz" -> int
+var village_tier_counts: Dictionary = {0: 0, 1: 0, 2: 0}
+var village_metadata: Dictionary = {} # landmark_key -> {biome, size_tier, size_name, max_villages, cell_key}
 var fisher_hut_count: int = 0
 var boats: Array[FishingBoat] = []
 
@@ -32,6 +35,9 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 		ch.queue_free()
 	landmarks.clear()
 	village_centers.clear()
+	villages_by_cell.clear()
+	village_tier_counts = {0: 0, 1: 0, 2: 0}
+	village_metadata.clear()
 	boats.clear()
 	village_count = 0
 	fisher_hut_count = 0
@@ -212,11 +218,11 @@ func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, 
 	return node
 
 
-func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, is_starter: bool) -> void:
+func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, is_starter: bool, village_idx_in_biome: int = 1, cell_info: Dictionary = {}) -> String:
 	var style := VillageBiomeStyles.get_style(biome_id)
 	var key := str(style.get("key", "wiesen"))
 	var v_root := Node3D.new()
-	v_root.name = "Village_Starter" if is_starter else ("Village_" + key.capitalize())
+	v_root.name = "Village_Starter" if is_starter else ("Village_%s_%d" % [key.capitalize(), village_idx_in_biome])
 	add_child(v_root)
 
 	var plaza_mat := StandardMaterial3D.new()
@@ -246,36 +252,119 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	village_centers.append(Vector2(vc.x, vc.z))
 	village_count += 1
 	var lm := Vector3(vc.x, plaza_y + 1.8, vc.z + 11.5)
+	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
 	if is_starter:
 		landmarks["dorf"] = lm
-	landmarks["dorf_" + key] = lm
+	landmarks[lm_key] = lm
+
+	var c_info := cell_info if not cell_info.is_empty() else generator.get_macro_cell_info(vc.x, vc.z)
+	var cell_key := "%d,%d" % [int(c_info.get("cell_x", 0)), int(c_info.get("cell_z", 0))]
+	var s_tier := int(c_info.get("size_tier", 0))
+	villages_by_cell[cell_key] = int(villages_by_cell.get(cell_key, 0)) + 1
+	village_tier_counts[s_tier] = int(village_tier_counts.get(s_tier, 0)) + 1
+	village_metadata[lm_key] = {
+		"biome": biome_id,
+		"size_tier": s_tier,
+		"size_name": str(c_info.get("size_name", "Klein")),
+		"max_villages": int(c_info.get("max_villages", 1)),
+		"cell_key": cell_key,
+	}
 
 	# Automatische Fischerhuette, wenn ein Bach, See oder Meer in der Naehe ist!
 	var water_spot := _find_nearby_water_bank(generator, vc.x, vc.z, 76.0)
 	if bool(water_spot.get("found", false)):
 		_build_fisherman_hut(v_root, generator, water_spot["land_pos"], water_spot["yaw_deg"], style)
+	return lm_key
+
+
+func _place_extra_villages_in_cell(generator: TerrainGenerator, cell: Dictionary, already_placed: int, max_v: int) -> int:
+	var bid := int(cell["biome"])
+	var cell_x := int(cell["cell_x"])
+	var cell_z := int(cell["cell_z"])
+	var center_wx := float(cell["center_wx"])
+	var center_wz := float(cell["center_wz"])
+	var min_sep := maxf(400.0, float(cell["min_village_sep_m"]))
+	var placed := already_placed
+	if placed >= max_v:
+		return placed
+
+	var base_h := WorldSeed.hash_2d(cell_x, cell_z, generator.world_seed.master_hash ^ 0x56494C4C)
+	var base_ang := float(posmod(base_h, 360)) * (PI / 180.0)
+	if already_placed > 0 and village_centers.size() > 0:
+		var last_v := village_centers[village_centers.size() - 1]
+		base_ang = atan2(last_v.y - center_wz, last_v.x - center_wx)
+
+	var radii: Array = [0.0, 120.0] if max_v == 1 else ([380.0, 560.0, 740.0] if max_v == 2 else [520.0, 680.0, 840.0])
+	var sector_count := maxi(1, max_v)
+	var candidates: Array[Vector2] = []
+	for s_idx in sector_count:
+		var s_ang := base_ang + (TAU / float(sector_count)) * float(s_idx + (1 if already_placed > 0 else 0))
+		for r_item in radii:
+			var r_val: float = float(r_item)
+			candidates.append(Vector2(center_wx + cos(s_ang) * r_val, center_wz + sin(s_ang) * r_val))
+	# Extra Zwischenwinkel als Fallback bei Kuesten-/Wasserzellen
+	for k in 16:
+		var f_ang := base_ang + (TAU / 16.0) * float(k)
+		for r_item in [240.0, 460.0, 680.0, 900.0]:
+			var r_val: float = float(r_item)
+			candidates.append(Vector2(center_wx + cos(f_ang) * r_val, center_wz + sin(f_ang) * r_val))
+
+	for pt in candidates:
+		if placed >= max_v:
+			break
+		if not _is_far_from_villages(pt.x, pt.y, min_sep):
+			continue
+		var mc := generator.get_macro_cell_info(pt.x, pt.y)
+		if int(mc["cell_x"]) != cell_x or int(mc["cell_z"]) != cell_z:
+			continue
+		var col := generator.get_column_info(int(floor(pt.x)), int(floor(pt.y)))
+		if int(col["biome"]) != bid:
+			continue
+		var sy := float(col["surface_y"])
+		if sy < float(TerrainGenerator.SEA_LEVEL) + 1.5:
+			continue
+		_build_village_at(generator, bid, Vector3(pt.x, sy, pt.y), false, placed + 1, cell)
+		placed += 1
+	return placed
 
 
 func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# 1) Startdorf in Wiesen & Hochland nahe Spawn
-	var starter_site := _find_flat_spot(generator, spawn_pos, 50.0, 360.0, 18.0, 30.0, 28.0)
-	_build_village_at(generator, TerrainGenerator.BIOME_PLAINS, starter_site["pos"], true)
+	# 1) Startdorf in der zufaelligen Startzelle (0, 0) — kein Hardcode BIOME_PLAINS mehr!
+	var start_cell := generator.get_macro_cell_by_grid(0, 0)
+	var start_bid := int(start_cell["biome"])
+	var start_max_v := int(start_cell["max_villages"])
+	var starter_site := _find_flat_spot(generator, spawn_pos, 50.0, 340.0, 18.0, 30.0, 28.0, 0.0, start_bid)
+	var starter_pos: Vector3 = starter_site["pos"]
+	if not bool(starter_site.get("valid", false)):
+		starter_site = _find_flat_spot(generator, spawn_pos, 50.0, 340.0, 18.0, 30.0, 28.0)
+		starter_pos = starter_site["pos"]
+	_build_village_at(generator, start_bid, starter_pos, true, 1, start_cell)
+	if start_max_v > 1:
+		_place_extra_villages_in_cell(generator, start_cell, 1, start_max_v)
 
-	# 2) Passendes Dorf in jedem weiteren erreichbaren Oberflaechen-Biom
-	for bid in VillageBiomeStyles.get_all_village_biomes():
-		if bid == TerrainGenerator.BIOME_PLAINS:
+	# 2) Makro-Gitter [-5..5] x [-5..5] nach naechster Zelle je weiterem Oberflaechen-Biom durchsuchen
+	var allowed_biomes := VillageBiomeStyles.get_all_village_biomes()
+	var best_cell_for_biome: Dictionary = {}
+	var best_dist_for_biome: Dictionary = {}
+	for cz in range(-5, 6):
+		for cx in range(-5, 6):
+			if cx == 0 and cz == 0:
+				continue
+			var cell := generator.get_macro_cell_by_grid(cx, cz)
+			var bid := int(cell["biome"])
+			if bid == start_bid or bid == TerrainGenerator.BIOME_OCEAN or not (bid in allowed_biomes):
+				continue
+			var dist := Vector2(float(cell["center_wx"]) - spawn_pos.x, float(cell["center_wz"]) - spawn_pos.z).length()
+			if not best_dist_for_biome.has(bid) or dist < float(best_dist_for_biome[bid]):
+				best_dist_for_biome[bid] = dist
+				best_cell_for_biome[bid] = cell
+
+	for bid in allowed_biomes:
+		if not best_cell_for_biome.has(bid):
 			continue
-		var res := generator.find_nearest_biome(spawn_pos.x, spawn_pos.z, bid, 12000)
-		if not bool(res.get("found", false)):
-			continue
-		var origin: Vector3 = res["pos"]
-		var site := _find_flat_spot(generator, origin, 0.0, 140.0, 20.0, 26.0, 24.0, 90.0, bid)
-		var pos: Vector3 = site["pos"]
-		if not bool(site.get("valid", false)):
-			pos = origin
-		if float(generator.get_column_info(int(floor(pos.x)), int(floor(pos.z)))["surface_y"]) < float(TerrainGenerator.SEA_LEVEL) + 1.5:
-			continue
-		_build_village_at(generator, bid, pos, false)
+		var cell: Dictionary = best_cell_for_biome[bid]
+		var max_v := int(cell["max_villages"])
+		_place_extra_villages_in_cell(generator, cell, 0, max_v)
 
 
 func _find_nearby_water_bank(generator: TerrainGenerator, cx: float, cz: float, max_r: float) -> Dictionary:
@@ -583,8 +672,28 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 
 func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	# Bunker NUR in den Hoehlen-Ebenen (Fels / Tiefenfels, ~26 m unter der Oberflaeche)!
-	var bx := spawn_pos.x + 72.0
+	# Halte mindestens 60 m Abstand zu allen Doerfern und 50 m zur Mine.
+	var bx := spawn_pos.x + 95.0
 	var bz := spawn_pos.z - 54.0
+	var found_bunker_spot := false
+	var mine_p := get_landmark("mine")
+	var has_mine := has_landmark("mine")
+	for rad_v in [95.0, 135.0, 185.0]:
+		var rad: float = float(rad_v)
+		for i in 16:
+			var ang: float = float(i) * (TAU / 16.0)
+			var cx_b: float = spawn_pos.x + cos(ang) * rad
+			var cz_b: float = spawn_pos.z + sin(ang) * rad
+			if not _is_far_from_villages(cx_b, cz_b, 60.0):
+				continue
+			if has_mine and Vector2(cx_b - mine_p.x, cz_b - mine_p.z).length() < 50.0:
+				continue
+			bx = cx_b
+			bz = cz_b
+			found_bunker_spot = true
+			break
+		if found_bunker_spot:
+			break
 	var surf_y := float(generator.get_column_info(int(floor(bx)), int(floor(bz)))["surface_y"])
 	var by := clampf(surf_y - 26.0, 22.0, maxf(24.0, surf_y - 16.0))
 	_bunker_layer_id = UndergroundLayerSystem.get_layer_id_at(by, surf_y)

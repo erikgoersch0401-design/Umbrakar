@@ -774,7 +774,18 @@ func execute_console_command(cmd_line: String) -> String:
 	var cmd := str(parts[0]).to_lower()
 	match cmd:
 		"help":
-			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+			return _log_con("Befehle: help | fly [on|off] | cam | speed <w> | spawn | dorf [biom|list] | biominfo | hafen | steg | boot | mine | iglu | tresor | door | tp <x> <y> <z> | biome <name> | time <0..24> | weather <name> | rocks | trees | decay <mult> | chop | terraform <raise|lower|smooth|reset> | vorgrath")
+		"biominfo":
+			if chunk_manager.generator == null:
+				return _log_con("Generator nicht verfuegbar.")
+			var mc := chunk_manager.generator.get_macro_cell_info(player.global_position.x, player.global_position.z)
+			var b_cur := TerrainGenerator.get_biome_name(int(mc["biome"]))
+			var b_start := TerrainGenerator.get_biome_name(chunk_manager.generator.get_start_biome())
+			var prob_pct := TerrainGenerator.get_spawn_biome_probability() * 100.0
+			return _log_con("Biom hier: %s · Groesse: %s (%d %%, max %d Doerfer) · Startbiom dieser Welt: %s (1/%d = %.2f %%)" % [
+				b_cur, str(mc["size_name"]), int(mc["size_share_percent"]), int(mc["max_villages"]),
+				b_start, TerrainGenerator.SPAWN_BIOMES.size(), prob_pct
+			])
 		"door", "tresortuer":
 			var ws_d := get_node_or_null("WorldStructures") as WorldStructures
 			if ws_d == null:
@@ -789,7 +800,14 @@ func execute_console_command(cmd_line: String) -> String:
 			if cmd == "dorf" and parts.size() >= 2:
 				var arg_d := str(parts[1]).to_lower()
 				if arg_d == "list" or arg_d == "liste":
-					return _log_con("Doerfer: " + ", ".join(ws_l.get_village_keys()))
+					var entries: Array[String] = []
+					for vk in ws_l.get_village_keys():
+						var meta: Dictionary = ws_l.village_metadata.get(vk, {})
+						if meta.is_empty():
+							entries.append(vk)
+						else:
+							entries.append("%s (%s, max %d)" % [vk, str(meta.get("size_name", "Klein")), int(meta.get("max_villages", 1))])
+					return _log_con("Doerfer (%d): %s" % [ws_l.village_count, ", ".join(entries)])
 				key = "dorf_" + arg_d
 				if not ws_l.has_landmark(key):
 					for vk in ws_l.get_village_keys():

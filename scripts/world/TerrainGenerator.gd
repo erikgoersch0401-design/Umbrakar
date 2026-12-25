@@ -41,12 +41,62 @@ const BIOME_MAX_SPRINT_SECONDS := 360.0
 const BIOME_MIN_CHUNKS := 74
 const BIOME_MAX_CHUNKS := 221
 
+# 15 intakte begehbare Oberflaechen-Biome (ohne Hoehlen-Ebenen, Gigant-Overlay & tiefes Meer) -> je 6,67 % Startchance
+const SPAWN_BIOMES: Array[int] = [
+	BIOME_SHORE, BIOME_PLAINS, BIOME_FOREST, BIOME_MOUNTAIN,
+	BIOME_GLIMMER, BIOME_FUTURO, BIOME_CRYSTAL_SHORE, BIOME_ASH_FOREST,
+	BIOME_BEECH_FOREST, BIOME_SAND_MOUNTAIN, BIOME_DWARF_FOREST,
+	BIOME_FROST_TUNDRA, BIOME_ALPINE_MEADOW, BIOME_STEPPE, BIOME_ASH_BORDER
+]
+
+# 3 Biomgroessen (40 % + 40 % + 20 % = 100 %): Schnitt = 2,00 Doerfer pro Biom!
+const MACRO_CELL_SIZE := 2360.0
+const BIOME_SIZE_SMALL := 0
+const BIOME_SIZE_MEDIUM := 1
+const BIOME_SIZE_LARGE := 2
+
+const BIOME_SIZE_TIERS := [
+	{
+		"id": 0,
+		"name": "Klein",
+		"share_percent": 40,
+		"max_villages": 1,
+		"min_village_sep_m": 0.0,
+		"weight_r": 0.0,
+		"target_chunks_min": 74,
+		"target_chunks_max": 120,
+	},
+	{
+		"id": 1,
+		"name": "Mittel",
+		"share_percent": 40,
+		"max_villages": 2,
+		"min_village_sep_m": 450.0,
+		"weight_r": 1000.0,
+		"target_chunks_min": 120,
+		"target_chunks_max": 165,
+	},
+	{
+		"id": 2,
+		"name": "Gross",
+		"share_percent": 20,
+		"max_villages": 4,
+		"min_village_sep_m": 550.0,
+		"weight_r": 1420.0,
+		"target_chunks_min": 165,
+		"target_chunks_max": 221,
+	},
+]
+
 const ICE_NONE := "none"
 const ICE_THIN := "thin"   # -5..0 Grad C: gefroren, bricht unter Spieler ein
 const ICE_SOLID := "solid" # < -5 Grad C (z.B. -6, -7 Grad): traegt Spieler sicher, kein Einbruch
 
 var world_seed: WorldSeed
 var gigant_mountain: GigantMountain
+var start_biome: int = BIOME_PLAINS
+var _large_parity_x: int = 0
+var _large_parity_z: int = 0
 var _continent_noise: FastNoiseLite
 var _mountain_noise: FastNoiseLite
 var _forest_noise: FastNoiseLite
@@ -228,6 +278,12 @@ func _init(seed_str: String = "482917305") -> void:
 	_micro_relief_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_micro_relief_noise.fractal_octaves = 3
 	_micro_relief_noise.frequency = 0.0620
+
+	var sb_hash := WorldSeed.fnv1a_32("%s::spawn_biome_uniform_v1" % seed_str)
+	start_biome = SPAWN_BIOMES[posmod(sb_hash, SPAWN_BIOMES.size())]
+	_large_parity_x = (world_seed.master_hash >> 3) & 1
+	_large_parity_z = (world_seed.master_hash >> 4) & 1
+	_align_climate_offset_for_start_biome()
 
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
 	var base_ang := float(eh % 360) * (PI / 180.0)
@@ -459,7 +515,8 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 
 	var temp := _temp_noise.get_noise_2d(float(wx), float(wz))
 	var moist := _moist_noise.get_noise_2d(float(wx), float(wz))
-	var macro_biome := _get_macro_biome(wx, wz, temp, moist, reg, var_n)
+	var macro_info := get_macro_cell_info(float(wx), float(wz))
+	var macro_biome := int(macro_info["biome"])
 	var biome := macro_biome
 	if is_gigant and (macro_biome == BIOME_MOUNTAIN or macro_biome == BIOME_FROST_TUNDRA):
 		biome = BIOME_GIGANT
@@ -509,6 +566,8 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		"surface_y": surface_y,
 		"surface_y_f": surface_y_f,
 		"biome": biome,
+		"biome_size_tier": int(macro_info["size_tier"]),
+		"biome_size_name": str(macro_info["size_name"]),
 		"is_mountain": is_mountain,
 		"is_gigant": is_gigant,
 		"has_tree": has_tree,
@@ -518,45 +577,86 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	}
 
 
-## Deterministische Makro-Voronoi-Biomkarte (Zellabstand ~3000 m = 187.5 Chunks).
-## Garantiert, dass JEDES einzelne Biom mindestens ~2 Minuten (74 Chunks) und maximal ~6 Minuten (221 Chunks)
-## gerades Durchsprinten (9.8 m/s) breit ist — keine kleinen 5-Chunk-Fetzen durch _forest_noise oder is_gigant mehr!
-func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float, _var_n: float) -> int:
-	const CELL_SIZE := 3000.0 # 187.5 Chunks Abstand zwischen Biom-Zentren (Min-Radius >= 75 Chunks / >2 Min., Durchmesser ~4-6 Min.)
-	var fx := float(wx) / CELL_SIZE
-	var fz := float(wz) / CELL_SIZE
-	var ix := int(floor(fx + 0.5))
-	var iz := int(floor(fz + 0.5))
-	var best_d2 := INF
-	var best_cx := ix
-	var best_cz := iz
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			var cx_i := ix + dx
-			var cz_i := iz + dz
-			var px := float(cx_i)
-			var pz := float(cz_i)
-			if not (cx_i == 0 and cz_i == 0):
-				var h1 := WorldSeed.hash_2d(cx_i, cz_i, world_seed.master_hash ^ 0x517CC1B7)
-				var h2 := WorldSeed.hash_2d(cx_i + 17, cz_i - 31, world_seed.master_hash ^ 0x9E3779B9)
-				px += (float(h1 & 0x3FF) / 1023.0 - 0.5) * 0.20
-				pz += (float(h2 & 0x3FF) / 1023.0 - 0.5) * 0.20
-			var ddx := fx - px
-			var ddz := fz - pz
-			var d2 := ddx * ddx + ddz * ddz
-			if d2 < best_d2:
-				best_d2 = d2
-				best_cx = cx_i
-				best_cz = cz_i
-	# Startzelle (0, 0) ist exakt bei (0,0) zentriert -> garantiert >= 2 Min. (74+ Chunks) in JEDER Richtung!
-	if best_cx == 0 and best_cz == 0:
-		return BIOME_PLAINS
-	# Klimaband direkt pro Makro-Zelle (keine Wueste neben Schnee!)
-	var cw_x := float(best_cx) * CELL_SIZE
-	var cw_z := float(best_cz) * CELL_SIZE
+func get_start_biome() -> int:
+	return start_biome
+
+
+static func get_spawn_biome_probability() -> float:
+	return 1.0 / float(SPAWN_BIOMES.size())
+
+
+static func get_size_tier_info(tier: int) -> Dictionary:
+	return BIOME_SIZE_TIERS[clampi(tier, 0, BIOME_SIZE_TIERS.size() - 1)]
+
+
+func _get_climate_target_for_biome(bid: int) -> Dictionary:
+	match bid:
+		BIOME_MOUNTAIN, BIOME_FROST_TUNDRA:
+			return {"t_min": -0.60, "t_max": -0.25, "m_min": -1.0, "m_max": 1.0}
+		BIOME_DWARF_FOREST:
+			return {"t_min": -0.20, "t_max": -0.04, "m_min": 0.16, "m_max": 0.60}
+		BIOME_FOREST, BIOME_ALPINE_MEADOW:
+			return {"t_min": -0.20, "t_max": -0.04, "m_min": -0.50, "m_max": 0.10}
+		BIOME_PLAINS, BIOME_BEECH_FOREST, BIOME_SHORE:
+			return {"t_min": 0.00, "t_max": 0.16, "m_min": -1.0, "m_max": 1.0}
+		BIOME_GLIMMER, BIOME_CRYSTAL_SHORE:
+			return {"t_min": 0.20, "t_max": 0.32, "m_min": 0.15, "m_max": 0.60}
+		BIOME_FUTURO:
+			return {"t_min": 0.20, "t_max": 0.32, "m_min": -0.50, "m_max": -0.08}
+		BIOME_STEPPE:
+			return {"t_min": 0.20, "t_max": 0.32, "m_min": -0.20, "m_max": 0.10}
+		BIOME_SAND_MOUNTAIN:
+			return {"t_min": 0.36, "t_max": 0.65, "m_min": -0.50, "m_max": 0.02}
+		BIOME_ASH_FOREST, BIOME_ASH_BORDER:
+			return {"t_min": 0.36, "t_max": 0.65, "m_min": 0.05, "m_max": 0.50}
+		_:
+			return {"t_min": 0.00, "t_max": 0.16, "m_min": -1.0, "m_max": 1.0}
+
+
+func _align_climate_offset_for_start_biome() -> void:
+	var band := _get_climate_target_for_biome(start_biome)
+	var t_min := float(band["t_min"])
+	var t_max := float(band["t_max"])
+	var m_min := float(band["m_min"])
+	var m_max := float(band["m_max"])
+	var t_mid := (t_min + t_max) * 0.5
+	var m_mid := (m_min + m_max) * 0.5
+	var h0 := WorldSeed.hash_2d(13, 29, world_seed.master_hash ^ 0x636C696D)
+	var base_ox := float(posmod(h0, 4000)) - 2000.0
+	var base_oz := float(posmod(h0 >> 12, 4000)) - 2000.0
+	var best_ox := 0.0
+	var best_oz := 0.0
+	var best_err := INF
+	for iz in range(12):
+		for ix in range(12):
+			var ox := base_ox + float(ix) * 900.0
+			var oz := base_oz + float(iz) * 900.0
+			var tv := _temp_noise.get_noise_2d(ox, oz)
+			var mv := _moist_noise.get_noise_2d(ox, oz)
+			if tv >= t_min and tv <= t_max and mv >= m_min and mv <= m_max:
+				_temp_noise.offset = Vector3(ox, oz, 0.0)
+				_moist_noise.offset = Vector3(ox, oz, 0.0)
+				return
+			var err := absf(tv - t_mid) + (0.0 if (mv >= m_min and mv <= m_max) else absf(mv - m_mid))
+			if err < best_err:
+				best_err = err
+				best_ox = ox
+				best_oz = oz
+	_temp_noise.offset = Vector3(best_ox, best_oz, 0.0)
+	_moist_noise.offset = Vector3(best_ox, best_oz, 0.0)
+
+
+func _get_cell_size_tier(cx_i: int, cz_i: int) -> int:
+	var h := WorldSeed.hash_2d(cx_i, cz_i, world_seed.master_hash ^ 0x73697A65)
+	if ((cx_i + _large_parity_x) & 1) == 0 and ((cz_i + _large_parity_z) & 1) == 0:
+		return BIOME_SIZE_LARGE if posmod(h, 100) < 80 else BIOME_SIZE_MEDIUM
+	return BIOME_SIZE_SMALL if posmod(h, 75) < 40 else BIOME_SIZE_MEDIUM
+
+
+func _get_cell_biome_from_climate(cx_i: int, cz_i: int, cw_x: float, cw_z: float) -> int:
 	var c_temp := _temp_noise.get_noise_2d(cw_x, cw_z)
 	var c_moist := _moist_noise.get_noise_2d(cw_x, cw_z)
-	var ch := WorldSeed.hash_2d(best_cx, best_cz, world_seed.master_hash ^ 0x243F6A88)
+	var ch := WorldSeed.hash_2d(cx_i, cz_i, world_seed.master_hash ^ 0x243F6A88)
 	var pick := ch % 3
 	var c_cont := _continent_noise.get_noise_2d(cw_x, cw_z)
 	if c_temp < -0.22:
@@ -587,6 +687,71 @@ func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float
 	return BIOME_ASH_FOREST if pick != 0 else BIOME_ASH_BORDER
 
 
+func get_macro_cell_by_grid(cx_i: int, cz_i: int) -> Dictionary:
+	var px := float(cx_i)
+	var pz := float(cz_i)
+	if not (cx_i == 0 and cz_i == 0):
+		var h1 := WorldSeed.hash_2d(cx_i, cz_i, world_seed.master_hash ^ 0x517CC1B7)
+		var h2 := WorldSeed.hash_2d(cx_i + 17, cz_i - 31, world_seed.master_hash ^ 0x9E3779B9)
+		px += (float(h1 & 0x3FF) / 1023.0 - 0.5) * 0.08
+		pz += (float(h2 & 0x3FF) / 1023.0 - 0.5) * 0.08
+	var cw_x := px * MACRO_CELL_SIZE
+	var cw_z := pz * MACRO_CELL_SIZE
+	var size_tier := _get_cell_size_tier(cx_i, cz_i)
+	var t_info: Dictionary = BIOME_SIZE_TIERS[size_tier]
+	var bid := start_biome if (cx_i == 0 and cz_i == 0) else _get_cell_biome_from_climate(cx_i, cz_i, cw_x, cw_z)
+	return {
+		"cell_x": cx_i,
+		"cell_z": cz_i,
+		"center_wx": cw_x,
+		"center_wz": cw_z,
+		"biome": bid,
+		"size_tier": size_tier,
+		"size_name": str(t_info["name"]),
+		"size_share_percent": int(t_info["share_percent"]),
+		"max_villages": int(t_info["max_villages"]),
+		"min_village_sep_m": float(t_info["min_village_sep_m"]),
+		"weight_r": float(t_info["weight_r"]),
+	}
+
+
+## Deterministische Power-Voronoi-Makro-Biomkarte (v0.29.0):
+## 3 Groessenstufen (40 % Klein / 1 Dorf, 40 % Mittel / 2 Doerfer, 20 % Gross / 4 Doerfer = 100 %).
+## Verschobenes Schachbrett verhindert benachbarte Gross-Zellen; Durchquerung bleibt innerhalb 74..221 Chunks.
+func get_macro_cell_info(wx: float, wz: float) -> Dictionary:
+	var ix := int(floor(wx / MACRO_CELL_SIZE + 0.5))
+	var iz := int(floor(wz / MACRO_CELL_SIZE + 0.5))
+	var best_score := INF
+	var second_score := INF
+	var best_cell: Dictionary = {}
+	var second_biome := start_biome
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cell := get_macro_cell_by_grid(ix + dx, iz + dz)
+			var ddx := wx - float(cell["center_wx"])
+			var ddz := wz - float(cell["center_wz"])
+			var d2_m := ddx * ddx + ddz * ddz
+			var wr := float(cell["weight_r"])
+			var score := d2_m - wr * wr
+			if score < best_score:
+				second_score = best_score
+				if not best_cell.is_empty():
+					second_biome = int(best_cell["biome"])
+				best_score = score
+				best_cell = cell
+			elif score < second_score:
+				second_score = score
+				second_biome = int(cell["biome"])
+	var border_t := clampf((second_score - best_score) / (2.0 * MACRO_CELL_SIZE * 48.0), 0.0, 1.0)
+	best_cell["second_biome"] = second_biome
+	best_cell["border_t"] = border_t
+	return best_cell
+
+
+func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float, _var_n: float) -> int:
+	return int(get_macro_cell_info(float(wx), float(wz))["biome"])
+
+
 ## Sub-Zonen innerhalb der Biome (Lichtung, Dickicht, Geröll, Moos/Sumpf, Felsabsatz).
 func get_subzone_type(wx: int, wz: int) -> String:
 	var n := _detail_noise.get_noise_2d(float(wx) * 0.45, float(wz) * 0.45)
@@ -602,34 +767,45 @@ func get_subzone_type(wx: int, wz: int) -> String:
 	return "scree"
 
 
-## Weiche 0..1 Biom-Uebergangsgewichte fuer den Terrain-Shader (UV / UV2 / COLOR.a).
+func _accumulate_biome_weight(out: Dictionary, bid: int, w: float) -> void:
+	if w <= 0.0:
+		return
+	match bid:
+		BIOME_GLIMMER:
+			out["glimmer"] = clampf(float(out["glimmer"]) + w, 0.0, 1.0)
+		BIOME_CRYSTAL_SHORE:
+			out["crystal_shore"] = clampf(float(out["crystal_shore"]) + w, 0.0, 1.0)
+			out["glimmer"] = clampf(float(out["glimmer"]) + w, 0.0, 1.0)
+		BIOME_FUTURO:
+			out["futuro"] = clampf(float(out["futuro"]) + w, 0.0, 1.0)
+		BIOME_ASH_FOREST, BIOME_ASH_BORDER:
+			out["ash_forest"] = clampf(float(out["ash_forest"]) + w, 0.0, 1.0)
+		BIOME_SAND_MOUNTAIN, BIOME_STEPPE:
+			out["sand_mountain"] = clampf(float(out["sand_mountain"]) + w, 0.0, 1.0)
+		BIOME_DWARF_FOREST:
+			out["dwarf_forest"] = clampf(float(out["dwarf_forest"]) + w, 0.0, 1.0)
+
+
+## Weiche 0..1 Biom-Uebergangsgewichte fuer den Terrain-Shader (direkt aus Makro-Zelle & Grenz-Uebergang).
 func get_biome_weights(wx: float, wz: float) -> Dictionary:
-	var dist_sq := wx * wx + wz * wz
-	if dist_sq < 42.0 * 42.0:
-		return {"glimmer": 0.0, "futuro": 0.0, "crystal_shore": 0.0, "ash_forest": 0.0, "sand_mountain": 0.0, "dwarf_forest": 0.0}
-	var spawn_fade := clampf((sqrt(dist_sq) - 42.0) / 26.0, 0.0, 1.0)
-	var reg := _biome_region_noise.get_noise_2d(wx, wz)
-	var var_n := _biome_variant_noise.get_noise_2d(wx, wz)
-	var temp := _temp_noise.get_noise_2d(wx, wz)
-	var moist := _moist_noise.get_noise_2d(wx, wz)
-	var warm_mask := clampf((temp - 0.12) / 0.12, 0.0, 1.0)
-	var hot_mask := clampf((temp - 0.32) / 0.12, 0.0, 1.0)
-	var cool_mask := clampf((-0.02 - temp) / 0.14, 0.0, 1.0)
-	var w_a := hot_mask * clampf((-reg - 0.04) / 0.18, 0.0, 1.0) * spawn_fade
-	var w_g := warm_mask * clampf((moist - 0.08) / 0.12, 0.0, 1.0) * clampf((reg - 0.04) / 0.12, 0.0, 1.0) * spawn_fade
-	var w_f := warm_mask * clampf((reg - 0.24) / 0.12, 0.0, 1.0) * clampf((-0.10 - var_n) / 0.10, 0.0, 1.0) * clampf((0.06 - moist) / 0.10, 0.0, 1.0) * spawn_fade
-	# Glimmerstrand (crystal_shore) nur da, wo auch Glimmer-Hain aktiv ist!
-	var w_c := w_g
-	var w_sm := clampf((temp - 0.20) / 0.16, 0.0, 1.0) * clampf((0.12 - moist) / 0.14, 0.0, 1.0) * spawn_fade
-	var w_df := cool_mask * clampf((moist - 0.18) / 0.14, 0.0, 1.0) * clampf((-reg - 0.02) / 0.12, 0.0, 1.0) * spawn_fade
-	return {
-		"glimmer": w_g,
-		"futuro": w_f,
-		"crystal_shore": w_c,
-		"ash_forest": w_a,
-		"sand_mountain": w_sm,
-		"dwarf_forest": w_df
+	var out := {
+		"glimmer": 0.0,
+		"futuro": 0.0,
+		"crystal_shore": 0.0,
+		"ash_forest": 0.0,
+		"sand_mountain": 0.0,
+		"dwarf_forest": 0.0,
 	}
+	var mc := get_macro_cell_info(wx, wz)
+	var b1 := int(mc["biome"])
+	var b2 := int(mc["second_biome"])
+	var bt := float(mc["border_t"])
+	var w1 := 0.5 + 0.5 * bt
+	var w2 := 0.5 - 0.5 * bt
+	_accumulate_biome_weight(out, b1, w1)
+	if b2 != b1 and w2 > 0.001:
+		_accumulate_biome_weight(out, b2, w2)
+	return out
 
 
 ## Deterministische Spiralsuche zum naechsten Biom (fuer Konsole 'biome <name>' & Tests).
@@ -976,7 +1152,7 @@ func _place_pine_tree(voxels: PackedByteArray, lx: int, base_y: int, lz: int, he
 			voxels[tip_idx] = BlockRegistry.LEAVES
 
 
-## Sucht spiralförmig einen trockenen, offenen & flachen Grasplatz >= 22 m vom Hollow-Eingang entfernt.
+## Sucht spiralförmig einen trockenen, offenen & flachen Platz >= 22 m vom Hollow-Eingang entfernt (in allen 15 Startbiomen).
 func find_spawn_position() -> Vector3:
 	var best_pos := Vector3.ZERO
 	var best_score := 999999
@@ -991,9 +1167,10 @@ func find_spawn_position() -> Vector3:
 					continue
 				var info := get_column_info(dx, dz)
 				var sy := int(info["surface_y"])
-				if sy < SEA_LEVEL + 2 or sy > SEA_LEVEL + 16 or bool(info["has_tree"]):
+				if sy < SEA_LEVEL + 1 or sy > SEA_LEVEL + 64 or bool(info["has_tree"]):
 					continue
-				if get_base_block(dx, sy, dz) != BlockRegistry.GRASS:
+				var top_blk := get_base_block(dx, sy, dz)
+				if top_blk == BlockRegistry.WATER or top_blk == BlockRegistry.AIR:
 					continue
 				if sample_density_with_surface(float(dx) + 0.5, float(sy) + 1.2, float(dz) + 0.5, float(sy)) >= -0.2:
 					continue

@@ -498,7 +498,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.23"), "E2E: Build-Banner zeigt %s und Phase 3.23" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.24"), "E2E: Build-Banner zeigt %s und Phase 3.24" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -548,6 +548,24 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(not ws_test.is_vault_open(), "v0.28.0: Tresortuer startet geschlossen")
 	_assert(ws_test.toggle_vault_door() == true and ws_test.is_vault_open(), "v0.28.0: E-Taste/Toggle oeffnet Tresortuer")
 	_assert(ws_test.toggle_vault_door() == false and not ws_test.is_vault_open(), "v0.28.0: E-Taste/Toggle schliesst Tresortuer")
+	# v0.29.0: Dorf-Limit je Biom-Groessenstufe & Mindestabstand >= 400 m (kein Zusammenkleben)
+	var cap_violations := 0
+	var multi_cells := 0
+	for ck in ws_test.villages_by_cell.keys():
+		var cparts := str(ck).split(",")
+		var c_info := sg_test.get_macro_cell_by_grid(int(cparts[0]), int(cparts[1]))
+		var cnt := int(ws_test.villages_by_cell[ck])
+		if cnt > int(c_info["max_villages"]):
+			cap_violations += 1
+		if cnt >= 2:
+			multi_cells += 1
+	_assert(cap_violations == 0, "v0.29.0: Kein Biom ueberschreitet sein Dorf-Limit (verstoesse=%d)" % cap_violations)
+	_assert(multi_cells >= 1, "v0.29.0: Mindestens ein Mittel/Gross-Biom hat >= 2 Doerfer (multi=%d)" % multi_cells)
+	var min_v_dist := INF
+	for i_v in ws_test.village_centers.size():
+		for j_v in range(i_v + 1, ws_test.village_centers.size()):
+			min_v_dist = minf(min_v_dist, ws_test.village_centers[i_v].distance_to(ws_test.village_centers[j_v]))
+	_assert(min_v_dist >= 400.0, "v0.29.0: Alle Doerfer halten >= 400 m Abstand (min=%.1f m)" % min_v_dist)
 	ws_test.queue_free()
 	var hud_chk := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
 	root.add_child(hud_chk)
@@ -823,15 +841,74 @@ func _test_v08_biomes_trees_rocks_fly_and_fixes() -> void:
 		for sx_i in range(-20, 21, 5):
 			sz_seen[gen.get_subzone_type(sx_i * 8, sy_i * 8)] = true
 	_assert(sz_seen.size() >= 3, "E2: Mehrere Sub-Zonen aktiv (%d)" % sz_seen.size())
-	# v0.24.0: Jede Richtung ab Spawn (0,0) muss mindestens 74 Chunks (1184 m, 2 Min. Sprinten) im Startbiom bleiben
+	# v0.24.0 / v0.29.0: Startbiom-Durchquerung (Nord+Sued und Ost+West) muss zwischen 74 Chunks (1184 m, 2 Min.) und 221 Chunks (3536 m, 6 Min.) liegen
 	var start_b := int(gen.get_column_info(0, 0)["biome"])
-	for dir_pair in [["Nord", 0, -1], ["Sued", 0, 1], ["Ost", 1, 0], ["West", -1, 0]]:
-		var first_change := 99999
-		for m in range(16, 2001, 16):
-			if int(gen.get_column_info(int(dir_pair[1]) * m, int(dir_pair[2]) * m)["biome"]) != start_b:
-				first_change = m
+	for axis in [["Nord-Sued", 0, -1, 0, 1], ["Ost-West", 1, 0, -1, 0]]:
+		var d_pos := 0
+		for m in range(16, 3601, 16):
+			if int(gen.get_column_info(int(axis[1]) * m, int(axis[2]) * m)["biome"]) != start_b:
+				d_pos = m
 				break
-		_assert(first_change >= 1184, "v0.24.0: Startbiom-Spannweite %s >= 74 Chunks (%d m = %.1f Ch)" % [str(dir_pair[0]), first_change, float(first_change) / 16.0])
+		var d_neg := 0
+		for m in range(16, 3601, 16):
+			if int(gen.get_column_info(int(axis[3]) * m, int(axis[4]) * m)["biome"]) != start_b:
+				d_neg = m
+				break
+		var full_d := d_pos + d_neg
+		_assert(full_d >= 1184 and full_d <= 3536, "v0.29.0: Startbiom-Durchmesser %s in 74..221 Ch (%d m = %.1f Ch)" % [str(axis[0]), full_d, float(full_d) / 16.0])
+	# v0.29.0: 3 Biomgroessen (40 % + 40 % + 20 % = 100 %, max Doerfer 1 / 2 / 4), keine benachbarten Gross-Zellen & Durchmesser-Reihenfolge
+	var share_sum := 0
+	var caps: Array[int] = []
+	for t_info in TerrainGenerator.BIOME_SIZE_TIERS:
+		share_sum += int(t_info["share_percent"])
+		caps.append(int(t_info["max_villages"]))
+	_assert(share_sum == 100, "v0.29.0: Biomgroessen-Anteile ergeben exakt 100 %% (ist=%d %%)" % share_sum)
+	_assert(caps == [1, 2, 4], "v0.29.0: Dorf-Limits je Groessenstufe sind [1, 2, 4]")
+	var tier_hist := [0, 0, 0]
+	var adj_large := 0
+	var sample_d_by_tier := [-1.0, -1.0, -1.0]
+	for g_cz in range(-10, 10):
+		for g_cx in range(-10, 10):
+			var c_cur := gen.get_macro_cell_by_grid(g_cx, g_cz)
+			var st := int(c_cur["size_tier"])
+			tier_hist[st] += 1
+			if st == TerrainGenerator.BIOME_SIZE_LARGE:
+				for nb in [Vector2i(1, 0), Vector2i(0, 1)]:
+					var c_nb := gen.get_macro_cell_by_grid(g_cx + nb.x, g_cz + nb.y)
+					if int(c_nb["size_tier"]) == TerrainGenerator.BIOME_SIZE_LARGE:
+						adj_large += 1
+			if sample_d_by_tier[st] < 0.0:
+				var ox_c := float(c_cur["center_wx"])
+				var oz_c := float(c_cur["center_wz"])
+				var r_e := 0
+				for dm in range(16, 2600, 16):
+					var mc_t := gen.get_macro_cell_info(ox_c + float(dm), oz_c)
+					if int(mc_t["cell_x"]) != g_cx or int(mc_t["cell_z"]) != g_cz:
+						r_e = dm
+						break
+				var r_w := 0
+				for dm in range(16, 2600, 16):
+					var mc_t := gen.get_macro_cell_info(ox_c - float(dm), oz_c)
+					if int(mc_t["cell_x"]) != g_cx or int(mc_t["cell_z"]) != g_cz:
+						r_w = dm
+						break
+				sample_d_by_tier[st] = float(r_e + r_w) / 16.0
+	var p_s := float(tier_hist[0]) / 4.0
+	var p_m := float(tier_hist[1]) / 4.0
+	var p_l := float(tier_hist[2]) / 4.0
+	_assert(p_s >= 30.0 and p_s <= 50.0 and p_m >= 30.0 and p_m <= 50.0 and p_l >= 12.0 and p_l <= 28.0, "v0.29.0: Groessenverteilung nahe 40/40/20 %% (ist=%.1f/%.1f/%.1f %%)" % [p_s, p_m, p_l])
+	_assert(adj_large == 0, "v0.29.0: Keine zwei Gross-Zellen grenzen direkt aneinander (ist=%d)" % adj_large)
+	_assert(sample_d_by_tier[2] > sample_d_by_tier[1] and sample_d_by_tier[1] > sample_d_by_tier[0], "v0.29.0: Durchmesser Gross > Mittel > Klein (%.1f > %.1f > %.1f Ch)" % [sample_d_by_tier[2], sample_d_by_tier[1], sample_d_by_tier[0]])
+	# v0.29.0: Zufaelliges Startbiom ueber alle 15 begehbaren Oberflaechen-Biome (kein Hardcode mehr!)
+	_assert(is_equal_approx(TerrainGenerator.get_spawn_biome_probability(), 1.0 / 15.0), "v0.29.0: Exakte Startbiom-Wahrscheinlichkeit 1/15 (6,67 %%)")
+	var seen_spawns: Dictionary = {}
+	for s_idx in range(300):
+		var s_hash := WorldSeed.fnv1a_32("seed_test_%d::spawn_biome_uniform_v1" % (s_idx * 7919 + 101))
+		var sb := TerrainGenerator.SPAWN_BIOMES[posmod(s_hash, TerrainGenerator.SPAWN_BIOMES.size())]
+		seen_spawns[sb] = true
+	_assert(seen_spawns.size() == TerrainGenerator.SPAWN_BIOMES.size(), "v0.29.0: Alle 15 Startbiome in 300 Seeds abgedeckt (ist=%d/15)" % seen_spawns.size())
+	var check_sb_gen := TerrainGenerator.new("seed_test_101")
+	_assert(int(check_sb_gen.get_column_info(0, 0)["biome"]) == check_sb_gen.get_start_biome(), "v0.29.0: Zelle (0,0) liefert tatsaechliches Zufalls-Startbiom")
 	for b_id in test_biomes:
 		var found_b := gen.find_nearest_biome(0.0, 0.0, b_id, 12000)
 		_assert(bool(found_b.get("found", false)), "v0.8: Biom erreichbar auf Seed 482917305: " + TerrainGenerator.get_biome_name(b_id))
@@ -939,6 +1016,10 @@ func _test_v010_character_firecave_cache_and_trees() -> void:
 	await process_frame
 	_assert(av.is_loaded(), "v0.10: PlayerAvatar laedt GLB erfolgreich")
 	_assert(av.get_bone_count() >= 15, "v0.10: PlayerAvatar hat Humanoid-Skeleton3D (>= 15 Knochen, ist=" + str(av.get_bone_count()) + ")")
+	av.update_motion(0.1, Vector3(0.0, 0.0, -4.0), 0.0, false, false, false, 0.0, 0.0, true)
+	_assert(av.current_motion_state == "swim", "v0.29.0: PlayerAvatar wechselt in Kraul-Schwimmanimation (ist=%s)" % av.current_motion_state)
+	av.update_motion(0.1, Vector3.ZERO, 0.0, false, false, false, 0.0, 0.0, true)
+	_assert(av.current_motion_state == "swim_idle", "v0.29.0: PlayerAvatar wechselt im Stillstand zu Wassertreten (ist=%s)" % av.current_motion_state)
 	av.set_first_person_hidden(true)
 	av.set_first_person_hidden(false)
 	av.queue_free()

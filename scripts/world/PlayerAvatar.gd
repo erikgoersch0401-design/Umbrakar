@@ -19,6 +19,7 @@ var _anim_phase: float = 0.0
 var _facing_yaw: float = 0.0
 var _first_person_hidden: bool = false
 var _loaded: bool = false
+var current_motion_state: String = "idle"
 
 
 func _ready() -> void:
@@ -50,7 +51,7 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
-	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0)
+	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
 
@@ -87,31 +88,41 @@ func update_motion(
 	is_flying: bool,
 	is_sprinting: bool,
 	look_pitch: float,
-	turn_bank: float
+	turn_bank: float,
+	is_swimming: bool = false
 ) -> void:
 	if not _loaded:
 		return
 	var h_speed := Vector2(horizontal_vel.x, horizontal_vel.z).length()
-	if is_flying:
+	if is_swimming:
+		_anim_phase += delta * (5.8 if h_speed > 0.35 else 3.2)
+	elif is_flying:
 		_anim_phase += delta * (3.2 + h_speed * 0.06)
 	elif h_speed > 0.25:
 		_anim_phase += delta * clampf(h_speed * 1.45, 4.0, 14.5)
 	else:
 		_anim_phase += delta * 1.7
 
-	# Sanfte Modell-Neigung beim Laufen/Sprinten/Fliegen
+	# Sanfte Modell-Neigung beim Laufen/Sprinten/Fliegen/Schwimmen
+	# Wegen _model_root.rotation.y = PI (YXZ): POSITIVES rotation.x kippt nach VORNE (Bauchlage beim Schwimmen)!
 	var target_pitch := 0.0
 	var target_roll := clampf(turn_bank, -0.28, 0.28)
-	if is_flying:
+	var target_y_off := 0.0
+	if is_swimming:
+		target_pitch = 1.30 if h_speed > 0.35 else 0.18
+		target_y_off = 0.80 if h_speed > 0.35 else 0.0
+	elif is_flying:
 		var spd_t := clampf(h_speed / 24.0, 0.0, 1.0)
 		target_pitch = lerpf(-0.08, -0.46, spd_t) + clampf(vertical_vel * 0.015, -0.22, 0.22)
 	elif h_speed > 0.3:
 		target_pitch = -0.14 if is_sprinting else -0.06
 	if _model_root != null:
-		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, 1.0 - exp(-9.0 * delta))
-		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, 1.0 - exp(-9.0 * delta))
+		var k := 1.0 - exp(-9.0 * delta)
+		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, k)
+		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, k)
+		_model_root.position.y = lerpf(_model_root.position.y, target_y_off, k)
 
-	_apply_relaxed_pose(h_speed, _anim_phase, is_grounded, is_flying, is_sprinting, look_pitch, turn_bank)
+	_apply_relaxed_pose(h_speed, _anim_phase, is_grounded, is_flying, is_sprinting, look_pitch, turn_bank, is_swimming)
 
 
 func _set_bone_rot(bname: String, euler_rad: Vector3) -> void:
@@ -140,7 +151,8 @@ func _apply_relaxed_pose(
 	is_flying: bool,
 	is_sprinting: bool,
 	look_pitch: float,
-	turn_bank: float
+	turn_bank: float,
+	is_swimming: bool = false
 ) -> void:
 	if _skeleton == null:
 		return
@@ -154,7 +166,52 @@ func _apply_relaxed_pose(
 	# UpperArm.L (+X) senkt sich mit NEGATIVER Z-Rotation (-1.30 rad ~ 74.5°)!
 	# UpperArm.R (-X) senkt sich mit POSITIVER Z-Rotation (+1.30 rad ~ 74.5°)!
 	var arm_drop := 1.30
+	if is_swimming:
+		if h_speed > 0.35:
+			current_motion_state = "swim"
+			# Kraul-/Freistil-Schwimmbewegung in horizontaler Bauchlage
+			var stroke := sin(phase)
+			var pull := cos(phase)
+			var kick := sin(phase * 2.2)
+			var roll := stroke * 0.16
+			_set_bone_pos_offset("Hips", Vector3(0.0, 0.04 * absf(cos(phase)), 0.0))
+			_set_bone_rot("Spine", Vector3(-0.06, roll * 0.5, roll))
+			_set_bone_rot("Chest", Vector3(-0.05, roll, 0.0))
+			_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.25 - 0.88, -1.15, -0.45), -roll * 0.5, 0.0))
+			# L/R entgegengesetzte Kraul-Armzuege: Z = stroke * 1.18 bringt L ueber Kopf (+1.18) waehrend R an der Huefte liegt (+1.18)
+			_set_bone_rot("UpperArm.L", Vector3(pull * 0.45, 0.0, stroke * 1.18))
+			_set_bone_rot("UpperArm.R", Vector3(-pull * 0.45, 0.0, stroke * 1.18))
+			_set_bone_rot("LowerArm.L", Vector3(0.25 + maxf(0.0, -stroke) * 0.45, 0.0, 0.08))
+			_set_bone_rot("LowerArm.R", Vector3(0.25 + maxf(0.0, stroke) * 0.45, 0.0, -0.08))
+			_set_bone_rot("UpperLeg.L", Vector3(kick * 0.36, 0.0, 0.03))
+			_set_bone_rot("UpperLeg.R", Vector3(-kick * 0.36, 0.0, -0.03))
+			_set_bone_rot("LowerLeg.L", Vector3(0.15 + maxf(0.0, kick) * 0.35, 0.0, 0.0))
+			_set_bone_rot("LowerLeg.R", Vector3(0.15 + maxf(0.0, -kick) * 0.35, 0.0, 0.0))
+			_set_bone_rot("Foot.L", Vector3(0.35, 0.0, 0.0))
+			_set_bone_rot("Foot.R", Vector3(0.35, 0.0, 0.0))
+		else:
+			current_motion_state = "swim_idle"
+			# Wassertreten an der Oberflaeche (sanftes Auf/Ab + Armkreisen + Scherenbeinschlag)
+			var tread := sin(phase)
+			var tread_c := cos(phase)
+			_set_bone_pos_offset("Hips", Vector3(0.0, tread * 0.06, 0.0))
+			_set_bone_rot("Spine", Vector3(0.06, 0.0, 0.0))
+			_set_bone_rot("Chest", Vector3(0.04 + tread * 0.03, 0.0, 0.0))
+			_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.25 + 0.12, -0.30, 0.45), 0.0, 0.0))
+			_set_bone_rot("UpperArm.L", Vector3(-0.28 + tread_c * 0.24, 0.0, -(0.68 + tread * 0.28)))
+			_set_bone_rot("UpperArm.R", Vector3(-0.28 - tread_c * 0.24, 0.0, (0.68 - tread * 0.28)))
+			_set_bone_rot("LowerArm.L", Vector3(-0.42, 0.0, 0.12))
+			_set_bone_rot("LowerArm.R", Vector3(-0.42, 0.0, -0.12))
+			_set_bone_rot("UpperLeg.L", Vector3(tread * 0.34, 0.0, 0.06))
+			_set_bone_rot("UpperLeg.R", Vector3(-tread * 0.34, 0.0, -0.06))
+			_set_bone_rot("LowerLeg.L", Vector3(0.32 + maxf(0.0, tread) * 0.34, 0.0, 0.0))
+			_set_bone_rot("LowerLeg.R", Vector3(0.32 + maxf(0.0, -tread) * 0.34, 0.0, 0.0))
+			_set_bone_rot("Foot.L", Vector3(-0.18, 0.0, 0.0))
+			_set_bone_rot("Foot.R", Vector3(-0.18, 0.0, 0.0))
+		return
+
 	if is_flying:
+		current_motion_state = "fly"
 		var hover_sway := sin(phase * 0.85) * 0.05
 		_set_bone_pos_offset("Hips", Vector3(0.0, hover_sway * 0.5, 0.0))
 		_set_bone_rot("Spine", Vector3(0.06, 0.0, -turn_bank * 0.25))
@@ -171,6 +228,7 @@ func _apply_relaxed_pose(
 		return
 
 	if not is_grounded:
+		current_motion_state = "air"
 		_set_bone_pos_offset("Hips", Vector3(0.0, 0.02, 0.0))
 		_set_bone_rot("Spine", Vector3(0.05, 0.0, 0.0))
 		_set_bone_rot("Chest", Vector3(0.04, 0.0, 0.0))
@@ -183,6 +241,11 @@ func _apply_relaxed_pose(
 		_set_bone_rot("LowerLeg.L", Vector3(0.58, 0.0, 0.0))
 		_set_bone_rot("LowerLeg.R", Vector3(0.32, 0.0, 0.0))
 		return
+
+	if h_speed > 0.3:
+		current_motion_state = "sprint" if is_sprinting else "walk"
+	else:
+		current_motion_state = "idle"
 
 	# Idle / Walk / Sprint — entspannte haengende Arme entlang des Koerpers
 	_set_bone_pos_offset("Hips", Vector3(0.0, bob + breath * 0.12, 0.0))
