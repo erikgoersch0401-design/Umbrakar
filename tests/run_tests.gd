@@ -52,6 +52,7 @@ func _run_all() -> void:
 	_test_v032_slope_collision_camera_and_water_textures()
 	await _test_singleplayer_start_e2e()
 	await _test_v040_phase4_fauna_elements_survival()
+	await _test_v041_performance_optimizations()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -502,7 +503,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 4.0"), "E2E: Build-Banner zeigt %s und Phase 4.0" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 4."), "E2E: Build-Banner zeigt %s und Phase 4" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -2217,6 +2218,92 @@ func _test_v040_phase4_fauna_elements_survival() -> void:
 	fm.queue_free()
 	p.queue_free()
 	cm_t.queue_free()
+	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))
+
+
+func _test_v041_performance_optimizations() -> void:
+	print("-- Test v0.41.0: Performance, Cache, Spatial Hash & GPU Presets --")
+	# 1) TerrainGenerator macro-cell cache + unabhaengige Dictionaries (Thread-Safety)
+	var gen := TerrainGenerator.new("482917305")
+	_assert(gen._macro_cell_cache.size() >= 81, "v0.41.0: 9x9 Macro-Cell-Cache vorab gefuellt (%d Zellen)" % gen._macro_cell_cache.size())
+	var mc_a := gen.get_macro_cell_info(0.0, 0.0)
+	var mc_b := gen.get_macro_cell_info(0.0, 0.0)
+	mc_a["size_name"] = "MUTATED_TEST"
+	_assert(str(mc_b.get("size_name", "")) != "MUTATED_TEST", "v0.41.0: get_macro_cell_info liefert unabhaengige Kopie ohne Cache-Race")
+
+	# 2) StructureCatalog Spatial Hash O(1) Clear Zones
+	StructureCatalog.clear_all_zones()
+	StructureCatalog.register_clear_zone(120.0, -85.0, 12.0)
+	_assert(StructureCatalog.is_inside_clear_zone(120.0, -85.0), "v0.41.0: Spatial-Hash Clear-Zone trifft Zentrum")
+	_assert(StructureCatalog.is_inside_clear_zone(129.0, -85.0), "v0.41.0: Spatial-Hash Clear-Zone trifft Innenbereich")
+	_assert(not StructureCatalog.is_inside_clear_zone(145.0, -85.0), "v0.41.0: Spatial-Hash Clear-Zone schliesst Aussenbereich aus")
+	StructureCatalog.clear_all_zones()
+
+	# 3) ChunkManager O(1) get_surface_height_world() auf geladenen 18x18 heights
+	var ds_dir := "user://test_v041_tmp"
+	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))
+	var ds := DeltaStorage.new("test_v041", ds_dir)
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	var sp := gen.find_spawn_position()
+	cm.initialize_world("482917305", ds, sp, 4, false)
+	var pc := ChunkManager.world_to_chunk(sp)
+	cm.ensure_chunk_collision_sync(pc)
+	var loaded_rec: Dictionary = cm._chunks.get(pc, {})
+	var h_arr: PackedFloat32Array = loaded_rec.get("heights", PackedFloat32Array())
+	_assert(h_arr.size() == 324, "v0.41.0: Chunk speichert 18x18 heights-Array (size=%d)" % h_arr.size())
+	var h_fast := cm.get_surface_height_world(sp.x, sp.z)
+	var ix := int(floor(sp.x))
+	var iz := int(floor(sp.z))
+	var tx := sp.x - float(ix)
+	var tz := sp.z - float(iz)
+	var h00 := float(cm.generator.get_column_info(ix, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h10 := float(cm.generator.get_column_info(ix + 1, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h01 := float(cm.generator.get_column_info(ix, iz + 1).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h11 := float(cm.generator.get_column_info(ix + 1, iz + 1).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h_ref := clampf(lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz), 12.0, 244.0)
+	_assert(absf(h_fast - h_ref) < 0.05, "v0.41.0: O(1) Hoehen-Lookup stimmt mit Generator ueberein (diff=%.4f m)" % absf(h_fast - h_ref))
+
+	# 4) WorldScene _apply_performance_preset() fuer Mittel / Hoch / Ultra
+	var ws_scene := (load("res://scenes/world/WorldScene.tscn") as PackedScene).instantiate()
+	root.add_child(ws_scene)
+	ws_scene._apply_performance_preset("Mittel")
+	var env_t: Environment = ws_scene.world_env.environment
+	_assert(not env_t.ssil_enabled and not env_t.ssr_enabled and not env_t.volumetric_fog_enabled, "v0.41.0: Preset Mittel schaltet SSIL/SSR/VolFog aus")
+	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 110.0) < 0.1, "v0.41.0: Preset Mittel Shadow-Distanz 110m")
+	ws_scene._apply_performance_preset("Hoch")
+	_assert(not env_t.ssil_enabled and not env_t.ssr_enabled and not env_t.volumetric_fog_enabled, "v0.41.0: Preset Hoch schaltet SSIL/SSR/VolFog aus")
+	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 140.0) < 0.1, "v0.41.0: Preset Hoch Shadow-Distanz 140m")
+	ws_scene._apply_performance_preset("Ultra")
+	_assert(env_t.ssil_enabled and env_t.ssr_enabled and env_t.volumetric_fog_enabled, "v0.41.0: Preset Ultra aktiviert SSIL/SSR/VolFog")
+	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 200.0) < 0.1, "v0.41.0: Preset Ultra Shadow-Distanz 200m")
+	ws_scene.queue_free()
+
+	# 5) FaunaManager gestaffelte Spawn-Queue + MAX_ACTIVE_CREATURES <= 24
+	var fm := FaunaManager.new()
+	root.add_child(fm)
+	var p_dummy := Node3D.new()
+	root.add_child(p_dummy)
+	p_dummy.global_position = sp
+	fm.setup(cm, p_dummy, null, "482917305")
+	fm._spawn_queue.clear()
+	_assert(FaunaManager.MAX_ACTIVE_CREATURES <= 24, "v0.41.0: FaunaManager Cap <= 24 (%d)" % FaunaManager.MAX_ACTIVE_CREATURES)
+	fm._enqueue_spawn("kuh_weiblich", sp + Vector3(3.0, 0.0, 3.0))
+	fm._enqueue_spawn("schwein_sau", sp + Vector3(-3.0, 0.0, 3.0))
+	_assert(fm.get_queued_spawn_count() == 2, "v0.41.0: FaunaManager reiht Spawns in Queue ein (%d)" % fm.get_queued_spawn_count())
+	var pre_m := FaunaCatalog.instantiate_model("kuh_weiblich")
+	if pre_m != null:
+		pre_m.free()
+	fm._process(0.016)
+	_assert(fm.get_queued_spawn_count() == 1 and fm.get_active_count() >= 1, "v0.41.0: FaunaManager spawnt max 1 Tier pro Frame aus Queue")
+	fm.clear_all()
+	fm.queue_free()
+	p_dummy.queue_free()
+
+	# 6) Version check v0.41.0
+	_assert(GameConfig.BUILD_VERSION == "v0.41.0", "v0.41.0: GameConfig BUILD_VERSION ist v0.41.0")
+	cm.shutdown()
+	cm.queue_free()
 	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))
 
 

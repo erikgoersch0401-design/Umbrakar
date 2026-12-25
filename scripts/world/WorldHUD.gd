@@ -685,7 +685,7 @@ func _build_harvest_progress() -> void:
 	add_child(_harvest_box)
 
 
-func show_harvest_progress(label: String, hits: int, max_hits: int, verb: String = "Kerbe") -> void:
+func show_harvest_progress(label: String, hits: int, max_hits: int, verb: String = "Kerbe", duration: float = 2.6) -> void:
 	if _harvest_box == null:
 		return
 	var stage: int = HarvestDurabilityCatalog.get_crack_stage(hits, max_hits)
@@ -695,4 +695,4 @@ func show_harvest_progress(label: String, hits: int, max_hits: int, verb: String
 		_harvest_bar.max_value = maxf(1.0, float(max_hits))
 		_harvest_bar.value = float(hits)
 	_harvest_box.visible = true
-	_harvest_timer = 2.6
+	_harvest_timer = duration

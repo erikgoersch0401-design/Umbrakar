@@ -49,6 +49,11 @@ var _is_region_load: bool = false
 var _skip_preload_btn: Button = null
 var _last_compass_chunk := Vector2i(999999, 999999)
 var _cached_nearest_gigant: Dictionary = {}
+var _mask_sync_timer: float = 1.0
+var _struct_vis_timer: float = 1.0
+var _last_uw_cell := Vector2i(999999, 999999)
+var _last_uw_sy: int = 64
+var _last_mask_info: Dictionary = {}
 
 
 func _ready() -> void:
@@ -306,6 +311,10 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_preload_start_ms = 0
 	_last_compass_chunk = Vector2i(999999, 999999)
 	_cached_nearest_gigant = {}
+	_last_uw_cell = Vector2i(999999, 999999)
+	_last_mask_info = {}
+	_struct_vis_timer = 1.0
+	_mask_sync_timer = 1.0
 	if dev_console != null:
 		dev_console.close_console()
 	pause_menu.close_menu()
@@ -433,18 +442,29 @@ func _process(delta: float) -> void:
 		):
 			_finish_world_preload()
 		return
-	_update_distant_ocean()
+	_mask_sync_timer += delta
+	var force_mask := _mask_sync_timer >= 0.25
+	if force_mask:
+		_mask_sync_timer = 0.0
+	_update_distant_ocean(force_mask)
+	_struct_vis_timer += delta
+	if _struct_vis_timer >= 0.5:
+		_struct_vis_timer = 0.0
+		var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
+		if ws_vis != null:
+			ws_vis.update_visibility(player.global_position)
 	_update_underwater_mood()
 	if weather_system != null and day_night != null:
-		var cp_live := weather_system.get_sky_cloud_params()
-		day_night.set_sky_weather_profile(
-			float(cp_live["cloud_fair"]),
-			float(cp_live["cloud_normal"]),
-			float(cp_live["cloud_storm"]),
-			float(cp_live["cloud_density"]),
-			float(cp_live["wind_strength"]),
-			float(cp_live["lightning_flash"])
-		)
+		if weather_system._transition_t < 1.0 or weather_system._lightning_flash > 0.001:
+			var cp_live := weather_system.get_sky_cloud_params()
+			day_night.set_sky_weather_profile(
+				float(cp_live["cloud_fair"]),
+				float(cp_live["cloud_normal"]),
+				float(cp_live["cloud_storm"]),
+				float(cp_live["cloud_density"]),
+				float(cp_live["wind_strength"]),
+				float(cp_live["lightning_flash"])
+			)
 	_update_compass_bar()
 	_step_structures_and_interactions(delta)
 	_hud_timer += delta
@@ -550,7 +570,7 @@ func _setup_distant_ocean() -> void:
 	add_child(_distant_ocean)
 
 
-func _update_distant_ocean() -> void:
+func _update_distant_ocean(sync_mask: bool = true) -> void:
 	if _distant_ocean == null or player == null:
 		return
 	var px := floorf(player.global_position.x / 16.0) * 16.0
@@ -559,27 +579,28 @@ func _update_distant_ocean() -> void:
 	_distant_ocean.position = Vector3(px, wy, pz)
 	var mat := _distant_ocean.material_override as ShaderMaterial
 	if chunk_manager != null:
-		var mask_info := chunk_manager.sync_loaded_mask_texture()
-		var mask_tex: Texture2D = mask_info.get("texture", null)
-		var mask_origin: Vector2 = mask_info.get("origin", Vector2.ZERO)
-		var mask_size: float = float(mask_info.get("size", 128.0))
-		if mat != null:
-			mat.set_shader_parameter("u_ocean_center", Vector2(player.global_position.x, player.global_position.z))
-			var inner_r := maxf(24.0, chunk_manager.get_loaded_min_radius_meters() - 6.0)
-			mat.set_shader_parameter("u_ocean_inner_radius", inner_r)
-			if mask_tex != null:
-				mat.set_shader_parameter("u_use_chunk_mask", 1.0)
-				mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
-				mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
-				mat.set_shader_parameter("u_mask_size", mask_size)
-		var dt_mat := HollowMaterials.get_distant_terrain_material()
-		if dt_mat != null and mask_tex != null:
-			dt_mat.set_shader_parameter("u_is_distant_terrain", 1.0)
-			dt_mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
-			dt_mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
-			dt_mat.set_shader_parameter("u_mask_size", mask_size)
-			dt_mat.set_shader_parameter("u_distant_center", Vector2(player.global_position.x, player.global_position.z))
-			dt_mat.set_shader_parameter("u_distant_max_radius", DistantTerrain.MAX_RADIUS_M - 12.0)
+		if sync_mask or _last_mask_info.is_empty():
+			_last_mask_info = chunk_manager.sync_loaded_mask_texture()
+			var mask_tex: Texture2D = _last_mask_info.get("texture", null)
+			var mask_origin: Vector2 = _last_mask_info.get("origin", Vector2.ZERO)
+			var mask_size: float = float(_last_mask_info.get("size", 128.0))
+			if mat != null:
+				mat.set_shader_parameter("u_ocean_center", Vector2(player.global_position.x, player.global_position.z))
+				var inner_r := maxf(24.0, chunk_manager.get_loaded_min_radius_meters() - 6.0)
+				mat.set_shader_parameter("u_ocean_inner_radius", inner_r)
+				if mask_tex != null:
+					mat.set_shader_parameter("u_use_chunk_mask", 1.0)
+					mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
+					mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
+					mat.set_shader_parameter("u_mask_size", mask_size)
+			var dt_mat := HollowMaterials.get_distant_terrain_material()
+			if dt_mat != null and mask_tex != null:
+				dt_mat.set_shader_parameter("u_is_distant_terrain", 1.0)
+				dt_mat.set_shader_parameter("u_loaded_chunk_mask", mask_tex)
+				dt_mat.set_shader_parameter("u_mask_origin_chunk", mask_origin)
+				dt_mat.set_shader_parameter("u_mask_size", mask_size)
+				dt_mat.set_shader_parameter("u_distant_center", Vector2(player.global_position.x, player.global_position.z))
+				dt_mat.set_shader_parameter("u_distant_max_radius", DistantTerrain.MAX_RADIUS_M - 12.0)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.update_player_position(player.global_position)
 
@@ -589,8 +610,11 @@ func _update_underwater_mood() -> void:
 		return
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + tide_cycle.get_tide_offset()
 	var eye := player.get_eye_position()
-	var col_sy := int(chunk_manager.generator.get_column_info(int(floor(eye.x)), int(floor(eye.z)))["surface_y"])
-	var submerged := (eye.y < water_lvl - 0.05) and (float(col_sy) < water_lvl + 0.2)
+	var eye_cell := Vector2i(int(floor(eye.x)), int(floor(eye.z)))
+	if eye_cell != _last_uw_cell:
+		_last_uw_cell = eye_cell
+		_last_uw_sy = int(chunk_manager.generator.get_column_info(eye_cell.x, eye_cell.y)["surface_y"])
+	var submerged := (eye.y < water_lvl - 0.05) and (float(_last_uw_sy) < water_lvl + 0.2)
 	day_night.set_underwater(submerged, maxf(0.0, water_lvl - eye.y))
 	day_night.set_fire_cave((eye.y < 27.0) and (not submerged))
 
@@ -598,7 +622,7 @@ func _update_underwater_mood() -> void:
 func _on_tide_changed(_water_level: float, _label: String) -> void:
 	if chunk_manager != null:
 		chunk_manager.set_water_level_offset(tide_cycle.get_tide_offset())
-	_update_distant_ocean()
+	_update_distant_ocean(true)
 
 
 func _on_weather_changed(state_name: String) -> void:
@@ -622,9 +646,54 @@ func _on_weather_changed(state_name: String) -> void:
 	)
 
 
+func _apply_performance_preset(preset_override: String = "") -> void:
+	if world_env == null or world_env.environment == null:
+		return
+	var env := world_env.environment
+	var ss := get_node_or_null("/root/SettingsStore")
+	var preset := preset_override if not preset_override.is_empty() else (str(ss.performance_preset) if ss != null else "Hoch")
+	var vp := get_viewport()
+	match preset:
+		"Mittel":
+			env.ssil_enabled = false
+			env.ssr_enabled = false
+			env.volumetric_fog_enabled = false
+			env.ssao_enabled = true
+			env.ssao_radius = 1.1
+			if sun_moon_light != null:
+				sun_moon_light.directional_shadow_max_distance = 110.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			if vp != null:
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+		"Ultra":
+			env.ssil_enabled = true
+			env.ssr_enabled = true
+			env.ssr_max_steps = 24
+			env.volumetric_fog_enabled = true
+			env.ssao_enabled = true
+			env.ssao_radius = 1.6
+			if sun_moon_light != null:
+				sun_moon_light.directional_shadow_max_distance = 200.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if vp != null:
+				vp.msaa_3d = Viewport.MSAA_2X
+		_:
+			env.ssil_enabled = false
+			env.ssr_enabled = false
+			env.volumetric_fog_enabled = false
+			env.ssao_enabled = true
+			env.ssao_radius = 1.4
+			if sun_moon_light != null:
+				sun_moon_light.directional_shadow_max_distance = 140.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			if vp != null:
+				vp.msaa_3d = Viewport.MSAA_2X
+
+
 func _apply_performance_tuning() -> void:
 	if world_env == null or world_env.environment == null:
 		return
+	_apply_performance_preset()
 	var r := chunk_manager.target_render_distance
 	day_night.base_fog_density = clampf(1.0 / maxf(200.0, float(r) * 32.0), 0.00095, 0.0020)
 	if weather_system != null:
@@ -1422,6 +1491,9 @@ func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
 	player.global_position = dest_l
 	player.velocity = Vector3.ZERO
 	chunk_manager.update_player_position(dest_l)
+	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_vis != null:
+		ws_vis.update_visibility(dest_l)
 	var next_cl := ChunkManager.world_to_chunk(dest_l)
 	if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
 		_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)

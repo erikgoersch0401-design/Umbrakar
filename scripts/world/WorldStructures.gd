@@ -24,6 +24,7 @@ var _vault_angle_deg: float = 0.0
 var _vault_target_angle_deg: float = 0.0
 var _bunker_layer_id: String = "fels"
 var _mine_is_rock_face: bool = false
+var _cullable_groups: Array[Dictionary] = []
 
 var _bunker_mat: StandardMaterial3D = null
 var _bunker_floor_mat: StandardMaterial3D = null
@@ -39,6 +40,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	village_tier_counts = {0: 0, 1: 0, 2: 0}
 	village_metadata.clear()
 	boats.clear()
+	_cullable_groups.clear()
 	village_count = 0
 	fisher_hut_count = 0
 	_vault_door_node = null
@@ -56,6 +58,36 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	_place_mine_in_rock(generator, spawn_pos)
 	_place_underground_bunker(generator, spawn_pos)
 	_place_cold_igloo(generator, spawn_pos)
+	update_visibility(spawn_pos)
+
+
+func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 440.0) -> void:
+	_cullable_groups.append({
+		"node": group_node,
+		"pos2": Vector2(wx, wz),
+		"r_sq": radius_m * radius_m
+	})
+
+
+func update_visibility(player_pos: Vector3) -> void:
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	for g in _cullable_groups:
+		var gn: Node3D = g["node"]
+		if gn != null and is_instance_valid(gn):
+			var pos2: Vector2 = g["pos2"]
+			var vis := (p2.distance_squared_to(pos2) <= float(g["r_sq"]))
+			if gn.visible != vis:
+				gn.visible = vis
+
+
+static func _add_box_collider(mi: MeshInstance3D, sz: Vector3) -> void:
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = sz
+	cs.shape = shape
+	sb.add_child(cs)
+	mi.add_child(sb)
 
 
 func get_landmark(key: String) -> Vector3:
@@ -197,7 +229,7 @@ func _add_foundation_plinth(parent: Node3D, wx: float, base_y: float, wz: float,
 	plinth.material_override = mat
 	plinth.position = Vector3(wx, base_y - depth * 0.5 + 0.06, wz)
 	plinth.rotation_degrees.y = yaw_deg
-	plinth.create_trimesh_collision()
+	_add_box_collider(plinth, bm.size)
 	parent.add_child(plinth)
 
 
@@ -224,6 +256,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	var v_root := Node3D.new()
 	v_root.name = "Village_Starter" if is_starter else ("Village_%s_%d" % [key.capitalize(), village_idx_in_biome])
 	add_child(v_root)
+	_register_cullable(v_root, vc.x, vc.z, 440.0)
 
 	var plaza_mat := StandardMaterial3D.new()
 	plaza_mat.albedo_color = style.get("plaza_color", Color(0.35, 0.32, 0.27))
@@ -232,7 +265,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	found_mat.albedo_color = style.get("foundation_color", Color(0.29, 0.28, 0.26))
 	found_mat.roughness = 0.96
 
-	var plaza_y := _sample_dense_max_y(generator, vc.x, vc.z, 15.0, 14.0, 2.0) + 0.08
+	var plaza_y := _sample_dense_max_y(generator, vc.x, vc.z, 15.0, 14.0, 4.0) + 0.08
 	StructureCatalog.register_clear_zone(vc.x, vc.z, 21.0)
 	_add_foundation_plinth(v_root, vc.x, plaza_y - 0.04, vc.z + 0.5, 26.0, 23.0, 11.0, 0.0, plaza_mat, "Dorfplatz_Terrasse")
 
@@ -411,7 +444,7 @@ func _build_fisherman_hut(parent: Node3D, generator: TerrainGenerator, land_pos:
 	plinth.mesh = pm
 	plinth.material_override = stone_mat
 	plinth.position = Vector3(0.0, -1.5, 0.0)
-	plinth.create_trimesh_collision()
+	_add_box_collider(plinth, pm.size)
 	hut.add_child(plinth)
 
 	# Holzhuette
@@ -421,7 +454,7 @@ func _build_fisherman_hut(parent: Node3D, generator: TerrainGenerator, land_pos:
 	body.mesh = bm
 	body.material_override = wood_mat
 	body.position = Vector3(0.0, 1.35, -0.5)
-	body.create_trimesh_collision()
+	_add_box_collider(body, bm.size)
 	hut.add_child(body)
 
 	# Satteldach
@@ -450,6 +483,9 @@ func _build_fisherman_hut(parent: Node3D, generator: TerrainGenerator, land_pos:
 	lantern.light_energy = 2.0
 	lantern.omni_range = 8.5
 	lantern.shadow_enabled = false
+	lantern.distance_fade_enabled = true
+	lantern.distance_fade_begin = 38.0
+	lantern.distance_fade_length = 12.0
 	hut.add_child(lantern)
 
 	# Kisten auf der Veranda
@@ -494,6 +530,7 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	var harbor_root := Node3D.new()
 	harbor_root.name = "Ocean_Harbor"
 	add_child(harbor_root)
+	_register_cullable(harbor_root, land_p.x, land_p.z, 440.0)
 
 	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
 	_build_fisherman_hut(harbor_root, generator, land_p, yaw_deg, style)
@@ -521,7 +558,7 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	dm.size = Vector3(2.8, 0.22, pier_len)
 	deck.mesh = dm
 	deck.material_override = deck_mat
-	deck.create_trimesh_collision()
+	_add_box_collider(deck, dm.size)
 	pier_node.add_child(deck)
 
 	for pz in [-6.5, -2.5, 1.5, 5.5, 7.6]:
@@ -542,6 +579,9 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	pier_light.light_energy = 2.2
 	pier_light.omni_range = 10.0
 	pier_light.shadow_enabled = false
+	pier_light.distance_fade_enabled = true
+	pier_light.distance_fade_begin = 38.0
+	pier_light.distance_fade_length = 12.0
 	pier_node.add_child(pier_light)
 
 	harbor_root.add_child(pier_node)
@@ -649,6 +689,7 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	m_root.position = Vector3(best_pos.x, best_pos.y - 0.15, best_pos.z)
 	m_root.rotation_degrees.y = best_yaw
 	add_child(m_root)
+	_register_cullable(m_root, best_pos.x, best_pos.z, 440.0)
 
 	var found_mat := StandardMaterial3D.new()
 	found_mat.albedo_color = Color(0.28, 0.27, 0.26)
@@ -702,6 +743,7 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	vault_root.name = "Underground_Bunker"
 	vault_root.position = Vector3(bx, by, bz)
 	add_child(vault_root)
+	_register_cullable(vault_root, bx, bz, 300.0)
 
 	# 1) Vorraum (Z = +0.2 .. +4.6) -> Spieler steht sicher in ausgeleuchteter Bunker-Schleuse
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
@@ -772,7 +814,7 @@ func _add_bunker_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector
 	mi.material_override = mat
 	mi.position = pos
 	if with_col:
-		mi.create_trimesh_collision()
+		_add_box_collider(mi, sz)
 	parent.add_child(mi)
 	return mi
 
@@ -784,6 +826,9 @@ func _add_bunker_light(parent: Node3D, pos: Vector3, col: Color, energy: float, 
 	pl.light_energy = energy
 	pl.omni_range = rng
 	pl.shadow_enabled = false
+	pl.distance_fade_enabled = true
+	pl.distance_fade_begin = 38.0
+	pl.distance_fade_length = 12.0
 	parent.add_child(pl)
 
 
@@ -798,6 +843,7 @@ func _place_cold_igloo(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	var ig_root := Node3D.new()
 	ig_root.name = "Cold_Igloo"
 	add_child(ig_root)
+	_register_cullable(ig_root, ip.x, ip.z, 440.0)
 	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_FROST_TUNDRA)
 	var found_mat := StandardMaterial3D.new()
 	found_mat.albedo_color = style.get("foundation_color", Color(0.42, 0.48, 0.55))

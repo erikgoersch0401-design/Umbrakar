@@ -125,6 +125,8 @@ static func snap_to_allowed_start_hour(hour: float) -> int:
 	return best_h
 
 
+var _light_accum: float = 0.0
+
 func _process(delta: float) -> void:
 	if paused:
 		return
@@ -132,7 +134,10 @@ func _process(delta: float) -> void:
 	if time_of_day >= 1.0:
 		time_of_day -= 1.0
 		day_count += 1
-	_apply_lighting()
+	_light_accum += delta
+	if _light_accum >= 0.10:
+		_light_accum = 0.0
+		_apply_lighting()
 
 
 func get_time_string() -> String:

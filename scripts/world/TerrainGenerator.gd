@@ -97,6 +97,8 @@ var gigant_mountain: GigantMountain
 var start_biome: int = BIOME_PLAINS
 var _large_parity_x: int = 0
 var _large_parity_z: int = 0
+var _macro_cell_cache: Dictionary = {}
+var _macro_cache_mutex := Mutex.new()
 var _continent_noise: FastNoiseLite
 var _mountain_noise: FastNoiseLite
 var _forest_noise: FastNoiseLite
@@ -284,6 +286,10 @@ func _init(seed_str: String = "482917305") -> void:
 	_large_parity_x = (world_seed.master_hash >> 3) & 1
 	_large_parity_z = (world_seed.master_hash >> 4) & 1
 	_align_climate_offset_for_start_biome()
+	_macro_cell_cache.clear()
+	for mc_z in range(-4, 5):
+		for mc_x in range(-4, 5):
+			_macro_cell_cache[Vector2i(mc_x, mc_z)] = _compute_macro_cell_by_grid(mc_x, mc_z)
 
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
 	var base_ang := float(eh % 360) * (PI / 180.0)
@@ -699,7 +705,7 @@ func _get_cell_biome_from_climate(cx_i: int, cz_i: int, cw_x: float, cw_z: float
 	return BIOME_ASH_FOREST if pick != 0 else BIOME_ASH_BORDER
 
 
-func get_macro_cell_by_grid(cx_i: int, cz_i: int) -> Dictionary:
+func _compute_macro_cell_by_grid(cx_i: int, cz_i: int) -> Dictionary:
 	var px := float(cx_i)
 	var pz := float(cz_i)
 	if not (cx_i == 0 and cz_i == 0):
@@ -725,6 +731,17 @@ func get_macro_cell_by_grid(cx_i: int, cz_i: int) -> Dictionary:
 		"min_village_sep_m": float(t_info["min_village_sep_m"]),
 		"weight_r": float(t_info["weight_r"]),
 	}
+
+
+func get_macro_cell_by_grid(cx_i: int, cz_i: int) -> Dictionary:
+	var key := Vector2i(cx_i, cz_i)
+	if _macro_cell_cache.has(key):
+		return _macro_cell_cache[key]
+	var computed := _compute_macro_cell_by_grid(cx_i, cz_i)
+	_macro_cache_mutex.lock()
+	_macro_cell_cache[key] = computed
+	_macro_cache_mutex.unlock()
+	return computed
 
 
 ## Deterministische Power-Voronoi-Makro-Biomkarte (v0.29.0):
@@ -755,9 +772,10 @@ func get_macro_cell_info(wx: float, wz: float) -> Dictionary:
 				second_score = score
 				second_biome = int(cell["biome"])
 	var border_t := clampf((second_score - best_score) / (2.0 * MACRO_CELL_SIZE * 48.0), 0.0, 1.0)
-	best_cell["second_biome"] = second_biome
-	best_cell["border_t"] = border_t
-	return best_cell
+	var out := best_cell.duplicate()
+	out["second_biome"] = second_biome
+	out["border_t"] = border_t
+	return out
 
 
 func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float, _var_n: float) -> int:
@@ -824,6 +842,58 @@ func get_biome_weights(wx: float, wz: float) -> Dictionary:
 func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, max_radius: int = 12000) -> Dictionary:
 	var ox := int(round(origin_wx))
 	var oz := int(round(origin_wz))
+	var max_r_sq := float(max_radius) * float(max_radius)
+
+	var o_info := get_column_info(ox, oz)
+	if int(o_info["biome"]) == target_biome:
+		var o_sy := int(o_info["surface_y"])
+		if (target_biome != BIOME_SHORE and target_biome != BIOME_CRYSTAL_SHORE) or o_sy >= SEA_LEVEL - 1:
+			return {"found": true, "pos": Vector3(float(ox) + 0.5, float(o_sy) + 1.4, float(oz) + 0.5), "biome": target_biome}
+
+	var is_macro_biome := (
+		target_biome != BIOME_SHORE
+		and target_biome != BIOME_CRYSTAL_SHORE
+		and target_biome != BIOME_GIGANT
+		and target_biome != BIOME_FAUST_CAVE
+		and target_biome != BIOME_ORVEX_CAVERN
+		and target_biome != BIOME_FIRE_CAVE
+	)
+	if is_macro_biome:
+		var base_ix := int(floor(origin_wx / MACRO_CELL_SIZE + 0.5))
+		var base_iz := int(floor(origin_wz / MACRO_CELL_SIZE + 0.5))
+		var grid_r := mini(7, int(ceil(float(max_radius) / MACRO_CELL_SIZE)) + 1)
+		var cell_hits: Array = []
+		for dz in range(-grid_r, grid_r + 1):
+			for dx in range(-grid_r, grid_r + 1):
+				var cell := get_macro_cell_by_grid(base_ix + dx, base_iz + dz)
+				if int(cell["biome"]) == target_biome:
+					var cwx := float(cell["center_wx"])
+					var cwz := float(cell["center_wz"])
+					var ddx := cwx - origin_wx
+					var ddz := cwz - origin_wz
+					cell_hits.append([ddx * ddx + ddz * ddz, cwx, cwz])
+		cell_hits.sort_custom(func(a: Array, b: Array) -> bool:
+			return float(a[0]) < float(b[0])
+		)
+		for entry in cell_hits:
+			var cwx: float = float(entry[1])
+			var cwz: float = float(entry[2])
+			var probes: Array[Vector2] = [Vector2(cwx, cwz)]
+			for k in 8:
+				var ang := float(k) * (TAU / 8.0)
+				probes.append(Vector2(cwx + cos(ang) * 180.0, cwz + sin(ang) * 180.0))
+			for pr in probes:
+				var ddx_p := pr.x - origin_wx
+				var ddz_p := pr.y - origin_wz
+				if ddx_p * ddx_p + ddz_p * ddz_p > max_r_sq:
+					continue
+				var px := int(round(pr.x))
+				var pz := int(round(pr.y))
+				var p_info := get_column_info(px, pz)
+				if int(p_info["biome"]) == target_biome:
+					var p_sy := int(p_info["surface_y"])
+					return {"found": true, "pos": Vector3(float(px) + 0.5, float(p_sy) + 1.4, float(pz) + 0.5), "biome": target_biome}
+
 	var r := 0
 	while r <= max_radius:
 		var step := 16 if r <= 640 else (64 if r <= 2400 else 256)

@@ -363,10 +363,12 @@ const HERD_BUNDLES := {
 }
 
 static var _packed_cache: Dictionary = {}
+static var _loading_paths: Dictionary = {}
 
 
 static func clear_cache() -> void:
 	_packed_cache.clear()
+	_loading_paths.clear()
 
 
 static func get_all_ids() -> Array[String]:
@@ -426,6 +428,34 @@ static func get_biome_fauna_map() -> Dictionary:
 
 static func get_herd_bundle_for_species(species: String) -> Dictionary:
 	return HERD_BUNDLES.get(species, {})
+
+
+static func try_prepare_model_async(id: String) -> int:
+	if not CREATURES.has(id):
+		return -1
+	var p := str(CREATURES[id]["path"])
+	if _packed_cache.has(p):
+		return 1
+	if not ResourceLoader.exists(p):
+		return -1
+	if not _loading_paths.has(p):
+		var err := ResourceLoader.load_threaded_request(p)
+		if err != OK:
+			return -1
+		_loading_paths[p] = true
+		return 0
+	var status := ResourceLoader.load_threaded_get_status(p)
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		var loaded := ResourceLoader.load_threaded_get(p)
+		_loading_paths.erase(p)
+		if loaded != null and loaded is PackedScene:
+			_packed_cache[p] = loaded
+			return 1
+		return -1
+	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return 0
+	_loading_paths.erase(p)
+	return -1
 
 
 static func instantiate_model(id: String) -> Node3D:

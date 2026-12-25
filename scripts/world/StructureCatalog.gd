@@ -105,23 +105,43 @@ const CATALOG := {
 
 const VAULT_HINGE_OFFSET := Vector3(-0.82, -0.19, 0.0) # Exakte Scharnierachse laut INDEX_3D_ASSETS_v2.md (4 mm Spalt)
 
+const CLEAR_ZONE_CELL_SIZE := 64.0
+
 static var _packed_cache: Dictionary = {}
+static var _trimesh_shape_cache: Dictionary = {} # Mesh RID -> ConcavePolygonShape3D
 static var clear_zones: Array[Vector3] = [] # (world_x, world_z, radius_m)
+static var _clear_zone_grid: Dictionary = {} # Vector2i -> Array[Vector3]
 
 
 static func clear_all_zones() -> void:
 	clear_zones.clear()
+	_clear_zone_grid.clear()
 
 
 static func register_clear_zone(wx: float, wz: float, radius_m: float) -> void:
-	clear_zones.append(Vector3(wx, wz, radius_m))
+	var z := Vector3(wx, wz, radius_m)
+	clear_zones.append(z)
+	var min_cx := int(floor((wx - radius_m) / CLEAR_ZONE_CELL_SIZE))
+	var max_cx := int(floor((wx + radius_m) / CLEAR_ZONE_CELL_SIZE))
+	var min_cz := int(floor((wz - radius_m) / CLEAR_ZONE_CELL_SIZE))
+	var max_cz := int(floor((wz + radius_m) / CLEAR_ZONE_CELL_SIZE))
+	for cz in range(min_cz, max_cz + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var key := Vector2i(cx, cz)
+			if not _clear_zone_grid.has(key):
+				_clear_zone_grid[key] = []
+			(_clear_zone_grid[key] as Array).append(z)
 
 
 static func is_inside_clear_zone(wx: float, wz: float) -> bool:
-	for cz in clear_zones:
-		var dx := wx - cz.x
-		var dz := wz - cz.y
-		if dx * dx + dz * dz <= cz.z * cz.z:
+	var key := Vector2i(int(floor(wx / CLEAR_ZONE_CELL_SIZE)), int(floor(wz / CLEAR_ZONE_CELL_SIZE)))
+	if not _clear_zone_grid.has(key):
+		return false
+	for cz in (_clear_zone_grid[key] as Array):
+		var z: Vector3 = cz
+		var dx := wx - z.x
+		var dz := wz - z.y
+		if dx * dx + dz * dz <= z.z * z.z:
 			return true
 	return false
 
@@ -160,8 +180,7 @@ static func instantiate_structure(id: String, add_collision: bool = true) -> Nod
 	if inst == null:
 		return null
 	inst.name = id
-	if add_collision:
-		_add_trimesh_colliders(inst)
+	_configure_structure_meshes(inst, add_collision)
 	if info.has("light_pos"):
 		var pl := OmniLight3D.new()
 		pl.name = "InteriorLight"
@@ -170,17 +189,36 @@ static func instantiate_structure(id: String, add_collision: bool = true) -> Nod
 		pl.light_energy = float(info["light_energy"])
 		pl.omni_range = float(info["light_range"])
 		pl.shadow_enabled = false
+		pl.distance_fade_enabled = true
+		pl.distance_fade_begin = 38.0
+		pl.distance_fade_length = 12.0
 		inst.add_child(pl)
 	return inst
 
 
-static func _add_trimesh_colliders(node: Node) -> void:
+static func _configure_structure_meshes(node: Node, add_collision: bool) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
-			mi.create_trimesh_collision()
+			mi.visibility_range_end = 360.0
+			mi.visibility_range_end_margin = 40.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			if add_collision:
+				var m_key := mi.mesh.get_rid()
+				var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
+				if shape == null:
+					shape = mi.mesh.create_trimesh_shape()
+					if shape != null:
+						_trimesh_shape_cache[m_key] = shape
+				if shape != null:
+					var sb := StaticBody3D.new()
+					sb.name = "CachedCollider"
+					var cs := CollisionShape3D.new()
+					cs.shape = shape
+					sb.add_child(cs)
+					mi.add_child(sb)
 	for ch in node.get_children():
-		_add_trimesh_colliders(ch)
+		_configure_structure_meshes(ch, add_collision)
 
 
 ## Prueft, ob eine Grundflaeche (footprint_x x footprint_z) ueber Meeresspiegel und ausreichend eben ist.

@@ -78,16 +78,33 @@ vec2 voronoi_web(vec2 p) {
 	return vec2(s2 - s1, s1);
 }
 
-vec3 sample_triplanar(sampler2D tex, vec3 wp, vec3 w_blend, float scale) {
-	vec3 cx = texture(tex, wp.zy * scale).rgb;
-	vec3 cy = texture(tex, wp.xz * scale).rgb;
-	vec3 cz = texture(tex, wp.xy * scale).rgb;
-	return cx * w_blend.x + cy * w_blend.y + cz * w_blend.z;
+vec3 sample_triplanar_smart(sampler2D tex, vec3 wp, vec3 w_blend, float scale) {
+	if (w_blend.y > 0.88) {
+		return texture(tex, wp.xz * scale).rgb;
+	}
+	vec3 acc = vec3(0.0);
+	float w_sum = 0.0;
+	if (w_blend.x > 0.06) {
+		acc += texture(tex, wp.zy * scale).rgb * w_blend.x;
+		w_sum += w_blend.x;
+	}
+	if (w_blend.y > 0.06) {
+		acc += texture(tex, wp.xz * scale).rgb * w_blend.y;
+		w_sum += w_blend.y;
+	}
+	if (w_blend.z > 0.06) {
+		acc += texture(tex, wp.xy * scale).rgb * w_blend.z;
+		w_sum += w_blend.z;
+	}
+	return acc / max(w_sum, 0.0001);
 }
 
-vec3 sample_triplanar_dual(sampler2D tex, vec3 wp, vec3 w_blend, float scale_near, float scale_macro, float macro_mix) {
-	vec3 near_s = sample_triplanar(tex, wp, w_blend, scale_near);
-	vec3 far_s = sample_triplanar(tex, wp, w_blend, scale_macro);
+vec3 sample_triplanar_dual_smart(sampler2D tex, vec3 wp, vec3 w_blend, float scale_near, float scale_macro, float macro_mix, bool far_mode) {
+	if (far_mode) {
+		return sample_triplanar_smart(tex, wp, w_blend, scale_macro);
+	}
+	vec3 near_s = sample_triplanar_smart(tex, wp, w_blend, scale_near);
+	vec3 far_s = sample_triplanar_smart(tex, wp, w_blend, scale_macro);
 	return mix(near_s, far_s, macro_mix);
 }
 
@@ -129,6 +146,9 @@ void fragment() {
 	}
 	vec3 wn = normalize(v_world_norm);
 	float slope = clamp(wn.y, -1.0, 1.0);
+	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
+	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 90.0);
+	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 85.0);
 
 	// Scharfe, weiche Triplanar-Gewichte -> kein UV-Strecken an steilen Klippen
 	vec3 blend = pow(abs(wn), vec3(4.5));
@@ -140,38 +160,9 @@ void fragment() {
 	float n_micro = vnoise2(wp.xz * 1.15 + wp.y * 0.45);
 	float strata = sin(wp.y * 0.92 + n_macro * 4.6 + n_fine * 1.4) * 0.5 + 0.5;
 	float macro_mix = smoothstep(0.24, 0.80, n_macro) * 0.44;
-
-	// Echte 1K CC0-PBR Fotogrammetrie-Texturen (Dual-Scale gegen Kacheln)
-	vec3 grass_col = sample_triplanar_dual(tex_grass, wp, blend, u_triplanar_scale * 1.25, u_triplanar_scale * 0.28, macro_mix);
-	vec3 earth_col = sample_triplanar_dual(tex_earth, wp, blend, u_triplanar_scale * 1.18, u_triplanar_scale * 0.30, macro_mix);
-	vec3 sand_col = sample_triplanar_dual(tex_sand, wp, blend, u_triplanar_scale * 1.42, u_triplanar_scale * 0.34, macro_mix);
-	vec3 rock_col = sample_triplanar_dual(tex_rock, wp, blend, u_triplanar_scale * 0.78, u_triplanar_scale * 0.22, macro_mix);
-	vec3 snow_col = sample_triplanar_dual(tex_snow, wp, blend, u_triplanar_scale * 0.92, u_triplanar_scale * 0.24, macro_mix);
-
-	vec3 grass_n = sample_triplanar(tex_grass_nor, wp, blend, u_triplanar_scale * 1.25);
-	vec3 earth_n = sample_triplanar(tex_earth_nor, wp, blend, u_triplanar_scale * 1.18);
-	vec3 sand_n = sample_triplanar(tex_sand_nor, wp, blend, u_triplanar_scale * 1.42);
-	vec3 rock_n = sample_triplanar(tex_rock_nor, wp, blend, u_triplanar_scale * 0.78);
-	vec3 snow_n = sample_triplanar(tex_snow_nor, wp, blend, u_triplanar_scale * 0.92);
-
-	// Satte, natuerliche Farb-Balance (kein eingefärbter Teig — mehrskalige Variation!)
-	vec3 grass_deep = vec3(0.46, 0.62, 0.32);
-	vec3 grass_warm = vec3(0.68, 0.78, 0.44);
-	vec3 grass_moss = vec3(0.38, 0.54, 0.28);
-	grass_col *= mix(mix(grass_deep, grass_warm, n_macro), grass_moss, smoothstep(0.55, 0.88, n_fine) * 0.45);
-	grass_col *= mix(0.84, 1.12, n_micro);
 	float high_cliff_m = smoothstep(u_water_level + 18.0, u_water_level + 36.0, wp.y) * (1.0 - smoothstep(0.46, 0.72, slope));
-	vec3 granite_dark = vec3(0.30, 0.32, 0.35);
-	rock_col = mix(rock_col * mix(0.76, 1.08, n_patch * 0.6 + strata * 0.4), granite_dark, 0.34);
-	rock_col *= mix(1.0, mix(0.62, 1.10, strata), high_cliff_m * 0.88);
-	rock_col *= mix(0.86, 1.08, n_fine * 0.55 + n_micro * 0.45);
-	vec3 clay_tint = vec3(0.34, 0.24, 0.16);
-	vec3 humus_tint = vec3(0.24, 0.19, 0.13);
-	vec3 scree_tint = mix(rock_col * 0.82, clay_tint, 0.28);
-	earth_col = mix(earth_col, clay_tint, smoothstep(0.30, 0.78, n_macro) * 0.32);
-	earth_col = mix(earth_col, humus_tint, smoothstep(0.48, 0.86, n_fine) * 0.38);
-	earth_col *= mix(0.82, 1.10, n_micro);
 
+	// Alle Masken ZUERST berechnen, damit ungenutzte PBR-Schichten per Branch-Skip 0 Texture-Taps kosten!
 	float cave_mask = clamp(v_vcol.r, 0.0, 1.0);
 	float carved_mask = clamp(v_vcol.b, 0.0, 1.0);
 
@@ -182,42 +173,125 @@ void fragment() {
 	float w_dwarf = clamp(-v_bio2.y, 0.0, 1.0) * (1.0 - cave_mask);
 	float w_sand_m = clamp(v_sand_m, 0.0, 1.0) * (1.0 - cave_mask);
 
+	float earth_mask = smoothstep(0.38, 0.72, slope + (n_patch - 0.5) * 0.16 + (n_fine - 0.5) * 0.08) * (1.0 - smoothstep(u_snow_line - 14.0, u_snow_line + 14.0, wp.y));
+	earth_mask *= (1.0 - cave_mask * 0.92);
+
+	float grass_mask = smoothstep(0.56, 0.84, slope + (n_macro - 0.5) * 0.12 + (n_fine - 0.5) * 0.08) * smoothstep(u_water_level + 1.0, u_water_level + 4.0, wp.y + n_patch * 1.9);
+	grass_mask *= (1.0 - smoothstep(u_snow_line - 18.0, u_snow_line + 4.0, wp.y + n_macro * 10.0));
+	grass_mask *= (1.0 - cave_mask * 0.95);
+
+	float sand_height = 1.0 - smoothstep(u_water_level + 0.1, u_water_level + 3.2, wp.y + (n_macro - 0.5) * 1.8);
+	float sand_slope = smoothstep(0.42, 0.82, slope);
+	float sand_mask = sand_height * sand_slope * (1.0 - cave_mask * 0.9);
+	float pebble_band = smoothstep(u_water_level + 0.8, u_water_level + 2.4, wp.y) * (1.0 - smoothstep(u_water_level + 2.4, u_water_level + 4.4, wp.y)) * sand_slope;
+	float pebble_eff = pebble_band * 0.68 * (1.0 - cave_mask);
+
+	float snow_mask = smoothstep(u_snow_line - 10.0, u_snow_line + 14.0, wp.y + (n_macro - 0.4) * 18.0);
+	snow_mask *= smoothstep(0.40, 0.74, slope);
+	snow_mask *= (1.0 - cave_mask);
+
+	bool need_rock = (cave_mask > 0.01) || (grass_mask < 0.99 && sand_mask < 0.99 && snow_mask < 0.99) || (pebble_eff > 0.01) || (w_sand_m > 0.01);
+	bool need_earth = (earth_mask > 0.01) || (pebble_eff > 0.01) || (carved_mask > 0.01);
+	bool need_grass = (grass_mask > 0.01);
+	bool need_sand = (sand_mask > 0.01) || (w_sand_m > 0.01);
+	bool need_snow = (snow_mask > 0.01);
+
+	vec3 flat_n = vec3(0.5, 0.5, 1.0);
+	vec3 rock_col = vec3(0.32, 0.34, 0.36);
+	vec3 rock_n = flat_n;
+	if (need_rock) {
+		rock_col = sample_triplanar_dual_smart(tex_rock, wp, blend, u_triplanar_scale * 0.78, u_triplanar_scale * 0.22, macro_mix, far_tex);
+		if (!skip_normals) {
+			rock_n = sample_triplanar_smart(tex_rock_nor, wp, blend, u_triplanar_scale * 0.78);
+		}
+		vec3 granite_dark = vec3(0.30, 0.32, 0.35);
+		rock_col = mix(rock_col * mix(0.76, 1.08, n_patch * 0.6 + strata * 0.4), granite_dark, 0.34);
+		rock_col *= mix(1.0, mix(0.62, 1.10, strata), high_cliff_m * 0.88);
+		rock_col *= mix(0.86, 1.08, n_fine * 0.55 + n_micro * 0.45);
+	}
+
+	vec3 clay_tint = vec3(0.34, 0.24, 0.16);
+	vec3 humus_tint = vec3(0.24, 0.19, 0.13);
+	vec3 scree_tint = mix(rock_col * 0.82, clay_tint, 0.28);
+
+	vec3 earth_col = clay_tint;
+	vec3 earth_n = flat_n;
+	if (need_earth) {
+		earth_col = sample_triplanar_dual_smart(tex_earth, wp, blend, u_triplanar_scale * 1.18, u_triplanar_scale * 0.30, macro_mix, far_tex);
+		if (!skip_normals) {
+			earth_n = sample_triplanar_smart(tex_earth_nor, wp, blend, u_triplanar_scale * 1.18);
+		}
+		earth_col = mix(earth_col, clay_tint, smoothstep(0.30, 0.78, n_macro) * 0.32);
+		earth_col = mix(earth_col, humus_tint, smoothstep(0.48, 0.86, n_fine) * 0.38);
+		earth_col *= mix(0.82, 1.10, n_micro);
+	}
+
+	vec3 grass_col = vec3(0.46, 0.62, 0.32);
+	vec3 grass_n = flat_n;
+	if (need_grass) {
+		grass_col = sample_triplanar_dual_smart(tex_grass, wp, blend, u_triplanar_scale * 1.25, u_triplanar_scale * 0.28, macro_mix, far_tex);
+		if (!skip_normals) {
+			grass_n = sample_triplanar_smart(tex_grass_nor, wp, blend, u_triplanar_scale * 1.25);
+		}
+		vec3 grass_deep = vec3(0.46, 0.62, 0.32);
+		vec3 grass_warm = vec3(0.68, 0.78, 0.44);
+		vec3 grass_moss = vec3(0.38, 0.54, 0.28);
+		grass_col *= mix(mix(grass_deep, grass_warm, n_macro), grass_moss, smoothstep(0.55, 0.88, n_fine) * 0.45);
+		grass_col *= mix(0.84, 1.12, n_micro);
+	}
+
+	vec3 sand_col = vec3(0.82, 0.74, 0.56);
+	vec3 sand_n = flat_n;
+	if (need_sand) {
+		sand_col = sample_triplanar_dual_smart(tex_sand, wp, blend, u_triplanar_scale * 1.42, u_triplanar_scale * 0.34, macro_mix, far_tex);
+		if (!skip_normals) {
+			sand_n = sample_triplanar_smart(tex_sand_nor, wp, blend, u_triplanar_scale * 1.42);
+		}
+	}
+
+	vec3 snow_col = vec3(0.92, 0.94, 0.96);
+	vec3 snow_n = flat_n;
+	if (need_snow) {
+		snow_col = sample_triplanar_dual_smart(tex_snow, wp, blend, u_triplanar_scale * 0.92, u_triplanar_scale * 0.24, macro_mix, far_tex);
+		if (!skip_normals) {
+			snow_n = sample_triplanar_smart(tex_snow_nor, wp, blend, u_triplanar_scale * 0.92);
+		}
+	}
+
 	// Basis: echter zerkluefteter Fels mit weichem Geroell-Uebergang an mittleren Haengen
 	vec3 col = mix(rock_col, scree_tint, smoothstep(0.30, 0.56, slope) * (1.0 - high_cliff_m * 0.65) * 0.58);
 	vec3 norm_mix = rock_n;
 
 	// Mittelsteile Haenge: dunkle Walderde / Lehm / Humus (mehrskalig ausgefranst)
-	float earth_mask = smoothstep(0.38, 0.72, slope + (n_patch - 0.5) * 0.16 + (n_fine - 0.5) * 0.08) * (1.0 - smoothstep(u_snow_line - 14.0, u_snow_line + 14.0, wp.y));
-	earth_mask *= (1.0 - cave_mask * 0.92);
-	col = mix(col, earth_col, earth_mask * 0.90);
-	norm_mix = mix(norm_mix, earth_n, earth_mask * 0.90);
+	if (earth_mask > 0.01) {
+		col = mix(col, earth_col, earth_mask * 0.90);
+		norm_mix = mix(norm_mix, earth_n, earth_mask * 0.90);
+	}
 
 	// Flache Oberflaechen: satter Moos-/Waldboden mit Laub-/Erd-Durchbruechen
-	float grass_mask = smoothstep(0.56, 0.84, slope + (n_macro - 0.5) * 0.12 + (n_fine - 0.5) * 0.08) * smoothstep(u_water_level + 1.0, u_water_level + 4.0, wp.y + n_patch * 1.9);
-	grass_mask *= (1.0 - smoothstep(u_snow_line - 18.0, u_snow_line + 4.0, wp.y + n_macro * 10.0));
-	grass_mask *= (1.0 - cave_mask * 0.95);
-	col = mix(col, grass_col, grass_mask);
-	norm_mix = mix(norm_mix, grass_n, grass_mask);
+	if (grass_mask > 0.01) {
+		col = mix(col, grass_col, grass_mask);
+		norm_mix = mix(norm_mix, grass_n, grass_mask);
+	}
 
 	// Sand & Kiesel weich am Ufer & in flachen Senken (heller VIP-Quarzsand im Kristallstrand!)
-	float sand_height = 1.0 - smoothstep(u_water_level + 0.1, u_water_level + 3.2, wp.y + (n_macro - 0.5) * 1.8);
-	float sand_slope = smoothstep(0.42, 0.82, slope);
-	float sand_mask = sand_height * sand_slope * (1.0 - cave_mask * 0.9);
-	float pebble_band = smoothstep(u_water_level + 0.8, u_water_level + 2.4, wp.y) * (1.0 - smoothstep(u_water_level + 2.4, u_water_level + 4.4, wp.y)) * sand_slope;
-	vec3 pebble_col = mix(earth_col, rock_col * 0.92, smoothstep(0.32, 0.72, n_fine));
-	col = mix(col, pebble_col, pebble_band * 0.68 * (1.0 - cave_mask));
-	norm_mix = mix(norm_mix, mix(earth_n, rock_n, 0.45), pebble_band * 0.68 * (1.0 - cave_mask));
-	vec3 crystal_sand = mix(sand_col, vec3(0.96, 0.95, 0.90), 0.76);
-	vec3 eff_sand = mix(sand_col * mix(0.88, 1.08, n_micro), crystal_sand, w_crystal);
-	col = mix(col, eff_sand, sand_mask);
-	norm_mix = mix(norm_mix, sand_n, sand_mask);
+	if (pebble_eff > 0.01) {
+		vec3 pebble_col = mix(earth_col, rock_col * 0.92, smoothstep(0.32, 0.72, n_fine));
+		col = mix(col, pebble_col, pebble_eff);
+		norm_mix = mix(norm_mix, mix(earth_n, rock_n, 0.45), pebble_eff);
+	}
+	if (sand_mask > 0.01) {
+		vec3 crystal_sand = mix(sand_col, vec3(0.96, 0.95, 0.90), 0.76);
+		vec3 eff_sand = mix(sand_col * mix(0.88, 1.08, n_micro), crystal_sand, w_crystal);
+		col = mix(col, eff_sand, sand_mask);
+		norm_mix = mix(norm_mix, sand_n, sand_mask);
+	}
 
 	// Schnee auf hohen Gipfeln & Gigant-Berg
-	float snow_mask = smoothstep(u_snow_line - 10.0, u_snow_line + 14.0, wp.y + (n_macro - 0.4) * 18.0);
-	snow_mask *= smoothstep(0.40, 0.74, slope);
-	snow_mask *= (1.0 - cave_mask);
-	col = mix(col, snow_col * 0.92, snow_mask);
-	norm_mix = mix(norm_mix, snow_n, snow_mask);
+	if (snow_mask > 0.01) {
+		col = mix(col, snow_col * 0.92, snow_mask);
+		norm_mix = mix(norm_mix, snow_n, snow_mask);
+	}
 
 	// Exklusive Biom-Bodenfarben & subtile Leucht-Akzente
 	vec3 emissive_out = vec3(0.0);
@@ -264,7 +338,9 @@ void fragment() {
 		vec3 cliff_ochre = mix(vec3(0.62, 0.38, 0.22), vec3(0.76, 0.52, 0.30), strata);
 		vec3 sm_col = mix(cliff_ochre, dune_gold, smoothstep(0.45, 0.78, slope));
 		col = mix(col, sm_col, w_sand_m * 0.90);
-		norm_mix = mix(norm_mix, mix(rock_n, sand_n, smoothstep(0.45, 0.78, slope)), w_sand_m * 0.85);
+		if (!skip_normals) {
+			norm_mix = mix(norm_mix, mix(rock_n, sand_n, smoothstep(0.45, 0.78, slope)), w_sand_m * 0.85);
+		}
 	}
 	// Zwergenwald: tiefer, feuchter Moos- und Humusboden
 	if (w_dwarf > 0.01) {

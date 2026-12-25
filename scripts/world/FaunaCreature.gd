@@ -106,11 +106,19 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	return true
 
 
+var _lod_accum: float = 0.0
+var _lod_shadow_on: bool = true
+
+
 func _collect_model_nodes(node: Node) -> void:
 	if node is AnimationPlayer and _anim_player == null:
 		_anim_player = node as AnimationPlayer
 	if node is MeshInstance3D:
-		_mesh_instances.append(node as MeshInstance3D)
+		var mi := node as MeshInstance3D
+		mi.visibility_range_end = 96.0
+		mi.visibility_range_end_margin = 16.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		_mesh_instances.append(mi)
 	for ch in node.get_children():
 		_collect_model_nodes(ch)
 
@@ -345,6 +353,48 @@ func _set_state(new_state: int, duration: float) -> void:
 func _physics_process(delta: float) -> void:
 	if is_dead:
 		return
+	var player_dist := 9999.0
+	var to_player := Vector3.ZERO
+	if player_ref != null and is_instance_valid(player_ref):
+		to_player = player_ref.global_position - global_position
+		to_player.y = 0.0
+		player_dist = to_player.length()
+
+	# Distance-LOD & Schatten-Hysterese (schuetzt CPU/GPU bei bis zu 24 Tieren)
+	if _lod_shadow_on and player_dist > 38.0:
+		_lod_shadow_on = false
+		for mi in _mesh_instances:
+			if mi != null and is_instance_valid(mi):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif not _lod_shadow_on and player_dist < 34.0:
+		_lod_shadow_on = true
+		for mi in _mesh_instances:
+			if mi != null and is_instance_valid(mi):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+	var step_dt := delta
+	if player_dist > 62.0 and not _aggro_active:
+		if _anim_player != null and _anim_player.active:
+			_anim_player.active = false
+		_lod_accum += delta
+		if _lod_accum < 0.20:
+			return
+		step_dt = _lod_accum
+		_lod_accum = 0.0
+	elif player_dist > 24.0 and not _aggro_active:
+		if _anim_player != null and not _anim_player.active:
+			_anim_player.active = true
+		_lod_accum += delta
+		if _lod_accum < 0.066:
+			return
+		step_dt = _lod_accum
+		_lod_accum = 0.0
+	else:
+		if _anim_player != null and not _anim_player.active:
+			_anim_player.active = true
+		_lod_accum = 0.0
+
+	delta = step_dt
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer -= delta
 		if _hit_flash_timer <= 0.0:
@@ -354,13 +404,6 @@ func _physics_process(delta: float) -> void:
 
 	_knockback_vel = _knockback_vel.move_toward(Vector3.ZERO, 16.0 * delta)
 	_state_timer -= delta
-
-	var player_dist := 9999.0
-	var to_player := Vector3.ZERO
-	if player_ref != null and is_instance_valid(player_ref):
-		to_player = player_ref.global_position - global_position
-		to_player.y = 0.0
-		player_dist = to_player.length()
 
 	# Zustaende bewerten
 	if is_hostile_behavior() and attack_damage > 0.0 and player_dist <= aggro_range:

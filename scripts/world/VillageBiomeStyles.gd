@@ -224,12 +224,16 @@ static func find_biome_by_key(key: String) -> int:
 	return -1
 
 
+static var _tinted_mat_cache: Dictionary = {}
+
+
 static func apply_tint_recursive(node: Node, style: Dictionary) -> void:
 	var wall_tint: Color = style.get("wall_tint", Color.WHITE)
 	var em_col: Color = style.get("accent_emission", Color.BLACK)
 	var em_en: float = float(style.get("emission_energy", 0.0))
 	var light_col: Color = style.get("light_color", Color(1.0, 0.78, 0.42))
 	var is_default := wall_tint.is_equal_approx(Color.WHITE) and em_en <= 0.01
+	var style_key := str(style.get("key", "default"))
 
 	if node is OmniLight3D:
 		(node as OmniLight3D).light_color = light_col
@@ -240,12 +244,16 @@ static func apply_tint_recursive(node: Node, style: Dictionary) -> void:
 			for s in sc:
 				var base_mat := mi.get_active_material(s)
 				if base_mat is StandardMaterial3D:
-					var dup := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-					dup.albedo_color = dup.albedo_color * wall_tint
-					if em_en > 0.01:
-						dup.emission_enabled = true
-						dup.emission = em_col
-						dup.emission_energy_multiplier = em_en * 0.45
-					mi.set_surface_override_material(s, dup)
+					var cache_key := "%d_%s" % [base_mat.get_rid().get_id(), style_key]
+					var tinted: StandardMaterial3D = _tinted_mat_cache.get(cache_key, null) as StandardMaterial3D
+					if tinted == null:
+						tinted = (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						tinted.albedo_color = tinted.albedo_color * wall_tint
+						if em_en > 0.01:
+							tinted.emission_enabled = true
+							tinted.emission = em_col
+							tinted.emission_energy_multiplier = em_en * 0.45
+						_tinted_mat_cache[cache_key] = tinted
+					mi.set_surface_override_material(s, tinted)
 	for ch in node.get_children():
 		apply_tint_recursive(ch, style)

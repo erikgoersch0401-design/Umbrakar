@@ -100,6 +100,10 @@ var _last_target_name: String = ""
 var _current_hit: Dictionary = {"hit": false}
 var _current_element: Dictionary = {"found": false}
 var _current_fauna: FaunaCreature = null
+var _target_ray_accum: float = 0.0
+var _target_ray_dirty: bool = true
+var _cached_col_pos := Vector2i(999999, 999999)
+var _cached_col_info: Dictionary = {}
 
 
 func _ready() -> void:
@@ -162,6 +166,7 @@ func _setup_avatar() -> void:
 
 func set_third_person(enabled: bool) -> void:
 	third_person = enabled
+	_target_ray_dirty = true
 	_cur_cam_dist = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
 	if _spring_arm != null:
 		_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
@@ -200,6 +205,15 @@ func get_eye_position() -> Vector3:
 	return global_position + Vector3(0.0, 1.56, 0.0)
 
 
+func _get_col_info_cached(ix: int, iz: int) -> Dictionary:
+	var key := Vector2i(ix, iz)
+	if key == _cached_col_pos and not _cached_col_info.is_empty():
+		return _cached_col_info
+	_cached_col_pos = key
+	_cached_col_info = chunk_manager.generator.get_column_info(ix, iz)
+	return _cached_col_info
+
+
 func is_in_open_water() -> bool:
 	if chunk_manager == null or chunk_manager.generator == null:
 		return false
@@ -209,7 +223,7 @@ func is_in_open_water() -> bool:
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
 	if global_position.y >= water_lvl - 0.15:
 		return false
-	var col_sy := int(chunk_manager.generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+	var col_sy := int(_get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
 	# Trockene unterirdische Hollow-Hoehlen unter Y=64 haben normales Gehen & Schwerkraft!
 	return float(col_sy) < water_lvl + 0.5
 
@@ -388,6 +402,7 @@ func respawn_at(pos: Vector3) -> void:
 
 func set_hotbar_slot(idx: int) -> void:
 	selected_slot = posmod(idx, PlayerInventory.HOTBAR_SIZE)
+	_target_ray_dirty = true
 	sync_equipped_tool()
 	hotbar_changed.emit(selected_slot)
 
@@ -440,8 +455,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and mouse_captured_enabled and DisplayServer.get_name() != "headless":
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 				return
+			_target_ray_dirty = true
 			_try_primary_action()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_target_ray_dirty = true
 			_try_secondary_action()
 
 
@@ -452,6 +469,9 @@ func _physics_process(delta: float) -> void:
 		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
 	if paused or is_dead or chunk_manager == null or chunk_manager.generator == null:
 		return
+
+	_target_ray_accum += delta
+	var run_ray_now := _target_ray_dirty or (_target_ray_accum >= 0.065)
 
 	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
 	var sprinting := Input.is_action_pressed("sprint") and stamina > 2.0
@@ -511,14 +531,17 @@ func _physics_process(delta: float) -> void:
 		_target_fov = lerpf(72.0, 80.0, spd_ratio)
 		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting, false)
 		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
-		_update_target_ray()
+		if run_ray_now:
+			_target_ray_accum = 0.0
+			_target_ray_dirty = false
+			_update_target_ray()
 		return
 
 	chunk_manager.ensure_player_collision_ring(global_position, 2.5)
 
 	var in_water := is_in_open_water()
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
-	var col_info_here := chunk_manager.generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))
+	var col_info_here := _get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))
 	var cur_ice_state := str(col_info_here.get("ice_state", TerrainGenerator.ICE_NONE))
 	var cell_key := Vector2i(int(floor(global_position.x / 2.0)), int(floor(global_position.z / 2.0)))
 	var over_open_water_col := float(col_info_here["surface_y"]) < water_lvl - 0.15
@@ -653,7 +676,10 @@ func _physics_process(delta: float) -> void:
 	_target_fov = 76.0 if (sprinting and move_dir.length_squared() > 0.01) else 72.0
 	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting, is_swimming)
 	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
-	_update_target_ray()
+	if run_ray_now:
+		_target_ray_accum = 0.0
+		_target_ray_dirty = false
+		_update_target_ray()
 
 
 func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool, swimming: bool = false) -> void:

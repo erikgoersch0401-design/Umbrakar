@@ -621,6 +621,7 @@ static func build_smooth_chunk(
 		"ore_nodes": ore_nodes,
 		"treasure_nodes": treasure_nodes,
 		"unbreakable_nodes": unbreakable_nodes,
+		"heights": heights,
 		"has_underground": eff_underground
 	}
 

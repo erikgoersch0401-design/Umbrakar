@@ -18,21 +18,23 @@ const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 8
-const MAX_COMMITS_PER_FRAME := 6
-const PRELOAD_COMMITS_PER_FRAME := 14
-const COMMIT_TIME_BUDGET_USEC := 8000
+const MAX_CONCURRENT_JOBS := 6
+const MAX_COMMITS_PER_FRAME := 1
+const PRELOAD_COMMITS_PER_FRAME := 8
+const COMMIT_TIME_BUDGET_USEC := 2500
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 6
+const SHADOW_CAST_TREE_RADIUS := 7
+const SHADOW_CAST_TERRAIN_RADIUS := 10
 const MAX_CACHED_CHUNKS := 1600
 const MAX_CACHED_CHUNKS_MITTEL := 900
 const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
 const UNDERGROUND_SURFACE_RADIUS := 2
 const UNDERGROUND_CAVE_RADIUS := 4
-const ROT_REFRESH_MIN_DOT := 0.72
-const ROT_REFRESH_COOLDOWN_MS := 400
+const ROT_REFRESH_MIN_DOT := 0.62
+const ROT_REFRESH_COOLDOWN_MS := 750
 const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
 const FLY_LOOKAHEAD_SECONDS := 20.0       # 20 Sekunden fliegend (24 m/s -> 30 Chunks, Sprint-Flug bis 66 Chunks!)
 const SPRINT_LOOKAHEAD_CHUNKS := 37
@@ -275,7 +277,7 @@ func _process(_delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
-	var max_jobs := maxi(MAX_CONCURRENT_JOBS, OS.get_processor_count())
+	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS)
 	# Neue Oberwelt-Chunks in Laufrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
 	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
@@ -416,15 +418,18 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	else:
 		col_shape.shape = null
 
+	solid_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _coord_in_range(coord, _last_player_chunk, SHADOW_CAST_TERRAIN_RADIUS) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	# MultiMesh GPU-Instancing: 21 Baum-/Busch-/Biom-Strukturen (Referenzen fuer Baumfaellen behalten)
 	var vr := get_prop_visibility_ranges()
+	var cast_tree_shadow := _coord_in_range(coord, _last_player_chunk, SHADOW_CAST_TREE_RADIUS)
 	var tree_mmis: Dictionary = {}
 	var trees_dict: Dictionary = mesh_data.get("trees_by_species", {})
 	for sp in trees_dict.keys():
 		var tr_list: Array = trees_dict[sp]
 		if tr_list.is_empty():
 			continue
-		var tmmi := _spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, true, float(vr["tree_end"]), float(vr["tree_margin"]))
+		var tmmi := _spawn_multimesh(props_root, HollowFoliage.get_tree_mesh(sp), tr_list, cast_tree_shadow, float(vr["tree_end"]), float(vr["tree_margin"]))
 		tmmi.set_meta("prop_group", "tree")
 		tree_mmis[sp] = tmmi
 
@@ -446,7 +451,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		var entries: Array = ri_dict[shape_key]
 		if entries.is_empty():
 			continue
-		var rmmi := _spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, true, float(vr["rock_end"]), float(vr["rock_margin"]))
+		var rmmi := _spawn_rock_multimesh(props_root, HollowRocks.get_archetype_mesh(shape_key), entries, false, float(vr["rock_end"]), float(vr["rock_margin"]))
 		rmmi.set_meta("prop_group", "rock")
 		rock_mmis[shape_key] = rmmi
 
@@ -457,7 +462,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		var r_list: Array = r_dict[rt]
 		if r_list.is_empty():
 			continue
-		var lrmmi := _spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, true, float(vr["rock_end"]), float(vr["rock_margin"]))
+		var lrmmi := _spawn_multimesh(props_root, HollowRocks.get_rock_mesh(rt), r_list, false, float(vr["rock_end"]), float(vr["rock_margin"]))
 		lrmmi.set_meta("prop_group", "rock")
 		legacy_rock_mmis[rt] = lrmmi
 
@@ -596,6 +601,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"col_shape": col_shape,
 		"props_root": props_root,
 		"col_faces": col_faces,
+		"heights": mesh_data.get("heights", PackedFloat32Array()),
 		"has_collision": is_vis and has_col_now,
 		"col_dirty": is_vis and col_dirty,
 		"has_underground": bool(res.get("has_underground", true)),
@@ -805,6 +811,19 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				rec["is_visible"] = true
 				if n != null and is_instance_valid(n):
 					n.visible = true
+			var s_mi: MeshInstance3D = rec.get("solid_mi", null) as MeshInstance3D
+			if s_mi != null and is_instance_valid(s_mi):
+				var want_ts := _coord_in_range(coord, center, SHADOW_CAST_TERRAIN_RADIUS)
+				var s_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_ts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if s_mi.cast_shadow != s_mode:
+					s_mi.cast_shadow = s_mode
+			var want_trs := _coord_in_range(coord, center, SHADOW_CAST_TREE_RADIUS)
+			var tr_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_trs else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var t_dict: Dictionary = rec.get("tree_mmis", {})
+			for tm_v in t_dict.values():
+				var tm := tm_v as MultiMeshInstance3D
+				if tm != null and is_instance_valid(tm) and tm.cast_shadow != tr_mode:
+					tm.cast_shadow = tr_mode
 		else:
 			if cur_vis:
 				rec["is_visible"] = false
@@ -890,11 +909,32 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			_queued_set[c] = true
 			_pending_queue.append(c)
 
-	_pending_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var ra := Vector2(float(a.x - center.x), float(a.y - center.y))
-		var rb := Vector2(float(b.x - center.x), float(b.y - center.y))
-		return score_chunk_priority(ra, fwd) < score_chunk_priority(rb, fwd)
+	var fwd_norm := fwd.normalized() if fwd.length_squared() > 0.0001 else Vector2(0.0, -1.0)
+	var f_rx := -fwd_norm.y
+	var f_rz := fwd_norm.x
+	var scored: Array = []
+	scored.resize(_pending_queue.size())
+	for i in _pending_queue.size():
+		var qc: Vector2i = _pending_queue[i]
+		var rvx := float(qc.x - cx0)
+		var rvz := float(qc.y - cz0)
+		var d2 := rvx * rvx + rvz * rvz
+		var sc: float
+		if d2 <= 16.0:
+			sc = d2
+		else:
+			var ahead := rvx * fwd_norm.x + rvz * fwd_norm.y
+			var lat := absf(rvx * f_rx + rvz * f_rz)
+			var dist := sqrt(d2)
+			var in_fov := (ahead >= -1.0) and (lat <= maxf(5.0, ahead * 1.15))
+			var mult := 0.65 if in_fov else (1.35 if ahead >= -2.0 else 2.60)
+			sc = 20.0 + dist * 10.0 * mult + lat * 0.8
+		scored[i] = [sc, qc]
+	scored.sort_custom(func(a: Array, b: Array) -> bool:
+		return float(a[0]) < float(b[0])
 	)
+	for i in scored.size():
+		_pending_queue[i] = scored[i][1]
 
 
 static func _count_circle_chunks(r: int) -> int:
@@ -1534,6 +1574,21 @@ func get_surface_height_world(wx: float, wz: float) -> float:
 	var iz := int(floor(wz))
 	var tx := wx - float(ix)
 	var tz := wz - float(iz)
+	var cx := int(floor(float(ix) / float(CHUNK_SIZE)))
+	var cz := int(floor(float(iz) / float(CHUNK_SIZE)))
+	var rec: Dictionary = _chunks.get(Vector2i(cx, cz), {})
+	if not rec.is_empty():
+		var h_arr: PackedFloat32Array = rec.get("heights", PackedFloat32Array())
+		if h_arr.size() == 324:
+			var lx := posmod(ix, CHUNK_SIZE)
+			var lz := posmod(iz, CHUNK_SIZE)
+			var row0 := (lz + 1) * 18 + (lx + 1)
+			var h00_f := h_arr[row0]
+			var h10_f := h_arr[row0 + 1]
+			var h01_f := h_arr[row0 + 18]
+			var h11_f := h_arr[row0 + 19]
+			var h_fast := lerpf(lerpf(h00_f, h10_f, tx), lerpf(h01_f, h11_f, tx), tz)
+			return clampf(h_fast, 12.0, 244.0)
 	var h00 := float(generator.get_column_info(ix, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
 	var h10 := float(generator.get_column_info(ix + 1, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
 	var h01 := float(generator.get_column_info(ix, iz + 1).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))

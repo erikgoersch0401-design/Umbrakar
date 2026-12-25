@@ -9,17 +9,20 @@ signal creature_attacked_player(damage: float, source_label: String, knockback_d
 signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
 
 const CELL_SIZE := 48.0
-const MAX_ACTIVE_CREATURES := 38
+const MAX_ACTIVE_CREATURES := 24
+const MAX_SPAWNS_PER_FRAME := 1
+const MAX_QUEUE_LEN := 12
 const SPAWN_MIN_DIST := 14.0
 const SPAWN_MAX_DIST := 88.0
 const DESPAWN_DIST := 116.0
-const UPDATE_INTERVAL := 0.9
+const UPDATE_INTERVAL := 1.1
 
 var chunk_manager: ChunkManager = null
 var player_ref: Node3D = null
 var world_structures: WorldStructures = null
 
 var _creatures: Array[FaunaCreature] = []
+var _spawn_queue: Array[Dictionary] = []
 var _spawned_cells: Dictionary = {} # cell_key -> true
 var _spawned_villages: Dictionary = {} # village_idx -> true
 var _update_timer: float = 0.0
@@ -42,6 +45,7 @@ func clear_all() -> void:
 		if is_instance_valid(c):
 			c.queue_free()
 	_creatures.clear()
+	_spawn_queue.clear()
 	_spawned_cells.clear()
 	_spawned_villages.clear()
 
@@ -56,6 +60,10 @@ func get_active_creatures() -> Array[FaunaCreature]:
 	return _creatures.duplicate()
 
 
+func get_queued_spawn_count() -> int:
+	return _spawn_queue.size()
+
+
 func _prune_invalid() -> void:
 	var alive: Array[FaunaCreature] = []
 	for c in _creatures:
@@ -64,9 +72,36 @@ func _prune_invalid() -> void:
 	_creatures = alive
 
 
+func _enqueue_spawn(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> void:
+	if _spawn_queue.size() >= MAX_QUEUE_LEN or (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
+		return
+	_spawn_queue.append({
+		"id": creature_id,
+		"pos": world_pos,
+		"parent": parent_ref,
+		"cell_key": cell_key
+	})
+
+
 func _process(delta: float) -> void:
 	if chunk_manager == null or chunk_manager.generator == null or player_ref == null or not is_instance_valid(player_ref):
 		return
+	# Verzoegertes Spawnen: GLB asynchron vorladen, dann max. 1 Tier pro Frame (kein Ruckel-Burst!)
+	if not _spawn_queue.is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
+		var spawned_this_frame := 0
+		while spawned_this_frame < MAX_SPAWNS_PER_FRAME and not _spawn_queue.is_empty():
+			var req: Dictionary = _spawn_queue[0]
+			var prep := FaunaCatalog.try_prepare_model_async(str(req["id"]))
+			if prep == 0:
+				break
+			_spawn_queue.pop_front()
+			if prep < 0:
+				continue
+			var p_ref: FaunaCreature = req["parent"] as FaunaCreature
+			if p_ref != null and not is_instance_valid(p_ref):
+				p_ref = null
+			spawn_creature(str(req["id"]), req["pos"] as Vector3, p_ref, str(req["cell_key"]))
+			spawned_this_frame += 1
 	_update_timer += delta
 	if _update_timer < UPDATE_INTERVAL:
 		return
@@ -130,13 +165,13 @@ func find_nearest_interactable_npc(pos: Vector3, max_dist: float = 4.5) -> Fauna
 func populate_around(center_pos: Vector3) -> void:
 	_prune_invalid()
 	_populate_nearby_villages(center_pos)
-	if _creatures.size() >= MAX_ACTIVE_CREATURES:
+	if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES or _spawn_queue.size() >= MAX_QUEUE_LEN:
 		return
 	var cx0 := int(floor(center_pos.x / CELL_SIZE))
 	var cz0 := int(floor(center_pos.z / CELL_SIZE))
 	for dz in range(-2, 3):
 		for dx in range(-2, 3):
-			if _creatures.size() >= MAX_ACTIVE_CREATURES:
+			if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES or _spawn_queue.size() >= MAX_QUEUE_LEN:
 				return
 			var cell_x := cx0 + dx
 			var cell_z := cz0 + dz
@@ -168,7 +203,7 @@ func populate_around(center_pos: Vector3) -> void:
 				var hmin := int(c_info.get("herd_min", 1))
 				var hmax := mini(3, int(c_info.get("herd_max", 2)))
 				var cnt := hmin if hmax <= hmin else (hmin + (h % (hmax - hmin + 1)))
-				cnt = mini(cnt, MAX_ACTIVE_CREATURES - _creatures.size())
+				cnt = mini(cnt, MAX_ACTIVE_CREATURES - (_creatures.size() + _spawn_queue.size()))
 				for i in cnt:
 					var ang := float(i) * (TAU / maxf(1.0, float(cnt))) + float(h % 10) * 0.2
 					var rad := 0.0 if i == 0 else randf_range(1.6, 3.8)
@@ -177,7 +212,7 @@ func populate_around(center_pos: Vector3) -> void:
 					var s_y := chunk_manager.get_surface_height_world(sx, sz)
 					if s_y < float(TerrainGenerator.SEA_LEVEL) + 0.6:
 						continue
-					spawn_creature(pick_id, Vector3(sx, s_y, sz), null, ckey)
+					_enqueue_spawn(pick_id, Vector3(sx, s_y, sz), null, ckey)
 
 
 func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) -> void:
@@ -185,26 +220,23 @@ func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) 
 	var female_id := str(bundle.get("female", ""))
 	var young_id := str(bundle.get("young", ""))
 	var sy0 := chunk_manager.get_surface_height_world(wx, wz)
-	var parent_ref: FaunaCreature = null
-	if not leader_id.is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
-		parent_ref = spawn_creature(leader_id, Vector3(wx, sy0, wz), null, ckey)
-	if not female_id.is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
+	if not leader_id.is_empty():
+		_enqueue_spawn(leader_id, Vector3(wx, sy0, wz), null, ckey)
+	if not female_id.is_empty():
 		var fx := wx + 2.4
 		var fz := wz + 1.1
-		var fem := spawn_creature(female_id, Vector3(fx, chunk_manager.get_surface_height_world(fx, fz), fz), null, ckey)
-		if parent_ref == null:
-			parent_ref = fem
-	if not young_id.is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
+		_enqueue_spawn(female_id, Vector3(fx, chunk_manager.get_surface_height_world(fx, fz), fz), null, ckey)
+	if not young_id.is_empty():
 		var yx := wx + 1.6
 		var yz := wz + 2.5
-		spawn_creature(young_id, Vector3(yx, chunk_manager.get_surface_height_world(yx, yz), yz), parent_ref, ckey)
+		_enqueue_spawn(young_id, Vector3(yx, chunk_manager.get_surface_height_world(yx, yz), yz), null, ckey)
 
 
 func _populate_nearby_villages(center_pos: Vector3) -> void:
 	if world_structures == null or chunk_manager == null:
 		return
 	for idx in world_structures.village_centers.size():
-		if _spawned_villages.has(idx) or _creatures.size() >= MAX_ACTIVE_CREATURES:
+		if _spawned_villages.has(idx) or (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
 			continue
 		var vc2: Vector2 = world_structures.village_centers[idx]
 		if vc2.distance_to(Vector2(center_pos.x, center_pos.z)) > SPAWN_MAX_DIST:
@@ -216,7 +248,7 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 		var vkey := "village_%d" % idx
 		var spawn_n := mini(4, maxi(2, village_pool.size()))
 		for i in spawn_n:
-			if _creatures.size() >= MAX_ACTIVE_CREATURES:
+			if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
 				break
 			var cid := village_pool[i % village_pool.size()]
 			var ang := float(i) * (TAU / float(spawn_n)) + 0.4
@@ -224,9 +256,9 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 			var sz := vc2.y + sin(ang) * 14.0
 			var sy := chunk_manager.get_surface_height_world(sx, sz)
 			if sy >= float(TerrainGenerator.SEA_LEVEL) + 0.5:
-				spawn_creature(cid, Vector3(sx, sy, sz), null, vkey)
+				_enqueue_spawn(cid, Vector3(sx, sy, sz), null, vkey)
 		# Dorfzwerg im Zwergenwald/Gebirge oder Starter-Dorf als Begleiter-NPC
-		if not FaunaCatalog.get_info("zwerg_dorf").is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
+		if not FaunaCatalog.get_info("zwerg_dorf").is_empty():
 			var zx := vc2.x + 2.5
 			var zz := vc2.y + 4.5
-			spawn_creature("zwerg_dorf", Vector3(zx, chunk_manager.get_surface_height_world(zx, zz), zz), null, vkey)
+			_enqueue_spawn("zwerg_dorf", Vector3(zx, chunk_manager.get_surface_height_world(zx, zz), zz), null, vkey)
