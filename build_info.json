@@ -1,6 +1,6 @@
 {
-	"version": "v0.31.0",
-	"phase": "Phase 3.26 · Himmel-Texturen (Wolken/Sonne/Mond/Sterne) & F1-Slash-Konsole (/list)",
+	"version": "v0.32.0",
+	"phase": "Phase 3.27 · Hang-Kollision & Kamera-Stabilitaet + 1K Wasser-Texturen ohne Schaumkante",
 	"commit": "local",
 	"built_at": "2026-12-25"
 }

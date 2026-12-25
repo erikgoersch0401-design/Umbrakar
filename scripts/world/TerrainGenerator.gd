@@ -367,7 +367,7 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 			var ch_z := wz - (_hollow_entrance_wz - 3.0)
 			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.35
 			var chamber_d := sqrt(ch_x * ch_x + ch_z * ch_z + chamber_y_diff * chamber_y_diff)
-			if chamber_d < 24.0 and wy <= minf(surface_y - 4.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
+			if chamber_d < 24.0 and wy <= minf(surface_y - 7.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
 				var c_carve := chamber_d - 18.0 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
 				d = minf(d, c_carve)
 
@@ -375,10 +375,10 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 	#   1) Bedrock (Y <= 7): komplett massiv
 	#   2) Feuerhoehle (Y = 8..25): grosse vulkanische Hallen & Lavagaenge mit flachem Basaltboden
 	#   3) Massive Fels-Trennschicht (Y = 26..33): 8 m komplett gefuellte Gesteinsschicht!
-	#   4) Obere Hollow-Hoehlen (Y = 34..min(surface_y-8, 54)): sicher unter massiver Oberkruste & Seeboden
+	#   4) Obere Hollow-Hoehlen (Y = 34..min(surface_y-10, 54)): sicher unter massiver Oberkruste & Seeboden
 
-	# Schicht 4: Tiefe Feuerhoehle (Y = 8..25)
-	if wy > 7.5 and wy < 25.5:
+	# Schicht 4: Tiefe Feuerhoehle (Y = 8..25) — nie naeher als 10 m an der Oberflaeche!
+	if wy > 7.5 and wy < 25.5 and wy < surface_y - 10.0:
 		var fc_floor_fade := clampf((wy - 7.5) / 3.0, 0.0, 1.0)
 		var fc_ceil_fade := clampf((25.5 - wy) / 3.5, 0.0, 1.0)
 		var fc_mask := fc_floor_fade * fc_ceil_fade
@@ -397,8 +397,8 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 		if e_dist_sq > 24.0 * 24.0 and not _is_orvex_pocket(wx, wz):
 			d = maxf(d, 4.8)
 
-	# Orvex-Kaverne: gewaltige gewoelbte Tiefenhallen mit Saeulen (nur in eigenen Tiefen-Taschen ausserhalb (0,0)!)
-	if wy > 13.5 and wy < 42.5 and _is_orvex_pocket(wx, wz):
+	# Orvex-Kaverne: gewaltige gewoelbte Tiefenhallen mit Saeulen (nie naeher als 10 m an der Oberflaeche!)
+	if wy > 13.5 and wy < 42.5 and wy < surface_y - 10.0 and _is_orvex_pocket(wx, wz):
 		var o_floor := clampf((wy - 13.5) / 4.0, 0.0, 1.0)
 		var o_ceil := clampf((42.5 - wy) / 6.0, 0.0, 1.0)
 		var o_mask := o_floor * o_ceil
@@ -427,8 +427,20 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 	return d
 
 
+func get_surface_height_smooth(wx: float, wz: float) -> float:
+	var ix := int(floor(wx))
+	var iz := int(floor(wz))
+	var tx := wx - float(ix)
+	var tz := wz - float(iz)
+	var h00 := float(get_column_info(ix, iz).get("surface_y_f", float(SEA_LEVEL)))
+	var h10 := float(get_column_info(ix + 1, iz).get("surface_y_f", float(SEA_LEVEL)))
+	var h01 := float(get_column_info(ix, iz + 1).get("surface_y_f", float(SEA_LEVEL)))
+	var h11 := float(get_column_info(ix + 1, iz + 1).get("surface_y_f", float(SEA_LEVEL)))
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
 func sample_density(wx: float, wy: float, wz: float) -> float:
-	var sy := float(get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
+	var sy := get_surface_height_smooth(wx, wz)
 	return sample_density_with_surface(wx, wy, wz, sy)
 
 

@@ -1,12 +1,12 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled, specular_schlick_ggx;
 
+uniform sampler2D tex_water_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_normal_a : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_normal_b : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 
-uniform vec3 u_shallow_color : source_color = vec3(0.06, 0.30, 0.33);
-uniform vec3 u_deep_color : source_color = vec3(0.02, 0.09, 0.17);
-uniform vec3 u_foam_color : source_color = vec3(0.86, 0.92, 0.94);
+uniform vec3 u_shallow_color : source_color = vec3(0.04, 0.25, 0.30);
+uniform vec3 u_deep_color : source_color = vec3(0.012, 0.068, 0.145);
 uniform vec3 u_sky_reflect : source_color = vec3(0.50, 0.68, 0.82);
 uniform float u_wind_strength = 0.35;
 uniform float u_is_distant = 0.0;
@@ -62,49 +62,58 @@ void fragment() {
 			distant_fade = smoothstep(u_ocean_inner_radius - 4.0, u_ocean_inner_radius + 14.0, dist_xz);
 		}
 	}
-	vec2 uv_a = v_world_pos.xz * 0.055 + vec2(TIME * 0.022, TIME * 0.013);
-	vec2 uv_b = v_world_pos.xz * 0.082 + vec2(-TIME * 0.016, TIME * 0.025);
+
+	float wind_t = mix(0.65, 1.45, clamp(u_wind_strength, 0.0, 1.0));
+	vec2 uv_a = v_world_pos.xz * 0.036 + vec2(TIME * 0.015, TIME * 0.009) * wind_t;
+	vec2 uv_b = v_world_pos.xz * 0.068 + vec2(-TIME * 0.012, TIME * 0.018) * wind_t;
 
 	vec3 n_a = texture(tex_normal_a, uv_a).rgb * 2.0 - 1.0;
 	vec3 n_b = texture(tex_normal_b, uv_b).rgb * 2.0 - 1.0;
-	vec3 n_blend = normalize(vec3((n_a.x + n_b.x) * 0.42, (n_a.y + n_b.y) * 0.42, 1.0));
+	vec3 n_blend = normalize(vec3((n_a.x + n_b.x) * 0.52, (n_a.y + n_b.y) * 0.52, 1.0));
+
+	vec2 uv_alb_a = v_world_pos.xz * 0.028 + vec2(TIME * 0.010, TIME * 0.006) * wind_t + n_b.xy * 0.018;
+	vec2 uv_alb_b = v_world_pos.xz * 0.052 + vec2(-TIME * 0.008, TIME * 0.011) * wind_t + n_a.xy * 0.014;
+	vec3 alb_tex = mix(texture(tex_water_albedo, uv_alb_a).rgb, texture(tex_water_albedo, uv_alb_b).rgb, 0.45);
 
 	float cam_dist = length(VERTEX);
-	float ripple_fade = 1.0 - smoothstep(45.0, 220.0, cam_dist);
-	NORMAL_MAP = normalize(mix(vec3(0.5, 0.5, 1.0), n_blend * 0.5 + 0.5, mix(0.16, 0.72, ripple_fade)));
-	NORMAL_MAP_DEPTH = mix(0.12, 0.44, ripple_fade);
+	float ripple_fade = 1.0 - smoothstep(60.0, 260.0, cam_dist);
+	NORMAL_MAP = normalize(mix(vec3(0.5, 0.5, 1.0), n_blend * 0.5 + 0.5, mix(0.24, 0.85, ripple_fade)));
+	NORMAL_MAP_DEPTH = mix(0.20, 0.62, ripple_fade);
 
-	float depth_t = clamp(1.0 - exp(-v_depth * 0.30), 0.0, 1.0);
-	vec3 water_col = mix(u_shallow_color, u_deep_color, depth_t);
+	// Beer-Lambert Tiefenabsorption: klares Tuerkis am Ufer -> sattes Tiefblau draussen (OHNE Schaumkante!)
+	float depth_t = clamp(1.0 - exp(-v_depth * 0.28), 0.0, 1.0);
+	vec3 base_col = mix(u_shallow_color, u_deep_color, depth_t);
+	// Wasser-Textur sanft mit Tiefenfarbe multiplizieren/mischen fuer lebendige Struktur
+	vec3 water_col = mix(base_col, base_col * (0.55 + alb_tex * 2.35) + alb_tex * 0.22, 0.72);
+
+	// Dezente Sonnenlicht-Kaustik in flachem klarem Wasser (< 4.5 m)
+	if (u_is_distant < 0.5 && v_depth < 4.5) {
+		float caustic_mask = (1.0 - smoothstep(0.3, 4.5, v_depth)) * smoothstep(0.05, 0.45, v_depth);
+		float caustic_wave = smoothstep(0.42, 0.88, 0.5 + 0.5 * (n_a.x * n_b.y + n_b.x * n_a.y) * 2.8);
+		water_col += vec3(0.08, 0.20, 0.22) * caustic_mask * caustic_wave * 0.48;
+	}
 
 	if (!FRONT_FACING) {
 		// Blick von unter Wasser nach oben: ruhige tuerkis-blaue Wasseroberflaeche statt weissem Fleck
-		ALBEDO = mix(vec3(0.05, 0.24, 0.31), vec3(0.18, 0.46, 0.56), 0.35 + (n_a.x * 0.5 + 0.5) * 0.25);
+		ALBEDO = mix(vec3(0.04, 0.22, 0.29), vec3(0.16, 0.44, 0.54), 0.35 + (n_a.x * 0.5 + 0.5) * 0.25);
 		ALPHA = 0.68;
-		ROUGHNESS = 0.22;
+		ROUGHNESS = 0.16;
 		METALLIC = 0.0;
-		SPECULAR = 0.35;
+		SPECULAR = 0.42;
 	} else {
 		float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
-		float fresnel = pow(1.0 - ndv, 3.8);
-		// Identisches Fresnel/Alpha fuer lokales Wasser & DistantOcean -> kein sichtbarer Kreis-Sprung!
-		water_col = mix(water_col, u_sky_reflect, fresnel * 0.34);
+		float fresnel = pow(1.0 - ndv, 4.0);
+		// Dynamische Schlick-Fresnel-Himmelsreflexion (gedaempft gegen Ausbleichen am Horizont!)
+		water_col = mix(water_col, u_sky_reflect, clamp(0.05 + fresnel * 0.38, 0.0, 0.44));
 
-		float foam = 0.0;
-		if (u_is_distant < 0.5) {
-			float wave_edge = sin(v_world_pos.x * 0.52 + v_world_pos.z * 0.42 + TIME * 1.9) * 0.14;
-			float foam_band = 1.0 - smoothstep(0.05, 0.92, v_depth + wave_edge);
-			float flow_streak = sin(v_world_pos.x * 0.38 - v_world_pos.z * 0.62 + TIME * 2.1) * 0.5 + 0.5;
-			float foam_noise = clamp((n_a.x + n_b.y) * 0.5 + 0.52, 0.0, 1.0);
-			foam = foam_band * smoothstep(0.24, 0.74, mix(foam_noise, flow_streak, 0.25)) * 0.84;
-			water_col = mix(water_col, u_foam_color, foam);
-		}
-
+		float shore_alpha = smoothstep(0.0, 0.42, v_depth);
+		float local_alpha = mix(0.28, 0.90, depth_t) * mix(0.18, 1.0, shore_alpha);
 		float horizon_fade = mix(1.0, 1.0 - smoothstep(780.0, 1180.0, cam_dist), u_is_distant);
+
 		ALBEDO = water_col;
-		ALPHA = mix(clamp(mix(0.46, 0.92, depth_t) + foam * 0.40, 0.38, 0.94), 0.96 * distant_fade * horizon_fade, u_is_distant);
-		ROUGHNESS = mix(0.14, 0.42, foam);
-		METALLIC = 0.02;
-		SPECULAR = 0.58;
+		ALPHA = mix(clamp(local_alpha + fresnel * 0.22 * shore_alpha, 0.08, 0.92), 0.90 * distant_fade * horizon_fade, u_is_distant);
+		ROUGHNESS = mix(0.05, 0.14, (1.0 - ripple_fade) * 0.55 + (n_a.y * 0.5 + 0.5) * 0.45);
+		METALLIC = 0.04;
+		SPECULAR = 0.72;
 	}
 }

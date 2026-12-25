@@ -242,3 +242,4 @@ func _apply_lighting() -> void:
 		_env.fog_height = 46.0
 		_env.fog_height_density = clampf(0.0085 * weather_fog_mult, 0.0, 0.06)
 		_env.fog_sky_affect = 0.12
+	HollowMaterials.set_water_sky_reflect(sky_hor.lerp(sky_top, 0.45))

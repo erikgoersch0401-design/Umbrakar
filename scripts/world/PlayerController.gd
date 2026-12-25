@@ -57,8 +57,11 @@ var third_person: bool = true
 var _yaw: float = 0.0
 var _pitch: float = -0.14
 var _camera: Camera3D = null
+const THIRD_PERSON_ARM_LENGTH := 4.2
+
 var _camera_pivot: Node3D = null
 var _spring_arm: SpringArm3D = null
+var _cur_cam_dist: float = THIRD_PERSON_ARM_LENGTH
 var _avatar: PlayerAvatar = null
 var _fly_velocity: Vector3 = Vector3.ZERO
 var _turn_bank: float = 0.0
@@ -74,10 +77,13 @@ var _current_hit: Dictionary = {"hit": false}
 func _ready() -> void:
 	_ensure_input_actions()
 	floor_max_angle = deg_to_rad(MAX_WALKABLE_SLOPE_DEG)
-	floor_snap_length = 0.25
+	floor_snap_length = 0.35
 	floor_stop_on_slope = true
+	floor_constant_speed = true
+	floor_block_on_wall = true
 	wall_min_slide_angle = 0.0
-	safe_margin = 0.025
+	safe_margin = 0.008
+	max_slides = 6
 	_camera = get_node_or_null("Camera3D") as Camera3D
 	_col_shape = get_node_or_null("CollisionShape3D") as CollisionShape3D
 	_setup_camera_rig()
@@ -97,9 +103,12 @@ func _setup_camera_rig() -> void:
 
 	_spring_arm = SpringArm3D.new()
 	_spring_arm.name = "SpringArm3D"
-	_spring_arm.spring_length = 4.2
+	_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH
 	_spring_arm.collision_mask = 1
-	_spring_arm.margin = 0.25
+	_spring_arm.margin = 0.18
+	var arm_shape := SphereShape3D.new()
+	arm_shape.radius = 0.30
+	_spring_arm.shape = arm_shape
 	_spring_arm.add_excluded_object(get_rid())
 	_camera_pivot.add_child(_spring_arm)
 
@@ -120,8 +129,9 @@ func _setup_avatar() -> void:
 
 func set_third_person(enabled: bool) -> void:
 	third_person = enabled
+	_cur_cam_dist = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
 	if _spring_arm != null:
-		_spring_arm.spring_length = 4.2 if third_person else 0.0
+		_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
 	if _avatar != null:
 		_avatar.set_first_person_hidden(not third_person)
 	if _camera != null and not third_person:
@@ -343,9 +353,7 @@ func _physics_process(delta: float) -> void:
 		_update_target_ray()
 		return
 
-	var my_chunk := ChunkManager.world_to_chunk(global_position)
-	if not chunk_manager.is_chunk_ready(my_chunk.x, my_chunk.y):
-		chunk_manager.ensure_chunk_collision_sync(my_chunk)
+	chunk_manager.ensure_player_collision_ring(global_position, 2.5)
 
 	var in_water := is_in_open_water()
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
@@ -420,6 +428,8 @@ func _physics_process(delta: float) -> void:
 				velocity.y -= GRAVITY * delta
 			elif Input.is_action_just_pressed("jump") and not is_on_steep_slope:
 				velocity.y = JUMP_VELOCITY
+			elif not is_on_steep_slope and velocity.y < 0.0:
+				velocity.y = 0.0
 
 	var input_vec := Vector2.ZERO
 	if Input.is_action_pressed("move_forward"):
@@ -499,8 +509,33 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
 		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming)
 		if third_person and _camera != null and _camera_pivot != null:
-			var cam_dist := _camera.global_position.distance_to(_camera_pivot.global_position)
-			_avatar.set_first_person_hidden(cam_dist < 0.75)
+			var desired_d := THIRD_PERSON_ARM_LENGTH
+			if _spring_arm != null and is_inside_tree():
+				var hit_len := _spring_arm.get_hit_length()
+				if hit_len > 0.001:
+					desired_d = minf(desired_d, hit_len)
+			if chunk_manager != null and chunk_manager.generator != null and not is_in_real_cavity(global_position):
+				var back_dir := _camera_pivot.global_transform.basis.z.normalized()
+				var piv := _camera_pivot.global_position
+				for si in range(1, 5):
+					var frac := float(si) * 0.25
+					var test_d := frac * THIRD_PERSON_ARM_LENGTH
+					if test_d > desired_d:
+						break
+					var sp := piv + back_dir * test_d
+					var surf_y := chunk_manager.get_surface_height_world(sp.x, sp.z)
+					if sp.y < surf_y + 0.34:
+						desired_d = minf(desired_d, maxf(0.0, (frac - 0.12) * THIRD_PERSON_ARM_LENGTH))
+						break
+			if desired_d < _cur_cam_dist:
+				_cur_cam_dist = desired_d
+			else:
+				_cur_cam_dist = lerpf(_cur_cam_dist, desired_d, 1.0 - exp(-5.0 * maxf(delta, 0.001)))
+			_camera.position = Vector3(0.0, 0.0, _cur_cam_dist)
+			_avatar.set_first_person_hidden(_cur_cam_dist < 0.75)
+		elif _camera != null:
+			_cur_cam_dist = 0.0
+			_camera.position = Vector3.ZERO
 
 
 func _spawn_ice_crack_fx(pos: Vector3) -> void:
@@ -568,17 +603,42 @@ func _update_steep_slope_contact() -> void:
 		current_slope_deg = rad_to_deg(acos(clampf(fn.y, -1.0, 1.0)))
 
 
+func is_in_real_cavity(pos: Vector3) -> bool:
+	if chunk_manager == null or chunk_manager.generator == null:
+		return false
+	if chunk_manager.has_carved_voxel_near(pos):
+		return true
+	var surf_y := chunk_manager.get_surface_height_world(pos.x, pos.z)
+	if pos.y < surf_y - 1.5:
+		var d_low := chunk_manager.sample_density_world(pos + Vector3(0.0, 0.35, 0.0))
+		var d_high := chunk_manager.sample_density_world(pos + Vector3(0.0, 1.35, 0.0))
+		if d_low < -0.15 and d_high < -0.15:
+			return true
+	return false
+
+
 func _anti_stuck_depenetrate() -> void:
-	if chunk_manager == null or chunk_manager.generator == null or fly_mode:
+	if chunk_manager == null or chunk_manager.generator == null or fly_mode or is_swimming or is_on_ice:
 		return
 	var d_feet := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.25, 0.0))
 	var d_chest := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.95, 0.0))
 	var d_head := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.55, 0.0))
-	# Nur retten, wenn ALLE 3 Koerperpunkte tief im massiven Fels stecken (kein Katapult beim Krabbeln/Streifen!)
-	if d_feet > 0.85 and d_chest > 0.85 and d_head > 0.65:
+	# 1) Flaches Einbuggen an schraegen Haengen sanft direkt auf die Oberflaeche heben (nie in echten Hoehlen!)
+	if not is_in_real_cavity(global_position) and d_feet > 0.08 and d_head <= 0.10:
+		var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z)
+		var lift := ground_y + 0.02 - global_position.y
+		if lift > 0.01 and lift <= 0.95:
+			var target_chest := chunk_manager.sample_density_world(Vector3(global_position.x, ground_y + 0.97, global_position.z))
+			var target_head := chunk_manager.sample_density_world(Vector3(global_position.x, ground_y + 1.57, global_position.z))
+			if target_chest <= 0.15 and target_head <= 0.05:
+				global_position.y = ground_y + 0.02
+				velocity.y = maxf(0.0, velocity.y)
+				return
+	# 2) Tiefes Verschuetten im massiven Fels schrittweise nach oben retten
+	if d_feet > 0.55 and d_chest > 0.50 and d_head > 0.35:
 		var escaped := false
-		for _step in 16:
-			global_position.y += 0.5
+		for _step in 24:
+			global_position.y += 0.45
 			var f_ok := chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.25, 0.0)) <= 0.15
 			var h_ok := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.55, 0.0)) <= 0.0
 			if f_ok and h_ok:

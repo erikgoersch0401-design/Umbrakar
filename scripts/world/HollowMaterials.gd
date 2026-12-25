@@ -22,8 +22,9 @@ static var _card_mats: Dictionary = {}
 static var _rock_mats: Dictionary = {}
 
 static var _tex_pbr: Dictionary = {}
-static var _tex_water_n1: ImageTexture = null
-static var _tex_water_n2: ImageTexture = null
+static var _tex_water_albedo: Texture2D = null
+static var _tex_water_n1: Texture2D = null
+static var _tex_water_n2: Texture2D = null
 
 
 static func ensure_initialized() -> void:
@@ -31,7 +32,7 @@ static func ensure_initialized() -> void:
 		return
 	_initialized = true
 	_load_pbr_textures()
-	_generate_water_normals()
+	_load_water_textures()
 
 	var dummy_img := Image.create_from_data(1, 1, false, Image.FORMAT_R8, PackedByteArray([0]))
 	_dummy_mask_tex = ImageTexture.create_from_image(dummy_img)
@@ -78,6 +79,7 @@ static func ensure_initialized() -> void:
 	var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = w_shader
+	_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
 	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
@@ -87,6 +89,7 @@ static func ensure_initialized() -> void:
 
 	_distant_water_mat = ShaderMaterial.new()
 	_distant_water_mat.shader = w_shader
+	_distant_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_distant_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_distant_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
 	_distant_water_mat.set_shader_parameter("u_wind_strength", 0.35)
@@ -312,6 +315,15 @@ static func set_water_level(water_level: float) -> void:
 		_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
 
+static func set_water_sky_reflect(col: Color) -> void:
+	if not _initialized:
+		return
+	if _water_mat != null:
+		_water_mat.set_shader_parameter("u_sky_reflect", col)
+	if _distant_water_mat != null:
+		_distant_water_mat.set_shader_parameter("u_sky_reflect", col)
+
+
 static func has_pbr_textures_loaded() -> bool:
 	ensure_initialized()
 	return _tex_pbr.size() >= 27 and _tex_pbr.get("rock_diff", null) != null
@@ -392,6 +404,21 @@ static func _build_normal_from_heights(hmap: PackedFloat32Array, size: int, stre
 			img.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+static func _load_water_textures() -> void:
+	var alb_path := "res://assets/textures/water/water_surface_albedo.png"
+	var n1_path := "res://assets/textures/water/water_normal_primary.png"
+	var n2_path := "res://assets/textures/water/water_normal_detail.png"
+	if FileAccess.file_exists(ProjectSettings.globalize_path(alb_path)) and FileAccess.file_exists(ProjectSettings.globalize_path(n1_path)) and FileAccess.file_exists(ProjectSettings.globalize_path(n2_path)):
+		_tex_water_albedo = _load_tex(alb_path, true)
+		_tex_water_n1 = _load_tex(n1_path, true)
+		_tex_water_n2 = _load_tex(n2_path, true)
+		return
+	_generate_water_normals()
+	var fallback := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	fallback.fill(Color(0.08, 0.28, 0.34))
+	_tex_water_albedo = ImageTexture.create_from_image(fallback)
 
 
 static func _generate_water_normals() -> void:

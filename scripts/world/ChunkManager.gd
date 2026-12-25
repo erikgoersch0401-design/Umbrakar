@@ -401,7 +401,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var has_col_now := false
 	var col_dirty := false
 	if want_col and not col_faces.is_empty():
-		if not _initialized or coord == _last_player_chunk or (not _preload_complete and _coord_in_range(coord, _last_player_chunk, 1)):
+		if not _initialized or _coord_in_range(coord, _last_player_chunk, 1):
 			var shape := ConcavePolygonShape3D.new()
 			shape.backface_collision = true
 			shape.set_faces(col_faces)
@@ -966,7 +966,7 @@ func _update_collision_bubble(center: Vector2i) -> void:
 		if want_col and not has_col:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
-				if coord == center:
+				if _coord_in_range(coord, center, 1):
 					var shape := ConcavePolygonShape3D.new()
 					shape.backface_collision = true
 					shape.set_faces(faces)
@@ -993,6 +993,30 @@ func _remesh_loaded_chunk(coord: Vector2i, need_col: bool) -> void:
 	_commit_chunk_result(res)
 
 
+func has_chunk_collision(cx: int, cz: int) -> bool:
+	var c := Vector2i(cx, cz)
+	if not _chunks.has(c):
+		return false
+	var rec: Dictionary = _chunks[c]
+	if not bool(rec.get("has_collision", false)):
+		return false
+	var cs: CollisionShape3D = rec.get("col_shape", null) as CollisionShape3D
+	return cs != null and is_instance_valid(cs) and cs.shape != null
+
+
+func ensure_player_collision_ring(world_pos: Vector3, margin_m: float = 2.5) -> void:
+	if not _initialized or generator == null:
+		return
+	var min_cx := int(floor((world_pos.x - margin_m) / float(CHUNK_SIZE)))
+	var max_cx := int(floor((world_pos.x + margin_m) / float(CHUNK_SIZE)))
+	var min_cz := int(floor((world_pos.z - margin_m) / float(CHUNK_SIZE)))
+	var max_cz := int(floor((world_pos.z + margin_m) / float(CHUNK_SIZE)))
+	for cz in range(min_cz, max_cz + 1):
+		for cx in range(min_cx, max_cx + 1):
+			if not has_chunk_collision(cx, cz):
+				ensure_chunk_collision_sync(Vector2i(cx, cz))
+
+
 func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 	if not _initialized or generator == null:
 		return
@@ -1001,14 +1025,16 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 		_commit_chunk_result(res)
 	else:
 		var rec: Dictionary = _chunks[coord]
-		if not bool(rec.get("has_collision", false)):
+		var cs: CollisionShape3D = rec.get("col_shape", null) as CollisionShape3D
+		if not bool(rec.get("has_collision", false)) or cs == null or cs.shape == null:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
-			if not faces.is_empty():
+			if not faces.is_empty() and cs != null:
 				var shape := ConcavePolygonShape3D.new()
 				shape.backface_collision = true
 				shape.set_faces(faces)
-				(rec["col_shape"] as CollisionShape3D).shape = shape
+				cs.shape = shape
 				rec["has_collision"] = true
+				rec["col_dirty"] = false
 			else:
 				_remesh_loaded_chunk(coord, true)
 
@@ -1182,6 +1208,52 @@ func get_loaded_min_radius_meters() -> float:
 	return _cached_min_radius_m
 
 
+func get_surface_height_world(wx: float, wz: float) -> float:
+	if generator == null:
+		return float(TerrainGenerator.SEA_LEVEL)
+	var ix := int(floor(wx))
+	var iz := int(floor(wz))
+	var tx := wx - float(ix)
+	var tz := wz - float(iz)
+	var h00 := float(generator.get_column_info(ix, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h10 := float(generator.get_column_info(ix + 1, iz).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h01 := float(generator.get_column_info(ix, iz + 1).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	var h11 := float(generator.get_column_info(ix + 1, iz + 1).get("surface_y_f", float(TerrainGenerator.SEA_LEVEL)))
+	if delta_storage != null:
+		h00 += delta_storage.get_height_delta(ix, iz)
+		h10 += delta_storage.get_height_delta(ix + 1, iz)
+		h01 += delta_storage.get_height_delta(ix, iz + 1)
+		h11 += delta_storage.get_height_delta(ix + 1, iz + 1)
+	var h := lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+	return clampf(h, 12.0, 244.0)
+
+
+func has_carved_voxel_near(world_pos: Vector3) -> bool:
+	if delta_storage == null:
+		return false
+	var bx := int(floor(world_pos.x))
+	var by := int(floor(world_pos.y))
+	var bz := int(floor(world_pos.z))
+	for dy in range(-1, 2):
+		var wy := by + dy
+		if wy < 0 or wy >= CHUNK_HEIGHT:
+			continue
+		for dz in range(-1, 2):
+			var wz := bz + dz
+			var cz := int(floor(float(wz) / float(CHUNK_SIZE)))
+			var lz := posmod(wz, CHUNK_SIZE)
+			for dx in range(-1, 2):
+				var wx := bx + dx
+				var cx := int(floor(float(wx) / float(CHUNK_SIZE)))
+				if not delta_storage.has_chunk_deltas(cx, cz):
+					continue
+				var lx := posmod(wx, CHUNK_SIZE)
+				var l_idx := TerrainGenerator.local_index(lx, wy, lz)
+				if delta_storage.get_block_delta(cx, cz, l_idx) == BlockRegistry.AIR:
+					return true
+	return false
+
+
 func sample_density_world(world_pos: Vector3) -> float:
 	if generator == null:
 		return -1.0
@@ -1201,7 +1273,8 @@ func sample_density_world(world_pos: Vector3) -> float:
 		var d := delta_storage.get_block_delta(cx, cz, l_idx)
 		if d >= 0:
 			return -2.2 if d == BlockRegistry.AIR else 2.2
-	return generator.sample_density(world_pos.x, world_pos.y, world_pos.z)
+	var sy := get_surface_height_world(world_pos.x, world_pos.z)
+	return generator.sample_density_with_surface(world_pos.x, world_pos.y, world_pos.z, sy)
 
 
 func _on_settings_changed() -> void:

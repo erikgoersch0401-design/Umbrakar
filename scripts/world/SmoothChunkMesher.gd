@@ -674,14 +674,18 @@ static func _emit_quad(
 		indices.append(a); indices.append(b); indices.append(c)
 		indices.append(a); indices.append(c); indices.append(d)
 		if build_col:
-			col_faces.append(pa); col_faces.append(pb); col_faces.append(pc)
-			col_faces.append(pa); col_faces.append(pc); col_faces.append(pd)
+			if (pb - pa).cross(pc - pa).length_squared() >= 1e-7:
+				col_faces.append(pa); col_faces.append(pb); col_faces.append(pc)
+			if (pc - pa).cross(pd - pa).length_squared() >= 1e-7:
+				col_faces.append(pa); col_faces.append(pc); col_faces.append(pd)
 	else:
 		indices.append(a); indices.append(c); indices.append(b)
 		indices.append(a); indices.append(d); indices.append(c)
 		if build_col:
-			col_faces.append(pa); col_faces.append(pc); col_faces.append(pb)
-			col_faces.append(pa); col_faces.append(pd); col_faces.append(pc)
+			if (pc - pa).cross(pb - pa).length_squared() >= 1e-7:
+				col_faces.append(pa); col_faces.append(pc); col_faces.append(pb)
+			if (pd - pa).cross(pc - pa).length_squared() >= 1e-7:
+				col_faces.append(pa); col_faces.append(pd); col_faces.append(pc)
 
 
 static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Array:

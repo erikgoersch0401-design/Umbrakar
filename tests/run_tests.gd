@@ -49,6 +49,7 @@ func _run_all() -> void:
 	_test_v022_all_12_biome_profiles()
 	_test_v030_view_distance_and_distant_terrain()
 	_test_v031_sky_textures_and_slash_console()
+	_test_v032_slope_collision_camera_and_water_textures()
 	await _test_singleplayer_start_e2e()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -500,7 +501,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.26"), "E2E: Build-Banner zeigt %s und Phase 3.26" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 3.27"), "E2E: Build-Banner zeigt %s und Phase 3.27" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -1910,6 +1911,99 @@ func _test_v031_sky_textures_and_slash_console() -> void:
 		if not str(c).begins_with("/"):
 			all_slash = false
 	_assert(all_slash and DevConsole.KNOWN_COMMANDS.has("/list") and DevConsole.KNOWN_COMMANDS.size() >= 25, "v0.31.0: Alle %d DevConsole-Befehle starten mit '/' inkl. /list" % DevConsole.KNOWN_COMMANDS.size())
+
+
+func _test_v032_slope_collision_camera_and_water_textures() -> void:
+	# 1) Alle 3 1K Wasser-Texturen existieren & >= 512x512
+	var req_water_tex := [
+		"res://assets/textures/water/water_surface_albedo.png",
+		"res://assets/textures/water/water_normal_primary.png",
+		"res://assets/textures/water/water_normal_detail.png"
+	]
+	var missing_wt := 0
+	for p in req_water_tex:
+		var abs_p := ProjectSettings.globalize_path(p)
+		if not FileAccess.file_exists(abs_p):
+			missing_wt += 1
+		else:
+			var img := Image.load_from_file(abs_p)
+			if img == null or img.get_width() < 512 or img.get_height() < 512:
+				missing_wt += 1
+	_assert(missing_wt == 0, "v0.32.0: Alle 3 Wasser-Texturen vorhanden & >=512 px (fehlend=%d)" % missing_wt)
+
+	# 2) Wasser-Shader nutzt tex_water_albedo, shore_alpha, horizon_fade und KEINE Schaumkante
+	var wf := FileAccess.open("res://shaders/hollow_water.gdshader", FileAccess.READ)
+	var wt := wf.get_as_text() if wf != null else ""
+	if wf != null: wf.close()
+	_assert(wt.contains("tex_water_albedo") and wt.contains("shore_alpha") and wt.contains("horizon_fade"), "v0.32.0: hollow_water.gdshader nutzt 1K-Textur, shore_alpha & horizon_fade")
+	_assert(not wt.contains("foam_band") and not wt.contains("u_foam_color"), "v0.32.0: Schaumkante (foam_band / u_foam_color) vollstaendig aus Wasser-Shader entfernt")
+
+	# 3) Keine ungewollten Hohlraeume dicht unter der Oberflaeche (1.5, 3.0, 6.0, 9.0 m Tiefe)
+	var gen := TerrainGenerator.new("482917305")
+	var ent := gen.get_hollow_entrance_pos()
+	var hollows := 0
+	for sx in [-96.0, -48.0, 0.0, 48.0, 96.0, 144.0]:
+		for sz in [-96.0, -48.0, 0.0, 48.0, 96.0]:
+			if Vector2(sx - ent.x, sz - ent.z).length() < 34.0:
+				continue
+			var sy := gen.get_surface_height_smooth(sx, sz)
+			for depth in [1.5, 3.0, 6.0, 9.0]:
+				if gen.sample_density_with_surface(sx, sy - depth, sz, sy) < 0.0:
+					hollows += 1
+	_assert(hollows == 0, "v0.32.0: 0 ungewollte Hohlraeume in 1.5..9.0 m Tiefe unter Oberflaeche (ist=%d)" % hollows)
+
+	# 4) Smooth bilineare Oberflaechenhoehe
+	var h00 := float(gen.get_column_info(10, 10)["surface_y_f"])
+	var h10 := float(gen.get_column_info(11, 10)["surface_y_f"])
+	var hmid := gen.get_surface_height_smooth(10.5, 10.0)
+	_assert(absf(hmid - (h00 + h10) * 0.5) < 0.001, "v0.32.0: get_surface_height_smooth() interpoliert exakt bilinear")
+
+	# 5) SmoothChunkMesher: 0 degenerierte Kollisions-Dreiecke
+	var sm := SmoothChunkMesher.build_smooth_chunk(0, 0, gen, null, true)
+	var cf: PackedVector3Array = sm["collision_faces"]
+	var degen := 0
+	for i in range(0, cf.size(), 3):
+		if (cf[i + 1] - cf[i]).cross(cf[i + 2] - cf[i]).length_squared() < 1e-7:
+			degen += 1
+	_assert(cf.size() > 0 and degen == 0, "v0.32.0: SmoothChunkMesher erzeugt 0 degenerierte Kollisions-Dreiecke (degen=%d)" % degen)
+
+	# 6) Multi-Chunk-Kollisionsring um Chunk-Ecke (15.9, sy, 15.9)
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("482917305", null, Vector3(8.0, 72.0, 8.0), 4)
+	var corner_sy := cm.get_surface_height_world(15.9, 15.9)
+	cm.ensure_player_collision_ring(Vector3(15.9, corner_sy, 15.9), 2.5)
+	var all_four := (
+		cm.has_chunk_collision(0, 0)
+		and cm.has_chunk_collision(1, 0)
+		and cm.has_chunk_collision(0, 1)
+		and cm.has_chunk_collision(1, 1)
+	)
+	_assert(all_four, "v0.32.0: ensure_player_collision_ring() garantiert Kollision auf allen 4 Grenz-Chunks")
+
+	# 7) PlayerController: SphereShape3D SpringArm, floor_constant_speed, flache Hang-Rettung & echte Hoehle geschuetzt
+	var pc := PlayerController.new()
+	var cam := Camera3D.new()
+	cam.name = "Camera3D"
+	pc.add_child(cam)
+	pc.chunk_manager = cm
+	root.add_child(pc)
+	var arm_ok := pc._spring_arm != null and pc._spring_arm.shape is SphereShape3D and (pc._spring_arm.shape as SphereShape3D).radius >= 0.25
+	_assert(arm_ok and pc.floor_constant_speed and pc.floor_snap_length >= 0.30, "v0.32.0: SpringArm3D nutzt SphereShape3D (r>=0.25), floor_constant_speed & floor_snap_length>=0.30")
+
+	var sp := gen.find_spawn_position()
+	var ground_y := cm.get_surface_height_world(sp.x, sp.z)
+	pc.global_position = Vector3(sp.x, ground_y - 0.35, sp.z)
+	pc._anti_stuck_depenetrate()
+	_assert(pc.global_position.y >= ground_y - 0.05, "v0.32.0: Flaches Einbuggen am Hang wird sauber auf Oberflaeche gehoben (y=%.2f >= %.2f)" % [pc.global_position.y, ground_y - 0.05])
+
+	pc.global_position = Vector3(ent.x, 38.5, ent.z)
+	pc._anti_stuck_depenetrate()
+	_assert(absf(pc.global_position.y - 38.5) < 0.01, "v0.32.0: Spieler in echter Hollow-Hoehle (Y=38.5) bleibt unberuehrt")
+
+	cm.shutdown()
+	pc.queue_free()
+	cm.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
