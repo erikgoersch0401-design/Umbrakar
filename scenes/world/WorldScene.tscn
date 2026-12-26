@@ -170,7 +170,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.84, 0.68, 0.40, 1)
 theme_override_font_sizes/font_size = 14
-text = "Welt wird generiert… 0 / 25 Chunks"
+text = "Welt & Biome werden aufgebaut…"
 horizontal_alignment = 1
 
 [node name="LoadingProgressBar" type="ProgressBar" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]
@@ -184,7 +184,7 @@ show_percentage = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.60, 0.72, 0.82, 0.9)
 theme_override_font_sizes/font_size = 11
-text = "Vorausschau-Streaming wird vorbereitet (mind. 12 Chunks vor Start)"
+text = "Die Spielwelt baut sich in Ruhe auf…"
 horizontal_alignment = 1
 
 [node name="SkipPreloadButton" type="Button" parent="UILayer/WorldLoadingOverlay/Center/Card/Pad/VBox"]

@@ -1,6 +1,6 @@
 {
-	"version": "v0.41.0",
-	"phase": "Phase 4.1 · Performance- & Ruckel-Optimierung (CPU/GPU/RAM/Streaming)",
+	"version": "v0.41.1",
+	"phase": "Phase 4.1 · Ruhiger Weltaufbau, kein 12-Chunks-Hinweis & Performance-Feinschliff",
 	"commit": "local",
-	"built_at": "2026-12-25"
+	"built_at": "2026-12-26"
 }

@@ -2300,8 +2300,21 @@ func _test_v041_performance_optimizations() -> void:
 	fm.queue_free()
 	p_dummy.queue_free()
 
-	# 6) Version check v0.41.0
-	_assert(GameConfig.BUILD_VERSION == "v0.41.0", "v0.41.0: GameConfig BUILD_VERSION ist v0.41.0")
+	# 6) Version check & v0.41.1 (kein 12-Chunks-Hinweis, ruhiger Aufbau, Fauna-Pause waehrend Preload)
+	_assert(GameConfig.BUILD_VERSION == "v0.41.1", "v0.41.1: GameConfig BUILD_VERSION ist v0.41.1")
+	_assert(ChunkManager.FAR_CHUNK_COMMIT_INTERVAL >= 0.03 and ChunkManager.NEAR_URGENT_RADIUS >= 4, "v0.41.1: ChunkManager nutzt ruhiges Distant-Commit-Pacing")
+	var ws_ui := (load("res://scenes/world/WorldScene.tscn") as PackedScene).instantiate()
+	root.add_child(ws_ui)
+	var ov := ws_ui.find_child("WorldLoadingOverlay", true, false)
+	var hint_lbl := ov.find_child("Hint", true, false) as Label if ov != null else null
+	var stat_lbl := ws_ui.find_child("LoadingStatusLabel", true, false) as Label
+	_assert(hint_lbl != null and (not hint_lbl.text.contains("12 Chunk")) and (not hint_lbl.text.contains("mind. 12")) and (not hint_lbl.text.contains("12")), "v0.41.1: Lade-Hinweis enthaelt keinen 12-Chunks-Text mehr ('%s')" % (hint_lbl.text if hint_lbl != null else ""))
+	_assert(stat_lbl != null and (not stat_lbl.text.contains("0 / 25")), "v0.41.1: LoadingStatusLabel zeigt keinen alten '0 / 25'-Text mehr")
+	if ws_ui.fauna_manager != null:
+		ws_ui.fauna_manager.set_process(false)
+		ws_ui._finish_world_preload()
+		_assert(ws_ui.fauna_manager.is_processing(), "v0.41.1: _finish_world_preload aktiviert FaunaManager wieder")
+	ws_ui.queue_free()
 	cm.shutdown()
 	cm.queue_free()
 	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))

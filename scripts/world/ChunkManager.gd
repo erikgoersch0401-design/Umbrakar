@@ -22,6 +22,8 @@ const MAX_CONCURRENT_JOBS := 6
 const MAX_COMMITS_PER_FRAME := 1
 const PRELOAD_COMMITS_PER_FRAME := 8
 const COMMIT_TIME_BUDGET_USEC := 2500
+const FAR_CHUNK_COMMIT_INTERVAL := 0.045
+const NEAR_URGENT_RADIUS := 5
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 6
@@ -74,6 +76,7 @@ var _evicted_count: int = 0
 var _preload_target_count: int = 100
 var _preload_complete: bool = false
 var _load_phase: String = "Generieren"
+var _far_commit_accum: float = 0.0
 var _shutting_down: bool = false
 var _initialized: bool = false
 var _loaded_mask_tex: ImageTexture = null
@@ -199,6 +202,7 @@ func shutdown() -> void:
 		fluid_flow.clear(_fluid_root)
 	_evicted_count = 0
 	_preload_complete = false
+	_far_commit_accum = 0.0
 	_min_radius_dirty = true
 	_initialized = false
 
@@ -230,9 +234,11 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 			_refresh_chunk_targets(pc)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not _initialized or _shutting_down:
 		return
+
+	_far_commit_accum = minf(_far_commit_accum + delta, 1.0)
 
 	var remaining_tasks: Array[int] = []
 	for tid in _inflight_tasks:
@@ -243,6 +249,7 @@ func _process(_delta: float) -> void:
 	_inflight_tasks = remaining_tasks
 
 	# Max 1 verzoegerte Kollisions-Form pro Frame bauen (verhindert SetFaces-Ruckler beim Streamen!)
+	var built_collision_this_frame := false
 	if not _pending_collision_queue.is_empty():
 		_load_phase = "Kollision"
 		var c_coord: Vector2i = _pending_collision_queue.pop_front()
@@ -257,27 +264,39 @@ func _process(_delta: float) -> void:
 				c_shape_node.shape = d_shape
 				c_rec["has_collision"] = true
 				c_rec["col_dirty"] = false
+				built_collision_this_frame = true
 
-	# Frame-Budget gegen Input-Freeze: max 1 Commit (3 beim Preload), gedeckelt bei 2.5 ms
+	# Frame-Budget gegen Input-Freeze: waehrend Gameplay nie Kollision + Mesh-Upload im selben Frame stapeln,
+	# und ferne Horizont-Chunks ruhig takten (FAR_CHUNK_COMMIT_INTERVAL)!
 	var t_start := Time.get_ticks_usec()
 	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else MAX_COMMITS_PER_FRAME
 	var committed := 0
-	while committed < max_commits:
-		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
-			break
-		var item: Dictionary = {}
-		_results_mutex.lock()
-		if not _completed_results.is_empty():
-			item = _completed_results.pop_front()
-		_results_mutex.unlock()
-		if item.is_empty():
-			break
-		_load_phase = "Assets"
-		# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
-		_commit_chunk_result(item)
-		committed += 1
+	if not (_preload_complete and built_collision_this_frame):
+		while committed < max_commits:
+			if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
+				break
+			var item: Dictionary = {}
+			_results_mutex.lock()
+			if not _completed_results.is_empty():
+				var peek_coord: Vector2i = _completed_results[0]["coord"]
+				if _preload_complete and not _coord_in_range(peek_coord, _last_player_chunk, NEAR_URGENT_RADIUS):
+					if _far_commit_accum < FAR_CHUNK_COMMIT_INTERVAL:
+						_results_mutex.unlock()
+						break
+					item = _completed_results.pop_front()
+					_far_commit_accum = 0.0
+				else:
+					item = _completed_results.pop_front()
+			_results_mutex.unlock()
+			if item.is_empty():
+				break
+			_load_phase = "Assets"
+			# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
+			_commit_chunk_result(item)
+			committed += 1
 
-	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS)
+	var near_urgent := (not _preload_complete) or ((not _pending_queue.is_empty()) and _coord_in_range(_pending_queue[0], _last_player_chunk, NEAR_URGENT_RADIUS))
+	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS if near_urgent else 4)
 	# Neue Oberwelt-Chunks in Laufrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
 	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
@@ -500,6 +519,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 				light.light_energy = 2.6
 				light.omni_range = 14.0
 				light.shadow_enabled = false
+				light.distance_fade_enabled = true
+				light.distance_fade_begin = 42.0
+				light.distance_fade_length = 12.0
 				props_root.add_child(light)
 		var cmmi := _spawn_multimesh(props_root, HollowProps.get_crystal_mesh(), c_trs, false, float(vr["crystal_end"]), float(vr["crystal_margin"]))
 		cmmi.set_meta("prop_group", "crystal")
@@ -1075,7 +1097,7 @@ func _update_collision_bubble(center: Vector2i) -> void:
 		if want_col and not has_col:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
-				if _coord_in_range(coord, center, 1):
+				if coord == center:
 					var shape := ConcavePolygonShape3D.new()
 					shape.backface_collision = true
 					shape.set_faces(faces)
@@ -1085,7 +1107,10 @@ func _update_collision_bubble(center: Vector2i) -> void:
 				else:
 					rec["col_dirty"] = true
 					if not (coord in _pending_collision_queue):
-						_pending_collision_queue.append(coord)
+						if _coord_in_range(coord, center, 1):
+							_pending_collision_queue.push_front(coord)
+						else:
+							_pending_collision_queue.append(coord)
 			else:
 				# NIE synchron auf dem Main-Thread remeshen -> asynchron im WorkerThreadPool nachladen!
 				_enqueue_chunk_upgrade(coord)

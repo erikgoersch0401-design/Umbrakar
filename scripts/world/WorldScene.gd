@@ -127,7 +127,7 @@ func _ready() -> void:
 			loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 			world_hud.visible = false
 			if loading_status_label != null:
-				loading_status_label.text = "Welt „%s“ wird vorbereitet… (Start-Chunks)" % str(selected.get("name", "Welt"))
+				loading_status_label.text = "Welt „%s“ wird vorbereitet…" % str(selected.get("name", "Welt"))
 			if loading_progress_bar != null:
 				loading_progress_bar.value = 5.0
 			await get_tree().process_frame
@@ -331,6 +331,8 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		world_hud.visible = false
 		day_night.paused = true
 		tide_cycle.paused = true
+		if fauna_manager != null:
+			fauna_manager.set_process(false)
 		player.set_paused(true)
 		_update_loading_overlay()
 	else:
@@ -353,11 +355,19 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 	loading_overlay.visible = true
 	loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	world_hud.visible = false
+	if fauna_manager != null:
+		fauna_manager.set_process(false)
 	player.set_paused(true)
 	_update_loading_overlay()
 
 
 func _update_loading_overlay() -> void:
+	if not _is_region_load and chunk_manager.is_preload_complete() and _distant_terrain != null and not _distant_terrain.is_ready():
+		if loading_status_label != null:
+			loading_status_label.text = "Horizont & Fern-Terrain werden fertiggestellt…"
+		if loading_progress_bar != null:
+			loading_progress_bar.value = 98.0
+		return
 	var loaded := 0
 	var target := 1
 	var phase := "Generieren"
@@ -389,6 +399,12 @@ func _finish_world_preload() -> void:
 		get_viewport().gui_release_focus()
 	day_night.paused = false
 	tide_cycle.paused = false
+	if fauna_manager != null:
+		fauna_manager.set_process(true)
+	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_vis != null and player != null:
+		ws_vis.update_visibility(player.global_position)
+	_update_distant_ocean(true)
 	player.set_paused(false)
 	world_hud.visible = true
 	_refresh_hud_meta()
@@ -435,12 +451,11 @@ func _process(delta: float) -> void:
 			var area := chunk_manager.get_local_area_progress(_preload_target_chunk, 1)
 			if int(area["loaded"]) >= int(area["total"]) or elapsed_sec >= 3.0:
 				_finish_world_preload()
-		elif (
-			chunk_manager.is_preload_complete()
-			or (chunk_manager.get_loaded_chunk_count() >= ChunkManager.MIN_INITIAL_SYNC_CHUNKS and chunk_manager.is_safety_ring_loaded() and elapsed_sec >= 8.0)
-			or elapsed_sec >= 15.0
-		):
-			_finish_world_preload()
+		else:
+			var dt_ready := (_distant_terrain == null or _distant_terrain.is_ready())
+			var col_done := chunk_manager._pending_collision_queue.is_empty()
+			if (chunk_manager.is_preload_complete() and dt_ready and col_done) or elapsed_sec >= 45.0:
+				_finish_world_preload()
 		return
 	_mask_sync_timer += delta
 	var force_mask := _mask_sync_timer >= 0.25
