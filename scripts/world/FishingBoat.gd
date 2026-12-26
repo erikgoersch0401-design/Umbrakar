@@ -144,7 +144,7 @@ func toggle_board(player: PlayerController) -> bool:
 		return false
 	_rider = player
 	_rider_prev_fly = player.fly_mode
-	player.fly_mode = true
+	player.set_fly_mode(true)
 	player.velocity = Vector3.ZERO
 	is_occupied = true
 	return true
@@ -154,7 +154,7 @@ func dismount() -> void:
 	if not is_occupied:
 		return
 	if _rider != null:
-		_rider.fly_mode = _rider_prev_fly
+		_rider.set_fly_mode(_rider_prev_fly)
 		if _has_pier_exit and global_position.distance_to(_pier_exit_pos) <= 12.0:
 			_rider.global_position = _pier_exit_pos
 		else:
@@ -186,10 +186,11 @@ func step_boat(delta: float, forward_in: float, turn_in: float, generator: Terra
 		if fwd.length() > 0.001:
 			fwd = fwd.normalized()
 		var next_pos := global_position + fwd * _speed * delta
-		# Bleibe im Wasser (nicht auf trockenes Land fahren)
+		# Bleibe im Wasser (erlaube aber Wegfahren/Rueckwaertsfahren aus zu flachem Uferbereich!)
 		if generator != null:
+			var cur_sy := float(generator.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
 			var sy := float(generator.get_column_info(int(floor(next_pos.x)), int(floor(next_pos.z)))["surface_y"])
-			if sy < float(TerrainGenerator.SEA_LEVEL) - 0.5:
+			if sy < float(TerrainGenerator.SEA_LEVEL) - 0.5 or sy < cur_sy:
 				global_position.x = next_pos.x
 				global_position.z = next_pos.z
 			else:

@@ -48,11 +48,17 @@ func close_panel() -> void:
 	_selected_slot = -1
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if not visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE or event.keycode == KEY_I or event.keycode == KEY_TAB:
+		var ke := event as InputEventKey
+		var close_key := (
+			ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE
+			or ke.keycode == KEY_I or ke.physical_keycode == KEY_I
+			or ke.keycode == KEY_TAB or ke.physical_keycode == KEY_TAB
+		)
+		if close_key:
 			close_requested.emit()
 			get_viewport().set_input_as_handled()
 
@@ -110,6 +116,7 @@ func _build_ui() -> void:
 
 	var close_btn := Button.new()
 	close_btn.text = "Schließen [I / ESC]"
+	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.custom_minimum_size = Vector2(150, 32)
 	close_btn.pressed.connect(func(): close_requested.emit())
 	header.add_child(close_btn)
@@ -201,6 +208,7 @@ func _build_ui() -> void:
 
 	_left_hand_action_btn = Button.new()
 	_left_hand_action_btn.text = "In linke Hand"
+	_left_hand_action_btn.focus_mode = Control.FOCUS_NONE
 	_left_hand_action_btn.custom_minimum_size = Vector2(118, 36)
 	_left_hand_action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_left_hand_action_btn.visible = false
@@ -214,6 +222,7 @@ func _build_ui() -> void:
 
 	_consume_btn = Button.new()
 	_consume_btn.text = "Benutzen / Essen"
+	_consume_btn.focus_mode = Control.FOCUS_NONE
 	_consume_btn.custom_minimum_size = Vector2(138, 36)
 	_consume_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_consume_btn.visible = false
@@ -249,6 +258,7 @@ func _build_ui() -> void:
 
 func _make_slot_button(idx: int, corner_txt: String) -> Button:
 	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.custom_minimum_size = Vector2(62, 62)
 	btn.clip_contents = true
 	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.28, 0.36, 0.44, 0.85), 1))
@@ -438,6 +448,7 @@ func _rebuild_recipes() -> void:
 
 		var cbtn := Button.new()
 		cbtn.text = "Herstellen"
+		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.disabled = not can
 		cbtn.custom_minimum_size = Vector2(88, 30)
 		cbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER

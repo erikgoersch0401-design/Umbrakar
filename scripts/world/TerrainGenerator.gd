@@ -2028,6 +2028,18 @@ func find_spawn_position() -> Vector3:
 				var sy := int(info["surface_y"])
 				if sy < SEA_LEVEL + 1 or sy > SEA_LEVEL + 64 or bool(info["has_tree"]):
 					continue
+				var tree_near := false
+				for tdz in range(-1, 2):
+					for tdx in range(-1, 2):
+						if tdx == 0 and tdz == 0:
+							continue
+						if bool(get_column_info(dx + tdx, dz + tdz)["has_tree"]):
+							tree_near = true
+							break
+					if tree_near:
+						break
+				if tree_near:
+					continue
 				var top_blk := get_base_block(dx, sy, dz)
 				if top_blk == BlockRegistry.WATER or top_blk == BlockRegistry.AIR:
 					continue

@@ -1671,7 +1671,7 @@ func has_carved_voxel_near(world_pos: Vector3) -> bool:
 	var bz := int(floor(world_pos.z))
 	for dy in range(-1, 2):
 		var wy := by + dy
-		if wy < 0 or wy >= CHUNK_HEIGHT:
+		if wy < TerrainGenerator.WORLD_MIN_Y or wy >= CHUNK_HEIGHT:
 			continue
 		for dz in range(-1, 2):
 			var wz := bz + dz
@@ -1695,7 +1695,7 @@ func sample_density_world(world_pos: Vector3) -> float:
 	var wx := int(floor(world_pos.x))
 	var wy := int(floor(world_pos.y))
 	var wz := int(floor(world_pos.z))
-	if wy <= 5:
+	if wy <= int(TerrainGenerator.WORLD_BEDROCK_Y):
 		return 10.0
 	if wy >= CHUNK_HEIGHT - 2:
 		return -10.0

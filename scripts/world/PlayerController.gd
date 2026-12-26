@@ -113,6 +113,10 @@ var _target_ray_accum: float = 0.0
 var _target_ray_dirty: bool = true
 var _cached_col_pos := Vector2i(999999, 999999)
 var _cached_col_info: Dictionary = {}
+var _prev_jump_phys: bool = false
+var _stuck_timer: float = 0.0
+var _stuck_anchor_pos: Vector3 = Vector3.ZERO
+var auto_unstuck_count: int = 0
 
 
 func _ready() -> void:
@@ -121,9 +125,9 @@ func _ready() -> void:
 	floor_snap_length = 0.35
 	floor_stop_on_slope = true
 	floor_constant_speed = true
-	floor_block_on_wall = true
+	floor_block_on_wall = false
 	wall_min_slide_angle = 0.0
-	safe_margin = 0.008
+	safe_margin = 0.02
 	max_slides = 6
 	_camera = get_node_or_null("Camera3D") as Camera3D
 	_col_shape = get_node_or_null("CollisionShape3D") as CollisionShape3D
@@ -206,6 +210,7 @@ func set_fly_mode(enabled: bool) -> void:
 	fly_mode = enabled
 	velocity = Vector3.ZERO
 	_fly_velocity = Vector3.ZERO
+	_stuck_timer = 0.0
 	if not enabled:
 		_target_fov = 72.0
 	if _col_shape != null:
@@ -315,6 +320,9 @@ static func evaluate_slope_response(
 
 func set_paused(is_paused: bool) -> void:
 	paused = is_paused
+	if paused:
+		_prev_jump_phys = false
+		_stuck_timer = 0.0
 	if DisplayServer.get_name() == "headless" or not mouse_captured_enabled:
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
@@ -324,6 +332,9 @@ func set_spawn_state(pos: Vector3, yaw: float, pitch: float, hotbar_slot: int) -
 	global_position = pos
 	velocity = Vector3.ZERO
 	_fly_velocity = Vector3.ZERO
+	_stuck_timer = 0.0
+	_stuck_anchor_pos = pos
+	_prev_jump_phys = false
 	_yaw = yaw
 	_pitch = clampf(pitch, -1.48, 1.48)
 	_apply_look_rotation()
@@ -470,6 +481,9 @@ func respawn_at(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
 	_fly_velocity = Vector3.ZERO
+	_stuck_timer = 0.0
+	_stuck_anchor_pos = pos
+	_prev_jump_phys = false
 	health_changed.emit(current_hp, MAX_HP)
 	stamina_changed.emit(stamina, MAX_STAMINA)
 
@@ -487,8 +501,40 @@ func toggle_headlamp() -> void:
 		_headlamp.visible = headlamp_enabled
 
 
+func _is_move_forward_pressed() -> bool:
+	return Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+
+
+func _is_move_back_pressed() -> bool:
+	return Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
+
+
+func _is_move_left_pressed() -> bool:
+	return Input.is_action_pressed("move_left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+
+
+func _is_move_right_pressed() -> bool:
+	return Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+
+
+func _is_jump_pressed() -> bool:
+	return Input.is_action_pressed("jump") or Input.is_physical_key_pressed(KEY_SPACE)
+
+
+func _is_sprint_pressed() -> bool:
+	return Input.is_action_pressed("sprint") or Input.is_physical_key_pressed(KEY_SHIFT)
+
+
+func _is_descend_pressed() -> bool:
+	return Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C)
+
+
+func _event_matches_key(ke: InputEventKey, target: Key) -> bool:
+	return ke.keycode == target or ke.physical_keycode == target
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause_menu"):
+	if event.is_action_pressed("pause_menu") or (event is InputEventKey and event.pressed and not event.echo and _event_matches_key(event as InputEventKey, KEY_ESCAPE)):
 		pause_requested.emit()
 		get_viewport().set_input_as_handled()
 		return
@@ -504,25 +550,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode >= KEY_1 and event.keycode <= KEY_8:
-			var slot_idx := int(event.keycode - KEY_1)
-			if event.alt_pressed:
+		var ke := event as InputEventKey
+		var num_key := ke.keycode if (ke.keycode >= KEY_1 and ke.keycode <= KEY_8) else (ke.physical_keycode if (ke.physical_keycode >= KEY_1 and ke.physical_keycode <= KEY_8) else KEY_NONE)
+		if num_key != KEY_NONE:
+			var slot_idx := int(num_key - KEY_1)
+			if ke.alt_pressed:
 				equip_slot_to_left_hand(slot_idx)
 			else:
 				set_hotbar_slot(slot_idx)
 			return
-		if event.keycode == KEY_F:
+		if _event_matches_key(ke, KEY_F):
 			swap_hands()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_I or event.keycode == KEY_TAB:
+		if _event_matches_key(ke, KEY_I) or _event_matches_key(ke, KEY_TAB):
 			inventory_toggle_requested.emit()
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_L:
+		if _event_matches_key(ke, KEY_L):
 			toggle_headlamp()
 			return
-		if event.keycode == KEY_V:
+		if _event_matches_key(ke, KEY_V):
 			toggle_camera_mode()
 			return
 
@@ -535,7 +583,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and mouse_captured_enabled and DisplayServer.get_name() != "headless":
+				if get_viewport() != null:
+					get_viewport().gui_release_focus()
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				get_viewport().set_input_as_handled()
 				return
 			_target_ray_dirty = true
 			_try_primary_action()
@@ -555,11 +606,19 @@ func _physics_process(delta: float) -> void:
 	_target_ray_accum += delta
 	var run_ray_now := _target_ray_dirty or (_target_ray_accum >= 0.065)
 
+	var fwd_p := _is_move_forward_pressed()
+	var back_p := _is_move_back_pressed()
+	var left_p := _is_move_left_pressed()
+	var right_p := _is_move_right_pressed()
+	var jump_held := _is_jump_pressed()
+	var jump_just := Input.is_action_just_pressed("jump") or (not _prev_jump_phys and jump_held)
+	_prev_jump_phys = jump_held
+
 	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
 	_update_underground_hazards(delta)
-	var sprinting := Input.is_action_pressed("sprint") and stamina > 2.0
+	var sprinting := _is_sprint_pressed() and stamina > 2.0
 	if not fly_mode:
-		if sprinting and (Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_back") or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")):
+		if sprinting and (fwd_p or back_p or left_p or right_p):
 			stamina = maxf(0.0, stamina - 18.0 * _cold_stamina_mult * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
 		elif stamina < MAX_STAMINA:
@@ -590,17 +649,17 @@ func _physics_process(delta: float) -> void:
 		var fwd := -_camera_pivot.global_transform.basis.z if _camera_pivot != null else -transform.basis.z
 		var right := _camera_pivot.global_transform.basis.x if _camera_pivot != null else transform.basis.x
 		var dir := Vector3.ZERO
-		if Input.is_action_pressed("move_forward"):
+		if fwd_p:
 			dir += fwd
-		if Input.is_action_pressed("move_back"):
+		if back_p:
 			dir -= fwd
-		if Input.is_action_pressed("move_right"):
+		if right_p:
 			dir += right
-		if Input.is_action_pressed("move_left"):
+		if left_p:
 			dir -= right
-		if Input.is_action_pressed("jump"):
+		if jump_held:
 			dir.y += 1.0
-		if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C):
+		if _is_descend_pressed():
 			dir.y -= 1.0
 		if dir.length_squared() > 0.001:
 			dir = dir.normalized()
@@ -654,7 +713,7 @@ func _physics_process(delta: float) -> void:
 				velocity.y = 0.0
 		elif not is_on_floor():
 			velocity.y -= GRAVITY * delta
-		if Input.is_action_just_pressed("jump"):
+		if jump_just:
 			velocity.y = JUMP_VELOCITY
 
 		# Zwei Eis-Schichten:
@@ -684,9 +743,9 @@ func _physics_process(delta: float) -> void:
 		_ice_shake_amp = maxf(0.0, _ice_shake_amp - delta * 0.8)
 		if is_swimming:
 			# Echtes Schwimmen mit natuerlichem Auftrieb an der Wasseroberflaeche (kein Absinken zum Laufen am Grund!)
-			if Input.is_action_pressed("jump"):
+			if jump_held:
 				velocity.y = 4.2
-			elif Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_C):
+			elif _is_descend_pressed():
 				velocity.y = -3.6
 			else:
 				var surface_swim_y := water_lvl - 1.00
@@ -695,24 +754,24 @@ func _physics_process(delta: float) -> void:
 		elif in_water:
 			velocity.y -= GRAVITY * 0.22 * delta
 			velocity.y = maxf(velocity.y, -2.6)
-			if Input.is_action_pressed("jump"):
+			if jump_held:
 				velocity.y = 4.4
 		else:
 			if not is_on_floor():
 				velocity.y -= GRAVITY * delta
-			elif Input.is_action_just_pressed("jump") and not is_on_steep_slope:
+			elif jump_just and not is_on_steep_slope:
 				velocity.y = JUMP_VELOCITY * (1.45 if _is_standing_on_bounce_mushroom() else 1.0)
 			elif not is_on_steep_slope and velocity.y < 0.0:
 				velocity.y = 0.0
 
 	var input_vec := Vector2.ZERO
-	if Input.is_action_pressed("move_forward"):
+	if fwd_p:
 		input_vec.y -= 1.0
-	if Input.is_action_pressed("move_back"):
+	if back_p:
 		input_vec.y += 1.0
-	if Input.is_action_pressed("move_left"):
+	if left_p:
 		input_vec.x -= 1.0
-	if Input.is_action_pressed("move_right"):
+	if right_p:
 		input_vec.x += 1.0
 
 	var move_dir := transform.basis * Vector3(input_vec.x, 0.0, input_vec.y)
@@ -735,7 +794,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_dir.z * speed
 
 	if is_on_steep_slope and not in_water and not standing_on_ice:
-		var wants_jump := Input.is_action_pressed("jump") or Input.is_action_just_pressed("jump")
+		var wants_jump := jump_held or jump_just
 		var slope_res := evaluate_slope_response(
 			_steep_slope_normal,
 			Vector3(velocity.x, 0.0, velocity.z),
@@ -757,6 +816,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_update_steep_slope_contact()
 	_anti_stuck_depenetrate()
+	_check_movement_stuck_watchdog(delta, move_dir, in_water)
 
 	# Absturz-Schutz unter tiefstem Weltboden (Kristalltiefe & Hollow bleiben voll erreichbar!)
 	if global_position.y < float(TerrainGenerator.WORLD_MIN_Y) - 8.0:
@@ -915,6 +975,20 @@ func _anti_stuck_depenetrate() -> void:
 				global_position.y = ground_y + 0.02
 				velocity.y = maxf(0.0, velocity.y)
 				return
+	# 1b) Auch in gegrabenen Kratern/Hoehlen Fuesse aus Kanten/Dreiecksnaehten befreien, solange der Kopf frei ist!
+	if d_feet > 0.18 and d_head <= 0.05:
+		var lifted := false
+		for _s in 4:
+			var next_head := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.71, 0.0))
+			if next_head > 0.05:
+				break
+			global_position.y += 0.16
+			lifted = true
+			if chunk_manager.sample_density_world(global_position + Vector3(0.0, 0.25, 0.0)) <= 0.12:
+				break
+		if lifted:
+			velocity.y = maxf(0.0, velocity.y)
+			return
 	# 2) Tiefes Verschuetten im massiven Fels schrittweise nach oben retten
 	if d_feet > 0.55 and d_chest > 0.50 and d_head > 0.35:
 		var escaped := false
@@ -929,6 +1003,37 @@ func _anti_stuck_depenetrate() -> void:
 		if not escaped:
 			global_position = chunk_manager.generator.find_spawn_position()
 			velocity = Vector3.ZERO
+
+
+func _check_movement_stuck_watchdog(delta: float, move_dir: Vector3, in_water: bool) -> void:
+	if chunk_manager == null or fly_mode or is_on_steep_slope or is_swimming or in_water or move_dir.length_squared() <= 0.25:
+		_stuck_timer = 0.0
+		return
+	if _stuck_timer <= 0.0:
+		_stuck_anchor_pos = global_position
+	var h_moved := Vector2(global_position.x - _stuck_anchor_pos.x, global_position.z - _stuck_anchor_pos.z).length()
+	if h_moved > 0.12:
+		_stuck_timer = 0.0
+		_stuck_anchor_pos = global_position
+		return
+	if get_slide_collision_count() <= 0:
+		_stuck_timer = 0.0
+		return
+	var md := move_dir.normalized()
+	var chest_ahead := chunk_manager.sample_density_world(global_position + md * 0.55 + Vector3(0.0, 0.85, 0.0))
+	var head_ahead := chunk_manager.sample_density_world(global_position + md * 0.55 + Vector3(0.0, 1.55, 0.0))
+	var overhead := chunk_manager.sample_density_world(global_position + Vector3(0.0, 1.85, 0.0))
+	if chest_ahead <= 0.05 and head_ahead <= 0.05 and overhead <= 0.05:
+		_stuck_timer += delta
+		if _stuck_timer >= 0.35:
+			global_position.y += 0.36
+			global_position += md * 0.18
+			velocity.y = maxf(velocity.y, 1.2)
+			auto_unstuck_count += 1
+			_stuck_timer = 0.0
+			_stuck_anchor_pos = global_position
+	else:
+		_stuck_timer = 0.0
 
 
 func _set_ring_color(col: Color) -> void:
@@ -1562,8 +1667,22 @@ func _ensure_input_actions() -> void:
 	for action in mappings.keys():
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
-		if InputMap.action_get_events(action).is_empty():
-			for kc in mappings[action]:
-				var ev := InputEventKey.new()
-				ev.keycode = kc
-				InputMap.action_add_event(action, ev)
+		var existing := InputMap.action_get_events(action)
+		for kc in mappings[action]:
+			var has_phys := false
+			var has_log := false
+			for ex in existing:
+				if ex is InputEventKey:
+					var exk := ex as InputEventKey
+					if exk.physical_keycode == kc:
+						has_phys = true
+					if exk.keycode == kc:
+						has_log = true
+			if not has_phys:
+				var ev_phys := InputEventKey.new()
+				ev_phys.physical_keycode = kc
+				InputMap.action_add_event(action, ev_phys)
+			if not has_log:
+				var ev_log := InputEventKey.new()
+				ev_log.keycode = kc
+				InputMap.action_add_event(action, ev_log)

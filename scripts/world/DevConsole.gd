@@ -29,10 +29,29 @@ var _current_matches: Array[String] = []
 
 func _ready() -> void:
 	visible = false
+	if log_label != null:
+		log_label.focus_mode = Control.FOCUS_NONE
 	if input_edit != null:
 		input_edit.text_submitted.connect(_on_submitted)
 		input_edit.text_changed.connect(_on_text_changed)
 		input_edit.gui_input.connect(_on_input_gui)
+
+
+func _input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE or ke.keycode == KEY_F1 or ke.physical_keycode == KEY_F1:
+			get_viewport().set_input_as_handled()
+			close_requested.emit()
+			return
+	elif event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not get_global_rect().has_point(mb.position):
+			get_viewport().set_input_as_handled()
+			close_requested.emit()
+			return
 
 
 func open_console() -> void:

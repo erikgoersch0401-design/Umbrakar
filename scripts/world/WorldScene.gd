@@ -104,7 +104,7 @@ func _ready() -> void:
 	if loading_overlay != null:
 		_skip_preload_btn = loading_overlay.get_node_or_null("Center/Card/Pad/VBox/SkipPreloadButton") as Button
 		if _skip_preload_btn != null:
-			_skip_preload_btn.pressed.connect(_finish_world_preload)
+			_skip_preload_btn.pressed.connect(_on_skip_preload_pressed)
 
 	pause_menu.resume_requested.connect(_resume_game)
 	pause_menu.rescue_requested.connect(rescue_player_to_surface)
@@ -167,54 +167,68 @@ func _setup_loading_overlay_style() -> void:
 		loading_progress_bar.add_theme_stylebox_override("fill", fill)
 
 
+func _key_matches(event: InputEventKey, target: Key) -> bool:
+	return event.keycode == target or event.physical_keycode == target
+
+
 func _input(event: InputEvent) -> void:
 	if _preloading_world or player.is_dead:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F1:
+		var ke := event as InputEventKey
+		if _console_open:
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, KEY_F1):
+				_close_console()
+				get_viewport().set_input_as_handled()
+			return
+		if _inventory_open:
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, KEY_I) or _key_matches(ke, KEY_TAB):
+				_close_inventory()
+				get_viewport().set_input_as_handled()
+			elif _key_matches(ke, KEY_F1):
+				_toggle_console()
+				get_viewport().set_input_as_handled()
+			return
+		if _key_matches(ke, KEY_F1):
 			_toggle_console()
 			get_viewport().set_input_as_handled()
 			return
-		elif _console_open:
-			return
-		elif _inventory_open:
-			return
-		elif event.keycode == KEY_F2:
+		elif _key_matches(ke, KEY_F2):
 			player.toggle_fly_mode()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F3:
+		elif _key_matches(ke, KEY_F3):
 			debug_overlay.toggle_overlay()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F4:
+		elif _key_matches(ke, KEY_F4):
 			rescue_player_to_surface()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_V and not _is_paused:
+		elif _key_matches(ke, KEY_V) and not _is_paused:
 			player.toggle_camera_mode()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F6:
+		elif _key_matches(ke, KEY_F6):
 			tide_cycle.set_tide_phase(0.75) # Ebbe Y=62
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F7:
+		elif _key_matches(ke, KEY_F7):
 			tide_cycle.set_tide_phase(0.0) # Normal Y=64
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F8:
+		elif _key_matches(ke, KEY_F8):
 			tide_cycle.set_tide_phase(0.25) # Flut Y=66
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F9:
+		elif _key_matches(ke, KEY_F9):
 			tide_cycle.time_scale = 20.0 if tide_cycle.time_scale < 2.0 else 1.0
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F10:
+		elif _key_matches(ke, KEY_F10):
 			weather_system.cycle_weather()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_E and not _is_paused:
+		elif _key_matches(ke, KEY_E) and not _is_paused:
 			if _handle_interact_key():
 				get_viewport().set_input_as_handled()
 
@@ -339,7 +353,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		tide_cycle.paused = true
 		if fauna_manager != null:
 			fauna_manager.set_process(false)
-		player.set_paused(true)
+		_sync_player_pause_state()
 		_update_loading_overlay()
 	else:
 		_finish_world_preload()
@@ -352,6 +366,14 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 	var area := chunk_manager.get_local_area_progress(tc, 1)
 	if int(area["loaded"]) >= int(area["total"]):
 		return
+	if _console_open:
+		_console_open = false
+		if dev_console != null:
+			dev_console.close_console()
+	if _inventory_open:
+		_inventory_open = false
+		if inventory_panel != null:
+			inventory_panel.close_panel()
 	_preload_title = title
 	_is_region_load = true
 	_preload_target_chunk = tc
@@ -363,7 +385,7 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 	world_hud.visible = false
 	if fauna_manager != null:
 		fauna_manager.set_process(false)
-	player.set_paused(true)
+	_sync_player_pause_state()
 	_update_loading_overlay()
 
 
@@ -394,15 +416,22 @@ func _update_loading_overlay() -> void:
 		loading_progress_bar.value = pct
 
 
+func _on_skip_preload_pressed() -> void:
+	if not _initialized or not _preloading_world:
+		return
+	_finish_world_preload()
+
+
 func _finish_world_preload() -> void:
 	_preloading_world = false
+	_is_region_load = false
 	_preload_elapsed = 0.0
 	_preload_start_ms = 0
 	if loading_overlay != null:
 		loading_overlay.visible = false
 		loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if get_viewport() != null:
-		get_viewport().gui_release_focus()
+	if chunk_manager != null and player != null:
+		chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(player.global_position))
 	day_night.paused = false
 	tide_cycle.paused = false
 	if fauna_manager != null:
@@ -411,8 +440,7 @@ func _finish_world_preload() -> void:
 	if ws_vis != null and player != null:
 		ws_vis.update_visibility(player.global_position)
 	_update_distant_ocean(true)
-	player.set_paused(false)
-	world_hud.visible = true
+	_sync_player_pause_state()
 	_refresh_hud_meta()
 
 
@@ -459,9 +487,11 @@ func _process(delta: float) -> void:
 			if int(area["loaded"]) >= int(area["total"]) or elapsed_sec >= 3.0:
 				_finish_world_preload()
 		else:
-			var dt_ready := (_distant_terrain == null or _distant_terrain.is_ready())
-			var col_done := chunk_manager._pending_collision_queue.is_empty()
-			if (chunk_manager.is_preload_complete() and dt_ready and col_done) or elapsed_sec >= 45.0:
+			var pc := ChunkManager.world_to_chunk(player.global_position)
+			var center_col_ok := chunk_manager.has_chunk_collision(pc.x, pc.y)
+			var dt_ready := (_distant_terrain == null or _distant_terrain.is_ready() or elapsed_sec >= 15.0)
+			var col_done := (chunk_manager._pending_collision_queue.is_empty() or (center_col_ok and elapsed_sec >= 12.0))
+			if (chunk_manager.is_preload_complete() and center_col_ok and dt_ready and col_done) or elapsed_sec >= 25.0:
 				_finish_world_preload()
 		return
 	_mask_sync_timer += delta
@@ -501,6 +531,12 @@ func _process(delta: float) -> void:
 			save_current_world()
 
 
+func _force_dismount_boat() -> void:
+	if _active_boat != null and is_instance_valid(_active_boat):
+		_active_boat.dismount()
+	_active_boat = null
+
+
 func _handle_interact_key() -> bool:
 	if player == null:
 		return false
@@ -523,8 +559,7 @@ func _handle_interact_key() -> bool:
 	if ws_l == null:
 		return false
 	if _active_boat != null and is_instance_valid(_active_boat):
-		_active_boat.dismount()
-		_active_boat = null
+		_force_dismount_boat()
 		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
 		return true
 	var b_int := ws_l.try_interact_underground_bunker(player.global_position)
@@ -547,18 +582,18 @@ func _step_structures_and_interactions(delta: float) -> void:
 	ws_l.step_animations(delta)
 	var fwd_in := 0.0
 	var turn_in := 0.0
-	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open:
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): fwd_in += 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn_in -= 1.0
+	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not player.is_dead:
+		if Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): fwd_in += 1.0
+		if Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
+		if Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
+		if Input.is_action_pressed("move_left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn_in -= 1.0
 	for b in ws_l.boats:
 		if is_instance_valid(b):
 			if b == _active_boat:
 				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator)
 			else:
 				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator)
-	if world_hud != null and not _is_paused and not _console_open:
+	if world_hud != null and not _is_paused and not _console_open and not _inventory_open:
 		if _active_boat != null and is_instance_valid(_active_boat):
 			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [E] Aussteigen")
 		else:
@@ -580,6 +615,14 @@ func _step_structures_and_interactions(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_current_world()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		if _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and player != null and not player.is_dead:
+			if get_viewport() != null:
+				get_viewport().gui_release_focus()
+			_sync_player_pause_state()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _setup_distant_ocean() -> void:
@@ -845,6 +888,28 @@ func _on_block_modified() -> void:
 	_refresh_hud_meta()
 
 
+func _sync_player_pause_state() -> void:
+	var should_pause := _preloading_world or _is_paused or _console_open or _inventory_open or (player != null and player.is_dead)
+	if not should_pause:
+		if dev_console != null and dev_console.visible:
+			dev_console.close_console()
+		if inventory_panel != null and inventory_panel.visible:
+			inventory_panel.close_panel()
+		if pause_menu != null and pause_menu.visible:
+			pause_menu.close_menu()
+		if settings_dialog != null and settings_dialog.visible:
+			settings_dialog.close_dialog()
+		if loading_overlay != null and loading_overlay.visible:
+			loading_overlay.visible = false
+			loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if get_viewport() != null:
+			get_viewport().gui_release_focus()
+	if player != null:
+		player.set_paused(should_pause)
+	if world_hud != null:
+		world_hud.visible = (not _preloading_world) and (not _is_paused)
+
+
 func _toggle_pause() -> void:
 	if _preloading_world or player.is_dead:
 		return
@@ -864,7 +929,7 @@ func _toggle_pause() -> void:
 
 
 func _toggle_inventory() -> void:
-	if _preloading_world or _is_paused or _console_open or player.is_dead:
+	if _preloading_world or _is_paused or player.is_dead:
 		return
 	if _inventory_open:
 		_close_inventory()
@@ -873,20 +938,21 @@ func _toggle_inventory() -> void:
 
 
 func _open_inventory() -> void:
+	if _console_open:
+		_console_open = false
+		if dev_console != null:
+			dev_console.close_console()
 	_inventory_open = true
 	if inventory_panel != null:
 		inventory_panel.open_panel()
-	player.set_paused(true)
+	_sync_player_pause_state()
 
 
 func _close_inventory() -> void:
 	_inventory_open = false
 	if inventory_panel != null:
 		inventory_panel.close_panel()
-	if not _is_paused and not _console_open and not player.is_dead:
-		if get_viewport() != null:
-			get_viewport().gui_release_focus()
-		player.set_paused(false)
+	_sync_player_pause_state()
 
 
 func _on_consume_slot(slot_idx: int) -> void:
@@ -927,18 +993,22 @@ func _on_player_damaged(amount: float, source_label: String) -> void:
 
 
 func _on_player_died(cause: String) -> void:
-	if _inventory_open:
-		_close_inventory()
-	if _console_open:
-		_close_console()
+	_force_dismount_boat()
+	_inventory_open = false
+	if inventory_panel != null:
+		inventory_panel.close_panel()
+	_console_open = false
+	if dev_console != null:
+		dev_console.close_console()
 	day_night.paused = true
 	tide_cycle.paused = true
-	player.set_paused(true)
+	_sync_player_pause_state()
 	if world_hud != null:
 		world_hud.show_death_screen(cause)
 
 
 func _respawn_player() -> void:
+	_force_dismount_boat()
 	var sp := chunk_manager.generator.find_spawn_position() if chunk_manager.generator != null else Vector3(0.0, 72.0, 0.0)
 	sp = _ensure_safe_spawn_position(sp, chunk_manager.generator, delta_storage)
 	chunk_manager.ensure_chunk_collision_sync(ChunkManager.world_to_chunk(sp))
@@ -949,16 +1019,23 @@ func _respawn_player() -> void:
 		world_hud.show_status_toast("Wiederbelebt am Startpunkt (10/10 LP)", 2.5)
 	day_night.paused = false
 	tide_cycle.paused = false
-	player.set_paused(false)
+	_sync_player_pause_state()
 	_refresh_hud_meta()
 
 
 func _open_pause() -> void:
+	if _console_open:
+		_console_open = false
+		if dev_console != null:
+			dev_console.close_console()
+	if _inventory_open:
+		_inventory_open = false
+		if inventory_panel != null:
+			inventory_panel.close_panel()
 	_is_paused = true
 	day_night.paused = true
 	tide_cycle.paused = true
-	player.set_paused(true)
-	world_hud.visible = false
+	_sync_player_pause_state()
 	pause_menu.open_menu(
 		str(world_data.get("seed", "482917305")),
 		delta_storage.get_total_delta_blocks() if delta_storage != null else 0,
@@ -970,12 +1047,9 @@ func _resume_game() -> void:
 	_is_paused = false
 	settings_dialog.close_dialog()
 	pause_menu.close_menu()
-	if get_viewport() != null:
-		get_viewport().gui_release_focus()
-	world_hud.visible = true
 	day_night.paused = false
 	tide_cycle.paused = false
-	player.set_paused(false)
+	_sync_player_pause_state()
 
 
 func _on_save_clicked() -> void:
@@ -1004,7 +1078,7 @@ func _sample_density_with_delta(pt: Vector3, gen: TerrainGenerator, ds: DeltaSto
 	var wx := int(floor(pt.x))
 	var wy := int(floor(pt.y))
 	var wz := int(floor(pt.z))
-	if wy <= 5:
+	if wy <= int(TerrainGenerator.WORLD_BEDROCK_Y):
 		return 10.0
 	if wy >= TerrainGenerator.CHUNK_HEIGHT - 2:
 		return -10.0
@@ -1023,7 +1097,7 @@ func _sample_density_with_delta(pt: Vector3, gen: TerrainGenerator, ds: DeltaSto
 func _ensure_safe_spawn_position(pos: Vector3, gen: TerrainGenerator, ds: DeltaStorage) -> Vector3:
 	if gen == null:
 		return pos
-	if pos.y < 6.0 or pos.y > 248.0:
+	if pos.y < float(TerrainGenerator.WORLD_MIN_Y) + 4.0 or pos.y > 248.0:
 		return gen.find_spawn_position()
 	var d_feet := _sample_density_with_delta(pos + Vector3(0.0, 0.25, 0.0), gen, ds)
 	var d_chest := _sample_density_with_delta(pos + Vector3(0.0, 0.95, 0.0), gen, ds)
@@ -1039,6 +1113,7 @@ func _ensure_safe_spawn_position(pos: Vector3, gen: TerrainGenerator, ds: DeltaS
 
 
 func rescue_player_to_surface() -> Vector3:
+	_force_dismount_boat()
 	if chunk_manager == null or chunk_manager.generator == null:
 		return player.global_position
 	var gen := chunk_manager.generator
@@ -1060,8 +1135,14 @@ func rescue_player_to_surface() -> Vector3:
 	player.global_position = target
 	player.velocity = Vector3.ZERO
 	chunk_manager.update_player_position(target)
+	if _console_open:
+		_close_console()
+	if _inventory_open:
+		_close_inventory()
 	if _is_paused:
 		_resume_game()
+	else:
+		_sync_player_pause_state()
 	_refresh_hud_meta()
 	return target
 
@@ -1070,22 +1151,27 @@ func _toggle_console() -> void:
 	if _console_open:
 		_close_console()
 	else:
+		if _inventory_open:
+			_inventory_open = false
+			if inventory_panel != null:
+				inventory_panel.close_panel()
 		if _is_paused:
-			_resume_game()
+			_is_paused = false
+			settings_dialog.close_dialog()
+			pause_menu.close_menu()
+			day_night.paused = false
+			tide_cycle.paused = false
 		_console_open = true
 		if dev_console != null:
 			dev_console.open_console()
-		player.set_paused(true)
+		_sync_player_pause_state()
 
 
 func _close_console() -> void:
 	_console_open = false
 	if dev_console != null:
 		dev_console.close_console()
-	if not _is_paused:
-		if get_viewport() != null:
-			get_viewport().gui_release_focus()
-		player.set_paused(false)
+	_sync_player_pause_state()
 
 
 func _on_tree_chopped(tree_info: Dictionary, fall_dir: Vector3) -> void:
@@ -1366,6 +1452,7 @@ func execute_console_command(cmd_line: String) -> String:
 		"teleport", "tp":
 			if parts.size() < 4:
 				return _log_con("Nutzung: /teleport <x> <y> <z>")
+			_force_dismount_boat()
 			var target := Vector3(float(parts[1]), float(parts[2]), float(parts[3]))
 			var prev_c := ChunkManager.world_to_chunk(player.global_position)
 			var next_c := ChunkManager.world_to_chunk(target)
@@ -1373,10 +1460,13 @@ func execute_console_command(cmd_line: String) -> String:
 			player.global_position = target
 			player.velocity = Vector3.ZERO
 			chunk_manager.update_player_position(target)
+			var tp_msg := _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
+			if _console_open:
+				_close_console()
 			if absi(next_c.x - prev_c.x) > 2 or absi(next_c.y - prev_c.y) > 2:
 				_begin_region_load("Region wird geladen…", target)
 			_refresh_hud_meta()
-			return _log_con("Teleportiert nach %.1f, %.1f, %.1f" % [target.x, target.y, target.z])
+			return tp_msg
 		"biom", "biome":
 			if parts.size() < 2 or chunk_manager.generator == null:
 				return _log_con("Biome: meer, glimmer, futuro, glimmerstrand, ascheforst, aschensaum, buchenwald, fichtenwald, frosttundra, bergwiese, steppe, strand, wiesen, berg, gigant, sandgebirge, zwergenwald, faust, orvex, feuerhoehle")
@@ -1432,6 +1522,7 @@ func execute_console_command(cmd_line: String) -> String:
 				dest = res.get("pos", Vector3.ZERO)
 			if not found:
 				return _log_con("Kein %s im Umkreis gefunden." % TerrainGenerator.get_biome_name(target_id))
+			_force_dismount_boat()
 			dest.y += 1.2
 			var prev_bc := ChunkManager.world_to_chunk(player.global_position)
 			var next_bc := ChunkManager.world_to_chunk(dest)
@@ -1439,11 +1530,14 @@ func execute_console_command(cmd_line: String) -> String:
 			player.global_position = dest
 			player.velocity = Vector3.ZERO
 			chunk_manager.update_player_position(dest)
+			var bm_msg := _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
+			if _console_open:
+				_close_console()
 			if absi(next_bc.x - prev_bc.x) > 2 or absi(next_bc.y - prev_bc.y) > 2:
 				_begin_region_load("%s wird geladen…" % TerrainGenerator.get_biome_name(target_id), dest)
 			_update_underwater_mood()
 			_refresh_hud_meta()
-			return _log_con("Biom %s erreicht bei %.0f, %.0f, %.0f" % [TerrainGenerator.get_biome_name(target_id), dest.x, dest.y, dest.z])
+			return bm_msg
 		"erze", "ores":
 			var o_names: Array[String] = []
 			for oid in OreCatalogRef.get_all_ores():
@@ -1632,7 +1726,10 @@ func execute_console_command(cmd_line: String) -> String:
 
 
 func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
+	_force_dismount_boat()
 	var prev_cl := ChunkManager.world_to_chunk(player.global_position)
+	var next_cl := ChunkManager.world_to_chunk(dest_l)
+	chunk_manager.ensure_chunk_collision_sync(next_cl)
 	player.global_position = dest_l
 	player.velocity = Vector3.ZERO
 	HollowMaterials.update_biome_maps(chunk_manager.generator, dest_l, true)
@@ -1640,8 +1737,10 @@ func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
 	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
 	if ws_vis != null:
 		ws_vis.update_visibility(dest_l)
-	var next_cl := ChunkManager.world_to_chunk(dest_l)
+	var msg := _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [label, dest_l.x, dest_l.y, dest_l.z])
+	if _console_open:
+		_close_console()
 	if absi(next_cl.x - prev_cl.x) > 2 or absi(next_cl.y - prev_cl.y) > 2:
 		_begin_region_load("Gebaeude-Bereich wird geladen…", dest_l)
 	_refresh_hud_meta()
-	return _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [label, dest_l.x, dest_l.y, dest_l.z])
+	return msg

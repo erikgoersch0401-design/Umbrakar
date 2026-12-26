@@ -59,6 +59,7 @@ func _run_all() -> void:
 	await _test_v044_biome_grounds_pbr()
 	await _test_v0441_seamless_shore_water()
 	_test_v045_auto_updater_and_windows_release()
+	await _test_v0451_movement_and_focus_fixes()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2798,14 +2799,14 @@ func _test_v0441_seamless_shore_water() -> void:
 
 func _test_v045_auto_updater_and_windows_release() -> void:
 	print("-- Test v0.45.0: Eigenstaendige Windows-App, Inno Setup & In-Game Auto-Updater --")
-	_assert(GameConfig.BUILD_VERSION == "v0.45.0", "v0.45.0: GameConfig BUILD_VERSION ist v0.45.0")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.45"), "v0.45.0: GameConfig BUILD_VERSION ist v0.45.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.45.0"
-	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.45.0")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.45")
+	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.45.x")
 
 	var updater := root.get_node_or_null("AutoUpdater")
 	_assert(updater != null, "v0.45.0: Autoload AutoUpdater vorhanden")
@@ -2904,9 +2905,162 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.45.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.45.0: export_presets.cfg hat 0.45.0.0 & embed_pck=true"
+		ep_txt.contains("0.45.1.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.45.1: export_presets.cfg hat 0.45.1.0 & embed_pck=true"
 	)
+
+
+func _collect_buttons_recursive(node: Node, out: Array[Button]) -> void:
+	if node is Button:
+		out.append(node as Button)
+	for ch in node.get_children():
+		_collect_buttons_recursive(ch, out)
+
+
+func _test_v0451_movement_and_focus_fixes() -> void:
+	print("--- Test v0.45.1: Bewegungs-, Fokus-, Modal- & Anti-Stuck-Fix ---")
+	var packed := ResourceLoader.load("res://scenes/world/WorldScene.tscn") as PackedScene
+	_assert(packed != null, "v0.45.1: WorldScene.tscn ladbar")
+	if packed == null:
+		return
+	var ws := packed.instantiate()
+	ws._initialized = true
+	root.add_child(ws)
+	await process_frame
+	ws.load_world({"id": "test-v0451-move", "name": "Test 34", "seed": "970462140", "difficulty": "Normal"}, "user://test_v0451_worlds", 4)
+	await physics_frame
+	await process_frame
+
+	var p: PlayerController = ws.player
+	_assert(p != null and not p.paused, "v0.45.1: Spieler nach load_world nicht pausiert")
+	_assert(p.floor_block_on_wall == false and p.safe_margin >= 0.015, "v0.45.1: floor_block_on_wall=false & safe_margin>=0.015")
+
+	# 1) InputMap enthaelt sowohl physical_keycode als auch keycode Events
+	for act in ["move_forward", "move_back", "move_left", "move_right", "jump", "sprint", "pause_menu"]:
+		var has_phys := false
+		var has_log := false
+		for ev in InputMap.action_get_events(act):
+			if ev is InputEventKey:
+				var ek := ev as InputEventKey
+				if ek.physical_keycode != KEY_NONE:
+					has_phys = true
+				if ek.keycode != KEY_NONE:
+					has_log = true
+		_assert(has_phys and has_log, "v0.45.1: InputAction '%s' hat physical_keycode + keycode" % act)
+
+	# 2) Inventar + F1 Mutual Exclusion + Schliessen -> nicht pausiert
+	ws._open_inventory()
+	_assert(ws._inventory_open and p.paused, "v0.45.1: Inventar oeffnen pausiert Spieler")
+	var inv_btns: Array[Button] = []
+	_collect_buttons_recursive(ws.inventory_panel, inv_btns)
+	var all_focus_none := not inv_btns.is_empty()
+	for b in inv_btns:
+		if b.focus_mode != Control.FOCUS_NONE:
+			all_focus_none = false
+			break
+	_assert(all_focus_none, "v0.45.1: Alle %d InventoryPanel-Buttons haben FOCUS_NONE" % inv_btns.size())
+
+	ws._toggle_console()
+	_assert(ws._console_open and not ws._inventory_open and not ws.inventory_panel.visible and p.paused, "v0.45.1: F1 bei offenem Inventar schliesst Inventar sauber")
+	ws._close_console()
+	_assert(not ws._console_open and not ws._inventory_open and not p.paused, "v0.45.1: Schliessen der Konsole gibt Steuerung frei")
+
+	# 3) Inventar Tab in _input schliesst Inventar
+	ws._open_inventory()
+	var tab_ev := InputEventKey.new()
+	tab_ev.pressed = true
+	tab_ev.physical_keycode = KEY_TAB
+	ws.inventory_panel._input(tab_ev)
+	_assert(not ws._inventory_open and not p.paused, "v0.45.1: Tab (physical_keycode) schliesst Inventar ueber _input")
+
+	# 4) Konsole Fokusverlust + ESC in DevConsole._input schliesst Konsole
+	ws._toggle_console()
+	ws.dev_console.input_edit.release_focus()
+	var esc_ev := InputEventKey.new()
+	esc_ev.pressed = true
+	esc_ev.physical_keycode = KEY_ESCAPE
+	ws.dev_console._input(esc_ev)
+	_assert(not ws._console_open and not p.paused, "v0.45.1: ESC nach LineEdit-Fokusverlust schliesst Konsole")
+
+	# 5) Pause -> Settings -> Resume
+	ws._open_pause()
+	ws.settings_dialog.open_dialog()
+	_assert(ws._is_paused and p.paused and ws.settings_dialog.visible, "v0.45.1: Pause + Settings aktiv")
+	ws._resume_game()
+	_assert(not ws._is_paused and not p.paused and not ws.settings_dialog.visible, "v0.45.1: Resume schliesst Settings & hebt Pause auf")
+
+	# 6) Teleport-Befehle schliessen Konsole automatisch
+	for cmd in ["/befreien", "/teleport 8 80 8", "/ebene fels", "/biom wiesen"]:
+		ws._toggle_console()
+		ws.execute_console_command(cmd)
+		_assert(not ws._console_open and not p.paused, "v0.45.1: '%s' schliesst Konsole & entsperrt Spieler" % cmd)
+
+	# 7) FishingBoat Verlassen bei /befreien (F4) und Tod
+	var boat := FishingBoat.new()
+	boat.position = Vector3(0.0, float(TerrainGenerator.SEA_LEVEL), 0.0)
+	root.add_child(boat)
+	_assert(boat.toggle_board(p) and p.fly_mode and p._col_shape.disabled, "v0.45.1: Boat toggle_board setzt set_fly_mode(true) inkl. Collider")
+	ws._active_boat = boat
+	ws.rescue_player_to_surface()
+	_assert(ws._active_boat == null and not boat.is_occupied and not p.fly_mode and not p._col_shape.disabled, "v0.45.1: rescue_player_to_surface verlaesst Boot automatisch")
+	_assert(boat.toggle_board(p), "v0.45.1: Boat erneut betreten fuer Tod-Test")
+	ws._active_boat = boat
+	ws._on_player_died("Test")
+	_assert(ws._active_boat == null and not boat.is_occupied, "v0.45.1: _on_player_died verlaesst Boot automatisch")
+	ws._respawn_player()
+	_assert(not p.is_dead and not p.paused, "v0.45.1: _respawn_player hebt Pause auf")
+	boat.queue_free()
+
+	# 8) Untergrund-Dichte & Safe-Spawn fuer Y < 5 (Kristalltiefe / Hollow)
+	var kd_res: Dictionary = ws.chunk_manager.generator.find_crystal_depths_chamber(0.0, 0.0, false)
+	if bool(kd_res.get("found", false)):
+		var kpos: Vector3 = kd_res["pos"]
+		var kd_dens: float = ws.chunk_manager.sample_density_world(kpos + Vector3(0.0, 1.0, 0.0))
+		_assert(kd_dens < 0.0, "v0.45.1: Kristalltiefe Y=%.1f ist Luft in sample_density_world (%.2f)" % [kpos.y, kd_dens])
+		var kept: Vector3 = ws._ensure_safe_spawn_position(kpos, ws.chunk_manager.generator, ws.delta_storage)
+		_assert(absf(kept.y - kpos.y) < 0.5, "v0.45.1: _ensure_safe_spawn_position behaelt gueltigen Hoehlen-Save bei Y=%.1f" % kpos.y)
+	else:
+		_assert(false, "v0.45.1: Kristalltiefe-Kammer muss auffindbar sein")
+
+	# 9) Spawn 3x3 frei von Baeumen (Seed 970462140 & 482917305)
+	for sd in ["970462140", "482917305"]:
+		var g_sp := TerrainGenerator.new(sd)
+		var sp_p := g_sp.find_spawn_position()
+		var sx := int(floor(sp_p.x))
+		var sz := int(floor(sp_p.z))
+		var any_tree := false
+		for tdz in range(-1, 2):
+			for tdx in range(-1, 2):
+				if bool(g_sp.get_column_info(sx + tdx, sz + tdz)["has_tree"]):
+					any_tree = true
+		_assert(not any_tree, "v0.45.1: Spawn 3x3 baumfrei auf Seed %s" % sd)
+
+	# 10) Graben + Anti-Stuck + echtes Laufen auf Seed 970462140
+	var sp_walk: Vector3 = ws.chunk_manager.generator.find_spawn_position()
+	ws.chunk_manager.ensure_player_collision_ring(sp_walk, 4.0)
+	p.set_spawn_state(sp_walk, 0.0, -0.1, 0)
+	var dig_pos: Vector3 = sp_walk + Vector3(0.0, -0.5, -1.6)
+	ws.chunk_manager.sculpt_sphere(dig_pos, 1.4, true)
+	p.global_position = Vector3(dig_pos.x, ws.chunk_manager.get_surface_height_world(dig_pos.x, dig_pos.z) - 0.35, dig_pos.z)
+	p._anti_stuck_depenetrate()
+	var d_after: float = ws.chunk_manager.sample_density_world(p.global_position + Vector3(0.0, 0.25, 0.0))
+	_assert(d_after <= 0.15, "v0.45.1: _anti_stuck_depenetrate befreit Fuesse auch nach Graben (d=%.2f)" % d_after)
+
+	p.set_spawn_state(sp_walk, 0.0, -0.1, 0)
+	var w0 := p.global_position
+	Input.action_press("move_forward")
+	for _i in 35:
+		await physics_frame
+	Input.action_release("move_forward")
+	var w1 := p.global_position
+	var move_d := Vector2(w1.x - w0.x, w1.z - w0.z).length()
+	_assert(move_d > 1.5, "v0.45.1: Echtes WASD-Laufen auf Seed 970462140 bewegt Spieler %.2f m (>1.5 m)" % move_d)
+
+	ws.chunk_manager.shutdown()
+	ws.queue_free()
+	await process_frame
+	_remove_dir_recursive(ProjectSettings.globalize_path("user://test_v0451_worlds"))
+
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
