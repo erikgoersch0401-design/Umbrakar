@@ -340,8 +340,9 @@ func _worker_build_chunk(coord: Vector2i, need_col: bool, include_ug: bool = tru
 
 
 func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true) -> Dictionary:
+	var sf_cols: Dictionary = fluid_flow.get_surface_water_columns_copy(coord) if fluid_flow != null else {}
 	var mesh_data := SmoothChunkMesher.build_smooth_chunk(
-		coord.x, coord.y, generator, delta_storage, need_col, include_ug
+		coord.x, coord.y, generator, delta_storage, need_col, include_ug, sf_cols
 	)
 	return {
 		"coord": coord,
@@ -1791,6 +1792,7 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 
 	var touched_chunks: Dictionary = {}
 	var carved_positions: Array[Vector3i] = []
+	var filled_positions: Array[Vector3i] = []
 	var r_sq := radius * radius
 	var target_id := BlockRegistry.AIR if carve else BlockRegistry.STONE
 
@@ -1821,6 +1823,8 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 					delta_storage.set_block_delta(cx, cz, l_idx, target_id, base_id, not carve)
 				if carve:
 					carved_positions.append(Vector3i(x, y, z))
+				else:
+					filled_positions.append(Vector3i(x, y, z))
 				touched_chunks[key] = true
 				if lx == 0:
 					touched_chunks[Vector2i(cx - 1, cz)] = true
@@ -1834,19 +1838,32 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 	if touched_chunks.is_empty():
 		return false
 
+	var is_solid_cb := func(p: Vector3i) -> bool:
+		var bid := get_block_world(p.x, p.y, p.z)
+		return BlockRegistry.is_solid(bid)
+
+	# Fluid-Status VOR dem Remesh aktualisieren, damit SmoothChunkMesher das glatte Wasser in einem Pass baut
+	var host := _fluid_root if _fluid_root != null else self
+	if fluid_flow != null:
+		if carve and not carved_positions.is_empty():
+			var live_water_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - SmoothChunkMesher.WATER_DROP + water_level_offset
+			var fluid_chunks := fluid_flow.on_terrain_carved(carved_positions, generator, is_solid_cb, live_water_y)
+			for fc in fluid_chunks:
+				touched_chunks[fc] = true
+				touched_chunks[Vector2i(fc.x - 1, fc.y)] = true
+				touched_chunks[Vector2i(fc.x, fc.y - 1)] = true
+				fluid_flow.rebuild_chunk_mesh(fc, host)
+		elif not carve and not filled_positions.is_empty():
+			var cleared_chunks := fluid_flow.remove_cells(filled_positions)
+			for cc in cleared_chunks:
+				touched_chunks[cc] = true
+				fluid_flow.rebuild_chunk_mesh(cc, host)
+
 	for key in touched_chunks.keys():
 		if _chunks.has(key):
 			_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
 
 	if carve and not carved_positions.is_empty():
-		var is_solid_cb := func(p: Vector3i) -> bool:
-			var bid := get_block_world(p.x, p.y, p.z)
-			return BlockRegistry.is_solid(bid)
-		if fluid_flow != null:
-			var fluid_chunks := fluid_flow.on_terrain_carved(carved_positions, generator, is_solid_cb)
-			var host := _fluid_root if _fluid_root != null else self
-			for fc in fluid_chunks:
-				fluid_flow.rebuild_chunk_mesh(fc, host)
 		_check_undermined_trees_near(world_pos, radius + 2.5, is_solid_cb)
 	return true
 

@@ -239,12 +239,13 @@ func is_in_open_water() -> bool:
 		return false
 	var probe := Vector3(global_position.x, global_position.y + 0.35, global_position.z)
 	var wp := Vector3i(int(floor(probe.x)), int(floor(probe.y)), int(floor(probe.z)))
+	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + 0.20 + chunk_manager.water_level_offset
 	if chunk_manager.has_method("get_fluid_at") and chunk_manager.get_fluid_at(wp) == BlockRegistry.WATER:
-		return true
+		if wp.y < FluidFlowSystem.SURFACE_WATER_MIN_Y or probe.y <= water_lvl:
+			return true
 	# Lokalisierter Hoehlenteich (nur innerhalb des geplanten Teichbeckens!)
 	if chunk_manager.generator.is_point_in_cave_water(probe):
 		return true
-	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
 	if global_position.y >= water_lvl - 0.15:
 		return false
 	var col_sy := int(_get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])

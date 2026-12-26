@@ -31,7 +31,8 @@ static func build_smooth_chunk(
 	generator: TerrainGenerator,
 	delta_storage: DeltaStorage,
 	build_collision: bool,
-	include_underground: bool = true
+	include_underground: bool = true,
+	surface_fluid_cols: Dictionary = {}
 ) -> Dictionary:
 	var base_wx := cx * CHUNK_SIZE
 	var base_wz := cz * CHUNK_SIZE
@@ -647,7 +648,7 @@ static func build_smooth_chunk(
 		solid_arrays[Mesh.ARRAY_COLOR] = cols
 		solid_arrays[Mesh.ARRAY_INDEX] = indices
 
-	var water_arrays := _build_subdivided_water(heights, dim)
+	var water_arrays := _build_subdivided_water(cx, cz, heights, dim, delta_cache, any_deltas, surface_fluid_cols)
 	var cave_water_arrays := _build_cave_water_arrays(cx, cz, chunk_regions)
 
 	return {
@@ -904,72 +905,188 @@ static func _emit_quad(
 				col_faces.append(pa); col_faces.append(pd); col_faces.append(pc)
 
 
-static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Array:
+static func _build_subdivided_water(
+	cx: int,
+	cz: int,
+	heights: PackedFloat32Array,
+	dim: int,
+	delta_cache: Dictionary,
+	any_deltas: bool,
+	surface_fluid_cols: Dictionary
+) -> Array:
 	var water_cap := float(TerrainGenerator.SEA_LEVEL) + 2.2
-	var has_water := false
-	for lz in CHUNK_SIZE:
-		for lx in CHUNK_SIZE:
-			if heights[(lz + 1) * dim + (lx + 1)] <= water_cap:
-				has_water = true
-				break
-		if has_water:
-			break
-	if not has_water:
-		return []
-
-	var sub := 8
-	var step := float(CHUNK_SIZE) / float(sub)
 	var sea_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - WATER_DROP
 
-	var w_verts := PackedVector3Array()
-	var w_norms := PackedVector3Array()
-	var w_tans := PackedFloat32Array()
-	var w_uvs := PackedVector2Array()
-	var w_cols := PackedColorArray()
-	var w_idx := PackedInt32Array()
-	var corner_h := PackedFloat32Array()
-	corner_h.resize((sub + 1) * (sub + 1))
+	# Fast-Path fuer unveraenderte Chunks (keine zusaetzliche Laufzeit!)
+	if not any_deltas and surface_fluid_cols.is_empty():
+		var has_water := false
+		for lz in CHUNK_SIZE:
+			for lx in CHUNK_SIZE:
+				if heights[(lz + 1) * dim + (lx + 1)] <= water_cap:
+					has_water = true
+					break
+			if has_water:
+				break
+		if not has_water:
+			return []
 
-	for gz in range(sub + 1):
-		for gx in range(sub + 1):
-			var lx := float(gx) * step
-			var lz := float(gz) * step
-			var hx := clampi(int(round(lx)) + 1, 0, dim - 1)
-			var hz := clampi(int(round(lz)) + 1, 0, dim - 1)
-			var sy := heights[hz * dim + hx]
-			corner_h[gz * (sub + 1) + gx] = sy
-			var depth := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
-			w_verts.append(Vector3(lx, sea_y, lz))
-			w_norms.append(Vector3.UP)
-			w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
-			w_uvs.append(Vector2(lx / float(CHUNK_SIZE), lz / float(CHUNK_SIZE)))
-			w_cols.append(Color(depth, 0.0, 0.0, 1.0))
+		var sub := 8
+		var step := float(CHUNK_SIZE) / float(sub)
+		var w_verts := PackedVector3Array()
+		var w_norms := PackedVector3Array()
+		var w_tans := PackedFloat32Array()
+		var w_uvs := PackedVector2Array()
+		var w_cols := PackedColorArray()
+		var w_idx := PackedInt32Array()
+		var corner_h := PackedFloat32Array()
+		corner_h.resize((sub + 1) * (sub + 1))
 
-	var stride := sub + 1
-	for gz in sub:
-		for gx in sub:
-			var i0 := gz * stride + gx
-			var i1 := i0 + 1
-			var i2 := i0 + stride + 1
-			var i3 := i0 + stride
-			# Nur Wasser-Zellen erzeugen, die wirklich an Wasser/Flut-Bereich grenzen (nie unter trockenen Haengen!)
-			if corner_h[i0] > water_cap and corner_h[i1] > water_cap and corner_h[i2] > water_cap and corner_h[i3] > water_cap:
-				continue
-			w_idx.append(i0); w_idx.append(i1); w_idx.append(i2)
-			w_idx.append(i0); w_idx.append(i2); w_idx.append(i3)
+		for gz in range(sub + 1):
+			for gx in range(sub + 1):
+				var lx := float(gx) * step
+				var lz := float(gz) * step
+				var hx := clampi(int(round(lx)) + 1, 0, dim - 1)
+				var hz := clampi(int(round(lz)) + 1, 0, dim - 1)
+				var sy := heights[hz * dim + hx]
+				corner_h[gz * (sub + 1) + gx] = sy
+				var depth := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
+				w_verts.append(Vector3(lx, sea_y, lz))
+				w_norms.append(Vector3.UP)
+				w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
+				w_uvs.append(Vector2(lx / float(CHUNK_SIZE), lz / float(CHUNK_SIZE)))
+				w_cols.append(Color(depth, 0.0, 0.0, 1.0))
 
-	if w_idx.is_empty():
+		var stride := sub + 1
+		for gz in sub:
+			for gx in sub:
+				var i0 := gz * stride + gx
+				var i1 := i0 + 1
+				var i2 := i0 + stride + 1
+				var i3 := i0 + stride
+				if corner_h[i0] > water_cap and corner_h[i1] > water_cap and corner_h[i2] > water_cap and corner_h[i3] > water_cap:
+					continue
+				w_idx.append(i0); w_idx.append(i1); w_idx.append(i2)
+				w_idx.append(i0); w_idx.append(i2); w_idx.append(i3)
+
+		if w_idx.is_empty():
+			return []
+
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = w_verts
+		arr[Mesh.ARRAY_NORMAL] = w_norms
+		arr[Mesh.ARRAY_TANGENT] = w_tans
+		arr[Mesh.ARRAY_TEX_UV] = w_uvs
+		arr[Mesh.ARRAY_COLOR] = w_cols
+		arr[Mesh.ARRAY_INDEX] = w_idx
+		return arr
+
+	# Bearbeiteter oder gefluteter Chunk: 1 m Aufloesung (sub=16) fuer nahtlose gegrabene Uferbuchten
+	var base_wx := cx * CHUNK_SIZE
+	var base_wz := cz * CHUNK_SIZE
+	var sub_e := 16
+	var stride_e := sub_e + 1
+	var w_verts_e := PackedVector3Array()
+	var w_norms_e := PackedVector3Array()
+	var w_tans_e := PackedFloat32Array()
+	var w_uvs_e := PackedVector2Array()
+	var w_cols_e := PackedColorArray()
+	var w_idx_e := PackedInt32Array()
+	var corner_want := PackedByteArray()
+	corner_want.resize(stride_e * stride_e)
+	var any_want := false
+	var y_bot := maxi(TerrainGenerator.SEA_LEVEL - 10, int(TerrainGenerator.WORLD_BEDROCK_Y) + 2)
+	var y_cap_i := int(ceil(water_cap))
+
+	for gz in range(stride_e):
+		var wz := base_wz + gz
+		var ncz := int(floor(float(wz) / float(CHUNK_SIZE)))
+		var nlz := posmod(wz, CHUNK_SIZE)
+		for gx in range(stride_e):
+			var wx := base_wx + gx
+			var ncx := int(floor(float(wx) / float(CHUNK_SIZE)))
+			var nlx := posmod(wx, CHUNK_SIZE)
+			var orig_sy := heights[(gz + 1) * dim + (gx + 1)]
+			var eff_sy := orig_sy
+			var want_w := (orig_sy <= water_cap)
+			var col_k := Vector2i(wx, wz)
+			if surface_fluid_cols.has(col_k):
+				want_w = true
+				eff_sy = minf(eff_sy, float(surface_fluid_cols[col_k]) - 0.35)
+
+			if any_deltas:
+				var ck := Vector2i(ncx, ncz)
+				if delta_cache.has(ck):
+					var dmap: Dictionary = delta_cache[ck]
+					var y_top := mini(int(ceil(orig_sy)) + 1, y_cap_i)
+					var found_air := false
+					var lowest_air_y := 999
+					for y_chk in range(y_top, y_bot - 1, -1):
+						var l_idx := TerrainGenerator.local_index(nlx, y_chk, nlz)
+						if dmap.has(l_idx):
+							if int(dmap[l_idx]) == BlockRegistry.AIR:
+								found_air = true
+								lowest_air_y = y_chk
+							elif found_air:
+								break
+					if found_air and lowest_air_y <= y_cap_i:
+						if want_w:
+							eff_sy = minf(eff_sy, float(lowest_air_y) - 0.35)
+						elif lowest_air_y <= TerrainGenerator.SEA_LEVEL + 1:
+							var near_water := false
+							for dz_n in range(-2, 3):
+								for dx_n in range(-2, 3):
+									if dx_n == 0 and dz_n == 0:
+										continue
+									if absi(dx_n) + absi(dz_n) > 2:
+										continue
+									var h_ix := clampi(gx + 1 + dx_n, 0, dim - 1)
+									var h_iz := clampi(gz + 1 + dz_n, 0, dim - 1)
+									if heights[h_iz * dim + h_ix] <= water_cap:
+										near_water = true
+										break
+								if near_water:
+									break
+							if near_water:
+								want_w = true
+								eff_sy = minf(eff_sy, float(lowest_air_y) - 0.35)
+
+			if want_w:
+				corner_want[gz * stride_e + gx] = 1
+				any_want = true
+			var depth_e := clampf((sea_y - eff_sy) / 16.0, 0.0, 1.0)
+			w_verts_e.append(Vector3(float(gx), sea_y, float(gz)))
+			w_norms_e.append(Vector3.UP)
+			w_tans_e.append(1.0); w_tans_e.append(0.0); w_tans_e.append(0.0); w_tans_e.append(1.0)
+			w_uvs_e.append(Vector2(float(gx) / float(CHUNK_SIZE), float(gz) / float(CHUNK_SIZE)))
+			w_cols_e.append(Color(depth_e, 0.0, 0.0, 1.0))
+
+	if not any_want:
 		return []
 
-	var arr: Array = []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = w_verts
-	arr[Mesh.ARRAY_NORMAL] = w_norms
-	arr[Mesh.ARRAY_TANGENT] = w_tans
-	arr[Mesh.ARRAY_TEX_UV] = w_uvs
-	arr[Mesh.ARRAY_COLOR] = w_cols
-	arr[Mesh.ARRAY_INDEX] = w_idx
-	return arr
+	for gz in sub_e:
+		for gx in sub_e:
+			var i0 := gz * stride_e + gx
+			var i1 := i0 + 1
+			var i2 := i0 + stride_e + 1
+			var i3 := i0 + stride_e
+			if corner_want[i0] == 0 and corner_want[i1] == 0 and corner_want[i2] == 0 and corner_want[i3] == 0:
+				continue
+			w_idx_e.append(i0); w_idx_e.append(i1); w_idx_e.append(i2)
+			w_idx_e.append(i0); w_idx_e.append(i2); w_idx_e.append(i3)
+
+	if w_idx_e.is_empty():
+		return []
+
+	var arr_e: Array = []
+	arr_e.resize(Mesh.ARRAY_MAX)
+	arr_e[Mesh.ARRAY_VERTEX] = w_verts_e
+	arr_e[Mesh.ARRAY_NORMAL] = w_norms_e
+	arr_e[Mesh.ARRAY_TANGENT] = w_tans_e
+	arr_e[Mesh.ARRAY_TEX_UV] = w_uvs_e
+	arr_e[Mesh.ARRAY_COLOR] = w_cols_e
+	arr_e[Mesh.ARRAY_INDEX] = w_idx_e
+	return arr_e
 
 
 ## Erzeugt glatte Wasserflaechen AUSSCHLIESSLICH innerhalb explizit geplanter Hoehlenteich-Becken (KEINE globale Ebene!).

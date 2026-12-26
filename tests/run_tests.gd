@@ -56,6 +56,7 @@ func _run_all() -> void:
 	await _test_v042_dual_hands()
 	await _test_v043_full_cave_layers()
 	await _test_v044_biome_grounds_pbr()
+	await _test_v0441_seamless_shore_water()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2608,14 +2609,14 @@ func _test_v043_full_cave_layers() -> void:
 
 func _test_v044_biome_grounds_pbr() -> void:
 	print("-- Test v0.44.0: 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) --")
-	_assert(GameConfig.BUILD_VERSION == "v0.44.0", "v0.44.0: GameConfig BUILD_VERSION ist v0.44.0")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.44."), "v0.44.0: GameConfig BUILD_VERSION ist v0.44.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.44.0"
-	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.44.0")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.44.")
+	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.44.x")
 
 	var mp_f := FileAccess.open("res://assets/textures/biome_grounds/BIOME_GROUNDS_MAPPING.json", FileAccess.READ)
 	var mp_d = JSON.parse_string(mp_f.get_as_text()) if mp_f != null else null
@@ -2683,6 +2684,114 @@ func _test_v044_biome_grounds_pbr() -> void:
 		and sh_src.contains("BIOME_SCALES"),
 		"v0.44.0: hollow_terrain.gdshader deklariert Texture2DArray, u_biome_map & BIOME_SCALES"
 	)
+
+
+func _test_v0441_seamless_shore_water() -> void:
+	print("-- Test v0.44.1: Nahtloser Wasser-Nachfluss am Ufer (Seed 970462140, Chunk -2, -7) --")
+	_assert(GameConfig.BUILD_VERSION == "v0.44.1", "v0.44.1: GameConfig BUILD_VERSION ist v0.44.1")
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ok := false
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.44.1"
+	_assert(bi_ok, "v0.44.1: build_info.json enthaelt v0.44.1")
+
+	var ds := DeltaStorage.new("test_v0441_shore")
+	var cm := ChunkManager.new()
+	cm.override_render_distance = 1
+	cm.target_render_distance = 1
+	root.add_child(cm)
+	cm.initialize_world("970462140", ds, Vector3(-24.0, 66.0, -104.0), 1)
+	var target_c := Vector2i(-2, -7)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var cc := Vector2i(target_c.x + dx, target_c.y + dz)
+			cm.ensure_chunk_collision_sync(cc)
+	await process_frame
+
+	var gen: TerrainGenerator = cm.generator
+	var live_water_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - SmoothChunkMesher.WATER_DROP + cm.water_level_offset
+	var dig_pts: Array[Vector3] = [
+		Vector3(-24.5, 64.5, -102.0),
+		Vector3(-22.5, 64.3, -102.0),
+		Vector3(-25.5, 64.2, -101.2),
+	]
+	for dp in dig_pts:
+		cm.sculpt_sphere(dp, 1.8, true)
+	await process_frame
+
+	var ff: FluidFlowSystem = cm.fluid_flow
+	_assert(ff.get_total_cells() > 0, "v0.44.1: Wasser wird logisch in gegrabener Ufergrube getrackt (cells=%d)" % ff.get_total_cells())
+
+	# Keine Zellen ueber live_water_y und kein Ueberlaufen in freie Luft ueber dem See!
+	var bad_high := 0
+	var bad_spill := 0
+	for p_var in ff._cells.keys():
+		var p: Vector3i = p_var
+		if int(ff._cells[p]) != BlockRegistry.WATER or p.y < FluidFlowSystem.SURFACE_WATER_MIN_Y:
+			continue
+		if p.y > int(floor(live_water_y)):
+			bad_high += 1
+		var was_carved := false
+		for dp in dig_pts:
+			if Vector3(float(p.x), float(p.y), float(p.z)).distance_to(dp) <= 1.85:
+				was_carved = true
+				break
+		if not was_carved and gen.sample_density(float(p.x), float(p.y), float(p.z)) < -0.35:
+			bad_spill += 1
+	_assert(bad_high == 0, "v0.44.1: Keine Wasserzellen ueber aktuellem Pegel Y=%.2f (bad=%d)" % [live_water_y, bad_high])
+	_assert(bad_spill == 0, "v0.44.1: Kein Ueberlaufen in offene Luft ueber See/Strand (spill=%d)" % bad_spill)
+
+	# Keine blockigen DynamicWater-Meshes an der Oberflaeche unter _fluid_root!
+	var has_surface_box := false
+	for ch in cm._fluid_root.get_children():
+		if ch.get_node_or_null("DynamicWater") != null or ch.get_node_or_null("DynamicCaveWater") != null:
+			has_surface_box = true
+	_assert(not has_surface_box, "v0.44.1: _fluid_root erzeugt keine blockigen Oberflaechen-Wasserbloecke")
+
+	# Remeshtes Wasser-Mesh im Chunk (-2, -7): exakt Y=64.20, nur Normalen UP, positive Tiefe im Grabungsbereich
+	var wmi: MeshInstance3D = (cm._chunks[target_c] as Dictionary).get("water_mi", null)
+	var mesh_ok := wmi != null and wmi.mesh != null and wmi.mesh.get_surface_count() > 0
+	var max_y_err := 999.0
+	var bad_norm := 0
+	var has_pos_depth := false
+	if mesh_ok:
+		var sa := wmi.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = sa[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = sa[Mesh.ARRAY_NORMAL]
+		var cols: PackedColorArray = sa[Mesh.ARRAY_COLOR]
+		max_y_err = 0.0
+		for i in verts.size():
+			max_y_err = maxf(max_y_err, absf(verts[i].y - 64.20))
+			if norms[i].distance_to(Vector3.UP) > 0.01:
+				bad_norm += 1
+			if verts[i].x >= 6.0 and verts[i].x <= 11.0 and verts[i].z >= 9.0 and verts[i].z <= 12.0 and cols[i].r > 0.01:
+				has_pos_depth = true
+	_assert(mesh_ok and max_y_err < 0.001, "v0.44.1: Chunk (-2,-7) water_mi exakt auf Y=64.20 (err=%.4f)" % max_y_err)
+	_assert(bad_norm == 0, "v0.44.1: Chunk (-2,-7) water_mi hat nur waagerechte UP-Normalen (bad=%d)" % bad_norm)
+	_assert(has_pos_depth, "v0.44.1: Gegrabener Uferbereich hat positive Wassertiefe (COLOR.r > 0.01)")
+
+	# Wiederauffuellen entfernt Fluid-Zellen sauber
+	var before_fill := ff.get_total_cells()
+	cm.sculpt_sphere(dig_pts[0], 2.0, false)
+	_assert(ff.get_total_cells() < before_fill, "v0.44.1: Wiederauffuellen entfernt Fluid-Zellen (%d -> %d)" % [before_fill, ff.get_total_cells()])
+
+	# Ebbe-Test: bei -1.6 m Pegel (Y=62.60) entsteht beim Graben auf Y=64 KEIN Wasser auf Y=64
+	cm.set_water_level_offset(-1.6)
+	var ebbe_pt := Vector3(-19.5, 64.2, -102.5)
+	cm.sculpt_sphere(ebbe_pt, 1.0, true)
+	var ebbe_bad := 0
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if cm.get_fluid_at(Vector3i(-19 + dx, 64, -102 + dz)) == BlockRegistry.WATER:
+				ebbe_bad += 1
+	_assert(ebbe_bad == 0, "v0.44.1: Bei Ebbe (Y=62.60) kein Wasser-Nachfluss auf Y=64 (bad=%d)" % ebbe_bad)
+
+	cm.shutdown()
+	cm.queue_free()
+	await process_frame
+	_remove_dir_recursive(ProjectSettings.globalize_path("user://worlds/test_v0441_shore"))
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
