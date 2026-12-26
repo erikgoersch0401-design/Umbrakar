@@ -55,6 +55,7 @@ func _run_all() -> void:
 	await _test_v041_performance_optimizations()
 	await _test_v042_dual_hands()
 	await _test_v043_full_cave_layers()
+	await _test_v044_biome_grounds_pbr()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2466,14 +2467,14 @@ func _test_v042_dual_hands() -> void:
 func _test_v043_full_cave_layers() -> void:
 	print("-- Test v0.43.0: 6-Ebenen-Hoehlensystem, lokalisierte Hoehlenteiche & Massiv-Untergrund --")
 	# 1) Version & build_info.json
-	_assert(GameConfig.BUILD_VERSION == "v0.43.0", "v0.43.0: GameConfig BUILD_VERSION ist v0.43.0")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.43.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.43.0"
-	_assert(bi_ok, "v0.43.0: build_info.json enthaelt v0.43.0")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+	_assert(bi_ok, "v0.43.0: build_info.json enthaelt v0.4x")
 
 	# 2) Alle 6 Ebenen + Weltboden (WORLD_MIN_Y = -56, unzerstoerbarer Bedrock <= -52)
 	var layer_ids := UndergroundLayerSystem.get_all_layer_ids()
@@ -2603,6 +2604,85 @@ func _test_v043_full_cave_layers() -> void:
 	_assert(bool(li_lava["in_lava"]) and bool(li_lava["near_lava"]), "v0.43.0: Lava-Graben erkennt Lava-Kontakt & Hitzewarnung")
 	_assert(not bool(li_bridge["in_lava"]), "v0.43.0: Basalt-Steg ueber Lava-Graben ist sicher begehbar")
 	_assert(DevConsole.KNOWN_COMMANDS.has("/ebene"), "v0.43.0: /ebene in DevConsole.KNOWN_COMMANDS registriert")
+
+
+func _test_v044_biome_grounds_pbr() -> void:
+	print("-- Test v0.44.0: 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) --")
+	_assert(GameConfig.BUILD_VERSION == "v0.44.0", "v0.44.0: GameConfig BUILD_VERSION ist v0.44.0")
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ok := false
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.44.0"
+	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.44.0")
+
+	var mp_f := FileAccess.open("res://assets/textures/biome_grounds/BIOME_GROUNDS_MAPPING.json", FileAccess.READ)
+	var mp_d = JSON.parse_string(mp_f.get_as_text()) if mp_f != null else null
+	if mp_f != null:
+		mp_f.close()
+	var grounds: Array = mp_d.get("grounds", []) if typeof(mp_d) == TYPE_DICTIONARY else []
+	_assert(grounds.size() == 16, "v0.44.0: BIOME_GROUNDS_MAPPING.json listet exakt 16 Boden-Sets (ist=%d)" % grounds.size())
+
+	var jpg_count := 0
+	var missing_jpg := 0
+	for g in grounds:
+		var files_d: Dictionary = g.get("files", {})
+		for fk in files_d.keys():
+			var fp := "res://assets/textures/biome_grounds/" + str(files_d[fk])
+			jpg_count += 1
+			if not FileAccess.file_exists(ProjectSettings.globalize_path(fp)):
+				missing_jpg += 1
+	_assert(jpg_count == 52 and missing_jpg == 0, "v0.44.0: Alle 52 Biom-Boden-JPGs vorhanden (count=%d, fehlend=%d)" % [jpg_count, missing_jpg])
+
+	HollowMaterials.ensure_initialized()
+	_assert(HollowMaterials.has_biome_ground_arrays_loaded(), "v0.44.0: Alle 4 Texture2DArray geladen (17/17/17/4 Schichten)")
+
+	var expected_map := {
+		TerrainGenerator.BIOME_PLAINS: 0,
+		TerrainGenerator.BIOME_FOREST: 1,
+		TerrainGenerator.BIOME_BEECH_FOREST: 2,
+		TerrainGenerator.BIOME_DWARF_FOREST: 3,
+		TerrainGenerator.BIOME_ALPINE_MEADOW: 4,
+		TerrainGenerator.BIOME_FROST_TUNDRA: 5,
+		TerrainGenerator.BIOME_MOUNTAIN: 7,
+		TerrainGenerator.BIOME_GIGANT: 7,
+		TerrainGenerator.BIOME_SHORE: 8,
+		TerrainGenerator.BIOME_OCEAN: 8,
+		TerrainGenerator.BIOME_STEPPE: 9,
+		TerrainGenerator.BIOME_SAND_MOUNTAIN: 10,
+		TerrainGenerator.BIOME_CRYSTAL_SHORE: 11,
+		TerrainGenerator.BIOME_GLIMMER: 12,
+		TerrainGenerator.BIOME_FUTURO: 13,
+		TerrainGenerator.BIOME_ASH_BORDER: 14,
+		TerrainGenerator.BIOME_ASH_FOREST: 15,
+		TerrainGenerator.BIOME_FIRE_CAVE: 16,
+	}
+	var map_ok := true
+	for bid in expected_map.keys():
+		if HollowMaterials.biome_id_to_ground_layer(int(bid)) != int(expected_map[bid]):
+			map_ok = false
+	_assert(map_ok, "v0.44.0: Alle BIOME_*-IDs mappen exakt auf Layer 0..16")
+
+	var gen := TerrainGenerator.new("482917305")
+	HollowMaterials.update_biome_maps(gen, Vector3.ZERO, true)
+	var tm := HollowMaterials.get_terrain_material()
+	var dm := HollowMaterials.get_distant_terrain_material()
+	_assert(tm.get_shader_parameter("u_biome_map") != null and dm.get_shader_parameter("u_biome_map") != null, "v0.44.0: Nah- und Fern-Biome-Lookup-Texturen aktiv gebunden")
+
+	var sh_f := FileAccess.open("res://shaders/hollow_terrain.gdshader", FileAccess.READ)
+	var sh_src := sh_f.get_as_text() if sh_f != null else ""
+	if sh_f != null:
+		sh_f.close()
+	_assert(
+		sh_src.contains("tex_biome_diff")
+		and sh_src.contains("tex_biome_nor")
+		and sh_src.contains("tex_biome_rough")
+		and sh_src.contains("tex_biome_emis")
+		and sh_src.contains("u_biome_map")
+		and sh_src.contains("BIOME_SCALES"),
+		"v0.44.0: hollow_terrain.gdshader deklariert Texture2DArray, u_biome_map & BIOME_SCALES"
+	)
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

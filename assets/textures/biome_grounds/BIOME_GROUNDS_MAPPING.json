@@ -1,0 +1,290 @@
+{
+  "schema_version": "1.0",
+  "project": "Umbrakar: Hollow",
+  "resolution": "1024x1024",
+  "normal_convention": "OpenGL (+Y up, Godot 4 standard)",
+  "seamless_tiling": true,
+  "reference_biome": "BIOME_PLAINS (Wiesen & Hochland uses existing 1K assets/textures/pbr/grass_* & earth_*)",
+  "grounds": [
+    {
+      "key": "fichtenwald",
+      "biome_ids": [
+        2
+      ],
+      "biome_consts": [
+        "BIOME_FOREST"
+      ],
+      "title": "Fichtenwald",
+      "triplanar_scale": 0.24,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_fichtenwald_diff.jpg",
+        "nor": "ground_fichtenwald_nor.jpg",
+        "rough": "ground_fichtenwald_rough.jpg"
+      }
+    },
+    {
+      "key": "buchenwald",
+      "biome_ids": [
+        9
+      ],
+      "biome_consts": [
+        "BIOME_BEECH_FOREST"
+      ],
+      "title": "Buchenwald",
+      "triplanar_scale": 0.24,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_buchenwald_diff.jpg",
+        "nor": "ground_buchenwald_nor.jpg",
+        "rough": "ground_buchenwald_rough.jpg"
+      }
+    },
+    {
+      "key": "zwergenwald",
+      "biome_ids": [
+        12
+      ],
+      "biome_consts": [
+        "BIOME_DWARF_FOREST"
+      ],
+      "title": "Zwergenwald",
+      "triplanar_scale": 0.26,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_zwergenwald_diff.jpg",
+        "nor": "ground_zwergenwald_nor.jpg",
+        "rough": "ground_zwergenwald_rough.jpg"
+      }
+    },
+    {
+      "key": "bergwiese",
+      "biome_ids": [
+        16
+      ],
+      "biome_consts": [
+        "BIOME_ALPINE_MEADOW"
+      ],
+      "title": "Bergwiese",
+      "triplanar_scale": 0.22,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_bergwiese_diff.jpg",
+        "nor": "ground_bergwiese_nor.jpg",
+        "rough": "ground_bergwiese_rough.jpg"
+      }
+    },
+    {
+      "key": "frosttundra",
+      "biome_ids": [
+        15
+      ],
+      "biome_consts": [
+        "BIOME_FROST_TUNDRA"
+      ],
+      "title": "Frosttundra",
+      "triplanar_scale": 0.2,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_frosttundra_diff.jpg",
+        "nor": "ground_frosttundra_nor.jpg",
+        "rough": "ground_frosttundra_rough.jpg"
+      }
+    },
+    {
+      "key": "schnee_sauber",
+      "biome_ids": [
+        3,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_MOUNTAIN",
+        "BIOME_GIGANT"
+      ],
+      "title": "Alpinschnee (Ersatz snow)",
+      "triplanar_scale": 0.18,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_schnee_sauber_diff.jpg",
+        "nor": "ground_schnee_sauber_nor.jpg",
+        "rough": "ground_schnee_sauber_rough.jpg"
+      }
+    },
+    {
+      "key": "gebirge_fels",
+      "biome_ids": [
+        3,
+        4
+      ],
+      "biome_consts": [
+        "BIOME_MOUNTAIN",
+        "BIOME_GIGANT"
+      ],
+      "title": "Gebirge & Gigant-Fels",
+      "triplanar_scale": 0.18,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_gebirge_fels_diff.jpg",
+        "nor": "ground_gebirge_fels_nor.jpg",
+        "rough": "ground_gebirge_fels_rough.jpg"
+      }
+    },
+    {
+      "key": "naturstrand_kiesel",
+      "biome_ids": [
+        0
+      ],
+      "biome_consts": [
+        "BIOME_SHORE"
+      ],
+      "title": "Naturstrand (Sand+Kiesel)",
+      "triplanar_scale": 0.25,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_naturstrand_kiesel_diff.jpg",
+        "nor": "ground_naturstrand_kiesel_nor.jpg",
+        "rough": "ground_naturstrand_kiesel_rough.jpg"
+      }
+    },
+    {
+      "key": "steppe_savanne",
+      "biome_ids": [
+        17
+      ],
+      "biome_consts": [
+        "BIOME_STEPPE"
+      ],
+      "title": "Steppe & Savanne",
+      "triplanar_scale": 0.22,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_steppe_savanne_diff.jpg",
+        "nor": "ground_steppe_savanne_nor.jpg",
+        "rough": "ground_steppe_savanne_rough.jpg"
+      }
+    },
+    {
+      "key": "sandgebirge",
+      "biome_ids": [
+        11
+      ],
+      "biome_consts": [
+        "BIOME_SAND_MOUNTAIN"
+      ],
+      "title": "Sandgebirge (Dünen)",
+      "triplanar_scale": 0.2,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_sandgebirge_diff.jpg",
+        "nor": "ground_sandgebirge_nor.jpg",
+        "rough": "ground_sandgebirge_rough.jpg"
+      }
+    },
+    {
+      "key": "glimmerstrand",
+      "biome_ids": [
+        7
+      ],
+      "biome_consts": [
+        "BIOME_CRYSTAL_SHORE"
+      ],
+      "title": "Glimmerstrand",
+      "triplanar_scale": 0.24,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_glimmerstrand_diff.jpg",
+        "nor": "ground_glimmerstrand_nor.jpg",
+        "rough": "ground_glimmerstrand_rough.jpg"
+      }
+    },
+    {
+      "key": "glimmer_hain",
+      "biome_ids": [
+        5
+      ],
+      "biome_consts": [
+        "BIOME_GLIMMER"
+      ],
+      "title": "Glimmer-Hain (+Emis)",
+      "triplanar_scale": 0.22,
+      "has_emis": true,
+      "files": {
+        "diff": "ground_glimmer_hain_diff.jpg",
+        "nor": "ground_glimmer_hain_nor.jpg",
+        "rough": "ground_glimmer_hain_rough.jpg",
+        "emis": "ground_glimmer_hain_emis.jpg"
+      }
+    },
+    {
+      "key": "futuro_sektor",
+      "biome_ids": [
+        6
+      ],
+      "biome_consts": [
+        "BIOME_FUTURO"
+      ],
+      "title": "Futuro-Sektor (+Emis)",
+      "triplanar_scale": 0.22,
+      "has_emis": true,
+      "files": {
+        "diff": "ground_futuro_sektor_diff.jpg",
+        "nor": "ground_futuro_sektor_nor.jpg",
+        "rough": "ground_futuro_sektor_rough.jpg",
+        "emis": "ground_futuro_sektor_emis.jpg"
+      }
+    },
+    {
+      "key": "aschensaum",
+      "biome_ids": [
+        18
+      ],
+      "biome_consts": [
+        "BIOME_ASH_BORDER"
+      ],
+      "title": "Aschensaum",
+      "triplanar_scale": 0.22,
+      "has_emis": false,
+      "files": {
+        "diff": "ground_aschensaum_diff.jpg",
+        "nor": "ground_aschensaum_nor.jpg",
+        "rough": "ground_aschensaum_rough.jpg"
+      }
+    },
+    {
+      "key": "ascheforst",
+      "biome_ids": [
+        8
+      ],
+      "biome_consts": [
+        "BIOME_ASH_FOREST"
+      ],
+      "title": "Ascheforst (+Emis)",
+      "triplanar_scale": 0.22,
+      "has_emis": true,
+      "files": {
+        "diff": "ground_ascheforst_diff.jpg",
+        "nor": "ground_ascheforst_nor.jpg",
+        "rough": "ground_ascheforst_rough.jpg",
+        "emis": "ground_ascheforst_emis.jpg"
+      }
+    },
+    {
+      "key": "feuerhoehle_basalt",
+      "biome_ids": [
+        10
+      ],
+      "biome_consts": [
+        "BIOME_FIRE_CAVE"
+      ],
+      "title": "Feuerhöhle (+Emis)",
+      "triplanar_scale": 0.24,
+      "has_emis": true,
+      "files": {
+        "diff": "ground_feuerhoehle_basalt_diff.jpg",
+        "nor": "ground_feuerhoehle_basalt_nor.jpg",
+        "rough": "ground_feuerhoehle_basalt_rough.jpg",
+        "emis": "ground_feuerhoehle_basalt_emis.jpg"
+      }
+    }
+  ]
+}

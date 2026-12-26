@@ -261,6 +261,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	var interactive_async := (DisplayServer.get_name() != "headless")
 	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async)
+	HollowMaterials.update_biome_maps(chunk_manager.generator, spawn_pos, true)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.shutdown()
 		_distant_terrain.queue_free()
@@ -629,6 +630,8 @@ func _update_distant_ocean(sync_mask: bool = true) -> void:
 				dt_mat.set_shader_parameter("u_distant_max_radius", DistantTerrain.MAX_RADIUS_M - 12.0)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.update_player_position(player.global_position)
+	if chunk_manager != null and chunk_manager.generator != null:
+		HollowMaterials.update_biome_maps(chunk_manager.generator, player.global_position, false)
 
 
 func _update_underwater_mood() -> void:
@@ -1632,6 +1635,7 @@ func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
 	var prev_cl := ChunkManager.world_to_chunk(player.global_position)
 	player.global_position = dest_l
 	player.velocity = Vector3.ZERO
+	HollowMaterials.update_biome_maps(chunk_manager.generator, dest_l, true)
 	chunk_manager.update_player_position(dest_l)
 	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
 	if ws_vis != null:

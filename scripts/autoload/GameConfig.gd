@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.43.0"
-const BUILD_PHASE := "Phase 4.3 · 6-Ebenen-Hoehlensystem, lokalisierte Hoehlenteiche & Massiv-Untergrund"
+const BUILD_VERSION := "v0.44.0"
+const BUILD_PHASE := "Phase 4.4 · 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) & Hoehlengaenge"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

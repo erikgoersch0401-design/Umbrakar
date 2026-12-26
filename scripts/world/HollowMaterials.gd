@@ -7,6 +7,38 @@ extends RefCounted
 ## Erzeugt weiterhin nahtlose 256x256 Wasser-Normalmaps im Code.
 
 const WATER_TEX_SIZE := 256
+const BIOME_MAP_SIZE := 64
+const BIOME_MAP_NEAR_CELL_M := 10.0
+const BIOME_MAP_FAR_CELL_M := 40.0
+
+# 17 Schichten (0 = Wiesen & Hochland aus pbr/grass_*, 1..16 = 16 neue 1K-PBR-Boeden aus biome_grounds/)
+const BIOME_GROUND_KEYS: Array[String] = [
+	"plains_grass",
+	"fichtenwald",
+	"buchenwald",
+	"zwergenwald",
+	"bergwiese",
+	"frosttundra",
+	"schnee_sauber",
+	"gebirge_fels",
+	"naturstrand_kiesel",
+	"steppe_savanne",
+	"sandgebirge",
+	"glimmerstrand",
+	"glimmer_hain",
+	"futuro_sektor",
+	"aschensaum",
+	"ascheforst",
+	"feuerhoehle_basalt",
+]
+
+# 4 Emissive-Schichten (0..3) in _biome_emis_arr
+const BIOME_EMIS_KEYS: Array[String] = [
+	"glimmer_hain",
+	"futuro_sektor",
+	"ascheforst",
+	"feuerhoehle_basalt",
+]
 
 static var _initialized: bool = false
 static var _terrain_mat: ShaderMaterial = null
@@ -23,9 +55,41 @@ static var _card_mats: Dictionary = {}
 static var _rock_mats: Dictionary = {}
 
 static var _tex_pbr: Dictionary = {}
+static var _biome_diff_arr: Texture2DArray = null
+static var _biome_nor_arr: Texture2DArray = null
+static var _biome_rough_arr: Texture2DArray = null
+static var _biome_emis_arr: Texture2DArray = null
+static var _biome_arrays_ok: bool = false
+static var _biome_map_near_img: Image = null
+static var _biome_map_near_tex: ImageTexture = null
+static var _biome_map_far_img: Image = null
+static var _biome_map_far_tex: ImageTexture = null
+static var _last_biome_center := Vector2(1e9, 1e9)
 static var _tex_water_albedo: Texture2D = null
 static var _tex_water_n1: Texture2D = null
 static var _tex_water_n2: Texture2D = null
+
+
+static func biome_id_to_ground_layer(biome_id: int) -> int:
+	match biome_id:
+		TerrainGenerator.BIOME_PLAINS: return 0
+		TerrainGenerator.BIOME_FOREST: return 1
+		TerrainGenerator.BIOME_BEECH_FOREST: return 2
+		TerrainGenerator.BIOME_DWARF_FOREST: return 3
+		TerrainGenerator.BIOME_ALPINE_MEADOW: return 4
+		TerrainGenerator.BIOME_FROST_TUNDRA: return 5
+		TerrainGenerator.BIOME_MOUNTAIN, TerrainGenerator.BIOME_GIGANT: return 7
+		TerrainGenerator.BIOME_SHORE, TerrainGenerator.BIOME_OCEAN: return 8
+		TerrainGenerator.BIOME_STEPPE: return 9
+		TerrainGenerator.BIOME_SAND_MOUNTAIN: return 10
+		TerrainGenerator.BIOME_CRYSTAL_SHORE: return 11
+		TerrainGenerator.BIOME_GLIMMER: return 12
+		TerrainGenerator.BIOME_FUTURO: return 13
+		TerrainGenerator.BIOME_ASH_BORDER: return 14
+		TerrainGenerator.BIOME_ASH_FOREST: return 15
+		TerrainGenerator.BIOME_FIRE_CAVE: return 16
+		TerrainGenerator.BIOME_FAUST_CAVE, TerrainGenerator.BIOME_ORVEX_CAVERN: return 7
+		_: return 0
 
 
 static func ensure_initialized() -> void:
@@ -33,6 +97,8 @@ static func ensure_initialized() -> void:
 		return
 	_initialized = true
 	_load_pbr_textures()
+	_load_biome_ground_arrays()
+	_init_biome_maps()
 	_load_water_textures()
 
 	var dummy_img := Image.create_from_data(1, 1, false, Image.FORMAT_R8, PackedByteArray([0]))
@@ -41,41 +107,11 @@ static func ensure_initialized() -> void:
 	var t_shader := load("res://shaders/hollow_terrain.gdshader") as Shader
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = t_shader
-	_terrain_mat.set_shader_parameter("tex_grass", _tex_pbr["grass_diff"])
-	_terrain_mat.set_shader_parameter("tex_grass_nor", _tex_pbr["grass_nor"])
-	_terrain_mat.set_shader_parameter("tex_earth", _tex_pbr["earth_diff"])
-	_terrain_mat.set_shader_parameter("tex_earth_nor", _tex_pbr["earth_nor"])
-	_terrain_mat.set_shader_parameter("tex_sand", _tex_pbr["sand_diff"])
-	_terrain_mat.set_shader_parameter("tex_sand_nor", _tex_pbr["sand_nor"])
-	_terrain_mat.set_shader_parameter("tex_rock", _tex_pbr["rock_diff"])
-	_terrain_mat.set_shader_parameter("tex_rock_nor", _tex_pbr["rock_nor"])
-	_terrain_mat.set_shader_parameter("tex_snow", _tex_pbr["snow_diff"])
-	_terrain_mat.set_shader_parameter("tex_snow_nor", _tex_pbr["snow_nor"])
-	_terrain_mat.set_shader_parameter("u_water_level", 64.0)
-	_terrain_mat.set_shader_parameter("u_snow_line", 108.0)
-	_terrain_mat.set_shader_parameter("u_rain_wetness", 0.0)
-	_terrain_mat.set_shader_parameter("u_triplanar_scale", 0.16)
-	_terrain_mat.set_shader_parameter("u_is_distant_terrain", 0.0)
-	_terrain_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+	_bind_terrain_params(_terrain_mat, 0.0, _biome_map_near_tex, BIOME_MAP_NEAR_CELL_M)
 
 	_distant_terrain_mat = ShaderMaterial.new()
 	_distant_terrain_mat.shader = t_shader
-	_distant_terrain_mat.set_shader_parameter("tex_grass", _tex_pbr["grass_diff"])
-	_distant_terrain_mat.set_shader_parameter("tex_grass_nor", _tex_pbr["grass_nor"])
-	_distant_terrain_mat.set_shader_parameter("tex_earth", _tex_pbr["earth_diff"])
-	_distant_terrain_mat.set_shader_parameter("tex_earth_nor", _tex_pbr["earth_nor"])
-	_distant_terrain_mat.set_shader_parameter("tex_sand", _tex_pbr["sand_diff"])
-	_distant_terrain_mat.set_shader_parameter("tex_sand_nor", _tex_pbr["sand_nor"])
-	_distant_terrain_mat.set_shader_parameter("tex_rock", _tex_pbr["rock_diff"])
-	_distant_terrain_mat.set_shader_parameter("tex_rock_nor", _tex_pbr["rock_nor"])
-	_distant_terrain_mat.set_shader_parameter("tex_snow", _tex_pbr["snow_diff"])
-	_distant_terrain_mat.set_shader_parameter("tex_snow_nor", _tex_pbr["snow_nor"])
-	_distant_terrain_mat.set_shader_parameter("u_water_level", 64.0)
-	_distant_terrain_mat.set_shader_parameter("u_snow_line", 108.0)
-	_distant_terrain_mat.set_shader_parameter("u_rain_wetness", 0.0)
-	_distant_terrain_mat.set_shader_parameter("u_triplanar_scale", 0.16)
-	_distant_terrain_mat.set_shader_parameter("u_is_distant_terrain", 1.0)
-	_distant_terrain_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+	_bind_terrain_params(_distant_terrain_mat, 1.0, _biome_map_far_tex, BIOME_MAP_FAR_CELL_M)
 
 	var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
 	_water_mat = ShaderMaterial.new()
@@ -348,6 +384,153 @@ static func set_water_sky_reflect(col: Color) -> void:
 static func has_pbr_textures_loaded() -> bool:
 	ensure_initialized()
 	return _tex_pbr.size() >= 27 and _tex_pbr.get("rock_diff", null) != null
+
+
+static func has_biome_ground_arrays_loaded() -> bool:
+	ensure_initialized()
+	return (
+		_biome_arrays_ok
+		and _biome_diff_arr != null and _biome_diff_arr.get_layers() == 17
+		and _biome_nor_arr != null and _biome_nor_arr.get_layers() == 17
+		and _biome_rough_arr != null and _biome_rough_arr.get_layers() == 17
+		and _biome_emis_arr != null and _biome_emis_arr.get_layers() == 4
+	)
+
+
+static func _bind_terrain_params(mat: ShaderMaterial, is_distant: float, bmap_tex: Texture2D, cell_m: float) -> void:
+	mat.set_shader_parameter("tex_biome_diff", _biome_diff_arr)
+	mat.set_shader_parameter("tex_biome_nor", _biome_nor_arr)
+	mat.set_shader_parameter("tex_biome_rough", _biome_rough_arr)
+	mat.set_shader_parameter("tex_biome_emis", _biome_emis_arr)
+	mat.set_shader_parameter("tex_earth", _tex_pbr["earth_diff"])
+	mat.set_shader_parameter("tex_earth_nor", _tex_pbr["earth_nor"])
+	mat.set_shader_parameter("tex_rock", _tex_pbr["rock_diff"])
+	mat.set_shader_parameter("tex_rock_nor", _tex_pbr["rock_nor"])
+	mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+	mat.set_shader_parameter("u_biome_map", bmap_tex)
+	mat.set_shader_parameter("u_biome_origin", Vector2(-cell_m * float(BIOME_MAP_SIZE) * 0.5, -cell_m * float(BIOME_MAP_SIZE) * 0.5))
+	mat.set_shader_parameter("u_biome_cell_m", cell_m)
+	mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
+	mat.set_shader_parameter("u_water_level", 64.0)
+	mat.set_shader_parameter("u_snow_line", 108.0)
+	mat.set_shader_parameter("u_rain_wetness", 0.0)
+	mat.set_shader_parameter("u_triplanar_scale", 0.16)
+	mat.set_shader_parameter("u_is_distant_terrain", is_distant)
+
+
+static func _load_image_for_array(res_path: String, target_fmt: Image.Format) -> Image:
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	var img: Image = null
+	if FileAccess.file_exists(abs_path):
+		img = Image.load_from_file(abs_path)
+	elif ResourceLoader.exists(res_path):
+		var res := ResourceLoader.load(res_path)
+		if res is Texture2D:
+			img = (res as Texture2D).get_image()
+	if img == null or img.is_empty():
+		img = Image.create(1024, 1024, false, target_fmt)
+		img.fill(Color(0.5, 0.5, 0.5) if target_fmt != Image.FORMAT_R8 else Color(0.85, 0.85, 0.85))
+	if img.is_compressed():
+		img.decompress()
+	if img.get_width() != 1024 or img.get_height() != 1024:
+		img.resize(1024, 1024, Image.INTERPOLATE_LANCZOS)
+	if img.get_format() != target_fmt:
+		img.convert(target_fmt)
+	img.generate_mipmaps()
+	return img
+
+
+static func _load_biome_ground_arrays() -> void:
+	var diff_imgs: Array[Image] = []
+	var nor_imgs: Array[Image] = []
+	var rough_imgs: Array[Image] = []
+	for key in BIOME_GROUND_KEYS:
+		if key == "plains_grass":
+			diff_imgs.append(_load_image_for_array("res://assets/textures/pbr/grass_diff.jpg", Image.FORMAT_RGB8))
+			nor_imgs.append(_load_image_for_array("res://assets/textures/pbr/grass_nor.jpg", Image.FORMAT_RGB8))
+			rough_imgs.append(_load_image_for_array("res://assets/textures/pbr/grass_rough.jpg", Image.FORMAT_R8))
+		else:
+			var base := "res://assets/textures/biome_grounds/ground_%s" % key
+			diff_imgs.append(_load_image_for_array(base + "_diff.jpg", Image.FORMAT_RGB8))
+			nor_imgs.append(_load_image_for_array(base + "_nor.jpg", Image.FORMAT_RGB8))
+			rough_imgs.append(_load_image_for_array(base + "_rough.jpg", Image.FORMAT_R8))
+
+	var emis_imgs: Array[Image] = []
+	for ekey in BIOME_EMIS_KEYS:
+		var ep := "res://assets/textures/biome_grounds/ground_%s_emis.jpg" % ekey
+		emis_imgs.append(_load_image_for_array(ep, Image.FORMAT_RGB8))
+
+	_biome_diff_arr = Texture2DArray.new()
+	_biome_nor_arr = Texture2DArray.new()
+	_biome_rough_arr = Texture2DArray.new()
+	_biome_emis_arr = Texture2DArray.new()
+	var e1 := _biome_diff_arr.create_from_images(diff_imgs)
+	var e2 := _biome_nor_arr.create_from_images(nor_imgs)
+	var e3 := _biome_rough_arr.create_from_images(rough_imgs)
+	var e4 := _biome_emis_arr.create_from_images(emis_imgs)
+	_biome_arrays_ok = (e1 == OK and e2 == OK and e3 == OK and e4 == OK)
+	if not _biome_arrays_ok:
+		push_warning("HollowMaterials: Texture2DArray create_from_images Fehler (%d, %d, %d, %d)" % [e1, e2, e3, e4])
+
+
+static func _init_biome_maps() -> void:
+	_biome_map_near_img = Image.create(BIOME_MAP_SIZE, BIOME_MAP_SIZE, false, Image.FORMAT_RGBA8)
+	_biome_map_near_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	_biome_map_near_tex = ImageTexture.create_from_image(_biome_map_near_img)
+	_biome_map_far_img = Image.create(BIOME_MAP_SIZE, BIOME_MAP_SIZE, false, Image.FORMAT_RGBA8)
+	_biome_map_far_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	_biome_map_far_tex = ImageTexture.create_from_image(_biome_map_far_img)
+	_last_biome_center = Vector2(1e9, 1e9)
+
+
+static func _fill_biome_map_img(img: Image, gen: TerrainGenerator, origin: Vector2, cell_m: float) -> void:
+	for iz in BIOME_MAP_SIZE:
+		var wz := origin.y + (float(iz) + 0.5) * cell_m
+		for ix in BIOME_MAP_SIZE:
+			var wx := origin.x + (float(ix) + 0.5) * cell_m
+			var mc := gen.get_macro_cell_info(wx, wz)
+			var b1 := int(mc["biome"])
+			var b2 := int(mc["second_biome"])
+			var bt := float(mc["border_t"])
+			var l1 := biome_id_to_ground_layer(b1)
+			var l2 := biome_id_to_ground_layer(b2)
+			var w2 := clampf(0.5 - 0.5 * bt, 0.0, 0.5)
+			var alpine := 1.0 if b1 == TerrainGenerator.BIOME_GIGANT else 0.0
+			img.set_pixel(ix, iz, Color(float(l1) / 255.0, float(l2) / 255.0, w2, alpine))
+
+
+static func update_biome_maps(generator: TerrainGenerator, center_pos: Vector3, force: bool = false) -> void:
+	ensure_initialized()
+	if generator == null or _biome_map_near_img == null or _biome_map_far_img == null:
+		return
+	var cxz := Vector2(center_pos.x, center_pos.z)
+	if not force and cxz.distance_to(_last_biome_center) < 64.0:
+		return
+	_last_biome_center = cxz
+	var near_span := BIOME_MAP_NEAR_CELL_M * float(BIOME_MAP_SIZE)
+	var far_span := BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE)
+	var near_origin := Vector2(
+		floorf((cxz.x - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M,
+		floorf((cxz.y - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M
+	)
+	var far_origin := Vector2(
+		floorf((cxz.x - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M,
+		floorf((cxz.y - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M
+	)
+	_fill_biome_map_img(_biome_map_near_img, generator, near_origin, BIOME_MAP_NEAR_CELL_M)
+	_biome_map_near_tex.update(_biome_map_near_img)
+	_fill_biome_map_img(_biome_map_far_img, generator, far_origin, BIOME_MAP_FAR_CELL_M)
+	_biome_map_far_tex.update(_biome_map_far_img)
+	if _terrain_mat != null:
+		_terrain_mat.set_shader_parameter("u_biome_map", _biome_map_near_tex)
+		_terrain_mat.set_shader_parameter("u_biome_origin", near_origin)
+		_terrain_mat.set_shader_parameter("u_biome_cell_m", BIOME_MAP_NEAR_CELL_M)
+		_terrain_mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
+	if _distant_terrain_mat != null:
+		_distant_terrain_mat.set_shader_parameter("u_biome_map", _biome_map_far_tex)
+		_distant_terrain_mat.set_shader_parameter("u_biome_origin", far_origin)
+		_distant_terrain_mat.set_shader_parameter("u_biome_cell_m", BIOME_MAP_FAR_CELL_M)
+		_distant_terrain_mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
 
 
 static func _build_bark_material(prefix: String, tint: Color, rough: float) -> StandardMaterial3D:
