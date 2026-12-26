@@ -350,22 +350,54 @@ void fragment() {
 		col = mix(col, df_col, w_dwarf * 0.82);
 	}
 
-	// Hollow-Hoehlenfels, Feuerhoehlen-Basalt/Magma & frisch ausgegrabene Erdschichten
-	float fire_mask = clamp(v_vcol.g, 0.0, 1.0) * cave_mask;
-	vec3 hollow_rock = rock_col * vec3(0.44, 0.52, 0.64);
-	vec3 basalt_rock = rock_col * vec3(0.40, 0.28, 0.25);
-	hollow_rock = mix(hollow_rock, basalt_rock, fire_mask);
-	col = mix(col, hollow_rock, cave_mask * 0.88);
+	// 6-Ebenen-Untergrund (v0.43.0): Erdschicht -> Fels -> Tiefenfels -> Kristalltiefe -> Hollow
+	float layer_t = clamp(v_vcol.g, 0.0, 1.0);
+	float w_l_earth = 1.0 - smoothstep(0.11, 0.19, layer_t);
+	float w_l_fels = smoothstep(0.11, 0.19, layer_t) * (1.0 - smoothstep(0.36, 0.45, layer_t));
+	float w_l_tiefen = smoothstep(0.36, 0.45, layer_t) * (1.0 - smoothstep(0.62, 0.70, layer_t));
+	float w_l_kristall = smoothstep(0.62, 0.70, layer_t) * (1.0 - smoothstep(0.82, 0.89, layer_t));
+	float w_l_hollow = smoothstep(0.82, 0.89, layer_t);
+
+	vec3 earth_ug = earth_col * vec3(0.66, 0.56, 0.46);
+	vec3 fels_ug = rock_col * mix(vec3(0.68, 0.71, 0.76), vec3(0.86, 0.88, 0.90), strata * 0.55);
+	float fine_crack = smoothstep(0.58, 0.82, vnoise2(wp.xz * 0.55 + wp.y * 0.45));
+	vec3 tiefen_ug = rock_col * mix(vec3(0.42, 0.46, 0.52), vec3(0.24, 0.27, 0.32), fine_crack * 0.65);
+	vec3 kristall_ug = mix(rock_col * vec3(0.22, 0.38, 0.54), vec3(0.32, 0.58, 0.74), smoothstep(0.55, 0.92, slope) * 0.45);
+	vec3 hollow_floor_ash = mix(vec3(0.24, 0.23, 0.23), vec3(0.42, 0.40, 0.39), n_patch);
+	vec3 hollow_wall_basalt = rock_col * vec3(0.28, 0.22, 0.21);
+	vec3 hollow_ug = mix(hollow_wall_basalt, hollow_floor_ash, smoothstep(0.58, 0.84, slope));
+
+	vec3 ug_rock = (
+		earth_ug * w_l_earth +
+		fels_ug * w_l_fels +
+		tiefen_ug * w_l_tiefen +
+		kristall_ug * w_l_kristall +
+		hollow_ug * w_l_hollow
+	);
+	col = mix(col, ug_rock, cave_mask * 0.92);
 	col = mix(col, mix(earth_col, clay_tint, 0.45), carved_mask * 0.68);
-	if (fire_mask > 0.01) {
+
+	// Kristalltiefe: leuchtende Cyan-/Violett-Adern und Frostschimmer
+	if (w_l_kristall * cave_mask > 0.01) {
+		float km = w_l_kristall * cave_mask;
+		vec2 kw = vec2(vnoise2(wp.xz * 0.20 + wp.y * 0.14), vnoise2(wp.zx * 0.22 - wp.y * 0.16)) - 0.5;
+		vec2 k_net = voronoi_web(wp.xz * 0.26 + wp.xy * 0.12 + kw * 0.8);
+		float c_vein = (1.0 - smoothstep(0.016, 0.082, k_net.x)) * smoothstep(0.30, 0.75, n_patch);
+		vec3 c_glow_col = mix(vec3(0.16, 0.80, 1.0), vec3(0.64, 0.34, 1.0), smoothstep(0.30, 0.70, n_macro));
+		emissive_out += c_glow_col * c_vein * km * 0.78;
+	}
+
+	// Hollow: Glutrisse im Basalt & Lavaboden in Vulkan-Kammern
+	if (w_l_hollow * cave_mask > 0.01) {
+		float hm = w_l_hollow * cave_mask;
 		vec2 mw = vec2(vnoise2(wp.xz * 0.16 + wp.y * 0.13), vnoise2(wp.zx * 0.16 - wp.y * 0.13 + vec2(4.2, -3.1))) - 0.5;
 		vec2 m_net = voronoi_web(wp.xz * 0.22 + wp.xy * 0.11 + mw * 0.95);
 		float vein_raw = 1.0 - smoothstep(0.012, 0.072, m_net.x);
 		float vein_break = smoothstep(0.28, 0.68, vnoise2(wp.xz * 0.25 + wp.y * 0.20));
-		float magma_vein = vein_raw * vein_break * (0.62 + 0.38 * sin(TIME * 1.4 + wp.x * 0.3 + wp.z * 0.25));
+		float magma_vein = vein_raw * vein_break * (0.68 + 0.32 * sin(TIME * 1.4 + wp.x * 0.3 + wp.z * 0.25));
 		vec3 vein_col = mix(vec3(0.76, 0.14, 0.02), vec3(0.95, 0.42, 0.06), smoothstep(0.35, 0.90, magma_vein));
-		emissive_out += vein_col * magma_vein * fire_mask * 0.72;
-		float lava_floor = (1.0 - smoothstep(11.1, 12.6, wp.y)) * smoothstep(0.55, 0.86, slope) * fire_mask;
+		emissive_out += vein_col * magma_vein * hm * 0.72;
+		float lava_floor = (1.0 - smoothstep(11.1, 12.6, wp.y)) * step(0.0, wp.y) * smoothstep(0.55, 0.86, slope) * hm;
 		if (lava_floor > 0.01) {
 			vec2 lw = vec2(vnoise2(wp.xz * 0.26 + vec2(TIME * 0.03, -TIME * 0.02)), vnoise2(wp.zx * 0.28 + vec2(-TIME * 0.02, TIME * 0.03))) - 0.5;
 			float crust = smoothstep(0.28, 0.66, vnoise2(wp.xz * 0.34 + lw * 1.35 + vec2(TIME * 0.025, -TIME * 0.02)));
@@ -376,13 +408,13 @@ void fragment() {
 		}
 	}
 
-	// Dynamischer nasser Uferstreifen (folgt Flut & Ebbe) + Regen-Naesse
-	// Wichtig: Unterwasser-Seeboden bleibt dunkel, aber MATT (keine direkte Sonnen-Spiegelung unter Wasser!)
-	float shore_dark = 1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.55, wp.y);
-	float submerged = 1.0 - smoothstep(u_water_level - 0.45, u_water_level + 0.05, wp.y);
+	// Dynamischer nasser Uferstreifen NUR an der Oberflaeche (nie in trockenen Hoehlen!)
+	float surf_wet_gate = 1.0 - smoothstep(0.20, 0.65, cave_mask);
+	float shore_dark = (1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.55, wp.y)) * surf_wet_gate;
+	float submerged = (1.0 - smoothstep(u_water_level - 0.45, u_water_level + 0.05, wp.y)) * surf_wet_gate;
 	float shore_gloss = shore_dark * (1.0 - submerged);
-	float dark_wet = clamp(max(shore_dark * (1.0 - cave_mask * 0.4), u_rain_wetness * 0.72 * smoothstep(0.35, 0.9, slope)), 0.0, 1.0);
-	float gloss_wet = clamp(max(shore_gloss * (1.0 - cave_mask * 0.4), u_rain_wetness * 0.72 * smoothstep(0.35, 0.9, slope) * (1.0 - submerged)), 0.0, 1.0);
+	float dark_wet = clamp(max(shore_dark, u_rain_wetness * 0.72 * surf_wet_gate * smoothstep(0.35, 0.9, slope)), 0.0, 1.0);
+	float gloss_wet = clamp(max(shore_gloss, u_rain_wetness * 0.72 * surf_wet_gate * smoothstep(0.35, 0.9, slope) * (1.0 - submerged)), 0.0, 1.0);
 	col *= mix(1.0, 0.56, dark_wet);
 
 	NORMAL_MAP = normalize(norm_mix);
@@ -392,10 +424,11 @@ void fragment() {
 	rough = mix(rough, 0.80, snow_mask * (1.0 - u_rain_wetness * 0.35));
 	rough = mix(rough, 0.62, w_crystal * sand_mask);
 	rough = mix(rough, 0.55, w_futuro * 0.5);
+	rough = mix(rough, 0.54, w_l_kristall * cave_mask);
 
 	ALBEDO = col;
 	EMISSION = emissive_out;
 	ROUGHNESS = rough;
 	METALLIC = w_futuro * 0.18;
-	SPECULAR = mix(0.16, 0.58, max(gloss_wet, w_crystal * sand_mask * 0.6));
+	SPECULAR = mix(0.16, 0.58, max(gloss_wet, max(w_crystal * sand_mask * 0.6, w_l_kristall * cave_mask * 0.45)));
 }

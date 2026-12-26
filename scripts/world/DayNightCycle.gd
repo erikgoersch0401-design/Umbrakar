@@ -93,11 +93,32 @@ func set_underwater(active: bool, depth: float = 0.0) -> void:
 	_apply_lighting()
 
 
+var _underground_layer_id: String = "oberboden"
+var _is_underground_cave: bool = false
+
+
 func set_fire_cave(active: bool) -> void:
-	if is_fire_cave == active:
+	if is_fire_cave == active and _underground_layer_id == ("hollow" if active else "oberboden"):
 		return
 	is_fire_cave = active
+	_is_underground_cave = active
+	_underground_layer_id = "hollow" if active else "oberboden"
 	_apply_lighting()
+
+
+func set_underground_layer(layer_id: String, in_cave: bool) -> void:
+	var eff_id := layer_id if in_cave else "oberboden"
+	var eff_fire := (eff_id == "hollow")
+	if _underground_layer_id == eff_id and _is_underground_cave == in_cave and is_fire_cave == eff_fire:
+		return
+	_underground_layer_id = eff_id
+	_is_underground_cave = in_cave
+	is_fire_cave = eff_fire
+	_apply_lighting()
+
+
+func get_underground_layer_id() -> String:
+	return _underground_layer_id
 
 
 func set_time_state(tod: float, day: int) -> void:
@@ -232,13 +253,16 @@ func _apply_lighting() -> void:
 		_env.fog_density = lerpf(0.062, 0.115, uw_t)
 		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.94
-	elif is_fire_cave:
-		_env.ambient_light_color = Color("#9E4D2D")
-		_env.ambient_light_energy = 0.86
-		_env.fog_light_color = Color("#42180C")
-		_env.fog_density = 0.018
+	elif _is_underground_cave or is_fire_cave:
+		var prof := UndergroundLayerSystem.get_layer_visual_profile(_underground_layer_id if _is_underground_cave else "hollow")
+		_env.ambient_light_color = prof.get("ambient_color", Color(0.28, 0.32, 0.38))
+		_env.ambient_light_energy = float(prof.get("ambient_energy", 0.58))
+		_env.fog_light_color = prof.get("fog_color", Color(0.06, 0.08, 0.11))
+		_env.fog_density = float(prof.get("fog_density", 0.011))
 		_env.fog_height_density = 0.0
-		_env.fog_sky_affect = 0.92
+		_env.fog_sky_affect = 0.98
+		_sun_light.light_energy *= float(prof.get("sun_energy_mult", 0.0))
+		_sun_light.shadow_enabled = false
 	else:
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#93B2CE"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
 		_env.ambient_light_energy = lerpf(0.22, 0.30, day_factor) * weather_ambient_mult

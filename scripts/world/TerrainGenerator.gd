@@ -6,7 +6,12 @@ extends RefCounted
 
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
+const WORLD_MIN_Y := -56
+const WORLD_BEDROCK_Y := -52.0
 const SEA_LEVEL := 64
+const SECTOR_CAVE_SIZE := 128
+const HOLLOW_SEAL_MIN_DEPTH := 79.0
+const HOLLOW_SEAL_MAX_DEPTH := 86.0
 
 const BIOME_SHORE := 0
 const BIOME_PLAINS := 1
@@ -116,6 +121,9 @@ var _cached_spawn_pos: Vector3 = Vector3.ZERO
 var _hollow_entrance_wx: float = 24.0
 var _hollow_entrance_wz: float = 16.0
 var _hollow_chamber_y: float = 38.0
+var _showcase_cavities: Array[Dictionary] = []
+var _abandoned_bunker_slot: Vector3 = Vector3.ZERO
+var _active_bunker_slot: Vector3 = Vector3.ZERO
 
 
 static func get_biome_name(biome_id: int) -> String:
@@ -324,6 +332,245 @@ func _init(seed_str: String = "482917305") -> void:
 			break
 	_hollow_entrance_wx = best_x
 	_hollow_entrance_wz = best_z
+	_build_showcase_cavities()
+
+
+func _build_showcase_cavities() -> void:
+	_showcase_cavities.clear()
+	# 1) Garantierter Fels-Hoehlenteich direkt an der Eingangs-Grotte (ohne globales Wasserblatt!)
+	var fp_cx := _hollow_entrance_wx - 28.0
+	var fp_cz := _hollow_entrance_wz - 8.0
+	var fpool_sy := float(get_column_info(int(round(fp_cx)), int(round(fp_cz)))["surface_y"])
+	var fp_pool_y := clampf(fpool_sy - 24.0, 40.5, maxf(40.5, fpool_sy - 18.0))
+	_showcase_cavities.append({
+		"id": "fels_showcase_pool",
+		"kind": "cave_water_pool",
+		"layer_id": "fels",
+		"center": Vector3(fp_cx, fp_pool_y + 0.7, fp_cz),
+		"rx": 11.5, "ry": 6.2, "rz": 11.5,
+		"min_y": fp_pool_y - 4.3, "max_y": fp_pool_y + 8.1,
+		"floor_y": fp_pool_y - 3.3, "ceil_y": fp_pool_y + 7.5,
+		"pool_y": fp_pool_y,
+		"diggable_rim": true,
+		"showcase": true,
+	})
+	# Begehbarer Verbindungsgang von der Eingangs-Grotte zum Fels-Hoehlenteich
+	_showcase_cavities.append({
+		"id": "fels_showcase_pool_tunnel",
+		"kind": "tunnel",
+		"layer_id": "fels",
+		"p0": Vector3(_hollow_entrance_wx - 11.0, 39.5, _hollow_entrance_wz - 3.5),
+		"p1": Vector3(fp_cx + 8.5, fp_pool_y + 1.0, fp_cz + 2.0),
+		"radius": 3.2,
+		"min_y": minf(38.0, fp_pool_y - 3.0), "max_y": maxf(47.0, fp_pool_y + 6.0),
+		"floor_y": 39.2,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 2) Verlassener 4-Raum-Bunker in Fels (deterministischer Slot)
+	var ab_x := _hollow_entrance_wx + 92.0
+	var ab_z := _hollow_entrance_wz + 68.0
+	for i in 12:
+		var ang := float(i) * (TAU / 12.0) + 0.35
+		var tx := cos(ang) * 112.0
+		var tz := sin(ang) * 112.0
+		var tsy := float(get_column_info(int(round(tx)), int(round(tz)))["surface_y"])
+		if tsy >= float(SEA_LEVEL + 4):
+			ab_x = tx
+			ab_z = tz
+			break
+	var ab_sy := float(get_column_info(int(round(ab_x)), int(round(ab_z)))["surface_y"])
+	var ab_y := clampf(ab_sy - 20.0, 38.0, maxf(40.0, minf(52.0, ab_sy - 13.0)))
+	_abandoned_bunker_slot = Vector3(roundf(ab_x), roundf(ab_y), roundf(ab_z))
+	_showcase_cavities.append({
+		"id": "bunker_verlassen_showcase",
+		"kind": "bunker_box",
+		"bunker_kind": "bunker_verlassen",
+		"layer_id": "fels",
+		"center": _abandoned_bunker_slot + Vector3(0.0, 2.0, -3.0),
+		"box_min": _abandoned_bunker_slot + Vector3(-8.4, -0.3, -12.6),
+		"box_max": _abandoned_bunker_slot + Vector3(8.4, 4.4, 5.6),
+		"rx": 9.0, "ry": 3.0, "rz": 10.0,
+		"min_y": _abandoned_bunker_slot.y - 0.5, "max_y": _abandoned_bunker_slot.y + 4.8,
+		"floor_y": _abandoned_bunker_slot.y,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 3) Aktiver geschuetzter Tiefenfels-Bunker (immer sauber in Tiefenfels 34..60 m Tiefe & unter Y=26..33 Trennschicht!)
+	var ak_x := -138.0
+	var ak_z := -116.0
+	var ak_found := false
+	for rad_v in [135.0, 165.0, 195.0, 230.0]:
+		var rad := float(rad_v)
+		for i in 24:
+			var ang := float(i) * (TAU / 24.0) + 1.15
+			var tx := cos(ang) * rad
+			var tz := sin(ang) * rad
+			var tsy := float(get_column_info(int(round(tx)), int(round(tz)))["surface_y"])
+			if tsy >= 63.0 and tsy <= 75.0:
+				ak_x = tx
+				ak_z = tz
+				ak_found = true
+				break
+		if ak_found:
+			break
+	var ak_sy := float(get_column_info(int(round(ak_x)), int(round(ak_z)))["surface_y"])
+	var ak_y := clampf(ak_sy - 46.0, 16.0, 19.5)
+	_active_bunker_slot = Vector3(roundf(ak_x), roundf(ak_y), roundf(ak_z))
+	_showcase_cavities.append({
+		"id": "bunker_aktiv_showcase",
+		"kind": "bunker_box",
+		"bunker_kind": "bunker_aktiv",
+		"layer_id": "tiefenfels",
+		"center": _active_bunker_slot + Vector3(1.5, 2.0, -3.0),
+		"box_min": _active_bunker_slot + Vector3(-5.6, -0.3, -12.0),
+		"box_max": _active_bunker_slot + Vector3(10.0, 4.4, 5.6),
+		"rx": 9.0, "ry": 3.0, "rz": 10.0,
+		"min_y": _active_bunker_slot.y - 0.5, "max_y": _active_bunker_slot.y + 4.8,
+		"floor_y": _active_bunker_slot.y,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 4) Lokalisierter Tiefenfels-Hoehlenteich
+	_showcase_cavities.append({
+		"id": "tiefenfels_showcase_pool",
+		"kind": "cave_water_pool",
+		"layer_id": "tiefenfels",
+		"center": Vector3(_hollow_entrance_wx + 172.0, 19.6, _hollow_entrance_wz - 124.0),
+		"rx": 11.5, "ry": 5.2, "rz": 11.5,
+		"min_y": 15.0, "max_y": 25.4,
+		"floor_y": 15.8, "ceil_y": 25.0,
+		"pool_y": 19.6,
+		"diggable_rim": true,
+		"showcase": true,
+	})
+
+	# 5) Garantierter Schacht (Fels <-> Tiefenfels, ausserhalb v0.10/v0.17 Testbereich)
+	_showcase_cavities.append({
+		"id": "shaft_showcase_mine",
+		"kind": "shaft",
+		"shaft_kind": "schacht_mine",
+		"layer_id": "fels",
+		"center": Vector3(176.0, 32.0, 64.0),
+		"rx": 4.2, "ry": 15.0, "rz": 4.2,
+		"radius": 3.8,
+		"min_y": 18.0, "max_y": 47.0,
+		"floor_y": 18.5,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 6) Garantierte Feuerhoehlen-Kammer (Kompatibilitaet v0.10: Y=11..24)
+	_showcase_cavities.append({
+		"id": "fire_showcase_chamber",
+		"kind": "fire_pocket",
+		"layer_id": "tiefenfels",
+		"center": Vector3(156.0, 16.5, 12.0),
+		"rx": 20.0, "ry": 7.5, "rz": 20.0,
+		"min_y": 10.2, "max_y": 24.4,
+		"floor_y": 11.2, "ceil_y": 23.8,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 7) Garantierte Kristalltiefe-Kammer (mit Eisflaeche, Kristalltropfen-Regen & Fels-Deckung, strikt ueber Hollow-Siegel!)
+	var kr_x := 180.0
+	var kr_z := 140.0
+	var kr_found := false
+	for kr_rad_v in [175.0, 195.0, 215.0, 235.0]:
+		var kr_rad := float(kr_rad_v)
+		for ki in 16:
+			var kang := float(ki) * (TAU / 16.0) + 0.65
+			var ktx := cos(kang) * kr_rad
+			var ktz := sin(kang) * kr_rad
+			var ktsy := float(get_column_info(int(round(ktx)), int(round(ktz)))["surface_y"])
+			if ktsy >= 64.0 and ktsy <= 80.0:
+				kr_x = ktx
+				kr_z = ktz
+				kr_found = true
+				break
+		if kr_found:
+			break
+	var kr_sy := float(get_column_info(int(round(kr_x)), int(round(kr_z)))["surface_y"])
+	var kr_cy := clampf(kr_sy - 69.0, WORLD_BEDROCK_Y + 22.0, 14.0)
+	_showcase_cavities.append({
+		"id": "kristall_showcase_chamber",
+		"kind": "kristall_chamber",
+		"layer_id": "kristalltiefe",
+		"center": Vector3(kr_x, kr_cy, kr_z),
+		"rx": 24.0, "ry": 7.8, "rz": 22.0,
+		"min_y": kr_cy - 5.2, "max_y": kr_cy + 7.6,
+		"floor_y": kr_cy - 4.4, "ceil_y": kr_cy + 7.0,
+		"ice_center": Vector3(kr_x - 7.5, kr_cy - 4.35, kr_z - 2.0),
+		"ice_radius": 6.8,
+		"drip_center": Vector3(kr_x + 4.5, kr_cy, kr_z + 1.5),
+		"drip_radius": 4.8,
+		"shelter_offset": Vector3(14.5, 0.0, 0.0),
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	# 8) Drei seltene Hollow-POIs (strikt unterhalb der Hollow-Tiefenbarriere!)
+	var lg_sy := float(get_column_info(210, -170)["surface_y"])
+	var lg_floor := minf(lg_sy - 102.0, -38.0)
+	lg_floor = maxf(lg_floor, WORLD_BEDROCK_Y + 8.0)
+	_showcase_cavities.append({
+		"id": "hollow_showcase_lavagraben",
+		"kind": "hollow_poi",
+		"poi_kind": "lava_graben",
+		"layer_id": "hollow",
+		"center": Vector3(210.0, lg_floor + 5.5, -170.0),
+		"rx": 24.0, "ry": 9.5, "rz": 16.0,
+		"min_y": lg_floor - 4.2, "max_y": lg_floor + 14.5,
+		"floor_y": lg_floor, "ceil_y": lg_floor + 13.8,
+		"trench_half_w": 3.2,
+		"trench_bottom": lg_floor - 3.4,
+		"lava_y": lg_floor - 0.75,
+		"bridge_half_w": 2.4,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	var fw_sy := float(get_column_info(-210, 175)["surface_y"])
+	var fw_floor := clampf(fw_sy - 104.0, WORLD_BEDROCK_Y + 9.0, -39.0)
+	_showcase_cavities.append({
+		"id": "hollow_showcase_feuerwald",
+		"kind": "hollow_poi",
+		"poi_kind": "hollow_feuer_wald",
+		"layer_id": "hollow",
+		"center": Vector3(-210.0, fw_floor + 6.5, 175.0),
+		"rx": 22.0, "ry": 9.5, "rz": 20.0,
+		"min_y": fw_floor - 1.2, "max_y": fw_floor + 16.2,
+		"floor_y": fw_floor, "ceil_y": fw_floor + 15.6,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+	var fp_sy := float(get_column_info(-200, -180)["surface_y"])
+	var fp_floor := clampf(fp_sy - 106.0, WORLD_BEDROCK_Y + 8.0, -42.0)
+	_showcase_cavities.append({
+		"id": "hollow_showcase_feuerpilze",
+		"kind": "hollow_poi",
+		"poi_kind": "feuerpilze_plattform",
+		"layer_id": "hollow",
+		"center": Vector3(-200.0, fp_floor + 7.5, -180.0),
+		"rx": 20.0, "ry": 10.5, "rz": 18.0,
+		"min_y": fp_floor - 1.2, "max_y": fp_floor + 18.0,
+		"floor_y": fp_floor, "ceil_y": fp_floor + 17.4,
+		"diggable_rim": false,
+		"showcase": true,
+	})
+
+
+func get_abandoned_bunker_slot() -> Vector3:
+	return _abandoned_bunker_slot
+
+
+func get_active_bunker_slot() -> Vector3:
+	return _active_bunker_slot
 
 
 func get_hollow_entrance_pos() -> Vector3:
@@ -331,23 +578,366 @@ func get_hollow_entrance_pos() -> Vector3:
 	return Vector3(_hollow_entrance_wx, float(sy), _hollow_entrance_wz)
 
 
-## Kontinuierliches 3D-Dichtefeld fuer Smooth Surface Nets (< 0 Luft, >= 0 Fels/Boden).
-## Enthaelt echte 3D-Hollow-Hoehlen, Ueberhaenge und einen garantierten trockenen Einsturz-Schacht nahe dem Spawn.
-func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: float) -> float:
-	if wy <= 5.0:
-		return 10.0
+## Deterministische, 100 % thread-sichere geplante Unterwelt-Regionen fuer einen 128x128-m-Sektor.
+## Ueberall ausserhalb dieser geplanten Kammern/Teiche/Schaechte/Bunker/POIs ist der Untergrund MASSIV GEFUELLT!
+func get_sector_cavities(sx: int, sz: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var base_x := float(sx * SECTOR_CAVE_SIZE)
+	var base_z := float(sz * SECTOR_CAVE_SIZE)
+	var h := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x43415645)
+
+	# 1) Faust-Hoehle in Fels (Y = 36..51, NIE in Erdschicht!)
+	var fx := base_x + 28.0 + float(posmod(h, 72))
+	var fz := base_z + 28.0 + float(posmod(h >> 7, 72))
+	var f_dist_sq := fx * fx + fz * fz
+	if f_dist_sq > 96.0 * 96.0:
+		var f_sy := float(get_column_info(int(round(fx)), int(round(fz)))["surface_y"])
+		if f_sy >= float(SEA_LEVEL + 4):
+			var f_ceil := minf(f_sy - 11.0, 51.0)
+			if f_ceil >= 44.0:
+				var frx := 17.0 + float(posmod(h >> 13, 8))
+				var frz := 15.0 + float(posmod(h >> 17, 7))
+				out.append({
+					"id": "faust_%d_%d" % [sx, sz],
+					"kind": "faust_pocket",
+					"layer_id": "fels",
+					"center": Vector3(fx, 41.5, fz),
+					"rx": frx, "ry": 6.2, "rz": frz,
+					"min_y": 35.8, "max_y": f_ceil,
+					"floor_y": 37.5, "ceil_y": f_ceil,
+					"diggable_rim": false,
+				})
+
+	# 2) Lokalisierter Hoehlenteich (~45 % der Sektoren, Fels oder Tiefenfels — KEINE globale Wasserflaeche!)
+	var hp := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x504F4F4C)
+	if posmod(hp, 100) < 45:
+		var px := base_x + 24.0 + float(posmod(hp >> 8, 80))
+		var pz := base_z + 24.0 + float(posmod(hp >> 16, 80))
+		if px * px + pz * pz > 150.0 * 150.0:
+			var p_layer := "fels" if posmod(hp >> 22, 2) == 0 else "tiefenfels"
+			var p_sy := float(get_column_info(int(round(px)), int(round(pz)))["surface_y"])
+			var ok_pool := (p_sy >= float(SEA_LEVEL - 2)) if p_layer == "tiefenfels" else (p_sy >= float(SEA_LEVEL + 5))
+			if ok_pool:
+				var py := 40.5 if p_layer == "fels" else 19.6
+				var p_floor := 37.2 if p_layer == "fels" else 15.8
+				var p_ceil := minf(p_sy - 11.5, 48.2) if p_layer == "fels" else 25.0
+				var pr := 8.5 + float(posmod(hp >> 24, 4))
+				out.append({
+					"id": "pool_%s_%d_%d" % [p_layer, sx, sz],
+					"kind": "cave_water_pool",
+					"layer_id": p_layer,
+					"center": Vector3(px, py, pz),
+					"rx": pr, "ry": (p_ceil - p_floor) * 0.55, "rz": pr,
+					"min_y": p_floor - 1.0, "max_y": p_ceil + 0.8,
+					"floor_y": p_floor, "ceil_y": p_ceil,
+					"pool_y": py,
+					"diggable_rim": true,
+				})
+
+	# 3) Schacht (nur ausserhalb r > 145 m, verbindet Fels <-> Tiefenfels)
+	var hs := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x53484146)
+	if posmod(hs, 100) < 28:
+		var shx := base_x + 32.0 + float(posmod(hs >> 8, 64))
+		var shz := base_z + 32.0 + float(posmod(hs >> 15, 64))
+		if shx * shx + shz * shz > 145.0 * 145.0:
+			var sh_kinds := ["schacht_natur", "schacht_mine", "schacht_eingestuerzt"]
+			var sh_k: String = str(sh_kinds[posmod(hs >> 21, sh_kinds.size())])
+			out.append({
+				"id": "shaft_%d_%d" % [sx, sz],
+				"kind": "shaft",
+				"shaft_kind": sh_k,
+				"layer_id": "fels",
+				"center": Vector3(shx, 32.0, shz),
+				"rx": 4.2, "ry": 15.0, "rz": 4.2,
+				"radius": 3.6,
+				"min_y": 18.0, "max_y": 46.5,
+				"floor_y": 18.5,
+				"diggable_rim": false,
+			})
+
+	# 4) Begrenzte Feuerhoehlen-Tasche (Tiefenfels, r > 140 m)
+	var hf := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x46495245)
+	if posmod(hf, 100) < 30:
+		var fcx := base_x + 32.0 + float(posmod(hf >> 8, 64))
+		var fcz := base_z + 32.0 + float(posmod(hf >> 14, 64))
+		if fcx * fcx + fcz * fcz > 140.0 * 140.0:
+			out.append({
+				"id": "fire_%d_%d" % [sx, sz],
+				"kind": "fire_pocket",
+				"layer_id": "tiefenfels",
+				"center": Vector3(fcx, 16.5, fcz),
+				"rx": 18.0, "ry": 7.0, "rz": 18.0,
+				"min_y": 10.4, "max_y": 24.4,
+				"floor_y": 11.2, "ceil_y": 23.8,
+				"diggable_rim": false,
+			})
+
+	# 5) Orvex-Kaverne (nur innerhalb _is_orvex_pocket, r >= 180 m)
+	var ox := base_x + 64.0
+	var oz := base_z + 64.0
+	if ox * ox + oz * oz >= 185.0 * 185.0 and _is_orvex_pocket(ox, oz):
+		out.append({
+			"id": "orvex_%d_%d" % [sx, sz],
+			"kind": "orvex_pocket",
+			"layer_id": "tiefenfels",
+			"center": Vector3(ox, 25.0, oz),
+			"rx": 28.0, "ry": 13.0, "rz": 28.0,
+			"min_y": 15.0, "max_y": 38.5,
+			"floor_y": 16.5, "ceil_y": 37.5,
+			"diggable_rim": false,
+		})
+
+	# 6) Kristalltiefe-Kammer (1 pro Sektor ausserhalb r < 140 m -> echte begehbare Kristallebene!)
+	var hk := WorldSeed.hash_2d(sx, sz, world_seed.master_hash ^ 0x4B524953)
+	if posmod(hk, 100) < 55:
+		var kx := base_x + 30.0 + float(posmod(hk >> 8, 68))
+		var kz := base_z + 30.0 + float(posmod(hk >> 15, 68))
+		if kx * kx + kz * kz > 140.0 * 140.0:
+			var k_sy := float(get_column_info(int(round(kx)), int(round(kz)))["surface_y"])
+			var k_cy := clampf(k_sy - 69.0, WORLD_BEDROCK_Y + 22.0, 14.0)
+			if k_sy - (k_cy - 4.4) < HOLLOW_SEAL_MIN_DEPTH - 1.5:
+				out.append({
+					"id": "kristall_%d_%d" % [sx, sz],
+					"kind": "kristall_chamber",
+					"layer_id": "kristalltiefe",
+					"center": Vector3(kx, k_cy, kz),
+					"rx": 22.0, "ry": 7.5, "rz": 20.0,
+					"min_y": k_cy - 5.0, "max_y": k_cy + 7.2,
+					"floor_y": k_cy - 4.4, "ceil_y": k_cy + 6.8,
+					"ice_center": Vector3(kx - 7.0, k_cy - 4.35, kz - 1.5),
+					"ice_radius": 6.2,
+					"drip_center": Vector3(kx + 4.2, k_cy, kz + 1.2),
+					"drip_radius": 4.6,
+					"shelter_offset": Vector3(13.0, 0.0, 0.0),
+					"diggable_rim": false,
+				})
+
+	# 7) Seltene Hollow-Sonderorte (aus UndergroundLayerSystem Tabelle, strikt unter Hollow-Siegel!)
+	var h_poi := UndergroundLayerSystem.get_hollow_poi_in_sector(sx, sz, world_seed.master_hash)
+	if not h_poi.is_empty():
+		var hpx := base_x + 32.0 + float(posmod(h >> 11, 64))
+		var hpz := base_z + 32.0 + float(posmod(h >> 19, 64))
+		if hpx * hpx + hpz * hpz > 240.0 * 240.0:
+			var h_sy := float(get_column_info(int(round(hpx)), int(round(hpz)))["surface_y"])
+			var h_fl := clampf(h_sy - 104.0, WORLD_BEDROCK_Y + 9.0, -38.5)
+			if h_poi == "lava_graben":
+				out.append({
+					"id": "hollow_lava_%d_%d" % [sx, sz],
+					"kind": "hollow_poi",
+					"poi_kind": "lava_graben",
+					"layer_id": "hollow",
+					"center": Vector3(hpx, h_fl + 5.5, hpz),
+					"rx": 24.0, "ry": 9.5, "rz": 16.0,
+					"min_y": h_fl - 4.2, "max_y": h_fl + 14.5,
+					"floor_y": h_fl, "ceil_y": h_fl + 13.8,
+					"trench_half_w": 3.2,
+					"trench_bottom": h_fl - 3.4,
+					"lava_y": h_fl - 0.75,
+					"bridge_half_w": 2.4,
+					"diggable_rim": false,
+				})
+			elif h_poi == "hollow_feuer_wald":
+				out.append({
+					"id": "hollow_wald_%d_%d" % [sx, sz],
+					"kind": "hollow_poi",
+					"poi_kind": "hollow_feuer_wald",
+					"layer_id": "hollow",
+					"center": Vector3(hpx, h_fl + 6.5, hpz),
+					"rx": 22.0, "ry": 9.5, "rz": 20.0,
+					"min_y": h_fl - 1.2, "max_y": h_fl + 16.2,
+					"floor_y": h_fl, "ceil_y": h_fl + 15.6,
+					"diggable_rim": false,
+				})
+			elif h_poi == "feuerpilze_plattform":
+				out.append({
+					"id": "hollow_pilze_%d_%d" % [sx, sz],
+					"kind": "hollow_poi",
+					"poi_kind": "feuerpilze_plattform",
+					"layer_id": "hollow",
+					"center": Vector3(hpx, h_fl + 7.5, hpz),
+					"rx": 20.0, "ry": 10.5, "rz": 18.0,
+					"min_y": h_fl - 1.2, "max_y": h_fl + 18.0,
+					"floor_y": h_fl, "ceil_y": h_fl + 17.4,
+					"diggable_rim": false,
+				})
+	return out
+
+
+func _region_intersects_xz_box(reg: Dictionary, x0: float, z0: float, x1: float, z1: float, margin: float = 2.0) -> bool:
+	var kind := str(reg.get("kind", ""))
+	if kind == "tunnel":
+		var p0: Vector3 = reg["p0"]
+		var p1: Vector3 = reg["p1"]
+		var r := float(reg.get("radius", 3.2)) + margin
+		return maxf(p0.x, p1.x) + r >= x0 and minf(p0.x, p1.x) - r <= x1 and maxf(p0.z, p1.z) + r >= z0 and minf(p0.z, p1.z) - r <= z1
+	if kind == "bunker_box":
+		var bmin: Vector3 = reg["box_min"]
+		var bmax: Vector3 = reg["box_max"]
+		return bmax.x + margin >= x0 and bmin.x - margin <= x1 and bmax.z + margin >= z0 and bmin.z - margin <= z1
+	var c: Vector3 = reg["center"]
+	var rx := float(reg.get("rx", 10.0)) + margin
+	var rz := float(reg.get("rz", 10.0)) + margin
+	return c.x + rx >= x0 and c.x - rx <= x1 and c.z + rz >= z0 and c.z - rz <= z1
+
+
+func get_planned_underground_regions_in_chunk(cx: int, cz: int) -> Array[Dictionary]:
+	var x0 := float(cx * CHUNK_SIZE) - 2.0
+	var z0 := float(cz * CHUNK_SIZE) - 2.0
+	var x1 := x0 + float(CHUNK_SIZE) + 4.0
+	var z1 := z0 + float(CHUNK_SIZE) + 4.0
+	var out: Array[Dictionary] = []
+
+	# Garantierte Eingangs-Grotte + Halle
+	var ec_min_x := _hollow_entrance_wx - 28.0
+	var ec_max_x := _hollow_entrance_wx + 12.0
+	var ec_min_z := _hollow_entrance_wz - 22.0
+	var ec_max_z := _hollow_entrance_wz + 22.0
+	if ec_max_x >= x0 and ec_min_x <= x1 and ec_max_z >= z0 and ec_min_z <= z1:
+		out.append({
+			"id": "hollow_entrance_gallery",
+			"kind": "entrance_gallery",
+			"layer_id": "fels",
+			"center": Vector3(_hollow_entrance_wx - 10.0, _hollow_chamber_y, _hollow_entrance_wz - 3.0),
+			"rx": 22.0, "ry": 14.0, "rz": 22.0,
+			"min_y": _hollow_chamber_y - 4.5, "max_y": float(CHUNK_HEIGHT - 4),
+			"floor_y": _hollow_chamber_y - 2.0,
+		})
+
+	for reg in _showcase_cavities:
+		if _region_intersects_xz_box(reg, x0, z0, x1, z1, 3.0):
+			out.append(reg)
+
+	var sx0 := int(floor(x0 / float(SECTOR_CAVE_SIZE)))
+	var sx1 := int(floor(x1 / float(SECTOR_CAVE_SIZE)))
+	var sz0 := int(floor(z0 / float(SECTOR_CAVE_SIZE)))
+	var sz1 := int(floor(z1 / float(SECTOR_CAVE_SIZE)))
+	for sz in range(sz0, sz1 + 1):
+		for sx in range(sx0, sx1 + 1):
+			for reg in get_sector_cavities(sx, sz):
+				if _region_intersects_xz_box(reg, x0, z0, x1, z1, 3.0):
+					out.append(reg)
+	return out
+
+
+func chunk_has_planned_underground_regions(cx: int, cz: int) -> bool:
+	return not get_planned_underground_regions_in_chunk(cx, cz).is_empty()
+
+
+func _eval_single_cavity_sdf(reg: Dictionary, wx: float, wy: float, wz: float, surface_y: float) -> float:
+	var min_y := float(reg.get("min_y", WORLD_BEDROCK_Y + 4.0))
+	var max_y := float(reg.get("max_y", 52.0))
+	if wy < min_y - 2.5 or wy > max_y + 2.5:
+		return 999.0
+	var kind := str(reg.get("kind", ""))
+	if kind == "bunker_box":
+		var bmin: Vector3 = reg["box_min"]
+		var bmax: Vector3 = reg["box_max"]
+		if wx < bmin.x - 1.5 or wx > bmax.x + 1.5 or wz < bmin.z - 1.5 or wz > bmax.z + 1.5:
+			return 999.0
+		var qx := maxf(bmin.x - wx, wx - bmax.x)
+		var qy := maxf(bmin.y - wy, wy - bmax.y)
+		var qz := maxf(bmin.z - wz, wz - bmax.z)
+		return maxf(qx, maxf(qy, qz))
+	if kind == "tunnel":
+		var p0: Vector3 = reg["p0"]
+		var p1: Vector3 = reg["p1"]
+		var rad := float(reg.get("radius", 3.2))
+		var seg := p1 - p0
+		var seg_len_sq := maxf(0.001, seg.length_squared())
+		var t := clampf((Vector3(wx, wy, wz) - p0).dot(seg) / seg_len_sq, 0.0, 1.0)
+		var cp := p0 + seg * t
+		var dx := wx - cp.x
+		var dy := (wy - cp.y) * 1.15
+		var dz := wz - cp.z
+		var dist := sqrt(dx * dx + dy * dy + dz * dz)
+		if dist > rad + 2.5:
+			return 999.0
+		return dist - rad + _cave_noise.get_noise_3d(wx * 1.2, wy * 1.2, wz * 1.2) * 0.45
+	if kind == "shaft":
+		var sc: Vector3 = reg["center"]
+		var sr := float(reg.get("radius", 3.6))
+		var dxz := Vector2(wx - sc.x, wz - sc.z).length()
+		if dxz > sr + 2.5:
+			return 999.0
+		var y_fade := maxf(min_y - wy, wy - max_y)
+		var r_sd := dxz - sr + _cave_noise.get_noise_3d(wx * 1.1, wy * 0.9, wz * 1.1) * 0.35
+		return maxf(r_sd, y_fade)
+
+	var c: Vector3 = reg["center"]
+	var rx := float(reg.get("rx", 16.0))
+	var ry := float(reg.get("ry", 7.0))
+	var rz := float(reg.get("rz", 16.0))
+	var dx := wx - c.x
+	var dz := wz - c.z
+	if absf(dx) > rx + 3.0 or absf(dz) > rz + 3.0:
+		return 999.0
+	var floor_y := float(reg.get("floor_y", c.y - ry * 0.5))
+	var ceil_y := float(reg.get("ceil_y", c.y + ry * 0.8))
+	var nx := dx / maxf(1.0, rx)
+	var nz := dz / maxf(1.0, rz)
+	var h_norm := sqrt(nx * nx + nz * nz)
+	var wall_n := _cave_noise.get_noise_3d(wx * 0.9, wy * 1.1, wz * 0.9) * 0.14
+	var eff_h := h_norm + wall_n
+	if eff_h > 1.20:
+		return 999.0
+	var dome_ceil := lerpf(ceil_y, floor_y + 1.2, clampf(eff_h * eff_h * 0.82, 0.0, 1.0))
+	var dome_floor := floor_y + _detail_noise.get_noise_2d(wx * 1.4, wz * 1.4) * 0.35
+
+	if kind == "cave_water_pool":
+		var pool_y := float(reg.get("pool_y", floor_y + 3.2))
+		# Klar abgegrenztes Teichbecken mit sichtbarer Uferkante & Felsboden unter Wasserspiegel
+		if eff_h < 0.78:
+			var basin_t := clampf((0.78 - eff_h) / 0.25, 0.0, 1.0)
+			dome_floor = lerpf(pool_y + 0.35, floor_y, basin_t)
+		else:
+			dome_floor = pool_y + 0.35 + (eff_h - 0.78) * 2.2
+	elif kind == "hollow_poi" and str(reg.get("poi_kind", "")) == "lava_graben":
+		var tr_hw := float(reg.get("trench_half_w", 3.2))
+		var br_hw := float(reg.get("bridge_half_w", 2.4))
+		var tr_bot := float(reg.get("trench_bottom", floor_y - 3.4))
+		if absf(dz) < tr_hw and absf(dx) > br_hw and eff_h < 0.88:
+			var tr_t := clampf((tr_hw - absf(dz)) / 1.1, 0.0, 1.0)
+			dome_floor = lerpf(floor_y, tr_bot, tr_t)
+		else:
+			dome_floor = floor_y
+	elif kind == "kristall_chamber":
+		var sh_off: Vector3 = reg.get("shelter_offset", Vector3(13.0, 0.0, 0.0))
+		var sd := Vector2(wx - (c.x + sh_off.x), wz - (c.z + sh_off.z)).length()
+		if sd < 5.5:
+			dome_ceil = minf(dome_ceil, floor_y + 3.3)
+		dome_floor = floor_y
+	elif kind == "fire_pocket" or kind == "orvex_pocket":
+		dome_floor = floor_y
+		if wy < surface_y - 10.0 and kind == "orvex_pocket":
+			# Orvex-Saeulen innen fuer charakteristische Hallenwirkung
+			var p_n := _detail_noise.get_noise_2d(wx * 2.4 + 41.0, wz * 2.4 - 37.0)
+			if p_n > 0.56 and eff_h < 0.65:
+				return 3.5
+
+	var sd_r := (eff_h - 1.0) * minf(rx, rz)
+	var sd_top := wy - dome_ceil
+	var sd_bot := dome_floor - wy
+	return maxf(sd_r, maxf(sd_top, sd_bot))
+
+
+## Schnelle Density-Abfrage fuer Worker-Threads mit vorab gesammelten Chunk-Regionen (identisches Ergebnis).
+func sample_density_with_regions(wx: float, wy: float, wz: float, surface_y: float, regions: Array[Dictionary]) -> float:
+	if wy <= WORLD_BEDROCK_Y:
+		return 12.0
 	if wy >= float(CHUNK_HEIGHT - 2):
 		return -10.0
 
 	var d := surface_y - wy
+	var depth := maxf(0.0, surface_y - wy)
+	var seal_hollow := not UndergroundLayerSystem.is_hollow_dig_access_enabled()
+	var in_hollow_seal := seal_hollow and depth >= HOLLOW_SEAL_MIN_DEPTH and depth <= HOLLOW_SEAL_MAX_DEPTH
 
-	# Garantiertes Hollow-Grottenportal (horizontal begehbar in Fels-/Hangflanke mit Ueberhang) + darunterliegende Halle
+	# Garantiertes Hollow-Grottenportal (horizontal begehbar in Fels-/Hangflanke mit Ueberhang)
 	var ex := wx - _hollow_entrance_wx
 	var ez := wz - _hollow_entrance_wz
 	var e_dist_sq := ex * ex + ez * ez
 	var allow_entrance := surface_y >= float(SEA_LEVEL + 3)
 	if e_dist_sq < 32.0 * 32.0:
-		# Horizontaler gewoelbter Grotten-Eingang (Breite ~7 m, Hoehe ~5.5 m) mit begehbarer Rampe in die Halle
 		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 2.0:
 			var t_desc := clampf((surface_y - wy) / maxf(1.0, surface_y - _hollow_chamber_y), 0.0, 1.0)
 			var tunnel_cx := _hollow_entrance_wx - t_desc * 12.0
@@ -360,77 +950,60 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 			if wx <= _hollow_entrance_wx + 6.5 and arch_d < 1.15:
 				var g_noise := _cave_noise.get_noise_3d(wx * 1.3, wy * 1.3, wz * 1.3) * 0.16
 				d = minf(d, (arch_d - 1.0 + g_noise) * 3.6)
-			# Vorplatz / Rampe direkt vor dem Grotten-Portal leicht abflachen
 			var fore_dx := wx - (_hollow_entrance_wx + 5.0)
 			var fore_dz := wz - _hollow_entrance_wz
 			var fore_r := sqrt(fore_dx * fore_dx + fore_dz * fore_dz)
 			if fore_r < 8.5 and wy > surface_y - 3.5:
 				var ramp_y := surface_y - (1.0 - fore_r / 8.5) * 2.4
 				d = minf(d, ramp_y - wy)
-		# Grosse Hollow-Halle unter dem Grotten-Eingang (mit sicherer Decke unter Seen/Meer!)
 		if wy < float(SEA_LEVEL - 5) or allow_entrance:
 			var ch_x := wx - (_hollow_entrance_wx - 10.0)
 			var ch_z := wz - (_hollow_entrance_wz - 3.0)
 			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.35
 			var chamber_d := sqrt(ch_x * ch_x + ch_z * ch_z + chamber_y_diff * chamber_y_diff)
-			if chamber_d < 24.0 and wy <= minf(surface_y - 7.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
-				var c_carve := chamber_d - 18.0 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.8
+			if chamber_d < 22.0 and wy <= minf(surface_y - 10.5 if e_dist_sq > 14.0 * 14.0 else surface_y - 7.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
+				var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.2
+				if wy < _hollow_chamber_y - 2.0 and c_carve < 0.0:
+					c_carve = maxf(c_carve, (_hollow_chamber_y - 2.0 - wy) * 2.4)
 				d = minf(d, c_carve)
 
-	# Geschichteter 4-Zonen-Untergrund ("halbe Loesung"):
-	#   1) Bedrock (Y <= 7): komplett massiv
-	#   2) Feuerhoehle (Y = 8..25): grosse vulkanische Hallen & Lavagaenge mit flachem Basaltboden
-	#   3) Massive Fels-Trennschicht (Y = 26..33): 8 m komplett gefuellte Gesteinsschicht!
-	#   4) Obere Hollow-Hoehlen (Y = 34..min(surface_y-10, 54)): sicher unter massiver Oberkruste & Seeboden
+	var in_shaft := false
+	var in_bunker := false
+	if wy <= surface_y - 10.0 and not in_hollow_seal:
+		for reg in regions:
+			var r_kind := str(reg.get("kind", ""))
+			if r_kind == "entrance_gallery":
+				continue
+			var sd := _eval_single_cavity_sdf(reg, wx, wy, wz, surface_y)
+			if sd < d:
+				d = sd
+			if r_kind == "shaft" and sd < 0.0:
+				in_shaft = true
+			elif r_kind == "bunker_box" and sd < 0.0:
+				in_bunker = true
 
-	# Schicht 4: Tiefe Feuerhoehle (Y = 8..25) — nie naeher als 10 m an der Oberflaeche!
-	if wy > 7.5 and wy < 25.5 and wy < surface_y - 10.0:
-		var fc_floor_fade := clampf((wy - 7.5) / 3.0, 0.0, 1.0)
-		var fc_ceil_fade := clampf((25.5 - wy) / 3.5, 0.0, 1.0)
-		var fc_mask := fc_floor_fade * fc_ceil_fade
-		var fc_cavern := _cavern_noise.get_noise_3d(wx * 0.92 + 73.0, wy * 1.15, wz * 0.92 - 41.0)
-		var fc_tunnel := absf(_cave_noise.get_noise_3d(wx * 0.85 - 29.0, wy * 0.95, wz * 0.85 + 63.0))
-		if fc_cavern > 0.14 and fc_mask > 0.05:
-			d = minf(d, -((fc_cavern - 0.14) * 18.0 * fc_mask))
-		if fc_tunnel < 0.115 and fc_mask > 0.05:
-			d = minf(d, -((0.115 - fc_tunnel) * 32.0 * fc_mask))
-		# Flacher vulkanischer Magma-/Basaltboden bei Y ~ 10.5..11.5 in offenen Kammern
-		if wy < 11.2 and d < 0.0:
-			d = maxf(d, (11.2 - wy) * 2.2)
-
-	# Schicht 3: Komplett massiv gefuellte Fels-Trennschicht (Y = 26..33)
 	if wy >= 26.0 and wy <= 33.0:
-		if e_dist_sq > 24.0 * 24.0 and not _is_orvex_pocket(wx, wz):
+		if e_dist_sq > 24.0 * 24.0 and not _is_orvex_pocket(wx, wz) and not in_shaft and not in_bunker:
 			d = maxf(d, 4.8)
 
-	# Orvex-Kaverne: gewaltige gewoelbte Tiefenhallen mit Saeulen (nie naeher als 10 m an der Oberflaeche!)
-	if wy > 13.5 and wy < 42.5 and wy < surface_y - 10.0 and _is_orvex_pocket(wx, wz):
-		var o_floor := clampf((wy - 13.5) / 4.0, 0.0, 1.0)
-		var o_ceil := clampf((42.5 - wy) / 6.0, 0.0, 1.0)
-		var o_mask := o_floor * o_ceil
-		var o_cav := _cavern_noise.get_noise_3d(wx * 0.65 - 117.0, wy * 0.85, wz * 0.65 + 89.0)
-		if o_cav > -0.10 and o_mask > 0.08:
-			d = minf(d, -((o_cav + 0.10) * 16.0 * o_mask))
-		if wy < 16.5 and d < 0.0:
-			d = maxf(d, (16.5 - wy) * 2.4)
+	if in_hollow_seal:
+		d = maxf(d, 6.0)
 
-	# Schicht 2: Obere Hollow- / Faust-Hoehlen (erst ab Schicht "fels", >= 10 m unter Oberboden -> KEINE Hoehlen in Erdschicht!)
-	var max_cave_y := minf(surface_y - 10.0, 54.0)
-	if surface_y <= float(SEA_LEVEL + 3):
-		max_cave_y = minf(max_cave_y, float(SEA_LEVEL - 6))
-	if wy > 33.5 and wy < max_cave_y and UndergroundLayerSystem.is_cave_allowed(wy, surface_y):
-		if e_dist_sq > 14.0 * 14.0 or wy < surface_y - 12.0:
-			var depth_fade := clampf((max_cave_y - wy) / 6.0, 0.0, 1.0)
-			var floor_fade := clampf((wy - 33.5) / 4.5, 0.0, 1.0)
-			var cavern_val := _cavern_noise.get_noise_3d(wx, wy * 1.35, wz)
-			var worm_val := absf(_cave_noise.get_noise_3d(wx, wy, wz))
-			var mask := depth_fade * floor_fade
-			if cavern_val > 0.28 and mask > 0.05:
-				d = minf(d, -((cavern_val - 0.28) * 14.0 * mask))
-			if worm_val < 0.085 and mask > 0.05:
-				d = minf(d, -((0.085 - worm_val) * 34.0 * mask))
+	if depth >= 2.0 and depth <= 10.0 and e_dist_sq > 22.0 * 22.0:
+		d = maxf(d, depth)
 
 	return d
+
+
+func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: float) -> float:
+	if wy <= WORLD_BEDROCK_Y:
+		return 12.0
+	if wy >= float(CHUNK_HEIGHT - 2):
+		return -10.0
+	var cx := int(floor(wx / float(CHUNK_SIZE)))
+	var cz := int(floor(wz / float(CHUNK_SIZE)))
+	var regions := get_planned_underground_regions_in_chunk(cx, cz)
+	return sample_density_with_regions(wx, wy, wz, surface_y, regions)
 
 
 func get_surface_height_smooth(wx: float, wz: float) -> float:
@@ -926,34 +1499,37 @@ func find_nearest_biome(origin_wx: float, origin_wz: float, target_biome: int, m
 
 ## Findet deterministisch eine begehbare Feuerhoehlen-Kammer (Y=12..21 Luft, solider Basaltboden darunter).
 func find_fire_cave_chamber(origin_wx: float, origin_wz: float, max_radius: int = 900) -> Dictionary:
-	var ox := int(round(origin_wx))
-	var oz := int(round(origin_wz))
-	var step := 12
-	for r in range(0, max_radius + 1, step):
-		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
-		for i in range(sides + 1):
-			var cands: Array[Vector2i] = []
-			if r == 0:
-				cands.append(Vector2i(ox, oz))
-			else:
-				var off := -r + i * step
-				cands.append(Vector2i(ox + off, oz - r))
-				cands.append(Vector2i(ox + off, oz + r))
-				cands.append(Vector2i(ox - r, oz + off))
-				cands.append(Vector2i(ox + r, oz + off))
-			for p in cands:
-				var sy := float(get_column_info(p.x, p.y)["surface_y"])
-				if sy < float(SEA_LEVEL - 4):
+	var best_found := false
+	var best_pos := Vector3(origin_wx, 14.0, origin_wz)
+	var best_d2 := 1e18
+	for reg in _showcase_cavities:
+		if str(reg.get("kind", "")) == "fire_pocket":
+			var c: Vector3 = reg["center"]
+			var fl := float(reg.get("floor_y", 11.2))
+			var cand := Vector3(c.x, fl + 1.8, c.z)
+			var d2 := (cand.x - origin_wx) * (cand.x - origin_wx) + (cand.z - origin_wz) * (cand.z - origin_wz)
+			if d2 <= float(max_radius * max_radius) and d2 < best_d2:
+				best_d2 = d2
+				best_pos = cand
+				best_found = true
+	var sx0 := int(floor((origin_wx - float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sx1 := int(floor((origin_wx + float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sz0 := int(floor((origin_wz - float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sz1 := int(floor((origin_wz + float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	for sz in range(sz0, sz1 + 1):
+		for sx in range(sx0, sx1 + 1):
+			for reg in get_sector_cavities(sx, sz):
+				if str(reg.get("kind", "")) != "fire_pocket":
 					continue
-				for y_t in range(12, 18):
-					var wy := float(y_t)
-					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.2, float(p.y) + 0.5, sy)
-					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.5, float(p.y) + 0.5, sy)
-					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 2.2, float(p.y) + 0.5, sy)
-					var d_high := sample_density_with_surface(float(p.x) + 0.5, wy + 4.8, float(p.y) + 0.5, sy)
-					if d_floor >= 0.0 and d_body < -0.5 and d_head < -0.5 and d_high < -0.2:
-						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_FIRE_CAVE}
-	return {"found": false, "pos": Vector3(origin_wx, 14.0, origin_wz), "biome": BIOME_FIRE_CAVE}
+				var c: Vector3 = reg["center"]
+				var fl := float(reg.get("floor_y", 11.2))
+				var cand := Vector3(c.x, fl + 1.8, c.z)
+				var d2 := (cand.x - origin_wx) * (cand.x - origin_wx) + (cand.z - origin_wz) * (cand.z - origin_wz)
+				if d2 <= float(max_radius * max_radius) and d2 < best_d2:
+					best_d2 = d2
+					best_pos = cand
+					best_found = true
+	return {"found": best_found, "pos": best_pos, "biome": BIOME_FIRE_CAVE}
 
 
 ## Deterministische Tiefen-Taschen fuer Orvex-Kavernen (ausserhalb des Spawn-Trennschicht-Bereichs).
@@ -966,6 +1542,12 @@ func _is_orvex_pocket(wx: float, wz: float) -> bool:
 
 
 func get_cave_type_at(wx: float, wy: float, wz: float) -> String:
+	var sy := float(get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
+	var layer := UndergroundLayerSystem.get_layer_id_at(wy, sy)
+	if layer == "hollow":
+		return "hollow"
+	if layer == "kristalltiefe":
+		return "kristalltiefe"
 	if wy >= 13.5 and wy <= 42.5 and _is_orvex_pocket(wx, wz):
 		return "orvex"
 	if wy < 26.5:
@@ -976,57 +1558,252 @@ func get_cave_type_at(wx: float, wy: float, wz: float) -> String:
 
 
 func find_faust_cave(origin_wx: float, origin_wz: float, max_radius: int = 600) -> Dictionary:
-	var ox := int(round(origin_wx))
-	var oz := int(round(origin_wz))
-	var step := 12
-	for r in range(0, max_radius + 1, step):
-		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
-		for i in range(sides + 1):
-			var cands: Array[Vector2i] = []
-			if r == 0:
-				cands.append(Vector2i(ox, oz))
-			else:
-				var off := -r + i * step
-				cands.append(Vector2i(ox + off, oz - r))
-				cands.append(Vector2i(ox + off, oz + r))
-				cands.append(Vector2i(ox - r, oz + off))
-				cands.append(Vector2i(ox + r, oz + off))
-			for p in cands:
-				if _is_orvex_pocket(float(p.x), float(p.y)):
+	var sx0 := int(floor((origin_wx - float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sx1 := int(floor((origin_wx + float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sz0 := int(floor((origin_wz - float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var sz1 := int(floor((origin_wz + float(max_radius)) / float(SECTOR_CAVE_SIZE)))
+	var best_found := false
+	var best_pos := Vector3(_hollow_entrance_wx - 10.0, _hollow_chamber_y + 0.5, _hollow_entrance_wz - 3.0)
+	var best_d2 := (best_pos.x - origin_wx) * (best_pos.x - origin_wx) + (best_pos.z - origin_wz) * (best_pos.z - origin_wz)
+	if best_d2 <= float(max_radius * max_radius):
+		best_found = true
+	for sz in range(sz0, sz1 + 1):
+		for sx in range(sx0, sx1 + 1):
+			for reg in get_sector_cavities(sx, sz):
+				if str(reg.get("kind", "")) != "faust_pocket":
 					continue
-				var sy := float(get_column_info(p.x, p.y)["surface_y"])
-				if sy < float(SEA_LEVEL + 4):
-					continue
-				for y_t in range(36, 48):
-					var wy := float(y_t)
-					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.2, float(p.y) + 0.5, sy)
-					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.5, float(p.y) + 0.5, sy)
-					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 2.2, float(p.y) + 0.5, sy)
-					if d_floor >= 0.0 and d_body < -0.45 and d_head < -0.45:
-						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_FAUST_CAVE}
-	return {"found": false, "pos": get_hollow_entrance_pos() + Vector3(0.0, -34.0, 0.0), "biome": BIOME_FAUST_CAVE}
+				var c: Vector3 = reg["center"]
+				var fl := float(reg.get("floor_y", 38.0))
+				var cand := Vector3(c.x, fl + 1.4, c.z)
+				var d2 := (cand.x - origin_wx) * (cand.x - origin_wx) + (cand.z - origin_wz) * (cand.z - origin_wz)
+				if d2 <= float(max_radius * max_radius) and (not best_found or d2 < best_d2):
+					best_d2 = d2
+					best_pos = cand
+					best_found = true
+	return {"found": best_found, "pos": best_pos, "biome": BIOME_FAUST_CAVE}
 
 
 func find_orvex_cavern(origin_wx: float, origin_wz: float, max_radius: int = 900) -> Dictionary:
-	var ox := int(round(origin_wx))
-	var oz := int(round(origin_wz))
-	var step := 20
-	for r in range(80, max_radius + 1, step):
-		var sides := maxi(1, int(floor(float(r * 2) / float(step))))
-		for i in range(sides + 1):
-			var off := -r + i * step
-			for p in [Vector2i(ox + off, oz - r), Vector2i(ox + off, oz + r), Vector2i(ox - r, oz + off), Vector2i(ox + r, oz + off)]:
-				if not _is_orvex_pocket(float(p.x), float(p.y)):
+	var search_r := maxi(max_radius, 1800)
+	var sx0 := int(floor((origin_wx - float(search_r)) / float(SECTOR_CAVE_SIZE)))
+	var sx1 := int(floor((origin_wx + float(search_r)) / float(SECTOR_CAVE_SIZE)))
+	var sz0 := int(floor((origin_wz - float(search_r)) / float(SECTOR_CAVE_SIZE)))
+	var sz1 := int(floor((origin_wz + float(search_r)) / float(SECTOR_CAVE_SIZE)))
+	var best_found := false
+	var best_pos := Vector3(origin_wx + 240.0, 18.5, origin_wz + 240.0)
+	var best_d2 := 1e18
+	for sz in range(sz0, sz1 + 1):
+		for sx in range(sx0, sx1 + 1):
+			for reg in get_sector_cavities(sx, sz):
+				if str(reg.get("kind", "")) != "orvex_pocket":
 					continue
-				var sy := float(get_column_info(p.x, p.y)["surface_y"])
-				for y_t in range(18, 34):
-					var wy := float(y_t)
-					var d_floor := sample_density_with_surface(float(p.x) + 0.5, wy - 1.4, float(p.y) + 0.5, sy)
-					var d_body := sample_density_with_surface(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5, sy)
-					var d_head := sample_density_with_surface(float(p.x) + 0.5, wy + 3.2, float(p.y) + 0.5, sy)
-					if d_floor >= 0.0 and d_body < -0.5 and d_head < -0.5:
-						return {"found": true, "pos": Vector3(float(p.x) + 0.5, wy + 0.6, float(p.y) + 0.5), "biome": BIOME_ORVEX_CAVERN}
-	return {"found": false, "pos": Vector3(origin_wx + 120.0, 22.0, origin_wz + 120.0), "biome": BIOME_ORVEX_CAVERN}
+				var c: Vector3 = reg["center"]
+				var fl := float(reg.get("floor_y", 16.5))
+				var cand := Vector3(c.x, fl + 1.5, c.z)
+				var d2 := (cand.x - origin_wx) * (cand.x - origin_wx) + (cand.z - origin_wz) * (cand.z - origin_wz)
+				if d2 < best_d2:
+					best_d2 = d2
+					best_pos = cand
+					best_found = true
+	return {"found": best_found, "pos": best_pos, "biome": BIOME_ORVEX_CAVERN}
+
+
+## Liefert alle lokalisierten Hoehlenteich-Becken, die Chunk (cx, cz) schneiden (KEINE globale Ebene!).
+func get_cave_water_pools_in_chunk(cx: int, cz: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for reg in get_planned_underground_regions_in_chunk(cx, cz):
+		if str(reg.get("kind", "")) == "cave_water_pool":
+			out.append(reg)
+	return out
+
+
+func get_cave_water_info_at(world_pos: Vector3) -> Dictionary:
+	var cx := int(floor(world_pos.x / float(CHUNK_SIZE)))
+	var cz := int(floor(world_pos.z / float(CHUNK_SIZE)))
+	for reg in get_planned_underground_regions_in_chunk(cx, cz):
+		if str(reg.get("kind", "")) != "cave_water_pool":
+			continue
+		var c: Vector3 = reg["center"]
+		var rx := float(reg.get("rx", 10.0)) * 0.80
+		var rz := float(reg.get("rz", 10.0)) * 0.80
+		var pool_y := float(reg.get("pool_y", 40.5))
+		var floor_y := float(reg.get("floor_y", 37.2))
+		var nx := (world_pos.x - c.x) / maxf(1.0, rx)
+		var nz := (world_pos.z - c.z) / maxf(1.0, rz)
+		if nx * nx + nz * nz <= 1.0 and world_pos.y >= floor_y - 0.8 and world_pos.y <= pool_y + 1.8:
+			var sub := world_pos.y < pool_y - 0.08
+			return {
+				"in_pool": true,
+				"submerged": sub,
+				"pool_y": pool_y,
+				"floor_y": floor_y,
+				"depth": maxf(0.0, pool_y - floor_y),
+				"pool_id": str(reg.get("id", "")),
+				"layer_id": str(reg.get("layer_id", "fels")),
+			}
+	return {"in_pool": false, "submerged": false, "pool_y": 0.0, "floor_y": 0.0, "depth": 0.0, "pool_id": "", "layer_id": ""}
+
+
+func is_point_in_cave_water(world_pos: Vector3) -> bool:
+	return bool(get_cave_water_info_at(world_pos).get("submerged", false))
+
+
+func get_crystal_rain_info_at(world_pos: Vector3) -> Dictionary:
+	var cx := int(floor(world_pos.x / float(CHUNK_SIZE)))
+	var cz := int(floor(world_pos.z / float(CHUNK_SIZE)))
+	for reg in get_planned_underground_regions_in_chunk(cx, cz):
+		if str(reg.get("kind", "")) != "kristall_chamber":
+			continue
+		var min_y := float(reg.get("min_y", -12.0))
+		var max_y := float(reg.get("max_y", 10.0))
+		if world_pos.y < min_y or world_pos.y > max_y:
+			continue
+		var dc: Vector3 = reg["drip_center"]
+		var dr := float(reg.get("drip_radius", 4.6))
+		if Vector2(world_pos.x - dc.x, world_pos.z - dc.z).length() <= dr:
+			return {"in_drip_zone": true, "zone_center": dc, "radius": dr, "chamber_id": str(reg.get("id", ""))}
+	return {"in_drip_zone": false, "zone_center": Vector3.ZERO, "radius": 0.0, "chamber_id": ""}
+
+
+func is_on_kristall_ice(world_pos: Vector3) -> bool:
+	var cx := int(floor(world_pos.x / float(CHUNK_SIZE)))
+	var cz := int(floor(world_pos.z / float(CHUNK_SIZE)))
+	for reg in get_planned_underground_regions_in_chunk(cx, cz):
+		if str(reg.get("kind", "")) != "kristall_chamber":
+			continue
+		var ic: Vector3 = reg["ice_center"]
+		var ir := float(reg.get("ice_radius", 6.2))
+		if absf(world_pos.y - ic.y) <= 1.25 and Vector2(world_pos.x - ic.x, world_pos.z - ic.z).length() <= ir:
+			return true
+	return false
+
+
+func get_hollow_lava_info_at(world_pos: Vector3) -> Dictionary:
+	var cx := int(floor(world_pos.x / float(CHUNK_SIZE)))
+	var cz := int(floor(world_pos.z / float(CHUNK_SIZE)))
+	var best_dist := 999.0
+	var lava_y_hit := -999.0
+	var in_lava := false
+	for reg in get_planned_underground_regions_in_chunk(cx, cz):
+		if str(reg.get("kind", "")) != "hollow_poi" or str(reg.get("poi_kind", "")) != "lava_graben":
+			continue
+		var c: Vector3 = reg["center"]
+		var rx := float(reg.get("rx", 24.0))
+		var tr_hw := float(reg.get("trench_half_w", 3.2))
+		var br_hw := float(reg.get("bridge_half_w", 2.4))
+		var ly := float(reg.get("lava_y", -38.8))
+		var fl := float(reg.get("floor_y", -38.0))
+		if world_pos.y < fl - 5.0 or world_pos.y > fl + 10.0:
+			continue
+		var dx := world_pos.x - c.x
+		var dz := world_pos.z - c.z
+		var dist_x := maxf(0.0, absf(dx) - rx * 0.85)
+		var dist_z := maxf(0.0, absf(dz) - tr_hw)
+		var on_bridge := absf(dx) <= br_hw
+		var dist_y := absf(world_pos.y - ly)
+		var d_eff := sqrt(dist_x * dist_x + dist_z * dist_z + dist_y * dist_y * 0.35)
+		if on_bridge and world_pos.y >= fl - 0.3:
+			d_eff = maxf(d_eff, 1.4)
+		if d_eff < best_dist:
+			best_dist = d_eff
+			lava_y_hit = ly
+		if absf(dx) < rx * 0.85 and not on_bridge and absf(dz) < tr_hw - 0.25 and world_pos.y <= ly + 0.45 and world_pos.y >= fl - 4.0:
+			in_lava = true
+			best_dist = 0.0
+			lava_y_hit = ly
+	return {"near_lava": best_dist <= 6.0, "in_lava": in_lava, "dist_to_lava": best_dist, "lava_y": lava_y_hit}
+
+
+## Schutzregel fuer massiven Untergrund (v0.43.0):
+## Nur Oberboden/Erdschicht (Tiefe <= 9.5 m) sowie der direkte Rand geplanter grabbarer Zonen duerfen abgebaut werden.
+## Massives Tiefengestein ohne geplante Hoehle, die Hollow-Barriere und der Weltboden sind unzerstoerbar!
+func can_carve_at(wx: float, wy: float, wz: float) -> Dictionary:
+	if wy <= WORLD_BEDROCK_Y + 3.0:
+		return {"allowed": false, "reason": "Unzerstörbares Urgestein (Weltboden)."}
+	var sy := float(get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
+	var depth := maxf(0.0, sy - wy)
+	if depth >= HOLLOW_SEAL_MIN_DEPTH and not UndergroundLayerSystem.is_hollow_dig_access_enabled():
+		return {"allowed": false, "reason": "Versiegelte Tiefenbarriere — der direkte Zugang zur Hollow ist noch verschlossen."}
+	if depth <= 9.5:
+		return {"allowed": true, "reason": ""}
+	var cx := int(floor(wx / float(CHUNK_SIZE)))
+	var cz := int(floor(wz / float(CHUNK_SIZE)))
+	var regions := get_planned_underground_regions_in_chunk(cx, cz)
+	for reg in regions:
+		if not bool(reg.get("diggable_rim", false)):
+			continue
+		var sd := _eval_single_cavity_sdf(reg, wx, wy, wz, sy)
+		if sd <= 1.8:
+			return {"allowed": true, "reason": ""}
+	return {"allowed": false, "reason": "Massives Gestein — hier ist kein geplanter Gang. Folge Höhlen, Schächten oder Minen."}
+
+
+func find_cave_water_pool(origin_wx: float, origin_wz: float, preferred_layer: String = "") -> Dictionary:
+	var best_found := false
+	var best_pos := Vector3.ZERO
+	var best_layer := ""
+	var best_pool_y := 40.5
+	var best_d2 := 1e18
+	for reg in _showcase_cavities:
+		if str(reg.get("kind", "")) != "cave_water_pool":
+			continue
+		var lid := str(reg.get("layer_id", "fels"))
+		if not preferred_layer.is_empty() and lid != preferred_layer:
+			continue
+		var c: Vector3 = reg["center"]
+		var py := float(reg.get("pool_y", 40.5))
+		var rx := float(reg.get("rx", 10.0))
+		# Am trockenen Uferrand direkt mit Blick auf den Teich absetzen
+		var cand := Vector3(c.x + rx * 0.72, py + 1.4, c.z)
+		var d2 := (cand.x - origin_wx) * (cand.x - origin_wx) + (cand.z - origin_wz) * (cand.z - origin_wz)
+		if d2 < best_d2:
+			best_d2 = d2
+			best_pos = cand
+			best_layer = lid
+			best_pool_y = py
+			best_found = true
+	return {"found": best_found, "pos": best_pos, "layer_id": best_layer, "pool_y": best_pool_y}
+
+
+func find_shaft(origin_wx: float, origin_wz: float) -> Dictionary:
+	for reg in _showcase_cavities:
+		if str(reg.get("kind", "")) == "shaft":
+			var c: Vector3 = reg["center"]
+			return {"found": true, "pos": Vector3(c.x, float(reg.get("max_y", 45.0)) - 2.0, c.z), "shaft_kind": str(reg.get("shaft_kind", "schacht_mine"))}
+	return {"found": false, "pos": Vector3(origin_wx, 40.0, origin_wz), "shaft_kind": ""}
+
+
+func find_crystal_depths_chamber(_origin_wx: float, _origin_wz: float, want_drip_zone: bool = false) -> Dictionary:
+	for reg in _showcase_cavities:
+		if str(reg.get("kind", "")) == "kristall_chamber":
+			var c: Vector3 = reg["center"]
+			var fl := float(reg.get("floor_y", -4.4))
+			var pos := Vector3(c.x - 1.5, fl + 1.2, c.z + 5.0)
+			if want_drip_zone:
+				var dc: Vector3 = reg["drip_center"]
+				pos = Vector3(dc.x, fl + 1.2, dc.z)
+			return {"found": true, "pos": pos, "center": c, "floor_y": fl, "drip_center": reg["drip_center"], "ice_center": reg["ice_center"]}
+	return {"found": false, "pos": Vector3.ZERO}
+
+
+func find_hollow_poi(poi_kind: String = "any", _origin_wx: float = 0.0, _origin_wz: float = 0.0) -> Dictionary:
+	for reg in _showcase_cavities:
+		if str(reg.get("kind", "")) != "hollow_poi":
+			continue
+		var pk := str(reg.get("poi_kind", ""))
+		if poi_kind != "any" and pk != poi_kind:
+			continue
+		var c: Vector3 = reg["center"]
+		var fl := float(reg.get("floor_y", -38.0))
+		var pos := Vector3(c.x, fl + 1.4, c.z + 6.0)
+		if pk == "lava_graben":
+			pos = Vector3(c.x, fl + 1.2, c.z + 7.5)
+		elif pk == "hollow_feuer_wald":
+			pos = Vector3(c.x, fl + 1.2, c.z + 8.0)
+		elif pk == "feuerpilze_plattform":
+			pos = Vector3(c.x - 5.0, fl + 1.2, c.z + 6.5)
+		return {"found": true, "pos": pos, "poi_kind": pk, "floor_y": fl, "ceil_y": float(reg.get("ceil_y", fl + 15.0)), "center": c}
+	return {"found": false, "pos": Vector3.ZERO, "poi_kind": ""}
 
 
 ## Deterministische O(1)-Regel fuer den biom-uebergreifenden Sonder-Ort "Vorgraths Nest" (Phase 6 Vorbereitung).

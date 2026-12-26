@@ -13,6 +13,7 @@ signal tree_undermined(tree_info: Dictionary, fall_dir: Vector3)
 const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
 const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
 const HarvestDurabilityCatalogRef := preload("res://scripts/world/HarvestDurabilityCatalog.gd")
+const UndergroundPoiBuilderRef := preload("res://scripts/world/UndergroundPoiBuilder.gd")
 
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
@@ -34,7 +35,7 @@ const MAX_CACHED_CHUNKS_MITTEL := 900
 const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
 const UNDERGROUND_SURFACE_RADIUS := 2
-const UNDERGROUND_CAVE_RADIUS := 4
+const UNDERGROUND_CAVE_RADIUS := 5
 const ROT_REFRESH_MIN_DOT := 0.62
 const ROT_REFRESH_COOLDOWN_MS := 750
 const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
@@ -358,6 +359,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var node: Node3D
 	var solid_mi: MeshInstance3D
 	var water_mi: MeshInstance3D
+	var cave_water_mi: MeshInstance3D
 	var col_body: StaticBody3D
 	var col_shape: CollisionShape3D
 	var props_root: Node3D
@@ -367,6 +369,13 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		node = old_rec["node"]
 		solid_mi = old_rec["solid_mi"]
 		water_mi = old_rec["water_mi"]
+		cave_water_mi = old_rec.get("cave_water_mi", null)
+		if cave_water_mi == null or not is_instance_valid(cave_water_mi):
+			cave_water_mi = MeshInstance3D.new()
+			cave_water_mi.name = "CaveWater"
+			cave_water_mi.material_override = HollowMaterials.get_cave_water_material()
+			cave_water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(cave_water_mi)
 		col_body = old_rec["col_body"]
 		col_shape = old_rec["col_shape"]
 		props_root = old_rec["props_root"]
@@ -390,6 +399,12 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		water_mi.material_override = HollowMaterials.get_water_material()
 		water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(water_mi)
+
+		cave_water_mi = MeshInstance3D.new()
+		cave_water_mi.name = "CaveWater"
+		cave_water_mi.material_override = HollowMaterials.get_cave_water_material()
+		cave_water_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(cave_water_mi)
 
 		col_body = StaticBody3D.new()
 		col_shape = CollisionShape3D.new()
@@ -416,6 +431,15 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	else:
 		water_mi.mesh = null
 	water_mi.position.y = water_level_offset
+
+	var cave_water_arrays: Array = mesh_data.get("cave_water_arrays", [])
+	if not cave_water_arrays.is_empty():
+		var cw_mesh := ArrayMesh.new()
+		cw_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cave_water_arrays)
+		cave_water_mi.mesh = cw_mesh
+	else:
+		cave_water_mi.mesh = null
+	cave_water_mi.position.y = 0.0
 
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
 	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
@@ -609,6 +633,14 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			ub_body.add_child(ucs)
 			props_root.add_child(ub_body)
 
+	# 3D-POIs fuer alle 6 Unterwelt-Ebenen (Schaechte, Hoehlenteich-Akzente, Kristallregen, Hollow-Orte)
+	var ug_regs: Array = mesh_data.get("underground_regions", [])
+	if not ug_regs.is_empty():
+		var typed_regs: Array[Dictionary] = []
+		for r in ug_regs:
+			typed_regs.append(r as Dictionary)
+		UndergroundPoiBuilderRef.populate_chunk_underground_pois(props_root, coord.x, coord.y, typed_regs)
+
 	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
 	node.visible = is_vis
 	if not is_vis:
@@ -619,6 +651,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"node": node,
 		"solid_mi": solid_mi,
 		"water_mi": water_mi,
+		"cave_water_mi": cave_water_mi,
 		"col_body": col_body,
 		"col_shape": col_shape,
 		"props_root": props_root,
@@ -1073,6 +1106,8 @@ func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
 		var ent := generator.get_hollow_entrance_pos()
 		var ec := world_to_chunk(ent)
 		if _coord_in_range(coord, ec, 2):
+			return true
+		if _coord_in_range(coord, center, 5) and generator.chunk_has_planned_underground_regions(coord.x, coord.y):
 			return true
 	return false
 
@@ -1717,7 +1752,7 @@ func get_pending_count() -> int:
 
 
 func get_block_world(wx: int, wy: int, wz: int) -> int:
-	if wy < 0:
+	if wy <= int(TerrainGenerator.WORLD_BEDROCK_Y):
 		return BlockRegistry.BEDROCK
 	if wy >= CHUNK_HEIGHT:
 		return BlockRegistry.AIR
@@ -1736,12 +1771,20 @@ func get_block_world(wx: int, wy: int, wz: int) -> int:
 	return BlockRegistry.AIR
 
 
+func check_carve_permission(world_pos: Vector3) -> Dictionary:
+	if generator == null:
+		return {"allowed": false, "reason": "Weltgenerator nicht bereit."}
+	if is_near_unbreakable_block(world_pos, 1.85):
+		return {"allowed": false, "reason": "Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen."}
+	return generator.can_carve_at(world_pos.x, world_pos.y, world_pos.z)
+
+
 func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) -> bool:
 	if generator == null:
 		return false
 	var min_x := int(floor(world_pos.x - radius))
 	var max_x := int(ceil(world_pos.x + radius))
-	var min_y := maxi(6, int(floor(world_pos.y - radius)))
+	var min_y := maxi(int(TerrainGenerator.WORLD_BEDROCK_Y) + 3, int(floor(world_pos.y - radius)))
 	var max_y := mini(CHUNK_HEIGHT - 4, int(ceil(world_pos.y + radius)))
 	var min_z := int(floor(world_pos.z - radius))
 	var max_z := int(ceil(world_pos.z + radius))
@@ -1759,8 +1802,12 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 				var dz := float(z) - world_pos.z
 				if dx * dx + dy * dy + dz * dz > r_sq:
 					continue
-				if carve and is_near_unbreakable_block(Vector3(float(x), float(y), float(z)), 1.45):
-					continue
+				if carve:
+					if is_near_unbreakable_block(Vector3(float(x), float(y), float(z)), 1.45):
+						continue
+					var perm := generator.can_carve_at(float(x), float(y), float(z))
+					if not bool(perm.get("allowed", false)):
+						continue
 				var cx := int(floor(float(x) / float(CHUNK_SIZE)))
 				var cz := int(floor(float(z) / float(CHUNK_SIZE)))
 				var key := Vector2i(cx, cz)

@@ -271,6 +271,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_distant_terrain.setup(chunk_manager.generator, spawn_pos, DisplayServer.get_name() == "headless")
 	var old_ws := get_node_or_null("WorldStructures")
 	if old_ws != null:
+		remove_child(old_ws)
 		old_ws.queue_free()
 	var ws_node := WorldStructures.new()
 	ws_node.name = "WorldStructures"
@@ -525,10 +526,9 @@ func _handle_interact_key() -> bool:
 		_active_boat = null
 		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
 		return true
-	var vp := ws_l.get_vault_door_pos()
-	if vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
-		var opened := ws_l.toggle_vault_door()
-		world_hud.show_status_toast("Tresortür wird %s." % ("geöffnet" if opened else "geschlossen"), 2.0)
+	var b_int := ws_l.try_interact_underground_bunker(player.global_position)
+	if bool(b_int.get("handled", false)):
+		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
 		return true
 	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 	if boat != null:
@@ -561,9 +561,15 @@ func _step_structures_and_interactions(delta: float) -> void:
 		if _active_boat != null and is_instance_valid(_active_boat):
 			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [E] Aussteigen")
 		else:
+			var swp := ws_l.get_active_bunker_switch_pos()
 			var vp := ws_l.get_vault_door_pos()
-			if vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
-				world_hud.set_interaction_prompt("[E] Tresortür %s" % ("schließen" if ws_l.is_vault_open() else "öffnen"))
+			if swp != Vector3.ZERO and player.global_position.distance_to(swp) <= 3.6:
+				world_hud.set_interaction_prompt("[E] Sicherheitssystem %s" % ("deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"))
+			elif vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
+				if ws_l.is_active_bunker_locked():
+					world_hud.set_interaction_prompt("[E] Tresortür (verschlossen · Stromschalter rechts)")
+				else:
+					world_hud.set_interaction_prompt("[E] Tresortür %s" % ("schließen" if ws_l.is_vault_open() else "öffnen"))
 			else:
 				var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 				if near_boat != null:
@@ -634,9 +640,26 @@ func _update_underwater_mood() -> void:
 	if eye_cell != _last_uw_cell:
 		_last_uw_cell = eye_cell
 		_last_uw_sy = int(chunk_manager.generator.get_column_info(eye_cell.x, eye_cell.y)["surface_y"])
-	var submerged := (eye.y < water_lvl - 0.05) and (float(_last_uw_sy) < water_lvl + 0.2)
-	day_night.set_underwater(submerged, maxf(0.0, water_lvl - eye.y))
-	day_night.set_fire_cave((eye.y < 27.0) and (not submerged))
+	var cave_pool := chunk_manager.generator.get_cave_water_info_at(eye)
+	var in_cave_pool := bool(cave_pool.get("submerged", false))
+	var surf_submerged := (eye.y < water_lvl - 0.05) and (float(_last_uw_sy) < water_lvl + 0.2) and (eye.y >= float(_last_uw_sy) - 2.2)
+	var submerged := in_cave_pool or surf_submerged
+	var sub_depth := (float(cave_pool.get("pool_y", eye.y)) - eye.y) if in_cave_pool else maxf(0.0, water_lvl - eye.y)
+	var cur_layer := UndergroundLayerSystem.get_layer_id_at(eye.y, float(_last_uw_sy))
+	var is_ug_cave := (eye.y < float(_last_uw_sy) - 5.5)
+	if _distant_ocean != null and is_instance_valid(_distant_ocean):
+		_distant_ocean.visible = not is_ug_cave
+	day_night.set_underwater(submerged, sub_depth)
+	day_night.set_underground_layer(cur_layer, is_ug_cave and not submerged)
+	if world_hud != null:
+		var warn := player.active_hazard_warning
+		var kind := player.active_hazard_kind
+		var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+		if warn.is_empty() and ws_l != null and ws_l.is_active_bunker_alarm_active():
+			if player.global_position.distance_to(ws_l.get_vault_door_pos()) <= 24.0:
+				warn = "BUNKER-ALARM AKTIV! Stromschalter im Nebenraum rechts deaktivieren."
+				kind = "danger"
+		world_hud.set_hazard_warning(warn, kind)
 
 
 func _on_tide_changed(_water_level: float, _label: String) -> void:
@@ -760,12 +783,22 @@ func _refresh_hud_meta() -> void:
 		var bid := int(info["biome"])
 		var sy := float(info["surface_y"])
 		var eye_y := player.get_eye_position().y
-		if eye_y < 27.0:
+		var depth_m := maxf(0.0, sy - eye_y)
+		var l_id := UndergroundLayerSystem.get_layer_id_at(eye_y, sy)
+		if depth_m >= 6.0 and l_id != "oberboden":
+			var l_prof := UndergroundLayerSystem.get_layer_visual_profile(l_id)
+			var l_name := str(l_prof.get("display_name", l_id))
 			var ct_hud := chunk_manager.generator.get_cave_type_at(player.global_position.x, eye_y, player.global_position.z)
-			biome_lbl = "Orvex-Kaverne" if ct_hud == "orvex" else "Feuerhöhle"
-		elif eye_y < sy - 6.0 and eye_y <= 55.0:
-			var ct_hud2 := chunk_manager.generator.get_cave_type_at(player.global_position.x, eye_y, player.global_position.z)
-			biome_lbl = "Orvex-Kaverne" if ct_hud2 == "orvex" else "Faust-Höhle"
+			if l_id == "hollow":
+				biome_lbl = "Ebene: Hollow (-%d m)" % int(round(depth_m))
+			elif l_id == "kristalltiefe":
+				biome_lbl = "Ebene: Kristalltiefe (-%d m)" % int(round(depth_m))
+			elif ct_hud == "orvex":
+				biome_lbl = "Ebene: %s · Orvex (-%d m)" % [l_name, int(round(depth_m))]
+			elif ct_hud == "feuerhoehle":
+				biome_lbl = "Ebene: %s · Feuerhöhle (-%d m)" % [l_name, int(round(depth_m))]
+			else:
+				biome_lbl = "Ebene: %s (-%d m)" % [l_name, int(round(depth_m))]
 		else:
 			biome_lbl = TerrainGenerator.get_biome_name(bid)
 	world_hud.update_meta(
@@ -1096,12 +1129,101 @@ func execute_console_command(cmd_line: String) -> String:
 				"[color=#7CD6FF]Bewegung:[/color]   /fliegen [an|aus] · /tempo <4..120> · /kamera · /befreien · /teleport <x> <y> <z>",
 				"[color=#7CD6FF]Umwelt:[/color]     /zeit <0..24|morgen|tag|mittag|nachmittag|abend|nacht|pause|weiter>",
 				"            /wetter <liste|name> · /gezeiten [normal|flut|ebbe] · /sichtweite [8..48]",
-				"[color=#7CD6FF]Welt/Orte:[/color]  /biom <name> · /biominfo · /dorf [list|biom] · /ort <hafen|steg|boot|mine|iglu|bunker|hollow> · /tuer",
+				"[color=#7CD6FF]Welt/Orte:[/color]  /biom <name> · /biominfo · /ebene <name> · /dorf [list|biom] · /ort <hafen|steg|boot|mine|iglu|bunker|hollow> · /tuer",
 				"[color=#7CD6FF]Objekte:[/color]    /faellen · /verrottung <mult> · /formen <heben|senken|glaetten|reset> [radius] [staerke]",
 				"[color=#7CD6FF]Survival:[/color]   /tiere [liste|biom|<art>] · /inventar · /geben <item> [anzahl] · /rezepte · /heilen [n] · /schaden <n>",
 				"[color=#7CD6FF]Kataloge:[/color]   /baeume · /steine · /erze · /schaetze · /vorgrath"
 			]
 			return _log_con("\n".join(lines))
+		"ebene", "layer", "hoehle":
+			if chunk_manager == null or chunk_manager.generator == null:
+				return _log_con("Weltgenerator nicht verfuegbar.")
+			if parts.size() < 2:
+				return _log_con("Ebenen: oberboden | erdschicht | fels | teich | schacht | bunker_verlassen | tiefenfels | bunker_aktiv | orvex | kristalltiefe | kristallregen | hollow | lavagraben | feuerwald | feuerpilze")
+			var arg_e := _normalize_de(str(parts[1]))
+			var gen_e := chunk_manager.generator
+			var ws_e := get_node_or_null("WorldStructures") as WorldStructures
+			var dest_e := Vector3.ZERO
+			var label_e := arg_e
+			var ok_e := false
+			var note_e := ""
+			match arg_e:
+				"oberboden", "oben", "surface":
+					dest_e = gen_e.find_spawn_position()
+					label_e = "Oberboden (Start)"
+					ok_e = true
+				"erdschicht", "erde":
+					var ent_e := gen_e.get_hollow_entrance_pos()
+					dest_e = ent_e + Vector3(-1.5, -2.5, 0.0)
+					label_e = "Erdschicht (massiver Eingangsbereich)"
+					ok_e = true
+				"fels", "faust":
+					var fa_e := gen_e.find_faust_cave(player.global_position.x, player.global_position.z, 600)
+					ok_e = bool(fa_e.get("found", false))
+					dest_e = fa_e.get("pos", Vector3.ZERO)
+					label_e = "Fels (Faust-Höhle)"
+				"teich", "wasser", "pool":
+					var pref := "tiefenfels" if parts.size() >= 3 and _normalize_de(str(parts[2])).begins_with("tief") else "fels"
+					var pl_e := gen_e.find_cave_water_pool(player.global_position.x, player.global_position.z, pref)
+					ok_e = bool(pl_e.get("found", false))
+					dest_e = pl_e.get("pos", Vector3.ZERO)
+					label_e = "Höhlen-Teich (%s)" % str(pl_e.get("layer_id", pref))
+				"schacht", "shaft":
+					var sh_e := gen_e.find_shaft(player.global_position.x, player.global_position.z)
+					ok_e = bool(sh_e.get("found", false))
+					dest_e = sh_e.get("pos", Vector3.ZERO)
+					label_e = "Schacht (%s)" % str(sh_e.get("shaft_kind", "schacht_mine"))
+				"bunker_verlassen", "verlassen":
+					if ws_e != null and ws_e.has_landmark("bunker_verlassen"):
+						dest_e = ws_e.get_landmark("bunker_verlassen")
+						label_e = "Verlassener Fels-Bunker (4 Räume)"
+						ok_e = true
+				"tiefenfels", "bunker_aktiv", "aktiv", "bunker":
+					if ws_e != null and ws_e.has_landmark("bunker_aktiv"):
+						dest_e = ws_e.get_landmark("bunker_aktiv")
+						label_e = "Aktiver Tiefenfels-Bunker (%s)" % ws_e.get_active_bunker_purpose()
+						ok_e = true
+				"orvex":
+					var ov_e := gen_e.find_orvex_cavern(player.global_position.x, player.global_position.z, 900)
+					ok_e = bool(ov_e.get("found", false))
+					dest_e = ov_e.get("pos", Vector3.ZERO)
+					label_e = "Orvex-Kaverne"
+				"kristalltiefe", "kristall":
+					var kr_e := gen_e.find_crystal_depths_chamber(player.global_position.x, player.global_position.z, false)
+					ok_e = bool(kr_e.get("found", false))
+					dest_e = kr_e.get("pos", Vector3.ZERO)
+					label_e = "Kristalltiefe"
+				"kristallregen", "regen":
+					var krr_e := gen_e.find_crystal_depths_chamber(player.global_position.x, player.global_position.z, true)
+					ok_e = bool(krr_e.get("found", false))
+					dest_e = krr_e.get("pos", Vector3.ZERO)
+					label_e = "Kristalltiefe (Kristalltropfen-Regen)"
+				"hollow", "lavagraben", "lava":
+					var lg_e := gen_e.find_hollow_poi("lava_graben")
+					ok_e = bool(lg_e.get("found", false))
+					dest_e = lg_e.get("pos", Vector3.ZERO)
+					label_e = "Hollow · Lava-Graben"
+					note_e = " [Debug-Zugang: direktes Hin-Graben ist noch versiegelt]"
+				"feuerwald", "wald":
+					var fw_e := gen_e.find_hollow_poi("hollow_feuer_wald")
+					ok_e = bool(fw_e.get("found", false))
+					dest_e = fw_e.get("pos", Vector3.ZERO)
+					label_e = "Hollow · Hängender Feuer-Wald"
+					note_e = " [Debug-Zugang: direktes Hin-Graben ist noch versiegelt]"
+				"feuerpilze", "pilze":
+					var fp_e := gen_e.find_hollow_poi("feuerpilze_plattform")
+					ok_e = bool(fp_e.get("found", false))
+					dest_e = fp_e.get("pos", Vector3.ZERO)
+					label_e = "Hollow · Begehbare Feuerpilze"
+					note_e = " [Debug-Zugang: direktes Hin-Graben ist noch versiegelt]"
+				_:
+					return _log_con("Unbekannte Ebene '%s'. Tippe '/ebene' fuer alle Optionen." % arg_e)
+			if not ok_e:
+				return _log_con("Ort '%s' konnte nicht gefunden werden." % label_e)
+			player.headlamp_enabled = (arg_e != "oberboden" and arg_e != "oben" and arg_e != "surface")
+			if player._headlamp != null:
+				player._headlamp.visible = player.headlamp_enabled
+			return _teleport_player_with_load(dest_e, label_e) + note_e
 		"clear", "leeren":
 			if dev_console != null:
 				dev_console.clear_log()

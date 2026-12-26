@@ -12,6 +12,7 @@ static var _initialized: bool = false
 static var _terrain_mat: ShaderMaterial = null
 static var _distant_terrain_mat: ShaderMaterial = null
 static var _water_mat: ShaderMaterial = null
+static var _cave_water_mat: ShaderMaterial = null
 static var _distant_water_mat: ShaderMaterial = null
 static var _dummy_mask_tex: ImageTexture = null
 static var _foliage_mat: ShaderMaterial = null
@@ -83,9 +84,24 @@ static func ensure_initialized() -> void:
 	_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
 	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
+	_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_water_mat.set_shader_parameter("u_is_distant", 0.0)
 	_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
 	_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+
+	_cave_water_mat = ShaderMaterial.new()
+	_cave_water_mat.shader = w_shader
+	_cave_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
+	_cave_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
+	_cave_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
+	_cave_water_mat.set_shader_parameter("u_shallow_color", Color(0.08, 0.56, 0.66))
+	_cave_water_mat.set_shader_parameter("u_deep_color", Color(0.02, 0.18, 0.32))
+	_cave_water_mat.set_shader_parameter("u_sky_reflect", Color(0.18, 0.42, 0.52))
+	_cave_water_mat.set_shader_parameter("u_wind_strength", 0.12)
+	_cave_water_mat.set_shader_parameter("u_emissive_boost", 0.42)
+	_cave_water_mat.set_shader_parameter("u_is_distant", 0.0)
+	_cave_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
+	_cave_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	_distant_water_mat = ShaderMaterial.new()
 	_distant_water_mat.shader = w_shader
@@ -129,6 +145,11 @@ static func get_distant_terrain_material() -> ShaderMaterial:
 static func get_water_material() -> ShaderMaterial:
 	ensure_initialized()
 	return _water_mat
+
+
+static func get_cave_water_material() -> ShaderMaterial:
+	ensure_initialized()
+	return _cave_water_mat
 
 
 static func get_distant_water_material() -> ShaderMaterial:

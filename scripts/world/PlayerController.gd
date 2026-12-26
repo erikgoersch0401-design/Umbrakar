@@ -76,6 +76,13 @@ var third_person: bool = true
 var _invuln_timer: float = 0.0
 var _attack_cooldown_timer: float = 0.0
 var _lava_dmg_timer: float = 0.0
+var _cold_dmg_timer: float = 0.0
+var _crystal_rain_exposure: float = 0.0
+var _crystal_rain_dmg_timer: float = 0.0
+var current_underground_layer: String = "oberboden"
+var active_hazard_warning: String = ""
+var active_hazard_kind: String = "danger"
+var _cold_stamina_mult: float = 1.0
 var _fall_peak_y: float = -9999.0
 var _was_airborne: bool = false
 var _fp_tool_rig: EquippedToolRig = null
@@ -230,22 +237,29 @@ func _get_col_info_cached(ix: int, iz: int) -> Dictionary:
 func is_in_open_water() -> bool:
 	if chunk_manager == null or chunk_manager.generator == null:
 		return false
-	var wp := Vector3i(int(floor(global_position.x)), int(floor(global_position.y + 0.35)), int(floor(global_position.z)))
+	var probe := Vector3(global_position.x, global_position.y + 0.35, global_position.z)
+	var wp := Vector3i(int(floor(probe.x)), int(floor(probe.y)), int(floor(probe.z)))
 	if chunk_manager.has_method("get_fluid_at") and chunk_manager.get_fluid_at(wp) == BlockRegistry.WATER:
+		return true
+	# Lokalisierter Hoehlenteich (nur innerhalb des geplanten Teichbeckens!)
+	if chunk_manager.generator.is_point_in_cave_water(probe):
 		return true
 	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
 	if global_position.y >= water_lvl - 0.15:
 		return false
 	var col_sy := int(_get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
-	# Trockene unterirdische Hollow-Hoehlen unter Y=64 haben normales Gehen & Schwerkraft!
-	return float(col_sy) < water_lvl + 0.5
+	# Trockene unterirdische Hoehlen unter Y=64 haben normales Gehen & Schwerkraft (kein globales Meerwasser-Leck!)
+	return float(col_sy) < water_lvl + 0.5 and global_position.y >= float(col_sy) - 2.2
 
 
 func is_in_lava() -> bool:
-	if chunk_manager == null or not chunk_manager.has_method("get_fluid_at"):
+	if chunk_manager == null or chunk_manager.generator == null:
 		return false
 	var wp := Vector3i(int(floor(global_position.x)), int(floor(global_position.y + 0.25)), int(floor(global_position.z)))
-	return chunk_manager.get_fluid_at(wp) == BlockRegistry.LAVA
+	if chunk_manager.has_method("get_fluid_at") and chunk_manager.get_fluid_at(wp) == BlockRegistry.LAVA:
+		return true
+	var linfo := chunk_manager.generator.get_hollow_lava_info_at(global_position + Vector3(0.0, 0.25, 0.0))
+	return bool(linfo.get("in_lava", false))
 
 
 ## Feste Videospiel-Hangregel (Branchenstandard: 45°).
@@ -541,17 +555,18 @@ func _physics_process(delta: float) -> void:
 	var run_ray_now := _target_ray_dirty or (_target_ray_accum >= 0.065)
 
 	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
+	_update_underground_hazards(delta)
 	var sprinting := Input.is_action_pressed("sprint") and stamina > 2.0
 	if not fly_mode:
 		if sprinting and (Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_back") or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")):
-			stamina = maxf(0.0, stamina - 18.0 * delta)
+			stamina = maxf(0.0, stamina - 18.0 * _cold_stamina_mult * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
 		elif stamina < MAX_STAMINA:
 			stamina = minf(MAX_STAMINA, stamina + 14.0 * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
 		if is_in_lava():
 			_lava_dmg_timer += delta
-			if _lava_dmg_timer >= 0.75:
+			if _lava_dmg_timer >= 0.50:
 				_lava_dmg_timer = 0.0
 				apply_damage(1.5, "Lava")
 		else:
@@ -566,7 +581,7 @@ func _physics_process(delta: float) -> void:
 		elif _was_airborne:
 			var fall_dist := _fall_peak_y - global_position.y
 			_was_airborne = false
-			if fall_dist > 6.5 and not is_in_open_water():
+			if fall_dist > 6.5 and not is_in_open_water() and not _is_standing_on_bounce_mushroom():
 				var fdmg := clampf((fall_dist - 6.0) * 0.65, 0.5, 6.0)
 				apply_damage(fdmg, "Sturz")
 
@@ -607,37 +622,44 @@ func _physics_process(delta: float) -> void:
 	chunk_manager.ensure_player_collision_ring(global_position, 2.5)
 
 	var in_water := is_in_open_water()
-	var water_lvl := float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset
+	var pool_info := chunk_manager.generator.get_cave_water_info_at(global_position + Vector3(0.0, 0.35, 0.0))
+	var in_cave_pool := bool(pool_info.get("submerged", false))
+	var water_lvl := float(pool_info.get("pool_y", 40.5)) if in_cave_pool else (float(TerrainGenerator.SEA_LEVEL) + chunk_manager.water_level_offset)
 	var col_info_here := _get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))
 	var cur_ice_state := str(col_info_here.get("ice_state", TerrainGenerator.ICE_NONE))
 	var cell_key := Vector2i(int(floor(global_position.x / 2.0)), int(floor(global_position.z / 2.0)))
-	var over_open_water_col := float(col_info_here["surface_y"]) < water_lvl - 0.15
-	var water_depth := water_lvl - float(col_info_here["surface_y"])
+	var over_open_water_col := float(col_info_here["surface_y"]) < water_lvl - 0.15 and not in_cave_pool and global_position.y >= float(col_info_here["surface_y"]) - 2.2
+	var water_depth := float(pool_info.get("depth", 3.0)) if in_cave_pool else (water_lvl - float(col_info_here["surface_y"]))
+	var on_kristall_ice := chunk_manager.generator.is_on_kristall_ice(global_position)
 	var standing_on_ice := (
-		over_open_water_col
+		(over_open_water_col
 		and cur_ice_state != TerrainGenerator.ICE_NONE
 		and not _broken_ice_cells.has(cell_key)
 		and global_position.y >= water_lvl - 0.35
-		and global_position.y <= water_lvl + 0.65
+		and global_position.y <= water_lvl + 0.65)
+		or on_kristall_ice
 	)
 
 	is_on_ice = standing_on_ice
 	is_swimming = in_water and not standing_on_ice and water_depth >= 1.10
-	ice_layer = cur_ice_state if standing_on_ice else TerrainGenerator.ICE_NONE
+	ice_layer = TerrainGenerator.ICE_SOLID if on_kristall_ice else (cur_ice_state if standing_on_ice else TerrainGenerator.ICE_NONE)
 
 	if standing_on_ice:
 		in_water = false
-		if global_position.y < water_lvl:
-			global_position.y = water_lvl
-		if velocity.y < 0.0:
-			velocity.y = 0.0
+		if not on_kristall_ice:
+			if global_position.y < water_lvl:
+				global_position.y = water_lvl
+			if velocity.y < 0.0:
+				velocity.y = 0.0
+		elif not is_on_floor():
+			velocity.y -= GRAVITY * delta
 		if Input.is_action_just_pressed("jump"):
 			velocity.y = JUMP_VELOCITY
 
 		# Zwei Eis-Schichten:
-		# - solid (< -5 Grad C): traegt Spieler sicher, KEINE Einbruch-Animation
+		# - solid (< -5 Grad C & Kristalltiefe-Eis): traegt Spieler sicher, KEINE Einbruch-Animation
 		# - thin (-5..0 Grad C): bricht unter dem Spieler ein inkl. Riss-/Einbruch-Animation
-		if cur_ice_state == TerrainGenerator.ICE_THIN:
+		if not on_kristall_ice and cur_ice_state == TerrainGenerator.ICE_THIN:
 			thin_ice_cracking = true
 			_thin_ice_crack_timer += delta
 			_ice_shake_amp = clampf(_thin_ice_crack_timer / THIN_ICE_BREAK_TIME, 0.0, 1.0) * 0.09
@@ -678,7 +700,7 @@ func _physics_process(delta: float) -> void:
 			if not is_on_floor():
 				velocity.y -= GRAVITY * delta
 			elif Input.is_action_just_pressed("jump") and not is_on_steep_slope:
-				velocity.y = JUMP_VELOCITY
+				velocity.y = JUMP_VELOCITY * (1.45 if _is_standing_on_bounce_mushroom() else 1.0)
 			elif not is_on_steep_slope and velocity.y < 0.0:
 				velocity.y = 0.0
 
@@ -735,8 +757,8 @@ func _physics_process(delta: float) -> void:
 	_update_steep_slope_contact()
 	_anti_stuck_depenetrate()
 
-	# Absturz-Schutz unter Weltboden
-	if global_position.y < -8.0:
+	# Absturz-Schutz unter tiefstem Weltboden (Kristalltiefe & Hollow bleiben voll erreichbar!)
+	if global_position.y < float(TerrainGenerator.WORLD_MIN_Y) - 8.0:
 		global_position = chunk_manager.generator.find_spawn_position()
 		velocity = Vector3.ZERO
 
@@ -1355,9 +1377,15 @@ func _try_sculpt(carve: bool) -> bool:
 	var center := hp - hn * 0.35 if carve else hp + hn * 0.85
 	if not carve and center.distance_to(global_position + Vector3(0.0, 0.9, 0.0)) < SCULPT_RADIUS + 0.65:
 		return false
-	if carve and chunk_manager.is_near_unbreakable_block(center, 1.85):
-		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
-		return false
+	if carve:
+		if chunk_manager.has_method("check_carve_permission"):
+			var perm: Dictionary = chunk_manager.check_carve_permission(center)
+			if not bool(perm.get("allowed", false)):
+				status_message.emit(str(perm.get("reason", "Unzerstörbares Gestein.")))
+				return false
+		elif chunk_manager.is_near_unbreakable_block(center, 1.85):
+			status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
+			return false
 	if chunk_manager.sculpt_sphere(center, SCULPT_RADIUS, carve):
 		_spawn_dust_at(hp + hn * 0.12)
 		if carve and not fly_mode and inventory != null:
@@ -1373,6 +1401,84 @@ func _try_sculpt(carve: bool) -> bool:
 		_update_target_ray()
 		return true
 	return false
+
+
+func _is_standing_on_bounce_mushroom() -> bool:
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		if col != null and col.get_normal().y > 0.55:
+			var collider := col.get_collider()
+			if collider != null and bool(collider.get_meta("fire_mushroom_bounce", false)):
+				return true
+	return false
+
+
+func _has_overhead_rock_cover() -> bool:
+	if chunk_manager == null or chunk_manager.generator == null:
+		return false
+	var sy := float(_get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+	for h_off in [2.1, 2.8, 3.6, 4.4]:
+		if chunk_manager.generator.sample_density_with_surface(global_position.x, global_position.y + h_off, global_position.z, sy) >= 0.0:
+			return true
+	return false
+
+
+func _update_underground_hazards(delta: float) -> void:
+	active_hazard_warning = ""
+	active_hazard_kind = "danger"
+	_cold_stamina_mult = 1.0
+	if chunk_manager == null or chunk_manager.generator == null:
+		return
+	var sy := float(_get_col_info_cached(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+	current_underground_layer = UndergroundLayerSystem.get_layer_id_at(global_position.y, sy)
+
+	# 1) Kristalltiefe-Kaelte (0.35 LP/s + 1.6x Ausdauer, blockiert durch Fackel oder Schutzdecke)
+	var cold_eval := UndergroundLayerSystem.evaluate_cold_hazard(current_underground_layer, has_torch_equipped(), false)
+	if bool(cold_eval.get("active", false)):
+		_cold_stamina_mult = float(cold_eval.get("stamina_mult", 1.6))
+		active_hazard_warning = str(cold_eval.get("warning", ""))
+		active_hazard_kind = "cold"
+		_cold_dmg_timer += delta
+		if _cold_dmg_timer >= 2.0:
+			_cold_dmg_timer = 0.0
+			if not fly_mode:
+				apply_damage(float(cold_eval.get("dps", 0.35)) * 2.0, "Kälte (Kristalltiefe)")
+	else:
+		_cold_dmg_timer = 0.0
+
+	# 2) Kristalltropfen-Regen (1.5 s Warnfrist, 1.25 LP/s, 100 % geschuetzt unter Felsdecke!)
+	var drip := chunk_manager.generator.get_crystal_rain_info_at(global_position + Vector3(0.0, 0.8, 0.0))
+	if bool(drip.get("in_drip_zone", false)):
+		var covered := _has_overhead_rock_cover()
+		if not covered:
+			_crystal_rain_exposure += delta
+		else:
+			_crystal_rain_exposure = 0.0
+		var cr_eval := UndergroundLayerSystem.evaluate_crystal_rain_hazard(true, covered, _crystal_rain_exposure)
+		if bool(cr_eval.get("active", false)):
+			active_hazard_warning = str(cr_eval.get("warning", ""))
+			active_hazard_kind = "crystal"
+			if not bool(cr_eval.get("warning_only", false)):
+				_crystal_rain_dmg_timer += delta
+				if _crystal_rain_dmg_timer >= 1.0:
+					_crystal_rain_dmg_timer = 0.0
+					if not fly_mode:
+						apply_damage(float(cr_eval.get("dps", 1.25)), "Kristalltropfen-Regen")
+			else:
+				_crystal_rain_dmg_timer = 0.0
+		else:
+			_crystal_rain_dmg_timer = 0.0
+	else:
+		_crystal_rain_exposure = 0.0
+		_crystal_rain_dmg_timer = 0.0
+
+	# 3) Hollow Lava-Graben Hitzewarnung (<= 6 m)
+	if current_underground_layer == "hollow":
+		var linfo := chunk_manager.generator.get_hollow_lava_info_at(global_position)
+		var l_eval := UndergroundLayerSystem.evaluate_lava_hazard(float(linfo.get("dist_to_lava", 999.0)), bool(linfo.get("in_lava", false)))
+		if bool(l_eval.get("near", false)) or bool(l_eval.get("active", false)):
+			active_hazard_warning = str(l_eval.get("warning", ""))
+			active_hazard_kind = "heat"
 
 
 func _apply_look_rotation() -> void:

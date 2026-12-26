@@ -73,6 +73,7 @@ static func build_smooth_chunk(
 					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
 					any_deltas = true
 
+	var chunk_regions: Array[Dictionary] = generator.get_planned_underground_regions_in_chunk(cx, cz)
 	var chunk_cx_w := float(base_wx + 8)
 	var chunk_cz_w := float(base_wz + 8)
 	var near_hollow_ent := Vector2(chunk_cx_w - ent_pos.x, chunk_cz_w - ent_pos.z).length() < 44.0
@@ -323,13 +324,13 @@ static func build_smooth_chunk(
 					if delta_storage == null or not delta_storage.is_rock_broken(crk_key):
 						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - c_sink, fz), 0.78, cs_slope, crk_key, rock_records, Vector3(fwx, sy, fwz))
 
-			# Leuchtende blaue Hollow-Kristalle (obere Hoehle Y=34..54) & Feuerhoehlen-Felsen/Lichter (Y=8..25)
-			if eff_underground and lx % 5 == 2 and lz % 5 == 2:
+			# Leuchtende blaue Hollow-Kristalle (Fels/Kristalltiefe) & Feuerhoehlen-Felsen/Lichter (nur wenn Regionen existieren!)
+			if eff_underground and (not chunk_regions.is_empty() or near_hollow_ent) and lx % 5 == 2 and lz % 5 == 2:
 				var ch := WorldSeed.hash_2d(wx - 7, wz + 19, generator.world_seed.master_hash)
 				if (ch % 3) == 0:
 					for cy_test in [36.0, 42.0, 48.0]:
-						var d_here := generator.sample_density_with_surface(fwx, cy_test, fwz, sy)
-						var d_below := generator.sample_density_with_surface(fwx, cy_test - 2.0, fwz, sy)
+						var d_here := generator.sample_density_with_regions(fwx, cy_test, fwz, sy, chunk_regions)
+						var d_below := generator.sample_density_with_regions(fwx, cy_test - 2.0, fwz, sy, chunk_regions)
 						if d_here < -0.5 and d_below >= 0.0:
 							var cry_key := DeltaStorage.object_key(Vector3(fwx, cy_test - 1.2, fwz))
 							if delta_storage == null or not delta_storage.is_rock_broken(cry_key):
@@ -359,28 +360,28 @@ static func build_smooth_chunk(
 								})
 							break
 				if fire_cave_lights.size() < 2 and (ch % 2) == 0:
-					var d_fc_air := generator.sample_density_with_surface(fwx, 13.0, fwz, sy)
-					var d_fc_floor := generator.sample_density_with_surface(fwx, 10.6, fwz, sy)
+					var d_fc_air := generator.sample_density_with_regions(fwx, 13.0, fwz, sy, chunk_regions)
+					var d_fc_floor := generator.sample_density_with_regions(fwx, 10.6, fwz, sy, chunk_regions)
 					if d_fc_air < -0.35 and d_fc_floor >= -0.1:
 						fire_cave_lights.append(Vector3(fx, 13.8, fz))
 						var fcr_key := DeltaStorage.object_key(Vector3(fwx + 1.4, 10.4, fwz - 1.1))
 						if delta_storage == null or not delta_storage.is_rock_broken(fcr_key):
 							_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch, Vector3(fx + 1.4, 10.4, fz - 1.1), 0.92, 0.0, fcr_key, rock_records, Vector3(fwx + 1.4, 11.1, fwz - 1.1))
 				elif (ch % 5) == 0:
-					var d_fr_air := generator.sample_density_with_surface(fwx, 14.5, fwz, sy)
-					var d_fr_floor := generator.sample_density_with_surface(fwx, 11.2, fwz, sy)
+					var d_fr_air := generator.sample_density_with_regions(fwx, 14.5, fwz, sy, chunk_regions)
+					var d_fr_floor := generator.sample_density_with_regions(fwx, 11.2, fwz, sy, chunk_regions)
 					if d_fr_air < -0.35 and d_fr_floor >= 0.0:
 						var fr_key := DeltaStorage.object_key(Vector3(fwx, 11.0, fwz))
 						if delta_storage == null or not delta_storage.is_rock_broken(fr_key):
 							_append_instanced_rock(rocks_instanced, TerrainGenerator.BIOME_FIRE_CAVE, ch + 13, Vector3(fx, 11.0, fz), 0.85, 0.0, fr_key, rock_records, Vector3(fwx, 11.6, fwz))
-				# Erze & Hoehlenschaetze (Faust / Orvex)
+				# Erze & Hoehlenschaetze (Faust / Orvex / Kristalltiefe)
 				if ore_nodes.size() < 4 and (ch % 3) == 1:
-					for oy_t in [20.0, 26.0, 38.0, 44.0]:
-						var d_oa := generator.sample_density_with_surface(fwx, oy_t, fwz, sy)
-						var d_ob := generator.sample_density_with_surface(fwx, oy_t - 1.8, fwz, sy)
+					for oy_t in [-5.0, 20.0, 26.0, 38.0, 44.0]:
+						var d_oa := generator.sample_density_with_regions(fwx, oy_t, fwz, sy, chunk_regions)
+						var d_ob := generator.sample_density_with_regions(fwx, oy_t - 1.8, fwz, sy, chunk_regions)
 						if d_oa < -0.45 and d_ob >= 0.0:
 							var ctype := generator.get_cave_type_at(fwx, oy_t, fwz)
-							var oid: String = OreCatalogRef.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t))
+							var oid: String = "umbrakit" if ctype == "kristalltiefe" and (ch % 4 == 0) else ("kristall" if ctype == "kristalltiefe" else OreCatalogRef.pick_ore_for_depth(int(oy_t), ctype, ch + int(oy_t)))
 							if not oid.is_empty():
 								var ore_key := DeltaStorage.object_key(Vector3(fwx, oy_t - 1.35, fwz))
 								if delta_storage == null or not delta_storage.is_rock_broken(ore_key):
@@ -406,8 +407,8 @@ static func build_smooth_chunk(
 				# Versiegelter unzerstoerbarer Block (Phase 4 / Vorgrath-Vorbereitung) in seltenen tiefen Hoehlen
 				if unbreakable_nodes.is_empty() and (ch % 19) == 0:
 					for ub_y in [18.0, 24.0, 30.0]:
-						var d_ub_air := generator.sample_density_with_surface(fwx, ub_y, fwz, sy)
-						var d_ub_fl := generator.sample_density_with_surface(fwx, ub_y - 1.8, fwz, sy)
+						var d_ub_air := generator.sample_density_with_regions(fwx, ub_y, fwz, sy, chunk_regions)
+						var d_ub_fl := generator.sample_density_with_regions(fwx, ub_y - 1.8, fwz, sy, chunk_regions)
 						if d_ub_air < -0.5 and d_ub_fl >= 0.0:
 							unbreakable_nodes.append({
 								"local_pos": Vector3(fx, ub_y - 0.4, fz),
@@ -416,44 +417,42 @@ static func build_smooth_chunk(
 							})
 							break
 
-	var min_y := 6 if eff_underground else maxi(6, int(floor(min_sy)) - 5)
-	var max_y := mini(248, int(ceil(max_sy)) + 3)
+	var active_bands: Array[Vector2i] = []
+	var surf_b0 := maxi(TerrainGenerator.WORLD_MIN_Y + 2, int(floor(min_sy)) - 5)
+	var surf_b1 := mini(248, int(ceil(max_sy)) + 3)
+	active_bands.append(Vector2i(surf_b0, surf_b1))
+	if eff_underground:
+		for reg in chunk_regions:
+			var rb0 := maxi(TerrainGenerator.WORLD_MIN_Y + 2, int(floor(float(reg.get("min_y", 6.0)))) - 3)
+			var rb1 := mini(248, int(ceil(float(reg.get("max_y", 52.0)))) + 3)
+			active_bands.append(Vector2i(rb0, rb1))
+		if near_hollow_ent:
+			active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, 34), mini(248, int(ceil(max_sy)) + 2)))
+		if any_deltas:
+			for dmap_var in delta_cache.values():
+				var dmap: Dictionary = dmap_var
+				var dmin_y := 999
+				var dmax_y := -999
+				for lk in dmap.keys():
+					var ly_i := int(lk) >> 8
+					if ly_i < dmin_y:
+						dmin_y = ly_i
+					if ly_i > dmax_y:
+						dmax_y = ly_i
+				if dmin_y <= dmax_y:
+					active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, dmin_y - 2), mini(248, dmax_y + 2)))
 
-	var y_len := max_y - min_y + 2
-	var density := PackedFloat32Array()
-	density.resize(dim * y_len * dim)
-	var carved_flags := PackedByteArray()
-	carved_flags.resize(dim * y_len * dim)
-
-	var has_carved := false
-	for ly in y_len:
-		var wy := float(min_y + ly)
-		var iy := int(wy)
-		var y_base := ly * dim * dim
-		for lz in dim:
-			var wz_i := base_wz + lz - 1
-			var wz := float(wz_i)
-			var z_base := y_base + lz * dim
-			var ncz := int(floor(float(wz_i) / float(CHUNK_SIZE)))
-			var nlz := posmod(wz_i, CHUNK_SIZE)
-			for lx in dim:
-				var wx_i := base_wx + lx - 1
-				var wx := float(wx_i)
-				var sy := heights[lz * dim + lx]
-				var d := generator.sample_density_with_surface(wx, wy, wz, sy)
-				if any_deltas and iy >= 0 and iy < 256:
-					var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
-					var nkey := Vector2i(ncx, ncz)
-					if delta_cache.has(nkey):
-						var nlx := posmod(wx_i, CHUNK_SIZE)
-						var l_idx := nlx + (nlz << 4) + (iy << 8)
-						var dmap: Dictionary = delta_cache[nkey]
-						if dmap.has(l_idx):
-							var bid := int(dmap[l_idx])
-							d = -2.2 if bid == BlockRegistry.AIR else maxf(d, 2.2)
-							carved_flags[z_base + lx] = 1
-							has_carved = true
-				density[z_base + lx] = d
+	active_bands.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x)
+	var merged_bands: Array[Vector2i] = []
+	for bd in active_bands:
+		if merged_bands.is_empty():
+			merged_bands.append(bd)
+		else:
+			var prev: Vector2i = merged_bands[merged_bands.size() - 1]
+			if bd.x <= prev.y + 3:
+				merged_bands[merged_bands.size() - 1] = Vector2i(prev.x, maxi(prev.y, bd.y))
+			else:
+				merged_bands.append(bd)
 
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -465,111 +464,160 @@ static func build_smooth_chunk(
 	var col_faces := PackedVector3Array()
 
 	var grid_w := CHUNK_SIZE + 1
-	var grid_h := y_len - 1
-	var cell_to_vert := PackedInt32Array()
-	cell_to_vert.resize(grid_w * grid_h * grid_w)
-	cell_to_vert.fill(-1)
-
 	var c_vals := PackedFloat32Array()
 	c_vals.resize(8)
+	var bw_cache: Array = []
+	bw_cache.resize(grid_w * grid_w)
+	var bw_ready := PackedByteArray()
+	bw_ready.resize(grid_w * grid_w)
 
-	for cy_i in grid_h:
-		var wy_base := float(min_y + cy_i)
-		var y0 := cy_i * dim * dim
-		for cz_i in grid_w:
-			var z0 := cz_i * dim
-			for cx_i in grid_w:
-				var mask := 0
-				for ci in 8:
-					var off: Vector3i = CORNER_OFFSETS[ci]
-					var idx := (cy_i + off.y) * dim * dim + (cz_i + off.z) * dim + (cx_i + off.x)
-					var v := density[idx]
-					c_vals[ci] = v
-					if v >= 0.0:
-						mask |= (1 << ci)
-				if mask == 0 or mask == 255:
-					continue
+	for band in merged_bands:
+		var min_y: int = band.x
+		var max_y: int = band.y
+		var y_len := max_y - min_y + 2
+		var density := PackedFloat32Array()
+		density.resize(dim * y_len * dim)
+		var carved_flags := PackedByteArray()
+		carved_flags.resize(dim * y_len * dim)
 
-				var pos_sum := Vector3.ZERO
-				var cross_count := 0
-				for e in CUBE_EDGES:
-					var i0: int = e[0]
-					var i1: int = e[1]
-					var v0 := c_vals[i0]
-					var v1 := c_vals[i1]
-					if (v0 >= 0.0) == (v1 >= 0.0):
+		var has_carved := false
+		for ly in y_len:
+			var wy := float(min_y + ly)
+			var iy := int(wy)
+			var y_base := ly * dim * dim
+			for lz in dim:
+				var wz_i := base_wz + lz - 1
+				var wz := float(wz_i)
+				var z_base := y_base + lz * dim
+				var ncz := int(floor(float(wz_i) / float(CHUNK_SIZE)))
+				var nlz := posmod(wz_i, CHUNK_SIZE)
+				for lx in dim:
+					var wx_i := base_wx + lx - 1
+					var wx := float(wx_i)
+					var sy := heights[lz * dim + lx]
+					var d := generator.sample_density_with_regions(wx, wy, wz, sy, chunk_regions)
+					if any_deltas and iy >= TerrainGenerator.WORLD_MIN_Y and iy < 256:
+						var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
+						var nkey := Vector2i(ncx, ncz)
+						if delta_cache.has(nkey):
+							var nlx := posmod(wx_i, CHUNK_SIZE)
+							var l_idx := nlx + (nlz << 4) + (iy << 8)
+							var dmap: Dictionary = delta_cache[nkey]
+							if dmap.has(l_idx):
+								var bid := int(dmap[l_idx])
+								d = -2.2 if bid == BlockRegistry.AIR else maxf(d, 2.2)
+								carved_flags[z_base + lx] = 1
+								has_carved = true
+					density[z_base + lx] = d
+
+		var grid_h := y_len - 1
+		var cell_to_vert := PackedInt32Array()
+		cell_to_vert.resize(grid_w * grid_h * grid_w)
+		cell_to_vert.fill(-1)
+
+		for cy_i in grid_h:
+			var wy_base := float(min_y + cy_i)
+			var y0 := cy_i * dim * dim
+			for cz_i in grid_w:
+				var z0 := cz_i * dim
+				for cx_i in grid_w:
+					var mask := 0
+					for ci in 8:
+						var off: Vector3i = CORNER_OFFSETS[ci]
+						var idx := (cy_i + off.y) * dim * dim + (cz_i + off.z) * dim + (cx_i + off.x)
+						var v := density[idx]
+						c_vals[ci] = v
+						if v >= 0.0:
+							mask |= (1 << ci)
+					if mask == 0 or mask == 255:
 						continue
-					var denom := v0 - v1
-					var t := clampf(v0 / denom, 0.0, 1.0) if absf(denom) > 0.0001 else 0.5
-					pos_sum += Vector3(CORNER_OFFSETS[i0]).lerp(Vector3(CORNER_OFFSETS[i1]), t)
-					cross_count += 1
-				if cross_count == 0:
-					continue
 
-				var avg_local := pos_sum / float(cross_count)
-				var vx := float(cx_i - 1) + avg_local.x
-				var vy := wy_base + avg_local.y
-				var vz := float(cz_i - 1) + avg_local.z
+					var pos_sum := Vector3.ZERO
+					var cross_count := 0
+					for e in CUBE_EDGES:
+						var i0: int = e[0]
+						var i1: int = e[1]
+						var v0 := c_vals[i0]
+						var v1 := c_vals[i1]
+						if (v0 >= 0.0) == (v1 >= 0.0):
+							continue
+						var denom := v0 - v1
+						var t := clampf(v0 / denom, 0.0, 1.0) if absf(denom) > 0.0001 else 0.5
+						pos_sum += Vector3(CORNER_OFFSETS[i0]).lerp(Vector3(CORNER_OFFSETS[i1]), t)
+						cross_count += 1
+					if cross_count == 0:
+						continue
 
-				var gx := _sample_grid(density, dim, y_len, cx_i + 1, cy_i, cz_i) - _sample_grid(density, dim, y_len, cx_i - 1, cy_i, cz_i)
-				var gy := _sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) - _sample_grid(density, dim, y_len, cx_i, cy_i - 1, cz_i)
-				var gz := _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) - _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i - 1)
-				var norm := -Vector3(gx, gy, gz)
-				norm = norm.normalized() if norm.length_squared() > 0.00001 else Vector3.UP
+					var avg_local := pos_sum / float(cross_count)
+					var vx := float(cx_i - 1) + avg_local.x
+					var vy := wy_base + avg_local.y
+					var vz := float(cz_i - 1) + avg_local.z
 
-				var col_sy := heights[clampi(cz_i, 0, dim - 1) * dim + clampi(cx_i, 0, dim - 1)]
-				var cave_mask := clampf((col_sy - vy - 2.5) / 7.5, 0.0, 1.0)
-				if vy < 58.0 and col_sy > 60.0:
-					cave_mask = maxf(cave_mask, clampf((58.0 - vy) / 10.0, 0.0, 1.0))
-				var fire_cave_mask := clampf((27.5 - vy) / 4.5, 0.0, 1.0) * cave_mask
-				var carved_val := 0.0
-				if has_carved:
-					var cf_idx := y0 + z0 + cx_i
-					if cf_idx >= 0 and cf_idx < carved_flags.size() and carved_flags[cf_idx] != 0:
-						carved_val = 1.0
+					var gx := _sample_grid(density, dim, y_len, cx_i + 1, cy_i, cz_i) - _sample_grid(density, dim, y_len, cx_i - 1, cy_i, cz_i)
+					var gy := _sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) - _sample_grid(density, dim, y_len, cx_i, cy_i - 1, cz_i)
+					var gz := _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) - _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i - 1)
+					var norm := -Vector3(gx, gy, gz)
+					norm = norm.normalized() if norm.length_squared() > 0.00001 else Vector3.UP
 
-				var bw := generator.get_biome_weights(float(base_wx) + vx, float(base_wz) + vz)
-				var v_idx := verts.size()
-				verts.append(Vector3(vx, vy, vz))
-				norms.append(norm)
-				is_border.append(1 if (cx_i <= 1 or cx_i >= grid_w - 2 or cz_i <= 1 or cz_i >= grid_w - 2) else 0)
-				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
-				var w_ash_f := float(bw["ash_forest"])
-				var w_df_f := float(bw.get("dwarf_forest", 0.0))
-				var w_sm_f := float(bw.get("sand_mountain", 0.0))
-				uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
-				cols.append(Color(cave_mask, fire_cave_mask, carved_val, w_sm_f))
-				cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
+					var col_sy := heights[clampi(cz_i, 0, dim - 1) * dim + clampi(cx_i, 0, dim - 1)]
+					var cave_mask := clampf((col_sy - vy - 2.5) / 7.5, 0.0, 1.0)
+					if vy < 58.0 and col_sy > 60.0:
+						cave_mask = maxf(cave_mask, clampf((58.0 - vy) / 10.0, 0.0, 1.0))
+					var layer_t := UndergroundLayerSystem.get_normalized_depth_t(vy, col_sy)
+					if vy < 26.5 and generator.get_cave_type_at(float(base_wx) + vx, vy, float(base_wz) + vz) == "feuerhoehle":
+						layer_t = maxf(layer_t, 0.88)
+					var carved_val := 0.0
+					if has_carved:
+						var cf_idx := y0 + z0 + cx_i
+						if cf_idx >= 0 and cf_idx < carved_flags.size() and carved_flags[cf_idx] != 0:
+							carved_val = 1.0
 
-	for cy_i in range(1, grid_h):
-		for cz_i in range(1, grid_w):
-			for cx_i in range(1, grid_w):
-				var v000 := _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i)
-				var s0 := v000 >= 0.0
+					var bwi := cz_i * grid_w + cx_i
+					if bw_ready[bwi] == 0:
+						bw_cache[bwi] = generator.get_biome_weights(float(base_wx) + vx, float(base_wz) + vz)
+						bw_ready[bwi] = 1
+					var bw: Dictionary = bw_cache[bwi]
+					var v_idx := verts.size()
+					verts.append(Vector3(vx, vy, vz))
+					norms.append(norm)
+					is_border.append(1 if (cx_i <= 1 or cx_i >= grid_w - 2 or cz_i <= 1 or cz_i >= grid_w - 2) else 0)
+					uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
+					var w_ash_f := float(bw["ash_forest"])
+					var w_df_f := float(bw.get("dwarf_forest", 0.0))
+					var w_sm_f := float(bw.get("sand_mountain", 0.0))
+					uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
+					cols.append(Color(cave_mask, layer_t, carved_val, w_sm_f))
+					cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
 
-				if s0 != (_sample_grid(density, dim, y_len, cx_i + 1, cy_i, cz_i) >= 0.0):
-					var a := cell_to_vert[(cy_i - 1) * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
-					var b := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + cx_i]
-					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
-					var d := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
-					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, Vector3(1.0, 0.0, 0.0) if s0 else Vector3(-1.0, 0.0, 0.0), a, b, c, d, build_collision)
+		for cy_i in range(1, grid_h):
+			for cz_i in range(1, grid_w):
+				for cx_i in range(1, grid_w):
+					var v000 := _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i)
+					var s0 := v000 >= 0.0
 
-				if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) >= 0.0):
-					var a := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + (cx_i - 1)]
-					var b := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
-					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
-					var d := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
-					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, Vector3(0.0, 1.0, 0.0) if s0 else Vector3(0.0, -1.0, 0.0), a, b, c, d, build_collision)
+					if s0 != (_sample_grid(density, dim, y_len, cx_i + 1, cy_i, cz_i) >= 0.0):
+						var a := cell_to_vert[(cy_i - 1) * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
+						var b := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + cx_i]
+						var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
+						var d := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
+						if a >= 0 and b >= 0 and c >= 0 and d >= 0:
+							_emit_quad(indices, col_faces, verts, Vector3(1.0, 0.0, 0.0) if s0 else Vector3(-1.0, 0.0, 0.0), a, b, c, d, build_collision)
 
-				if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) >= 0.0):
-					var a := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
-					var b := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
-					var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
-					var d := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + cx_i]
-					if a >= 0 and b >= 0 and c >= 0 and d >= 0:
-						_emit_quad(indices, col_faces, verts, Vector3(0.0, 0.0, 1.0) if s0 else Vector3(0.0, 0.0, -1.0), a, b, c, d, build_collision)
+					if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) >= 0.0):
+						var a := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + (cx_i - 1)]
+						var b := cell_to_vert[cy_i * grid_w * grid_w + (cz_i - 1) * grid_w + cx_i]
+						var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
+						var d := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
+						if a >= 0 and b >= 0 and c >= 0 and d >= 0:
+							_emit_quad(indices, col_faces, verts, Vector3(0.0, 1.0, 0.0) if s0 else Vector3(0.0, -1.0, 0.0), a, b, c, d, build_collision)
+
+					if s0 != (_sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) >= 0.0):
+						var a := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
+						var b := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + (cx_i - 1)]
+						var c := cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i]
+						var d := cell_to_vert[(cy_i - 1) * grid_w * grid_w + cz_i * grid_w + cx_i]
+						if a >= 0 and b >= 0 and c >= 0 and d >= 0:
+							_emit_quad(indices, col_faces, verts, Vector3(0.0, 0.0, 1.0) if s0 else Vector3(0.0, 0.0, -1.0), a, b, c, d, build_collision)
 
 	var solid_arrays: Array = []
 	if verts.size() > 0 and indices.size() > 0:
@@ -600,11 +648,14 @@ static func build_smooth_chunk(
 		solid_arrays[Mesh.ARRAY_INDEX] = indices
 
 	var water_arrays := _build_subdivided_water(heights, dim)
+	var cave_water_arrays := _build_cave_water_arrays(cx, cz, chunk_regions)
 
 	return {
 		"coord": Vector2i(cx, cz),
 		"solid_arrays": solid_arrays,
 		"water_arrays": water_arrays,
+		"cave_water_arrays": cave_water_arrays,
+		"underground_regions": chunk_regions,
 		"collision_faces": col_faces,
 		"trees_by_species": trees_by_species,
 		"ground_by_type": ground_by_type,
@@ -919,3 +970,139 @@ static func _build_subdivided_water(heights: PackedFloat32Array, dim: int) -> Ar
 	arr[Mesh.ARRAY_COLOR] = w_cols
 	arr[Mesh.ARRAY_INDEX] = w_idx
 	return arr
+
+
+## Erzeugt glatte Wasserflaechen AUSSCHLIESSLICH innerhalb explizit geplanter Hoehlenteich-Becken (KEINE globale Ebene!).
+## Der Rand reicht leicht bis in die ansteigende Felsboeschung (0.94 * r), sodass der Hoehlenfels das Ufer organisch zuschneidet.
+static func _build_cave_water_arrays(cx: int, cz: int, chunk_regions: Array[Dictionary]) -> Array:
+	var pools: Array[Dictionary] = []
+	for reg in chunk_regions:
+		if str(reg.get("kind", "")) == "cave_water_pool":
+			pools.append(reg)
+	if pools.is_empty():
+		return []
+
+	var base_wx := float(cx * CHUNK_SIZE)
+	var base_wz := float(cz * CHUNK_SIZE)
+	var c_max := float(CHUNK_SIZE)
+	var w_verts := PackedVector3Array()
+	var w_norms := PackedVector3Array()
+	var w_tans := PackedFloat32Array()
+	var w_uvs := PackedVector2Array()
+	var w_cols := PackedColorArray()
+	var w_idx := PackedInt32Array()
+
+	const SEGS := 40
+	const RINGS := 5
+
+	for reg in pools:
+		var c: Vector3 = reg["center"]
+		var cx_l := c.x - base_wx
+		var cz_l := c.z - base_wz
+		var rx := maxf(1.0, float(reg.get("rx", 10.0)) * 0.94)
+		var rz := maxf(1.0, float(reg.get("rz", 10.0)) * 0.94)
+		var pool_y := float(reg.get("pool_y", 40.5))
+		var floor_y := float(reg.get("floor_y", 37.2))
+		var depth_norm := clampf((pool_y - floor_y) / 6.0, 0.28, 0.92)
+
+		for ring in RINGS:
+			var r0 := float(ring) / float(RINGS)
+			var r1 := float(ring + 1) / float(RINGS)
+			for s in SEGS:
+				var a0 := float(s) * TAU / float(SEGS)
+				var a1 := float(s + 1) * TAU / float(SEGS)
+				var ca0 := cos(a0); var sa0 := sin(a0)
+				var ca1 := cos(a1); var sa1 := sin(a1)
+				var tris: Array = []
+				if ring == 0:
+					tris.append([
+						Vector2(cx_l, cz_l),
+						Vector2(cx_l + ca0 * rx * r1, cz_l + sa0 * rz * r1),
+						Vector2(cx_l + ca1 * rx * r1, cz_l + sa1 * rz * r1),
+					])
+				else:
+					var p00 := Vector2(cx_l + ca0 * rx * r0, cz_l + sa0 * rz * r0)
+					var p10 := Vector2(cx_l + ca0 * rx * r1, cz_l + sa0 * rz * r1)
+					var p11 := Vector2(cx_l + ca1 * rx * r1, cz_l + sa1 * rz * r1)
+					var p01 := Vector2(cx_l + ca1 * rx * r0, cz_l + sa1 * rz * r0)
+					tris.append([p00, p10, p11])
+					tris.append([p00, p11, p01])
+				for tri in tris:
+					var poly := _clip_poly_to_chunk(tri, c_max)
+					if poly.size() < 3:
+						continue
+					var base_i := w_verts.size()
+					for pt2 in poly:
+						var p: Vector2 = pt2
+						var nx := (p.x - cx_l) / rx
+						var nz := (p.y - cz_l) / rz
+						var edge_t := clampf((1.0 - sqrt(nx * nx + nz * nz)) / 0.30, 0.0, 1.0)
+						var d_pt := depth_norm * lerpf(0.28, 1.0, edge_t)
+						w_verts.append(Vector3(p.x, pool_y, p.y))
+						w_norms.append(Vector3.UP)
+						w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
+						w_uvs.append(Vector2(p.x / c_max, p.y / c_max))
+						w_cols.append(Color(d_pt, 1.0, 0.0, 1.0))
+					for k in range(1, poly.size() - 1):
+						w_idx.append(base_i)
+						w_idx.append(base_i + k)
+						w_idx.append(base_i + k + 1)
+
+	if w_idx.is_empty():
+		return []
+
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = w_verts
+	arr[Mesh.ARRAY_NORMAL] = w_norms
+	arr[Mesh.ARRAY_TANGENT] = w_tans
+	arr[Mesh.ARRAY_TEX_UV] = w_uvs
+	arr[Mesh.ARRAY_COLOR] = w_cols
+	arr[Mesh.ARRAY_INDEX] = w_idx
+	return arr
+
+
+static func _clip_poly_to_chunk(poly_in: Array, c_max: float) -> Array:
+	var poly := poly_in
+	for edge in 4:
+		if poly.is_empty():
+			return poly
+		var out: Array = []
+		var prev: Vector2 = poly[poly.size() - 1]
+		var prev_in := _inside_chunk_edge(prev, edge, c_max)
+		for curr_v in poly:
+			var curr: Vector2 = curr_v
+			var curr_in := _inside_chunk_edge(curr, edge, c_max)
+			if curr_in:
+				if not prev_in:
+					out.append(_intersect_chunk_edge(prev, curr, edge, c_max))
+				out.append(curr)
+			elif prev_in:
+				out.append(_intersect_chunk_edge(prev, curr, edge, c_max))
+			prev = curr
+			prev_in = curr_in
+		poly = out
+	return poly
+
+
+static func _inside_chunk_edge(p: Vector2, edge: int, c_max: float) -> bool:
+	match edge:
+		0: return p.x >= 0.0
+		1: return p.x <= c_max
+		2: return p.y >= 0.0
+		_: return p.y <= c_max
+
+
+static func _intersect_chunk_edge(a: Vector2, b: Vector2, edge: int, c_max: float) -> Vector2:
+	var t := 0.0
+	match edge:
+		0:
+			t = (0.0 - a.x) / (b.x - a.x) if absf(b.x - a.x) > 1e-6 else 0.0
+		1:
+			t = (c_max - a.x) / (b.x - a.x) if absf(b.x - a.x) > 1e-6 else 0.0
+		2:
+			t = (0.0 - a.y) / (b.y - a.y) if absf(b.y - a.y) > 1e-6 else 0.0
+		_:
+			t = (c_max - a.y) / (b.y - a.y) if absf(b.y - a.y) > 1e-6 else 0.0
+	return a.lerp(b, clampf(t, 0.0, 1.0))
+

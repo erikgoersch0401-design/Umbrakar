@@ -22,7 +22,15 @@ var _vault_door_world_pos: Vector3 = Vector3.ZERO
 var _vault_is_open: bool = false
 var _vault_angle_deg: float = 0.0
 var _vault_target_angle_deg: float = 0.0
-var _bunker_layer_id: String = "fels"
+var _bunker_layer_id: String = "tiefenfels"
+var _abandoned_bunker_rooms: Array[String] = []
+var _active_bunker_purpose: String = "Forschung"
+var _active_bunker_locked: bool = true
+var _active_bunker_alarm: bool = false
+var _active_bunker_switch_pos: Vector3 = Vector3.ZERO
+var _active_bunker_beacon_light: OmniLight3D = null
+var _active_bunker_beacon_mat: StandardMaterial3D = null
+var _alarm_blink_accum: float = 0.0
 var _mine_is_rock_face: bool = false
 var _cullable_groups: Array[Dictionary] = []
 
@@ -47,6 +55,11 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	_vault_is_open = false
 	_vault_angle_deg = 0.0
 	_vault_target_angle_deg = 0.0
+	_active_bunker_locked = true
+	_active_bunker_alarm = false
+	_active_bunker_beacon_light = null
+	_active_bunker_beacon_mat = null
+	_abandoned_bunker_rooms.clear()
 	_mine_is_rock_face = false
 	StructureCatalog.clear_all_zones()
 	if generator == null:
@@ -56,6 +69,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	_place_all_biome_villages(generator, spawn_pos)
 	_place_ocean_harbor(generator, spawn_pos)
 	_place_mine_in_rock(generator, spawn_pos)
+	_place_abandoned_fels_bunker(generator)
 	_place_underground_bunker(generator, spawn_pos)
 	_place_cold_igloo(generator, spawn_pos)
 	update_visibility(spawn_pos)
@@ -127,6 +141,26 @@ func get_bunker_layer_id() -> String:
 	return _bunker_layer_id
 
 
+func get_active_bunker_purpose() -> String:
+	return _active_bunker_purpose
+
+
+func is_active_bunker_locked() -> bool:
+	return _active_bunker_locked
+
+
+func is_active_bunker_alarm_active() -> bool:
+	return _active_bunker_alarm
+
+
+func get_active_bunker_switch_pos() -> Vector3:
+	return _active_bunker_switch_pos
+
+
+func get_abandoned_bunker_rooms() -> Array[String]:
+	return _abandoned_bunker_rooms.duplicate()
+
+
 func is_mine_in_rock_face() -> bool:
 	return _mine_is_rock_face
 
@@ -137,10 +171,46 @@ func toggle_vault_door() -> bool:
 	return _vault_is_open
 
 
+func _set_beacon_state(unlocked: bool, alarm: bool) -> void:
+	var col := Color(0.18, 0.92, 0.42) if unlocked else (Color(1.0, 0.14, 0.10) if alarm else Color(0.98, 0.56, 0.12))
+	if _active_bunker_beacon_light != null and is_instance_valid(_active_bunker_beacon_light):
+		_active_bunker_beacon_light.light_color = col
+		_active_bunker_beacon_light.light_energy = 3.2 if alarm else 2.2
+	if _active_bunker_beacon_mat != null:
+		_active_bunker_beacon_mat.albedo_color = col
+		_active_bunker_beacon_mat.emission = col
+		_active_bunker_beacon_mat.emission_energy_multiplier = 3.0 if alarm else 1.8
+
+
+func unlock_active_bunker() -> void:
+	_active_bunker_locked = false
+	_active_bunker_alarm = false
+	_set_beacon_state(true, false)
+
+
+func try_interact_underground_bunker(player_pos: Vector3) -> Dictionary:
+	if _active_bunker_switch_pos != Vector3.ZERO and player_pos.distance_to(_active_bunker_switch_pos) <= 3.6:
+		if _active_bunker_locked:
+			unlock_active_bunker()
+			return {"handled": true, "message": "Sicherheitsschalter deaktiviert! Alarm aus — Tresortür des %s-Bunkers entriegelt." % _active_bunker_purpose}
+		return {"handled": true, "message": "Sicherheitssystem ist bereits abgeschaltet (Bunker entriegelt)."}
+	if _vault_door_world_pos != Vector3.ZERO and player_pos.distance_to(_vault_door_world_pos) <= 4.5:
+		if _active_bunker_locked:
+			_active_bunker_alarm = true
+			_set_beacon_state(false, true)
+			return {"handled": true, "alarm": true, "message": "ALARM! Tresortür verschlossen — deaktiviere zuerst den Stromschalter im Nebenraum rechts!"}
+		var opened := toggle_vault_door()
+		return {"handled": true, "opened": opened, "message": "Tresortür wird %s." % ("geöffnet" if opened else "geschlossen")}
+	return {"handled": false}
+
+
 func step_animations(delta: float) -> void:
 	if _vault_door_node != null:
 		_vault_angle_deg = move_toward(_vault_angle_deg, _vault_target_angle_deg, 78.0 * delta)
 		_vault_door_node.rotation_degrees.y = _vault_angle_deg
+	if _active_bunker_alarm and _active_bunker_beacon_light != null and is_instance_valid(_active_bunker_beacon_light):
+		_alarm_blink_accum += delta * 6.0
+		_active_bunker_beacon_light.light_energy = 1.2 + 2.8 * (0.5 + 0.5 * sin(_alarm_blink_accum))
 
 
 func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat:
@@ -711,46 +781,89 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	landmarks["mine"] = m_root.to_global(lm_local)
 
 
+func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
+	var slot := generator.get_abandoned_bunker_slot()
+	if slot == Vector3.ZERO:
+		return
+	var bx := slot.x
+	var by := slot.y
+	var bz := slot.z
+	_abandoned_bunker_rooms = ["Eingang", "Lager", "Schlafbereich", "Technik"]
+
+	var ab_root := Node3D.new()
+	ab_root.name = "Abandoned_Fels_Bunker"
+	ab_root.position = Vector3(bx, by, bz)
+	add_child(ab_root)
+	_register_cullable(ab_root, bx, bz, 360.0)
+
+	var rusty_m := StandardMaterial3D.new()
+	rusty_m.albedo_color = Color(0.28, 0.25, 0.23)
+	rusty_m.roughness = 0.96
+	var cot_m := StandardMaterial3D.new()
+	cot_m.albedo_color = Color(0.36, 0.30, 0.24)
+	cot_m.roughness = 0.92
+
+	# Boden & Decke ueber alle 4 verbundenen Raeume (Eingang, Lager, Schlafbereich, Technik)
+	_add_bunker_box(ab_root, "AB_Boden", Vector3(15.6, 0.4, 16.8), Vector3(0.0, -0.2, -3.5), _bunker_floor_mat)
+	_add_bunker_box(ab_root, "AB_Decke", Vector3(15.6, 0.4, 16.8), Vector3(0.0, 3.8, -3.5), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_L", Vector3(0.4, 4.0, 16.8), Vector3(-7.6, 1.8, -3.5), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_R", Vector3(0.4, 4.0, 16.8), Vector3(7.6, 1.8, -3.5), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_V", Vector3(15.6, 4.0, 0.4), Vector3(0.0, 1.8, 4.8), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_H", Vector3(15.6, 4.0, 0.4), Vector3(0.0, 1.8, -11.8), rusty_m)
+	# Offene Trennwaende mit breitem Durchgang zwischen den 4 Bereichen
+	_add_bunker_box(ab_root, "AB_Div_Mid_L", Vector3(5.6, 4.0, 0.35), Vector3(-4.8, 1.8, -3.5), rusty_m)
+	_add_bunker_box(ab_root, "AB_Div_Mid_R", Vector3(5.6, 4.0, 0.35), Vector3(4.8, 1.8, -3.5), rusty_m)
+	# Einrichtung: Lager (links vorne), Schlafbereich (links hinten), Technik (rechts hinten)
+	_add_bunker_box(ab_root, "Lager_Regal", Vector3(1.0, 2.2, 3.8), Vector3(-6.2, 1.1, 0.6), _bunker_metal_mat)
+	_add_bunker_box(ab_root, "Lager_Kiste", Vector3(1.0, 0.9, 1.0), Vector3(-4.5, 0.45, 2.2), cot_m)
+	_add_bunker_box(ab_root, "Schlaf_Bett_1", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -7.2), cot_m)
+	_add_bunker_box(ab_root, "Schlaf_Bett_2", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -9.4), cot_m)
+	_add_bunker_box(ab_root, "Technik_Konsole", Vector3(3.2, 1.1, 1.2), Vector3(4.8, 0.55, -9.5), _bunker_metal_mat)
+	# Schwache alte Notlampen
+	_add_bunker_light(ab_root, Vector3(0.0, 3.1, 1.5), Color(0.95, 0.80, 0.54), 2.2, 11.0)
+	_add_bunker_light(ab_root, Vector3(-4.6, 3.0, -8.2), Color(0.92, 0.72, 0.48), 1.8, 10.0)
+	_add_bunker_light(ab_root, Vector3(4.6, 3.0, -8.2), Color(0.76, 0.86, 0.92), 1.8, 10.0)
+	landmarks["bunker_verlassen"] = Vector3(bx, by + 1.2, bz + 2.6)
+
+
 func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# Bunker NUR in den Hoehlen-Ebenen (Fels / Tiefenfels, ~26 m unter der Oberflaeche)!
-	# Halte mindestens 60 m Abstand zu allen Doerfern und 50 m zur Mine.
-	var bx := spawn_pos.x + 95.0
-	var bz := spawn_pos.z - 54.0
-	var found_bunker_spot := false
-	var mine_p := get_landmark("mine")
-	var has_mine := has_landmark("mine")
-	for rad_v in [95.0, 135.0, 185.0]:
-		var rad: float = float(rad_v)
-		for i in 16:
-			var ang: float = float(i) * (TAU / 16.0)
-			var cx_b: float = spawn_pos.x + cos(ang) * rad
-			var cz_b: float = spawn_pos.z + sin(ang) * rad
-			if not _is_far_from_villages(cx_b, cz_b, 60.0):
-				continue
-			if has_mine and Vector2(cx_b - mine_p.x, cz_b - mine_p.z).length() < 50.0:
-				continue
-			bx = cx_b
-			bz = cz_b
-			found_bunker_spot = true
-			break
-		if found_bunker_spot:
-			break
+	# Aktiver geschuetzter Tiefenfels-Bunker (exakt in vorgekerbter Kammer von TerrainGenerator!)
+	var slot := generator.get_active_bunker_slot()
+	var bx := slot.x if slot != Vector3.ZERO else spawn_pos.x - 120.0
+	var bz := slot.z if slot != Vector3.ZERO else spawn_pos.z - 110.0
 	var surf_y := float(generator.get_column_info(int(floor(bx)), int(floor(bz)))["surface_y"])
-	var by := clampf(surf_y - 26.0, 22.0, maxf(24.0, surf_y - 16.0))
+	var by := slot.y if slot != Vector3.ZERO else clampf(surf_y - 46.0, 17.0, 20.5)
 	_bunker_layer_id = UndergroundLayerSystem.get_layer_id_at(by, surf_y)
+	var purposes := ["Forschung", "Lager", "Kommando", "Zuflucht"]
+	_active_bunker_purpose = str(purposes[posmod(generator.world_seed.master_hash, purposes.size())])
 
 	var vault_root := Node3D.new()
 	vault_root.name = "Underground_Bunker"
 	vault_root.position = Vector3(bx, by, bz)
 	add_child(vault_root)
-	_register_cullable(vault_root, bx, bz, 300.0)
+	_register_cullable(vault_root, bx, bz, 380.0)
 
-	# 1) Vorraum (Z = +0.2 .. +4.6) -> Spieler steht sicher in ausgeleuchteter Bunker-Schleuse
+	# 1) Vorraum (Z = +0.2 .. +4.6) mit Durchgang rechts in die Sicherheits-Nische (Stromschalter!)
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
 	_add_bunker_box(vault_root, "Vorraum_Decke", Vector3(6.2, 0.4, 4.8), Vector3(0.0, 3.6, 2.5), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Wand_L", Vector3(0.4, 3.8, 4.8), Vector3(-2.9, 1.7, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Wand_R", Vector3(0.4, 3.8, 4.8), Vector3(2.9, 1.7, 2.5), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Rueck", Vector3(6.2, 3.8, 0.4), Vector3(0.0, 1.7, 4.9), _bunker_mat)
+
+	# Sicherheits-Nebenraum rechts vom Vorraum (X = +3.0 .. +8.8, Z = +0.2 .. +4.8)
+	_add_bunker_box(vault_root, "Sec_Boden", Vector3(6.0, 0.4, 4.8), Vector3(5.9, -0.2, 2.5), _bunker_floor_mat)
+	_add_bunker_box(vault_root, "Sec_Decke", Vector3(6.0, 0.4, 4.8), Vector3(5.9, 3.6, 2.5), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R", Vector3(0.4, 3.8, 4.8), Vector3(8.7, 1.7, 2.5), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_V", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 0.2), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_H", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 4.9), _bunker_mat)
+	# Interaktiver Strom-/Sicherheitsschalter (E entriegelt Bunker & loescht Alarm!)
+	_add_bunker_box(vault_root, "Security_Panel", Vector3(0.8, 1.6, 0.6), Vector3(7.4, 0.8, 2.5), _bunker_metal_mat)
+	var sw_mat := StandardMaterial3D.new()
+	sw_mat.albedo_color = Color(0.98, 0.56, 0.14)
+	sw_mat.emission_enabled = true
+	sw_mat.emission = Color(1.0, 0.48, 0.10)
+	sw_mat.emission_energy_multiplier = 2.6
+	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.45, 0.45, 0.22), Vector3(7.0, 1.15, 2.5), sw_mat, false)
+	_active_bunker_switch_pos = Vector3(bx + 6.4, by + 1.1, bz + 2.5)
 
 	# Stirnwand mit Durchgang (Z = 0.0) rund um den Tresorrahmen
 	_add_bunker_box(vault_root, "Stirn_L", Vector3(2.0, 3.8, 0.5), Vector3(-2.05, 1.7, 0.0), _bunker_mat)
@@ -782,8 +895,25 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	_add_bunker_box(vault_root, "Vorratskiste_3", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 1.2, -4.05), crate_mat)
 	_add_bunker_box(vault_root, "Werkbank_Rechts", Vector3(1.1, 0.9, 3.0), Vector3(3.6, 0.45, -7.8), _bunker_metal_mat)
 
-	# Beleuchtung (Vorraum + Innenraum + Warnleuchte)
+	# Alarm-Warnleuchte ueber der verriegelten Stahl-Tresortuer
+	_active_bunker_beacon_mat = StandardMaterial3D.new()
+	_active_bunker_beacon_mat.albedo_color = Color(0.98, 0.56, 0.12)
+	_active_bunker_beacon_mat.emission_enabled = true
+	_active_bunker_beacon_mat.emission = Color(0.98, 0.56, 0.12)
+	_active_bunker_beacon_mat.emission_energy_multiplier = 2.0
+	_add_bunker_box(vault_root, "Alarm_Beacon", Vector3(0.55, 0.28, 0.26), Vector3(0.0, 3.05, 0.42), _active_bunker_beacon_mat, false)
+	var b_pl := OmniLight3D.new()
+	b_pl.position = Vector3(0.0, 2.9, 0.9)
+	b_pl.light_color = Color(0.98, 0.56, 0.12)
+	b_pl.light_energy = 2.6
+	b_pl.omni_range = 10.0
+	b_pl.shadow_enabled = false
+	vault_root.add_child(b_pl)
+	_active_bunker_beacon_light = b_pl
+
+	# Beleuchtung (Vorraum + Sicherheitsnische + Innenraum)
 	_add_bunker_light(vault_root, Vector3(0.0, 3.1, 2.5), Color(0.88, 0.94, 1.0), 2.4, 10.0)
+	_add_bunker_light(vault_root, Vector3(5.9, 3.1, 2.5), Color(1.0, 0.72, 0.36), 2.0, 9.0)
 	_add_bunker_light(vault_root, Vector3(0.0, 3.3, -4.0), Color(0.76, 0.90, 1.0), 2.8, 12.0)
 	_add_bunker_light(vault_root, Vector3(0.0, 3.3, -8.5), Color(0.28, 0.82, 1.0), 2.4, 10.0)
 	_add_bunker_light(vault_root, Vector3(-3.8, 2.6, -9.8), Color(1.0, 0.30, 0.16), 1.4, 6.0)
@@ -796,13 +926,13 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 		var door := StructureCatalog.instantiate_structure("tresor_tuer_blatt", true)
 		if door != null:
 			door.position = StructureCatalog.VAULT_HINGE_OFFSET
-			door.rotation_degrees.y = 0.0 # Start geschlossen -> per E-Taste aufschwenken!
+			door.rotation_degrees.y = 0.0 # Start geschlossen -> erst nach Entriegelung oeffenbar!
 			frame.add_child(door)
 			_vault_door_node = door
 	_vault_door_world_pos = Vector3(bx, by + 1.2, bz + 0.18)
 
-	# Landmark im Vorraum, direkt vor der Tresortuer
 	landmarks["tresor"] = Vector3(bx, by + 1.2, bz + 3.4)
+	landmarks["bunker_aktiv"] = Vector3(bx, by + 1.2, bz + 3.4)
 
 
 func _add_bunker_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector3, mat: Material, with_col: bool = true) -> MeshInstance3D:

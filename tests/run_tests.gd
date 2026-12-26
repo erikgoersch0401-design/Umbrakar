@@ -54,6 +54,7 @@ func _run_all() -> void:
 	await _test_v040_phase4_fauna_elements_survival()
 	await _test_v041_performance_optimizations()
 	await _test_v042_dual_hands()
+	await _test_v043_full_cave_layers()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -1570,9 +1571,13 @@ func _test_v0173_glimmer_stutter_walls() -> void:
 					max_sl_sand = maxf(max_sl_sand, maxf(absf(sy - spx), absf(sy - spz)))
 	_assert(max_sl_sand < 3.5, "v0.17.3: Keine steile Sandwand bei Sandgebirge/Kristallstrand (24,15..26,17) (max=%.2f)" % max_sl_sand)
 
-	# 3) Surface-only Chunks sparen > 50 % Dreiecke gegenueber Voll-Untergrund
-	var md_full := SmoothChunkMesher.build_smooth_chunk(15, 2, gen, null, false, true)
-	var md_surf := SmoothChunkMesher.build_smooth_chunk(15, 2, gen, null, false, false)
+	# 3) Surface-only Chunks sparen > 50 % Dreiecke gegenueber Voll-Untergrund (auf echter geplanter Hoehlen-Kammer!)
+	var fc_t := gen.find_fire_cave_chamber(0.0, 0.0, 900)
+	var fc_tp: Vector3 = fc_t["pos"]
+	var t_cx := int(floor(fc_tp.x / 16.0))
+	var t_cz := int(floor(fc_tp.z / 16.0))
+	var md_full := SmoothChunkMesher.build_smooth_chunk(t_cx, t_cz, gen, null, false, true)
+	var md_surf := SmoothChunkMesher.build_smooth_chunk(t_cx, t_cz, gen, null, false, false)
 	var idx_full: PackedInt32Array = (md_full["solid_arrays"] as Array)[Mesh.ARRAY_INDEX]
 	var idx_surf: PackedInt32Array = (md_surf["solid_arrays"] as Array)[Mesh.ARRAY_INDEX]
 	_assert(not bool(md_surf.get("has_underground", true)), "v0.17.3: Surface-only Chunk meldet has_underground=false")
@@ -2323,7 +2328,7 @@ func _test_v041_performance_optimizations() -> void:
 
 func _test_v042_dual_hands() -> void:
 	print("-- Test v0.42.0: Symmetrisches Rechte-Hand- & Linke-Hand-System (Dual-Wield) --")
-	_assert(GameConfig.BUILD_VERSION == "v0.42.0", "v0.42.0: GameConfig BUILD_VERSION ist v0.42.0")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.42.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 
 	# 1) Alle 3 gespiegelten Linke-Hand-GLBs existieren & instanziieren sauber
 	var lh_paths := [
@@ -2456,6 +2461,148 @@ func _test_v042_dual_hands() -> void:
 	_assert(inv_ui._left_hand_btn != null and inv_ui._left_hand_action_btn != null and inv_ui._left_hand_action_btn.visible, "v0.42.0: InventoryPanel hat Linke-Hand-Slot & sichtbaren 'In linke Hand'-Button bei Werkzeugauswahl")
 	_assert(inv_ui._info_label != null and inv_ui._info_label.text.contains("Steinschaufel"), "v0.42.0: InventoryPanel zeigt Werkzeug-Details fehlerfrei ('%s')" % (inv_ui._info_label.text.replace("\n", " ") if inv_ui._info_label != null else ""))
 	inv_ui.queue_free()
+
+
+func _test_v043_full_cave_layers() -> void:
+	print("-- Test v0.43.0: 6-Ebenen-Hoehlensystem, lokalisierte Hoehlenteiche & Massiv-Untergrund --")
+	# 1) Version & build_info.json
+	_assert(GameConfig.BUILD_VERSION == "v0.43.0", "v0.43.0: GameConfig BUILD_VERSION ist v0.43.0")
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ok := false
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.43.0"
+	_assert(bi_ok, "v0.43.0: build_info.json enthaelt v0.43.0")
+
+	# 2) Alle 6 Ebenen + Weltboden (WORLD_MIN_Y = -56, unzerstoerbarer Bedrock <= -52)
+	var layer_ids := UndergroundLayerSystem.get_all_layer_ids()
+	_assert(layer_ids == ["oberboden", "erdschicht", "fels", "tiefenfels", "kristalltiefe", "hollow"], "v0.43.0: Exakt 6 Ebenen in korrekter Reihenfolge")
+	_assert(TerrainGenerator.WORLD_MIN_Y == -56 and TerrainGenerator.WORLD_BEDROCK_Y == -52.0, "v0.43.0: Tiefe Welt bis Y=-56 mit Bedrock <= -52")
+	_assert(not UndergroundLayerSystem.is_hollow_dig_access_enabled(), "v0.43.0: Hollow Direkt-Graben ehrlich noch versiegelt")
+
+	var gen := TerrainGenerator.new("482917305")
+	_assert(gen.sample_density(0.0, -53.0, 0.0) >= 10.0, "v0.43.0: Weltboden bei Y=-53 ist komplett massiv")
+
+	# 3) Erdschicht (2..10 m) hat 0 ungeplante Loecher
+	var ent := gen.get_hollow_entrance_pos()
+	var erd_holes := 0
+	for gx in range(-96, 113, 24):
+		for gz in range(-96, 113, 24):
+			if Vector2(float(gx) - ent.x, float(gz) - ent.z).length() <= 34.0:
+				continue
+			var sy := float(gen.get_column_info(gx, gz)["surface_y"])
+			for d_off in [3.0, 5.5, 8.0]:
+				if gen.sample_density_with_surface(float(gx), sy - d_off, float(gz), sy) < 0.0:
+					erd_holes += 1
+	_assert(erd_holes == 0, "v0.43.0: Erdschicht 100 %% geschlossen (Loecher=%d)" % erd_holes)
+
+	# 4) 100 % Massiv-Fuellung ausserhalb geplanter Regionen (80+ Stichproben ueber Fels/Tiefenfels/Kristalltiefe/Hollow)
+	var solid_checked := 0
+	var solid_ok := 0
+	for sx in [-310, -140, -60, 45, 95, 290]:
+		for sz in [-310, -90, 50, 290]:
+			var cx := int(floor(float(sx) / 16.0))
+			var cz := int(floor(float(sz) / 16.0))
+			var sy := float(gen.get_column_info(sx, sz)["surface_y"])
+			var regs := gen.get_planned_underground_regions_in_chunk(cx, cz)
+			for wy_t in [44.0, 22.0, -4.0, -34.0]:
+				var inside_reg := false
+				for r in regs:
+					if gen._eval_single_cavity_sdf(r, float(sx), wy_t, float(sz), sy) < 2.5:
+						inside_reg = true
+						break
+				if inside_reg or Vector2(float(sx) - ent.x, float(sz) - ent.z).length() < 36.0:
+					continue
+				if wy_t > sy - 11.0:
+					continue
+				solid_checked += 1
+				if gen.sample_density_with_regions(float(sx), wy_t, float(sz), sy, regs) >= 4.0:
+					solid_ok += 1
+	_assert(solid_checked >= 60 and solid_ok == solid_checked, "v0.43.0: Massiv-Fuellung ausserhalb geplanter Hoehlen (%d/%d >= +4.0)" % [solid_ok, solid_checked])
+
+	# 5) Grab-Schutz (can_carve_at & ChunkManager.sculpt_sphere)
+	var surf_sy := float(gen.get_column_info(8, 8)["surface_y"])
+	_assert(bool(gen.can_carve_at(8.0, surf_sy - 2.0, 8.0)["allowed"]), "v0.43.0: Oberboden/Erdschicht ist abbaubar")
+	_assert(not bool(gen.can_carve_at(8.0, -50.0, 8.0)["allowed"]), "v0.43.0: Weltboden Y=-50 ist gesperrt")
+	_assert(not bool(gen.can_carve_at(8.0, surf_sy - 82.0, 8.0)["allowed"]), "v0.43.0: Hollow-Barriere ist gesperrt")
+	var blocked_deep := gen.can_carve_at(290.0, 22.0, 290.0)
+	_assert(not bool(blocked_deep["allowed"]), "v0.43.0: Massives Nicht-Hoehlen-Tiefengestein ist gesperrt")
+
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("482917305", null, Vector3(290.0, 70.0, 290.0), 2)
+	var sculpt_blocked := cm.sculpt_sphere(Vector3(290.0, 22.0, 290.0), 1.8, true)
+	_assert(not sculpt_blocked, "v0.43.0: ChunkManager.sculpt_sphere verweigert massives Nicht-Hoehlen-Gestein")
+	cm.shutdown()
+	cm.queue_free()
+
+	# 6) Lokalisierte Hoehlenteiche (kein globales Wasserblatt!)
+	var pf := gen.find_cave_water_pool(0.0, 0.0, "fels")
+	var pt := gen.find_cave_water_pool(0.0, 0.0, "tiefenfels")
+	_assert(bool(pf["found"]) and str(pf["layer_id"]) == "fels", "v0.43.0: Fels-Hoehlenteich gefunden")
+	_assert(bool(pt["found"]) and str(pt["layer_id"]) == "tiefenfels", "v0.43.0: Tiefenfels-Hoehlenteich gefunden")
+	var pool_pos: Vector3 = pf["pos"]
+	var pool_cx := int(floor((pool_pos.x - 8.2) / 16.0))
+	var pool_cz := int(floor(pool_pos.z / 16.0))
+	var pool_center_w := Vector3(ent.x - 28.0, float(pf["pool_y"]) - 0.8, ent.z - 8.0)
+	_assert(gen.is_point_in_cave_water(pool_center_w), "v0.43.0: Punkt im Fels-Hoehlenteich ist Wasser")
+	_assert(not gen.is_point_in_cave_water(Vector3(290.0, 40.0, 290.0)), "v0.43.0: Trockenes Tiefengestein ist kein Hoehlenteich")
+	var md_pool := SmoothChunkMesher.build_smooth_chunk(pool_cx, pool_cz, gen, null, false, true)
+	var md_dry := SmoothChunkMesher.build_smooth_chunk(18, 18, gen, null, false, true)
+	_assert(not (md_pool.get("cave_water_arrays", []) as Array).is_empty(), "v0.43.0: Teich-Chunk erzeugt lokales Hoehlenwasser-Mesh")
+	_assert((md_dry.get("cave_water_arrays", []) as Array).is_empty(), "v0.43.0: Trockener Chunk erzeugt 0 Hoehlenwasser-Dreiecke")
+
+	# 7) Verlassener 4-Raum-Bunker (Fels) & aktiver geschuetzter Bunker (Tiefenfels)
+	var ws_n := WorldStructures.new()
+	root.add_child(ws_n)
+	ws_n.populate(gen, gen.find_spawn_position())
+	_assert(ws_n.has_landmark("bunker_verlassen") and ws_n.get_abandoned_bunker_rooms() == ["Eingang", "Lager", "Schlafbereich", "Technik"], "v0.43.0: Verlassener Fels-Bunker hat alle 4 Raeume")
+	_assert(ws_n.has_landmark("bunker_aktiv") and ws_n.get_bunker_layer_id() == "tiefenfels", "v0.43.0: Aktiver Bunker liegt in Tiefenfels (ist=%s)" % ws_n.get_bunker_layer_id())
+	_assert(ws_n.is_active_bunker_locked() and not ws_n.is_active_bunker_alarm_active(), "v0.43.0: Aktiver Bunker startet verriegelt ohne Alarm")
+	var res_al := ws_n.try_interact_underground_bunker(ws_n.get_vault_door_pos())
+	_assert(bool(res_al.get("alarm", false)) and ws_n.is_active_bunker_alarm_active(), "v0.43.0: Versuch an verschlossener Bunkertuer loest Alarm aus")
+	var res_sw := ws_n.try_interact_underground_bunker(ws_n.get_active_bunker_switch_pos())
+	_assert(bool(res_sw.get("handled", false)) and not ws_n.is_active_bunker_locked() and not ws_n.is_active_bunker_alarm_active(), "v0.43.0: Stromschalter im Nebenraum entriegelt Bunker & loescht Alarm")
+	var res_op := ws_n.try_interact_underground_bunker(ws_n.get_vault_door_pos())
+	_assert(bool(res_op.get("opened", false)) and ws_n.is_vault_open(), "v0.43.0: Entriegelte Bunkertuer oeffnet sauber")
+	var bk_slot := gen.get_active_bunker_slot()
+	_assert(gen.sample_density(bk_slot.x, bk_slot.y + 1.5, bk_slot.z + 2.0) < 0.0 and gen.sample_density(bk_slot.x, bk_slot.y + 2.8, bk_slot.z + 2.0) < 0.0, "v0.43.0: Aktiver Bunker-Innenraum ist komplett frei (kein Fels-Schnitt)")
+	ws_n.queue_free()
+
+	# 8) Kristalltiefe-Gefahren (Kaelte & Kristalltropfen-Regen mit 100 % Deckungsschutz)
+	var kr_chk := gen.find_crystal_depths_chamber(0.0, 0.0, false)
+	var kr_c: Vector3 = kr_chk["center"]
+	var kr_fl := float(kr_chk["floor_y"])
+	var kr_sy := float(gen.get_column_info(int(round(kr_c.x)), int(round(kr_c.z)))["surface_y"])
+	var kr_depth := kr_sy - kr_fl
+	_assert(bool(kr_chk["found"]) and kr_depth >= 60.0 and kr_depth < TerrainGenerator.HOLLOW_SEAL_MIN_DEPTH, "v0.43.0: Kristalltiefe-Kammer liegt exakt in Kristalltiefe (Tiefe=%.1f m)" % kr_depth)
+	_assert(gen.sample_density(kr_c.x, kr_fl + 2.0, kr_c.z) < 0.0, "v0.43.0: Kristalltiefe-Kammerinnenraum ist frei (nicht im Hollow-Siegel)")
+	var cold_exp := UndergroundLayerSystem.evaluate_cold_hazard("kristalltiefe", false, false)
+	var cold_prot := UndergroundLayerSystem.evaluate_cold_hazard("kristalltiefe", true, false)
+	_assert(bool(cold_exp["active"]) and absf(float(cold_exp["dps"]) - 0.35) < 0.01 and absf(float(cold_exp["stamina_mult"]) - 1.6) < 0.01, "v0.43.0: Kaelte in Kristalltiefe = 0.35 DPS & 1.6x Ausdauer")
+	_assert(not bool(cold_prot["active"]) and float(cold_prot["dps"]) == 0.0, "v0.43.0: Fackel schuetzt vor Kristalltiefe-Kaelte")
+	var cr_warn := UndergroundLayerSystem.evaluate_crystal_rain_hazard(true, false, 0.5)
+	var cr_dmg := UndergroundLayerSystem.evaluate_crystal_rain_hazard(true, false, 2.0)
+	var cr_cov := UndergroundLayerSystem.evaluate_crystal_rain_hazard(true, true, 5.0)
+	_assert(bool(cr_warn["warning_only"]) and float(cr_warn["dps"]) == 0.0, "v0.43.0: Kristallregen gibt 1.5s Warnfrist ohne Schaden")
+	_assert(not bool(cr_dmg["warning_only"]) and absf(float(cr_dmg["dps"]) - 1.25) < 0.01, "v0.43.0: Kristallregen macht danach 1.25 DPS")
+	_assert(not bool(cr_cov["active"]) and bool(cr_cov["covered"]) and float(cr_cov["dps"]) == 0.0, "v0.43.0: Felsdecke schuetzt 100 %% vor Kristallregen")
+
+	# 9) Hollow Sonder-POIs (Lava-Graben, haengender Feuer-Wald, begehbare Feuerpilze) & /ebene Befehl
+	var hl := gen.find_hollow_poi("lava_graben")
+	var hw := gen.find_hollow_poi("hollow_feuer_wald")
+	var hp := gen.find_hollow_poi("feuerpilze_plattform")
+	_assert(bool(hl["found"]) and (hl["pos"] as Vector3).y < -18.0, "v0.43.0: Hollow Lava-Graben gefunden (Y=%.1f)" % (hl["pos"] as Vector3).y)
+	_assert(bool(hw["found"]) and (hw["pos"] as Vector3).y < -18.0, "v0.43.0: Hollow Feuer-Wald gefunden (Y=%.1f)" % (hw["pos"] as Vector3).y)
+	_assert(bool(hp["found"]) and (hp["pos"] as Vector3).y < -18.0, "v0.43.0: Hollow Feuerpilze gefunden (Y=%.1f)" % (hp["pos"] as Vector3).y)
+	var lg_c: Vector3 = hl["center"]
+	var lg_fl := float(hl["floor_y"])
+	var li_lava := gen.get_hollow_lava_info_at(Vector3(lg_c.x + 6.0, lg_fl - 0.6, lg_c.z))
+	var li_bridge := gen.get_hollow_lava_info_at(Vector3(lg_c.x, lg_fl + 0.5, lg_c.z))
+	_assert(bool(li_lava["in_lava"]) and bool(li_lava["near_lava"]), "v0.43.0: Lava-Graben erkennt Lava-Kontakt & Hitzewarnung")
+	_assert(not bool(li_bridge["in_lava"]), "v0.43.0: Basalt-Steg ueber Lava-Graben ist sicher begehbar")
+	_assert(DevConsole.KNOWN_COMMANDS.has("/ebene"), "v0.43.0: /ebene in DevConsole.KNOWN_COMMANDS registriert")
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

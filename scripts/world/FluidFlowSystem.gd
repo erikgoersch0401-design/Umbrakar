@@ -75,8 +75,10 @@ func on_terrain_carved(carved_positions: Array[Vector3i], generator: TerrainGene
 
 
 func _has_adjacent_water_source(p: Vector3i, generator: TerrainGenerator, sea_y: int) -> bool:
-	if p.y > sea_y:
-		return false
+	# Lokalisierter Hoehlenteich-Nachfluss (unterhalb Meereshoehe!)
+	var wp := Vector3(float(p.x) + 0.5, float(p.y) + 0.5, float(p.z) + 0.5)
+	if generator.is_point_in_cave_water(wp):
+		return true
 	var dirs := [
 		Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
 		Vector3i(0, 0, 1), Vector3i(0, 0, -1),
@@ -86,12 +88,14 @@ func _has_adjacent_water_source(p: Vector3i, generator: TerrainGenerator, sea_y:
 		var np: Vector3i = p + d
 		if int(_cells.get(np, BlockRegistry.AIR)) == BlockRegistry.WATER:
 			return true
+		if generator.is_point_in_cave_water(Vector3(float(np.x) + 0.5, float(np.y) + 0.5, float(np.z) + 0.5)):
+			return true
 		if np.y <= sea_y:
 			var col: Dictionary = generator.get_column_info(np.x, np.z)
-			if int(col.get("surface_y", 999)) <= sea_y:
+			if int(col.get("surface_y", 999)) <= sea_y and p.y >= int(col.get("surface_y", 999)) - 4:
 				return true
 	# Direktes Graben in/unterhalb der Meereshoehe am Ufer: Wasser in Ufernaehe (Radius 2) speist Grube sofort
-	if p.y <= sea_y:
+	if p.y <= sea_y and p.y >= sea_y - 6:
 		for dz in range(-2, 3):
 			for dx in range(-2, 3):
 				if dx == 0 and dz == 0:
@@ -112,9 +116,11 @@ func _has_adjacent_lava_source(p: Vector3i, generator: TerrainGenerator) -> bool
 		var np: Vector3i = p + d
 		if int(_cells.get(np, BlockRegistry.AIR)) == BlockRegistry.LAVA:
 			return true
+		if bool(generator.get_hollow_lava_info_at(Vector3(float(np.x) + 0.5, float(np.y) + 0.5, float(np.z) + 0.5)).get("in_lava", false)):
+			return true
 	if p.y <= FIRE_CAVE_LAVA_Y:
 		var col: Dictionary = generator.get_column_info(p.x, p.z)
-		if int(col.get("biome", -1)) == TerrainGenerator.BIOME_FIRE_CAVE or p.y <= 11:
+		if int(col.get("biome", -1)) == TerrainGenerator.BIOME_FIRE_CAVE or (p.y >= 1 and p.y <= 11):
 			return true
 	return false
 
@@ -132,12 +138,13 @@ func _propagate_fluid(
 	var added := 0
 	var visited: Dictionary = {}
 	var head := 0
+	var min_fluid_y := int(TerrainGenerator.WORLD_BEDROCK_Y) + 1
 	while head < queue.size() and added < budget:
 		var item: Dictionary = queue[head]
 		head += 1
 		var p: Vector3i = item["pos"]
 		var dist: int = int(item["dist"])
-		if visited.has(p) or p.y < 1 or p.y > max_y:
+		if visited.has(p) or p.y < min_fluid_y or p.y > max_y:
 			continue
 		visited[p] = true
 		if is_solid_fn.call(p):
@@ -150,7 +157,7 @@ func _propagate_fluid(
 
 		# Schwerkraft zuerst: immer nach unten fliessen
 		var down := p + Vector3i(0, -1, 0)
-		if down.y >= 1 and not visited.has(down) and not is_solid_fn.call(down):
+		if down.y >= min_fluid_y and not visited.has(down) and not is_solid_fn.call(down):
 			queue.append({"pos": down, "dist": dist})
 		# Seitliches Nachfliessen (begrenzt durch MAX_LATERAL_STEPS)
 		if dist < MAX_LATERAL_STEPS:

@@ -6,6 +6,7 @@ extends RefCounted
 ## sowie den Bebauungs-Zaehler (Vorgrath-Vorbereitung fuer Phase 6).
 
 const CHUNK_MAGIC := "UKD1"
+const CHUNK_MAGIC_V2 := "UKD2"
 const STATE_SCHEMA := 1
 const FLAG_PLAYER_PLACED := 1
 
@@ -96,16 +97,23 @@ func _read_chunk_file(abs_path: String) -> Dictionary:
 		file.close()
 		return {}
 	var magic := file.get_buffer(4).get_string_from_ascii()
-	if magic != CHUNK_MAGIC:
+	if magic != CHUNK_MAGIC and magic != CHUNK_MAGIC_V2:
 		file.close()
 		return {}
+	var is_v2 := (magic == CHUNK_MAGIC_V2)
+	var entry_bytes := 6 if is_v2 else 4
 	var built_blocks := int(file.get_32())
 	var entry_count := int(file.get_32())
 	var entries: Dictionary = {}
 	for _i in entry_count:
-		if file.get_position() + 4 > file.get_length():
+		if file.get_position() + entry_bytes > file.get_length():
 			break
-		var l_idx := int(file.get_16())
+		var l_idx: int
+		if is_v2:
+			var raw_u := int(file.get_32())
+			l_idx = raw_u - 0x100000000 if raw_u >= 0x80000000 else raw_u
+		else:
+			l_idx = int(file.get_16())
 		var block_id := int(file.get_8())
 		var flags := int(file.get_8())
 		entries[l_idx] = {
@@ -238,13 +246,13 @@ func save_dirty_chunks() -> bool:
 			push_error("DeltaStorage: Kann Chunk-Delta nicht schreiben: " + abs_path)
 			ok = false
 			continue
-		file.store_buffer(CHUNK_MAGIC.to_ascii_buffer())
+		file.store_buffer(CHUNK_MAGIC_V2.to_ascii_buffer())
 		file.store_32(int(rec.get("built", 0)))
 		file.store_32(entries.size())
 		for l_idx in entries.keys():
 			var e: Dictionary = entries[l_idx]
 			var flags := FLAG_PLAYER_PLACED if bool(e.get("placed", false)) else 0
-			file.store_16(int(l_idx))
+			file.store_32(int(l_idx))
 			file.store_8(int(e.get("block_id", 0)))
 			file.store_8(flags)
 		file.close()

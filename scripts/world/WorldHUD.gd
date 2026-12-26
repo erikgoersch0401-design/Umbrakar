@@ -51,6 +51,8 @@ var _harvest_box: PanelContainer = null
 var _harvest_label: Label = null
 var _harvest_bar: ProgressBar = null
 var _harvest_timer: float = 0.0
+var _hazard_banner: PanelContainer = null
+var _hazard_label: Label = null
 
 
 func _ready() -> void:
@@ -60,6 +62,7 @@ func _ready() -> void:
 	if hotbar_panel != null:
 		hotbar_panel.visible = true
 	_build_compass_bar()
+	_build_hazard_banner()
 	_build_streaming_indicator()
 	_build_status_toast()
 	_build_harvest_progress()
@@ -797,3 +800,62 @@ func show_harvest_progress(label: String, hits: int, max_hits: int, verb: String
 		_harvest_bar.value = float(hits)
 	_harvest_box.visible = true
 	_harvest_timer = duration
+
+
+func _build_hazard_banner() -> void:
+	_hazard_banner = PanelContainer.new()
+	_hazard_banner.name = "HazardBanner"
+	_hazard_banner.visible = false
+	_hazard_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hazard_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_hazard_banner.offset_left = -245.0
+	_hazard_banner.offset_top = 86.0
+	_hazard_banner.offset_right = 245.0
+	_hazard_banner.offset_bottom = 116.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.24, 0.06, 0.06, 0.90)
+	box.border_color = Color(0.95, 0.36, 0.24, 0.92)
+	box.border_width_left = 2
+	box.border_width_right = 2
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 4
+	box.corner_radius_top_right = 4
+	box.corner_radius_bottom_left = 4
+	box.corner_radius_bottom_right = 4
+	box.content_margin_left = 12
+	box.content_margin_right = 12
+	box.content_margin_top = 5
+	box.content_margin_bottom = 5
+	_hazard_banner.add_theme_stylebox_override("panel", box)
+	_hazard_label = Label.new()
+	_hazard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hazard_label.add_theme_font_size_override("font_size", 12)
+	_hazard_label.add_theme_color_override("font_color", Color("#FFE6DC"))
+	_hazard_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hazard_banner.add_child(_hazard_label)
+	add_child(_hazard_banner)
+
+
+func set_hazard_warning(text: String, kind: String = "danger") -> void:
+	if _hazard_banner == null or _hazard_label == null:
+		return
+	if text.is_empty():
+		_hazard_banner.visible = false
+		return
+	var box := _hazard_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	if box != null:
+		if kind == "cold":
+			box.bg_color = Color(0.05, 0.14, 0.24, 0.90)
+			box.border_color = Color(0.36, 0.84, 1.0, 0.92)
+		elif kind == "crystal":
+			box.bg_color = Color(0.14, 0.08, 0.26, 0.92)
+			box.border_color = Color(0.72, 0.48, 1.0, 0.95)
+		elif kind == "heat":
+			box.bg_color = Color(0.28, 0.10, 0.04, 0.92)
+			box.border_color = Color(1.0, 0.46, 0.14, 0.95)
+		else:
+			box.bg_color = Color(0.26, 0.05, 0.05, 0.92)
+			box.border_color = Color(0.98, 0.28, 0.20, 0.96)
+	_hazard_label.text = text
+	_hazard_banner.visible = true

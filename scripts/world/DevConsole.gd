@@ -12,7 +12,7 @@ const KNOWN_COMMANDS: Array[String] = [
 	"/list", "/clear", "/speichern", "/position", "/seed",
 	"/fliegen", "/tempo", "/kamera", "/befreien", "/teleport",
 	"/zeit", "/wetter", "/gezeiten", "/sichtweite", "/status",
-	"/biom", "/biominfo", "/dorf", "/ort", "/tuer",
+	"/biom", "/biominfo", "/ebene", "/dorf", "/ort", "/tuer",
 	"/faellen", "/verrottung", "/formen", "/baeume", "/steine",
 	"/erze", "/schaetze", "/vorgrath",
 	"/tiere", "/inventar", "/geben", "/heilen", "/schaden", "/rezepte"

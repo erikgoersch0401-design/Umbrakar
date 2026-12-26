@@ -9,6 +9,7 @@ uniform vec3 u_shallow_color : source_color = vec3(0.04, 0.25, 0.30);
 uniform vec3 u_deep_color : source_color = vec3(0.012, 0.068, 0.145);
 uniform vec3 u_sky_reflect : source_color = vec3(0.50, 0.68, 0.82);
 uniform float u_wind_strength = 0.35;
+uniform float u_emissive_boost = 0.0;
 uniform float u_is_distant = 0.0;
 uniform vec2 u_ocean_center = vec2(0.0, 0.0);
 uniform float u_ocean_inner_radius = 80.0;
@@ -111,6 +112,7 @@ void fragment() {
 		float horizon_fade = mix(1.0, 1.0 - smoothstep(780.0, 1180.0, cam_dist), u_is_distant);
 
 		ALBEDO = water_col;
+		EMISSION = mix(u_shallow_color, u_deep_color, depth_t * 0.65) * u_emissive_boost;
 		ALPHA = mix(clamp(local_alpha + fresnel * 0.22 * shore_alpha, 0.08, 0.92), 0.90 * distant_fade * horizon_fade, u_is_distant);
 		ROUGHNESS = mix(0.05, 0.14, (1.0 - ripple_fade) * 0.55 + (n_a.y * 0.5 + 0.5) * 0.45);
 		METALLIC = 0.04;
