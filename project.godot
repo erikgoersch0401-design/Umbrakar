@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 GameConfig="*res://scripts/autoload/GameConfig.gd"
 SettingsStore="*res://scripts/autoload/SettingsStore.gd"
 WorldStore="*res://scripts/autoload/WorldStore.gd"
+AutoUpdater="*res://scripts/autoload/AutoUpdater.gd"
 
 [display]
 

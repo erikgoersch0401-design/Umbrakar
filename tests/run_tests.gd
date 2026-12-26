@@ -7,6 +7,7 @@ extends SceneTree
 const OreCatalogRef := preload("res://scripts/world/OreCatalog.gd")
 const CaveTreasureCatalogRef := preload("res://scripts/world/CaveTreasureCatalog.gd")
 const HarvestDurabilityCatalogRef := preload("res://scripts/world/HarvestDurabilityCatalog.gd")
+const AutoUpdaterRef := preload("res://scripts/autoload/AutoUpdater.gd")
 
 var _passed := 0
 var _failed := 0
@@ -57,6 +58,7 @@ func _run_all() -> void:
 	await _test_v043_full_cave_layers()
 	await _test_v044_biome_grounds_pbr()
 	await _test_v0441_seamless_shore_water()
+	_test_v045_auto_updater_and_windows_release()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2609,14 +2611,14 @@ func _test_v043_full_cave_layers() -> void:
 
 func _test_v044_biome_grounds_pbr() -> void:
 	print("-- Test v0.44.0: 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.44."), "v0.44.0: GameConfig BUILD_VERSION ist v0.44.x (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.44.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.44.")
-	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.44.x")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.4x")
 
 	var mp_f := FileAccess.open("res://assets/textures/biome_grounds/BIOME_GROUNDS_MAPPING.json", FileAccess.READ)
 	var mp_d = JSON.parse_string(mp_f.get_as_text()) if mp_f != null else null
@@ -2688,14 +2690,14 @@ func _test_v044_biome_grounds_pbr() -> void:
 
 func _test_v0441_seamless_shore_water() -> void:
 	print("-- Test v0.44.1: Nahtloser Wasser-Nachfluss am Ufer (Seed 970462140, Chunk -2, -7) --")
-	_assert(GameConfig.BUILD_VERSION == "v0.44.1", "v0.44.1: GameConfig BUILD_VERSION ist v0.44.1")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.44.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.44.1"
-	_assert(bi_ok, "v0.44.1: build_info.json enthaelt v0.44.1")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+	_assert(bi_ok, "v0.44.1: build_info.json enthaelt v0.4x")
 
 	var ds := DeltaStorage.new("test_v0441_shore")
 	var cm := ChunkManager.new()
@@ -2792,6 +2794,119 @@ func _test_v0441_seamless_shore_water() -> void:
 	cm.queue_free()
 	await process_frame
 	_remove_dir_recursive(ProjectSettings.globalize_path("user://worlds/test_v0441_shore"))
+
+
+func _test_v045_auto_updater_and_windows_release() -> void:
+	print("-- Test v0.45.0: Eigenstaendige Windows-App, Inno Setup & In-Game Auto-Updater --")
+	_assert(GameConfig.BUILD_VERSION == "v0.45.0", "v0.45.0: GameConfig BUILD_VERSION ist v0.45.0")
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ok := false
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")) == "v0.45.0"
+	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.45.0")
+
+	var updater := root.get_node_or_null("AutoUpdater")
+	_assert(updater != null, "v0.45.0: Autoload AutoUpdater vorhanden")
+	if updater == null:
+		return
+
+	_assert(AutoUpdaterRef.parse_semver("v0.45.0") == [0, 45, 0], "v0.45.0: parse_semver('v0.45.0') == [0, 45, 0]")
+	_assert(AutoUpdaterRef.parse_semver("0.46.2-beta") == [0, 46, 2], "v0.45.0: parse_semver('0.46.2-beta') == [0, 46, 2]")
+	_assert(AutoUpdaterRef.compare_versions("v0.45.0", "v0.46.0") == -1, "v0.45.0: compare_versions 0.45 < 0.46")
+	_assert(AutoUpdaterRef.compare_versions("v0.45.1", "v0.45.0") == 1, "v0.45.0: compare_versions 0.45.1 > 0.45.0")
+	_assert(AutoUpdaterRef.compare_versions("v0.45.0", "0.45.0") == 0, "v0.45.0: compare_versions identisch")
+	_assert(AutoUpdaterRef.is_remote_newer("v0.45.0", "aaa1111", "v0.46.0", "aaa1111"), "v0.45.0: is_remote_newer erkennt hoeheres Release")
+	_assert(not AutoUpdaterRef.is_remote_newer("v0.45.0", "aaa1111", "v0.44.9", "bbb2222"), "v0.45.0: is_remote_newer lehnt aelteres Release ab")
+	_assert(AutoUpdaterRef.is_remote_newer("v0.45.0", "aaa1111", "v0.45.0", "bbb2222"), "v0.45.0: is_remote_newer erkennt neueren Commit gleicher Version")
+	_assert(not AutoUpdaterRef.is_remote_newer("v0.45.0", "local", "v0.45.0", "bbb2222"), "v0.45.0: is_remote_newer ignoriert Commit-Diff bei lokalem Dev-Build")
+
+	var fake_rel := {
+		"name": "Umbrakar: Hollow v0.46.0 (ab12cd3)",
+		"body": "Test Notes",
+		"assets": [
+			{"name": "Umbrakar-Hollow-Setup.exe", "size": 12345678, "browser_download_url": "https://example.com/setup.exe", "url": "https://api.example.com/1"},
+			{"name": "Umbrakar-Hollow.exe", "size": 23456789, "browser_download_url": "https://example.com/app.exe", "url": "https://api.example.com/2"},
+		],
+	}
+	var fake_ver := {
+		"version": "v0.46.0",
+		"commit": "ab12cd3",
+		"sha256_setup": "ABCD",
+		"sha256_exe": "EF01",
+	}
+	var manifest := AutoUpdaterRef.parse_release_manifest(fake_ver, fake_rel)
+	_assert(str(manifest.get("version", "")) == "v0.46.0" and str(manifest.get("sha256_setup", "")) == "abcd", "v0.45.0: parse_release_manifest normalisiert SHA-256 & Version")
+	var pick_inst := AutoUpdaterRef.pick_best_asset(manifest, true)
+	var pick_port := AutoUpdaterRef.pick_best_asset(manifest, false)
+	_assert(str(pick_inst.get("name", "")) == "Umbrakar-Hollow-Setup.exe" and str(pick_inst.get("mode", "")) == "installed", "v0.45.0: pick_best_asset waehlt Setup fuer installierte App")
+	_assert(str(pick_port.get("name", "")) == "Umbrakar-Hollow.exe" and str(pick_port.get("mode", "")) == "portable", "v0.45.0: pick_best_asset waehlt EXE fuer portable App")
+
+	var bat_inst := AutoUpdaterRef.build_windows_update_script("installed", "C:/Temp/Setup.exe", "C:/App/Umbrakar-Hollow.exe", 4242, "C:/App/Umbrakar-Hollow.exe")
+	_assert(bat_inst.contains("/VERYSILENT") and bat_inst.contains("/CLOSEAPPLICATIONS") and bat_inst.contains("4242"), "v0.45.0: Windows-Update-Script (installed) nutzt Inno /VERYSILENT & PID-Warteschleife")
+	var bat_port := AutoUpdaterRef.build_windows_update_script("portable", "C:/Temp/New.exe", "C:/Games/Umbrakar-Hollow.exe", 5151)
+	_assert(bat_port.contains(".bak") and bat_port.contains("RETRIES") and bat_port.contains("copy /Y"), "v0.45.0: Windows-Update-Script (portable) nutzt .bak-Rollback & Retry-Schleife")
+	_assert(AutoUpdaterRef.extract_redirect_location(PackedStringArray(["Content-Type: text/plain", "Location: https://objects.githubusercontent.com/signed"])) == "https://objects.githubusercontent.com/signed", "v0.45.0: extract_redirect_location liest Location-Header sauber")
+
+	var orig_cfg_path: String = updater.config_path
+	var tmp_cfg := "user://test_updater_cfg_v045.json"
+	if FileAccess.file_exists(tmp_cfg):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg))
+	updater.config_path = tmp_cfg
+	_assert(not updater.has_github_token(), "v0.45.0: Token initial leer")
+	_assert(updater.save_github_token("dummy_test_value_not_real"), "v0.45.0: Token speicherbar in isolierter Test-Config")
+	_assert(updater.has_github_token() and updater.load_github_token() == "dummy_test_value_not_real", "v0.45.0: Token lesbar aus isolierter Test-Config")
+	_assert(updater.save_github_token(""), "v0.45.0: Token loeschbar")
+	_assert(not updater.has_github_token(), "v0.45.0: Token nach Loeschen leer")
+	if FileAccess.file_exists(tmp_cfg):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_cfg))
+	updater.config_path = orig_cfg_path
+
+	var mm_packed := ResourceLoader.load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	_assert(mm_packed != null, "v0.45.0: MainMenu.tscn ladbar")
+	if mm_packed != null:
+		var mm := mm_packed.instantiate()
+		root.add_child(mm)
+		for nm in ["UpdateButton", "UpdateSubLabel", "UpdateDialog"]:
+			_assert(mm.find_child(nm, true, false) != null, "v0.45.0: MainMenu Node vorhanden: " + nm)
+		mm.queue_free()
+
+	var iss_f := FileAccess.open("res://installer/umbrakar_setup.iss", FileAccess.READ)
+	var iss_txt := iss_f.get_as_text() if iss_f != null else ""
+	if iss_f != null:
+		iss_f.close()
+	_assert(
+		iss_txt.contains("7B6E8C2F-9F13-4E91-9A25-54B12D0C8E44")
+		and iss_txt.contains("Umbrakar-Hollow-Setup")
+		and iss_txt.contains("PrivilegesRequired=lowest")
+		and iss_txt.contains("Umbrakar-Hollow.exe"),
+		"v0.45.0: installer/umbrakar_setup.iss enthaelt GUID, Benutzer-Installation & EXE"
+	)
+
+	var ci_f := FileAccess.open("res://.github/workflows/godot-ci.yml", FileAccess.READ)
+	var ci_txt := ci_f.get_as_text() if ci_f != null else ""
+	if ci_f != null:
+		ci_f.close()
+	_assert(
+		not ci_txt.contains("actions/upload-artifact")
+		and not ci_txt.contains("v0.17.0")
+		and ci_txt.contains("contents: write")
+		and ci_txt.contains("windows-latest")
+		and ci_txt.contains("gh release")
+		and ci_txt.contains("Umbrakar-Hollow-Setup.exe")
+		and ci_txt.contains("version.json"),
+		"v0.45.0: godot-ci.yml nutzt GitHub Release (windows-latest) ohne upload-artifact & ohne v0.17.0"
+	)
+
+	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
+	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
+	if ep_f != null:
+		ep_f.close()
+	_assert(
+		ep_txt.contains("0.45.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.45.0: export_presets.cfg hat 0.45.0.0 & embed_pck=true"
+	)
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

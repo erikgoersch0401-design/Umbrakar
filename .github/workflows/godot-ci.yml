@@ -1,4 +1,4 @@
-name: Godot CI & Windows Export
+name: Godot CI & Windows Release
 
 on:
   push:
@@ -6,20 +6,26 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: godot-ci-release-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   GODOT_VERSION: "4.8"
   GODOT_TAG: "4.8-stable"
   GODOT_LINUX_ZIP: "Godot_v4.8-stable_linux.x86_64.zip"
   GODOT_LINUX_BIN: "Godot_v4.8-stable_linux.x86_64"
+  GODOT_WIN_ZIP: "Godot_v4.8-stable_win64.exe.zip"
   GODOT_TEMPLATES_TPZ: "Godot_v4.8-stable_export_templates.tpz"
+  RELEASE_TAG: "latest"
 
 jobs:
   headless-tests:
     name: Headless Tests (Godot 4.8)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
@@ -27,7 +33,7 @@ jobs:
       - name: Godot 4.8 Standard herunterladen
         run: |
           mkdir -p /tmp/godot
-          curl -sSL -o "/tmp/godot/${GODOT_LINUX_ZIP}" \
+          curl -sSL --fail -o "/tmp/godot/${GODOT_LINUX_ZIP}" \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_LINUX_ZIP}"
           unzip -q "/tmp/godot/${GODOT_LINUX_ZIP}" -d /tmp/godot
           chmod +x "/tmp/godot/${GODOT_LINUX_BIN}"
@@ -42,87 +48,246 @@ jobs:
           "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --script res://tests/run_tests.gd
 
   export-windows:
-    name: Windows 64-Bit Export
+    name: Windows 64-Bit Export, Setup & GitHub Release
     needs: headless-tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: Godot 4.8 Standard & Export-Templates herunterladen
+      - name: Godot 4.8 Standard (Windows) & Export-Templates herunterladen
         run: |
-          mkdir -p /tmp/godot "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          curl -sSL -o "/tmp/godot/${GODOT_LINUX_ZIP}" \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_LINUX_ZIP}"
-          unzip -q "/tmp/godot/${GODOT_LINUX_ZIP}" -d /tmp/godot
-          chmod +x "/tmp/godot/${GODOT_LINUX_BIN}"
+          $godotDir = "C:\godot"
+          $tplDir = Join-Path $env:APPDATA "Godot\export_templates\$env:GODOT_VERSION.stable"
+          New-Item -ItemType Directory -Force -Path $godotDir, "$godotDir\tpl", $tplDir | Out-Null
 
-          curl -sSL -o "/tmp/godot/${GODOT_TEMPLATES_TPZ}" \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${GODOT_TEMPLATES_TPZ}"
-          unzip -q "/tmp/godot/${GODOT_TEMPLATES_TPZ}" -d /tmp/godot/tpl
-          mv /tmp/godot/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
-          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | head -n 20
+          Write-Host "Lade $env:GODOT_WIN_ZIP ..."
+          curl.exe -sSL --fail -o "$godotDir\godot_win.zip" `
+            "https://github.com/godotengine/godot/releases/download/$env:GODOT_TAG/$env:GODOT_WIN_ZIP"
+          7z x -y "$godotDir\godot_win.zip" -o"$godotDir" | Out-Null
 
-      - name: build_info.json mit Commit-SHA schreiben
-        run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
-          BUILD_TIME="$(TZ=Europe/Berlin date '+%d.%m.%Y %H:%M MEZ')"
-          cat << EOF > "${GITHUB_WORKSPACE}/build_info.json"
-          {
-            "version": "v0.17.0",
-            "phase": "Phase 3.18 · Höhlen und Ebenen (Teil 2)",
-            "commit": "${SHORT_SHA}",
-            "built_at": "${BUILD_TIME}"
+          Write-Host "Lade $env:GODOT_TEMPLATES_TPZ ..."
+          curl.exe -sSL --fail -o "$godotDir\templates.zip" `
+            "https://github.com/godotengine/godot/releases/download/$env:GODOT_TAG/$env:GODOT_TEMPLATES_TPZ"
+          7z x -y "$godotDir\templates.zip" -o"$godotDir\tpl" | Out-Null
+          Move-Item -Force -Path "$godotDir\tpl\templates\*" -Destination $tplDir
+
+          $consoleExe = Get-ChildItem $godotDir -Filter "*console*.exe" | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $consoleExe) {
+            $consoleExe = Get-ChildItem $godotDir -Filter "Godot_*win64.exe" | Select-Object -First 1 -ExpandProperty FullName
           }
-          EOF
-          cat "${GITHUB_WORKSPACE}/build_info.json"
+          if (-not $consoleExe) {
+            throw "Godot Windows Executable wurde nicht gefunden."
+          }
+          "GODOT_WIN_BIN=$consoleExe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Nutze Godot-Binary: $consoleExe"
+          & $consoleExe --version
+          Get-ChildItem $tplDir | Select-Object -First 15 | Format-Table Name, Length
+
+      - name: build_info.json & export_presets.cfg dynamisch aktualisieren
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $tz = [System.TimeZoneInfo]::FindSystemTimeZoneById("W. Europe Standard Time")
+          $nowDe = [System.TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+          $tzLabel = if ($tz.IsDaylightSavingTime($nowDe)) { "MESZ" } else { "MEZ" }
+          $builtAt = $nowDe.ToString("dd.MM.yyyy HH:mm") + " " + $tzLabel
+
+          $infoPath = Join-Path $env:GITHUB_WORKSPACE "build_info.json"
+          $raw = Get-Content -Raw -Encoding utf8 $infoPath | ConvertFrom-Json
+          $fullVer = [string]$raw.version
+          $cleanVer = $fullVer.TrimStart("v", "V")
+          $phase = [string]$raw.phase
+
+          $updated = [ordered]@{
+            version  = $fullVer
+            phase    = $phase
+            commit   = $shortSha
+            built_at = $builtAt
+          }
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($infoPath, ($updated | ConvertTo-Json -Depth 4) + "`n", $utf8NoBom)
+          Write-Host "build_info.json aktualisiert:"
+          Get-Content -Encoding utf8 $infoPath
+
+          $presetPath = Join-Path $env:GITHUB_WORKSPACE "export_presets.cfg"
+          $presetTxt = [System.IO.File]::ReadAllText($presetPath, $utf8NoBom)
+          $presetTxt = [System.Text.RegularExpressions.Regex]::Replace($presetTxt, 'application/file_version="[^"]*"', "application/file_version=`"$cleanVer.0`"")
+          $presetTxt = [System.Text.RegularExpressions.Regex]::Replace($presetTxt, 'application/product_version="[^"]*"', "application/product_version=`"$cleanVer.0`"")
+          $presetTxt = [System.Text.RegularExpressions.Regex]::Replace($presetTxt, 'application/file_description="[^"]*"', "application/file_description=`"Umbrakar: Hollow $fullVer ($shortSha)`"")
+          [System.IO.File]::WriteAllText($presetPath, $presetTxt, $utf8NoBom)
+
+          "APP_FULL_VERSION=$fullVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_CLEAN_VERSION=$cleanVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_SHORT_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_BUILT_AT=$builtAt" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_PHASE=$phase" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Projekt-Ressourcen importieren
         run: |
-          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" --import
+          & "$env:GODOT_WIN_BIN" --headless --path "$env:GITHUB_WORKSPACE" --import
+          if ($LASTEXITCODE -ne 0) {
+            throw "Godot-Import fehlgeschlagen (Exit $LASTEXITCODE)."
+          }
 
-      - name: Windows-Build exportieren und verifizieren
+      - name: Windows-EXE exportieren und verifizieren
         run: |
-          mkdir -p "${GITHUB_WORKSPACE}/builds/windows"
-          "/tmp/godot/${GODOT_LINUX_BIN}" --headless --path "${GITHUB_WORKSPACE}" \
-            --export-release "Windows Desktop" "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
-          ls -lh "${GITHUB_WORKSPACE}/builds/windows/"
-          test -s "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/WorldScene.tscn.remap"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/DebugOverlay.tscn.remap"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scenes/world/DevConsole.tscn.remap"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowMaterials.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowFoliage.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HollowRocks.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/BiomeRockCatalog.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/TreeDecayCatalog.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/FallenTree.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/OreCatalog.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/CaveTreasureCatalog.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/HarvestDurabilityCatalog.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/PlayerAvatar.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/DevConsole.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/WeatherSystem.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "scripts/world/SmoothChunkMesher.gdc"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_terrain.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_water.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_rock.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_foliage_card.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "shaders/hollow_sky.gdshader"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "main_menu_backdrop"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "player_umbrakar"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "build_info.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "underground_layers.json"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "v0.17.0"
-          strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "${GITHUB_SHA::7}"
-          ! strings "${GITHUB_WORKSPACE}/builds/windows/Umbrakar-Hollow.exe" | grep -q "Folgt in Phase 2"
-          echo "Export-Verifikation OK: Hoehlen und Ebenen (Teil 2), v0.17.0 und Commit ${GITHUB_SHA::7} enthalten."
-          cd "${GITHUB_WORKSPACE}/builds/windows" && zip -r "${GITHUB_WORKSPACE}/Umbrakar-Hollow-Win64.zip" .
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "builds\windows"
+          $exePath = Join-Path $outDir "Umbrakar-Hollow.exe"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-      - name: Windows-Build als Artifact hochladen
-        uses: actions/upload-artifact@v4
-        with:
-          name: Umbrakar-Hollow-Win64
-          path: Umbrakar-Hollow-Win64.zip
-          retention-days: 30
+          & "$env:GODOT_WIN_BIN" --headless --path "$env:GITHUB_WORKSPACE" `
+            --export-release "Windows Desktop" "$exePath"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Godot-Export fehlgeschlagen (Exit $LASTEXITCODE)."
+          }
+
+          if (-not (Test-Path $exePath)) {
+            throw "Export fehlgeschlagen: $exePath fehlt."
+          }
+          $exeSize = (Get-Item $exePath).Length
+          Write-Host ("Umbrakar-Hollow.exe Groesse: {0:N2} MB ({1} Bytes)" -f ($exeSize / 1MB), $exeSize)
+          if ($exeSize -lt 20MB) {
+            throw "Umbrakar-Hollow.exe ist unerwartet klein ($exeSize Bytes)."
+          }
+
+          $pyPath = Join-Path $env:GITHUB_WORKSPACE ".github\scripts\verify_exe.py"
+          python "$pyPath" "$exePath" "$env:APP_FULL_VERSION" "$env:APP_SHORT_SHA"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Binär-Verifikation fehlgeschlagen (Exit $LASTEXITCODE)."
+          }
+
+      - name: Inno Setup 6 Installer kompilieren
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Installiere Inno Setup 6 via Chocolatey ..."
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe nicht gefunden unter $iscc"
+          }
+          $issPath = Join-Path $env:GITHUB_WORKSPACE "installer\umbrakar_setup.iss"
+          & $iscc "/DMyAppVersion=$env:APP_CLEAN_VERSION" "/DMyAppFullVersion=$env:APP_FULL_VERSION" "/DMyAppCommit=$env:APP_SHORT_SHA" "$issPath"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup fehlgeschlagen (Exit $LASTEXITCODE)."
+          }
+          $setupPath = Join-Path $env:GITHUB_WORKSPACE "builds\windows\Umbrakar-Hollow-Setup.exe"
+          if (-not (Test-Path $setupPath)) {
+            throw "Setup-Datei wurde nicht erzeugt: $setupPath"
+          }
+          $setupSize = (Get-Item $setupPath).Length
+          Write-Host ("Umbrakar-Hollow-Setup.exe Groesse: {0:N2} MB ({1} Bytes)" -f ($setupSize / 1MB), $setupSize)
+
+      - name: Portables ZIP & version.json erzeugen
+        run: |
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "builds\windows"
+          $exePath = Join-Path $outDir "Umbrakar-Hollow.exe"
+          $setupPath = Join-Path $outDir "Umbrakar-Hollow-Setup.exe"
+          $zipPath = Join-Path $outDir "Umbrakar-Hollow-Win64.zip"
+          $infoPath = Join-Path $env:GITHUB_WORKSPACE "build_info.json"
+          $verJsonPath = Join-Path $outDir "version.json"
+
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          7z a -tzip -mx=5 "$zipPath" "$exePath" "$infoPath" | Out-Null
+          if (-not (Test-Path $zipPath)) {
+            throw "ZIP-Archiv wurde nicht erzeugt: $zipPath"
+          }
+
+          $shaExe = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLower()
+          $shaSetup = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLower()
+          $szExe = (Get-Item $exePath).Length
+          $szSetup = (Get-Item $setupPath).Length
+          $szZip = (Get-Item $zipPath).Length
+
+          $manifest = [ordered]@{
+            version      = $env:APP_FULL_VERSION
+            phase        = $env:APP_PHASE
+            commit       = $env:APP_SHORT_SHA
+            built_at     = $env:APP_BUILT_AT
+            release_tag  = $env:RELEASE_TAG
+            exe_asset    = "Umbrakar-Hollow.exe"
+            setup_asset  = "Umbrakar-Hollow-Setup.exe"
+            zip_asset    = "Umbrakar-Hollow-Win64.zip"
+            sha256_exe   = $shaExe
+            sha256_setup = $shaSetup
+            size_exe     = $szExe
+            size_setup   = $szSetup
+            size_zip     = $szZip
+            notes        = "Eigenstaendige Windows-App (ohne Godot). Einmal per Setup installieren oder portabel starten; kuenftige Updates direkt im Hauptmenue unter AUTO-UPDATE."
+          }
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($verJsonPath, ($manifest | ConvertTo-Json -Depth 4) + "`n", $utf8NoBom)
+          Write-Host "version.json:"
+          Get-Content -Encoding utf8 $verJsonPath
+          Get-ChildItem $outDir | Format-Table Name, @{Label="MB";Expression={[math]::Round($_.Length / 1MB, 2)}}
+
+      - name: GitHub Release 'latest' veroeffentlichen (statt Artifact-Storage)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $outDir = Join-Path $env:GITHUB_WORKSPACE "builds\windows"
+          $notesFile = Join-Path $outDir "release_notes.md"
+          $notes = @(
+            "# Umbrakar: Hollow $env:APP_FULL_VERSION ($env:APP_SHORT_SHA)",
+            "",
+            "**Phase:** $env:APP_PHASE",
+            "**Gebaut am:** $env:APP_BUILT_AT",
+            "",
+            "## Starten ohne Godot",
+            "1. **Empfohlen (Setup):** ``Umbrakar-Hollow-Setup.exe`` herunterladen und einmal ausfuehren (kein Admin erforderlich, legt Startmenue- & Desktop-Verknuepfung an).",
+            "2. **Alternativ (Portabel):** ``Umbrakar-Hollow.exe`` (oder ``Umbrakar-Hollow-Win64.zip``) direkt starten.",
+            "3. **Kuenftige Updates:** Im Hauptmenue auf **AUTO-UPDATE** -> **JETZT UPDATEN & NEUSTARTEN** klicken. Das Spiel schliesst sich kurz, aktualisiert sich selbst und startet automatisch neu.",
+            "",
+            "> Hinweis: Da dieses Repository privat ist, nutzt der In-Game Auto-Updater primaer eine lokal angemeldete GitHub CLI (``gh``), alternativ einen optionalen lokalen Read-Only-Token im Update-Dialog oder den direkten Browser-Button."
+          ) -join "`n"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($notesFile, $notes + "`n", $utf8NoBom)
+
+          $title = "Umbrakar: Hollow $env:APP_FULL_VERSION ($env:APP_SHORT_SHA)"
+          $assets = @(
+            (Join-Path $outDir "Umbrakar-Hollow-Setup.exe"),
+            (Join-Path $outDir "Umbrakar-Hollow.exe"),
+            (Join-Path $outDir "Umbrakar-Hollow-Win64.zip"),
+            (Join-Path $outDir "version.json")
+          )
+
+          $relRaw = gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release list fehlgeschlagen (Exit $LASTEXITCODE)."
+          }
+          $relList = $relRaw | ConvertFrom-Json
+          $exists = $false
+          if ($relList) {
+            foreach ($r in $relList) {
+              if ($r.tagName -eq $env:RELEASE_TAG) { $exists = $true; break }
+            }
+          }
+
+          if ($exists) {
+            Write-Host "Aktualisiere bestehendes Release '$env:RELEASE_TAG' ..."
+            git tag -f $env:RELEASE_TAG $env:GITHUB_SHA
+            git push -f origin "refs/tags/$env:RELEASE_TAG"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Tag-Update '$env:RELEASE_TAG' fehlgeschlagen (Exit $LASTEXITCODE)."
+            }
+            gh release upload $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release upload fehlgeschlagen (Exit $LASTEXITCODE)."
+            }
+            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title "$title" --notes-file "$notesFile" --latest
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release edit fehlgeschlagen (Exit $LASTEXITCODE)."
+            }
+          } else {
+            Write-Host "Erstelle neues rollendes Release '$env:RELEASE_TAG' ..."
+            gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "$title" --notes-file "$notesFile" --latest
+            if ($LASTEXITCODE -ne 0) {
+              throw "gh release create fehlgeschlagen (Exit $LASTEXITCODE)."
+            }
+          }
+          Write-Host "GitHub Release '$env:RELEASE_TAG' erfolgreich veroeffentlicht."
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName,name,assets

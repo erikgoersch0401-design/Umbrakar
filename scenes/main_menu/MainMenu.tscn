@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/MainMenu.gd" id="1_mm"]
 [ext_resource type="Script" path="res://scripts/ui/MainMenuBackground.gd" id="2_bg"]
@@ -9,6 +9,8 @@
 [ext_resource type="PackedScene" path="res://scenes/main_menu/CreateWorldDialog.tscn" id="7_cwd"]
 [ext_resource type="PackedScene" path="res://scenes/main_menu/SettingsDialog.tscn" id="8_std"]
 [ext_resource type="PackedScene" path="res://scenes/main_menu/ModePreviewDialog.tscn" id="9_mpd"]
+[ext_resource type="Texture2D" path="res://assets/icons/update_sync.svg" id="10_sync"]
+[ext_resource type="PackedScene" path="res://scenes/main_menu/UpdateDialog.tscn" id="11_upd"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_sidebar"]
 bg_color = Color(0.039, 0.063, 0.090, 0.90)
@@ -194,16 +196,16 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_sidebar")
 [node name="Pad" type="MarginContainer" parent="LeftSidebar"]
 layout_mode = 2
 theme_override_constants/margin_left = 14
-theme_override_constants/margin_top = 20
+theme_override_constants/margin_top = 14
 theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 16
+theme_override_constants/margin_bottom = 12
 
 [node name="VBox" type="VBoxContainer" parent="LeftSidebar/Pad"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 5
 
 [node name="UmbrakarLogo" type="Control" parent="LeftSidebar/Pad/VBox"]
-custom_minimum_size = Vector2(296, 130)
+custom_minimum_size = Vector2(296, 114)
 layout_mode = 2
 script = ExtResource("3_logo")
 
@@ -213,12 +215,12 @@ layout_mode = 2
 color = Color(0.28, 0.36, 0.44, 0.65)
 
 [node name="NavSpacerTop" type="Control" parent="LeftSidebar/Pad/VBox"]
-custom_minimum_size = Vector2(0, 6)
+custom_minimum_size = Vector2(0, 2)
 layout_mode = 2
 
 [node name="SingleplayerButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_nav_normal")
@@ -232,9 +234,9 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = 6.0
+offset_top = 4.0
 offset_right = -10.0
-offset_bottom = -6.0
+offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -265,7 +267,7 @@ autowrap_mode = 2
 
 [node name="BiomLaborButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 32)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.68, 0.88, 1.0, 0.95)
@@ -280,7 +282,7 @@ alignment = 0
 
 [node name="HostButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 54)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_nav_normal")
@@ -294,9 +296,9 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = 6.0
+offset_top = 4.0
 offset_right = -10.0
-offset_bottom = -6.0
+offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -319,7 +321,7 @@ text = "Lokal – für Freunde erreichbar · Zukunft"
 
 [node name="ServerButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 54)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_nav_normal")
@@ -333,9 +335,9 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = 6.0
+offset_top = 4.0
 offset_right = -10.0
-offset_bottom = -6.0
+offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -358,7 +360,7 @@ text = "Dedicated Server – 24/7 · Zukunft"
 
 [node name="WorldsMenuButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_nav_active")
@@ -372,9 +374,9 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = 6.0
+offset_top = 4.0
 offset_right = -12.0
-offset_bottom = -6.0
+offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -413,7 +415,7 @@ text = ">"
 
 [node name="SettingsButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.88, 0.93, 0.97, 0.95)
@@ -430,9 +432,66 @@ icon = ExtResource("5_gear")
 alignment = 0
 expand_icon = true
 
+[node name="UpdateButton" type="Button" parent="LeftSidebar/Pad/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_styles/normal = SubResource("StyleBoxFlat_nav_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_nav_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_nav_active")
+theme_override_styles/focus = SubResource("StyleBoxFlat_nav_normal")
+
+[node name="HBox" type="HBoxContainer" parent="LeftSidebar/Pad/VBox/UpdateButton"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 4.0
+offset_right = -12.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="Icon" type="TextureRect" parent="LeftSidebar/Pad/VBox/UpdateButton/HBox"]
+custom_minimum_size = Vector2(18, 18)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("10_sync")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="VBox" type="VBoxContainer" parent="LeftSidebar/Pad/VBox/UpdateButton/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 1
+
+[node name="Title" type="Label" parent="LeftSidebar/Pad/VBox/UpdateButton/HBox/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.88, 0.93, 0.97, 0.98)
+theme_override_font_sizes/font_size = 14
+text = "AUTO-UPDATE"
+
+[node name="UpdateSubLabel" type="Label" parent="LeftSidebar/Pad/VBox/UpdateButton/HBox/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.62, 0.74, 0.84, 0.92)
+theme_override_font_sizes/font_size = 11
+text = "GitHub Releases · Prüfen"
+text_overrun_behavior = 3
+
 [node name="CreditsButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.84, 0.90, 0.95, 0.92)
@@ -447,7 +506,7 @@ alignment = 0
 
 [node name="QuitButton" type="Button" parent="LeftSidebar/Pad/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 42)
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.86, 0.78, 0.78, 0.95)
@@ -648,7 +707,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.72, 0.81, 0.89, 0.88)
 theme_override_font_sizes/font_size = 11
-text = "Umbrakar: Hollow  ·  v0.44.1  ·  Godot 4.8"
+text = "Umbrakar: Hollow  ·  v0.45.0  ·  Godot 4.8"
 horizontal_alignment = 2
 
 [node name="CreateWorldDialog" parent="." instance=ExtResource("7_cwd")]
@@ -662,6 +721,11 @@ visible = false
 layout_mode = 1
 
 [node name="ModePreviewDialog" parent="." instance=ExtResource("9_mpd")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+
+[node name="UpdateDialog" parent="." instance=ExtResource("11_upd")]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1

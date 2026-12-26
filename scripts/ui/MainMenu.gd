@@ -13,6 +13,8 @@ var _pending_delete_world_id: String = ""
 var _difficulty_buttons: Dictionary = {}
 
 @onready var settings_button: Button = %SettingsButton
+@onready var update_button: Button = %UpdateButton
+@onready var update_sub_label: Label = %UpdateSubLabel
 @onready var status_label: Label = %TopStatusLabel
 @onready var singleplayer_button: Button = %SingleplayerButton
 @onready var active_world_left_label: Label = %ActiveWorldLeftLabel
@@ -42,6 +44,10 @@ var _difficulty_buttons: Dictionary = {}
 @onready var create_world_dialog: Control = %CreateWorldDialog
 @onready var settings_dialog: Control = %SettingsDialog
 @onready var mode_preview_dialog: Control = %ModePreviewDialog
+@onready var update_dialog: Control = %UpdateDialog
+
+var _update_btn_normal_default: StyleBox = null
+var _update_btn_hover_default: StyleBox = null
 
 
 func _ready() -> void:
@@ -60,7 +66,11 @@ func _ready() -> void:
 	status_label.tooltip_text = full_banner
 	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · Keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
 
+	_update_btn_normal_default = update_button.get_theme_stylebox("normal")
+	_update_btn_hover_default = update_button.get_theme_stylebox("hover")
+
 	settings_button.pressed.connect(func(): settings_dialog.open_dialog())
+	update_button.pressed.connect(func(): update_dialog.open_dialog())
 	singleplayer_button.pressed.connect(_on_singleplayer_pressed)
 	biom_labor_button.pressed.connect(_on_biom_labor_pressed)
 	start_world_button.pressed.connect(_on_singleplayer_pressed)
@@ -78,10 +88,21 @@ func _ready() -> void:
 	WorldStore.selected_world_changed.connect(_on_selected_world_changed)
 	SettingsStore.settings_changed.connect(_refresh_events_status)
 
+	AutoUpdater.check_started.connect(_on_update_check_started)
+	AutoUpdater.check_finished.connect(_on_update_check_finished)
+
 	_build_difficulty_buttons()
 	_rebuild_world_list()
 	_on_selected_world_changed(WorldStore.get_selected_world())
 	_refresh_events_status()
+	_refresh_update_button(AutoUpdater.last_result)
+
+	if DisplayServer.get_name() != "headless":
+		var t := get_tree().create_timer(1.5)
+		t.timeout.connect(func():
+			if is_instance_valid(self) and AutoUpdater.last_result.is_empty():
+				AutoUpdater.check_for_updates(true)
+		)
 
 
 func _build_difficulty_buttons() -> void:
@@ -312,3 +333,70 @@ func _on_delete_confirmed() -> void:
 
 func _on_quit_pressed() -> void:
 	get_tree().quit()
+
+
+func _on_update_check_started() -> void:
+	if update_sub_label != null:
+		update_sub_label.text = "Prüfe GitHub Releases…"
+		update_sub_label.add_theme_color_override("font_color", Color("#9CC2DF"))
+
+
+func _on_update_check_finished(res: Dictionary) -> void:
+	_refresh_update_button(res)
+
+
+func _refresh_update_button(res: Dictionary) -> void:
+	if update_button == null or update_sub_label == null:
+		return
+	var title_lbl := update_button.get_node_or_null("HBox/VBox/Title") as Label
+	if res.is_empty():
+		update_sub_label.text = "GitHub Releases · Prüfen"
+		update_sub_label.add_theme_color_override("font_color", Color("#9DBCD6"))
+		if title_lbl != null:
+			title_lbl.add_theme_color_override("font_color", Color("#E0EDF7"))
+		if _update_btn_normal_default != null:
+			update_button.add_theme_stylebox_override("normal", _update_btn_normal_default)
+		if _update_btn_hover_default != null:
+			update_button.add_theme_stylebox_override("hover", _update_btn_hover_default)
+		return
+
+	var has_update := bool(res.get("has_update", false))
+	var ok_check := bool(res.get("ok", false))
+	var rem_ver := str(res.get("remote_version", "")).strip_edges()
+	var loc_ver := str(AutoUpdater.get_local_build_info().get("version", GameConfig.BUILD_VERSION))
+
+	if has_update:
+		update_sub_label.text = "Neu: %s verfügbar!" % (rem_ver if not rem_ver.is_empty() else "Update")
+		update_sub_label.add_theme_color_override("font_color", Color("#F7DC94"))
+		if title_lbl != null:
+			title_lbl.add_theme_color_override("font_color", Color("#FFF4D4"))
+		var gold_normal := StyleBoxFlat.new()
+		gold_normal.bg_color = Color(0.27, 0.20, 0.09, 0.72)
+		gold_normal.border_width_left = 3
+		gold_normal.border_color = Color(0.92, 0.70, 0.30, 0.98)
+		gold_normal.content_margin_left = 14.0
+		gold_normal.content_margin_top = 6.0
+		gold_normal.content_margin_right = 12.0
+		gold_normal.content_margin_bottom = 6.0
+		var gold_hover := gold_normal.duplicate()
+		gold_hover.bg_color = Color(0.35, 0.26, 0.12, 0.85)
+		update_button.add_theme_stylebox_override("normal", gold_normal)
+		update_button.add_theme_stylebox_override("hover", gold_hover)
+	elif ok_check:
+		update_sub_label.text = "Aktuell · %s" % (rem_ver if not rem_ver.is_empty() else loc_ver)
+		update_sub_label.add_theme_color_override("font_color", Color("#8BE0A8"))
+		if title_lbl != null:
+			title_lbl.add_theme_color_override("font_color", Color("#E0EDF7"))
+		if _update_btn_normal_default != null:
+			update_button.add_theme_stylebox_override("normal", _update_btn_normal_default)
+		if _update_btn_hover_default != null:
+			update_button.add_theme_stylebox_override("hover", _update_btn_hover_default)
+	else:
+		update_sub_label.text = "Prüfung öffnen / Browser"
+		update_sub_label.add_theme_color_override("font_color", Color("#E8B08A"))
+		if title_lbl != null:
+			title_lbl.add_theme_color_override("font_color", Color("#E0EDF7"))
+		if _update_btn_normal_default != null:
+			update_button.add_theme_stylebox_override("normal", _update_btn_normal_default)
+		if _update_btn_hover_default != null:
+			update_button.add_theme_stylebox_override("hover", _update_btn_hover_default)
