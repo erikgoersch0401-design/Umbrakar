@@ -63,6 +63,7 @@ func _run_all() -> void:
 	await _test_v046_settings_and_multimonitor_focus()
 	await _test_v047_elements_villages_doors_and_piers()
 	await _test_v048_video_fixes_caves_and_tempzones()
+	await _test_v049_visual_and_structural_overhaul()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2911,8 +2912,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.48.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.48.0: export_presets.cfg hat 0.48.0.0 & embed_pck=true"
+		ep_txt.contains("0.49.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.49.0: export_presets.cfg hat 0.49.0.0 & embed_pck=true"
 	)
 
 
@@ -3520,7 +3521,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION == "v0.48.0", "v0.48.0: GameConfig BUILD_VERSION == v0.48.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.49.0", "v0.49.0: GameConfig BUILD_VERSION == v0.49.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3528,7 +3529,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.48.0", "v0.48.0: build_info.json version == v0.48.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.49.0", "v0.49.0: build_info.json version == v0.49.0 (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -3564,7 +3565,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 
 	# 3) FishingBoat folgt Ebbe (Y=62) & Flut (Y=66) live
 	var boat_g := TerrainGenerator.new("482917305")
-	var ocean_res := boat_g.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_OCEAN, 4000)
+	var ocean_res := boat_g.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_OCEAN, 12000)
 	var bx := 200.0
 	var bz := 200.0
 	if bool(ocean_res.get("found", false)):
@@ -3739,6 +3740,184 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		_assert(cwd.get_selected_temperature_zone() == "heiss", "v0.48.0: CreateWorldDialog waehlt Temperaturzone 'heiss'")
 		cwd.queue_free()
 		await process_frame
+
+
+func _test_v049_visual_and_structural_overhaul() -> void:
+	print("--- Test v0.49.0: Natuerliche Landschaften, PBR-Gebaeude, Bootssteg-Treppe, Tiefenfels-Bunker & Kristalltiefe ---")
+
+	# 1) Neue 3D-Fels-/Kristall-GLBs & Gletschereis-PBR-Texturen vorhanden & ladbar
+	var new_assets := [
+		"res://assets/models/rocks/eis_kristall_formation.glb",
+		"res://assets/models/rocks/stein_kristall_set.glb",
+		"res://assets/models/rocks/eis_block.glb",
+		"res://assets/models/rocks/fels_basalt.glb",
+		"res://assets/models/rocks/fels_sandstein.glb",
+		"res://assets/textures/pbr/eis_gletscher_diff.jpg",
+		"res://assets/textures/pbr/eis_gletscher_nor.jpg",
+		"res://assets/textures/pbr/eis_gletscher_rough.jpg",
+		"res://assets/textures/pbr/eis_gletscher_emis.jpg",
+	]
+	var missing_assets := 0
+	for ap in new_assets:
+		if not ResourceLoader.exists(ap):
+			missing_assets += 1
+			printerr("[v0.49] Missing asset: " + ap)
+	_assert(missing_assets == 0, "v0.49.0: Alle 5 neuen Fels-/Kristall-GLBs & 4 Gletschereis-PBR-Maps vorhanden (%d fehlend)" % missing_assets)
+
+	# 2) Natuerliches biom-abhaengiges Gelaende (Sandgebirge ohne 120m-Alpenkegel & weicher Makro-Uebergang!)
+	var gen := TerrainGenerator.new("32052940", "heiss")
+	var sand_res := gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_SAND_MOUNTAIN, 8000)
+	_assert(bool(sand_res.get("found", false)), "v0.49.0: Sandgebirge auf Seed 32052940 gefunden")
+	if bool(sand_res.get("found", false)):
+		var sp: Vector3 = sand_res["pos"]
+		var min_y := 9999.0
+		var max_y := -9999.0
+		var max_step := 0.0
+		for gx in range(-96, 97, 16):
+			var prev_h := NAN
+			for gz in range(-96, 97, 8):
+				var c := gen.get_column_info(int(floor(sp.x + float(gx))), int(floor(sp.z + float(gz))))
+				if int(c["biome"]) != TerrainGenerator.BIOME_SAND_MOUNTAIN:
+					prev_h = NAN
+					continue
+				var sy := float(c["surface_y_f"])
+				min_y = minf(min_y, sy)
+				max_y = maxf(max_y, sy)
+				if not is_nan(prev_h):
+					max_step = maxf(max_step, absf(sy - prev_h) / 8.0)
+				prev_h = sy
+		_assert(max_y < 105.0, "v0.49.0: Sandgebirge ohne spitze 120m-Alpenkegel (max_y=%.1f)" % max_y)
+		_assert(max_y - min_y >= 6.0, "v0.49.0: Sandgebirge hat geschwungenes Duenenrelief (span=%.1f)" % (max_y - min_y))
+		_assert(max_step <= 1.25, "v0.49.0: Sandgebirge-Haenge bleiben sanft (max_dy_per_m=%.2f)" % max_step)
+
+	# Weicher Makro-Biom-Uebergang ohne senkrechte Kliffs (1m Schritte ueber Zellgrenze)
+	var border_max_dy := 0.0
+	var b0 := int(gen.get_macro_cell_info(0.0, 0.0)["biome"])
+	var border_found := false
+	for x_i in range(0, 3400, 16):
+		var bi := int(gen.get_macro_cell_info(float(x_i), 0.0)["biome"])
+		if bi != b0:
+			border_found = true
+			var prev_by := float(gen.get_column_info(maxi(0, x_i - 40), 0)["surface_y_f"])
+			for bx_i in range(x_i - 39, x_i + 41):
+				var cur_by := float(gen.get_column_info(bx_i, 0)["surface_y_f"])
+				border_max_dy = maxf(border_max_dy, absf(cur_by - prev_by))
+				prev_by = cur_by
+			break
+	_assert(border_found and border_max_dy <= 2.2, "v0.49.0: Makro-Biomgrenze ohne Kliff-Sprung (found=%s, max_dy=%.2f)" % [str(border_found), border_max_dy])
+
+	# 3) Shader-Pruefung: Schnee-Ausschluss in Sandgebirge & Kristalltiefe ohne Neon-Gitter
+	var sh_f := FileAccess.open("res://shaders/hollow_terrain.gdshader", FileAccess.READ)
+	var sh_txt := sh_f.get_as_text() if sh_f != null else ""
+	if sh_f != null:
+		sh_f.close()
+	_assert(sh_txt.contains("biome_allows_snow") and sh_txt.contains("b_l1 == 10"), "v0.49.0: hollow_terrain.gdshader sperrt Schnee im Sandgebirge & nutzt warmen Sandstein")
+	_assert(sh_txt.contains("c_vein * 0.20") and not sh_txt.contains("c_vein * km * 0.78"), "v0.49.0: Kristalltiefe-Voronoi stark abgedaempft (0.20 statt 0.78)")
+
+	# 4) PBR-Strukturen, echtes schacht_eingang.glb & begehbare 2-stufige Bootssteg-Treppe
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, Vector3(0.0, 76.0, 0.0))
+	await process_frame
+	_assert(ws._bunker_mat != null and ws._bunker_mat.albedo_texture != null, "v0.49.0: Bunker-Wand nutzt echte PBR-Textur")
+	_assert(ws._bunker_floor_mat != null and ws._bunker_floor_mat.albedo_texture != null, "v0.49.0: Bunker-Boden nutzt echte PBR-Textur")
+	_assert(ws._bunker_metal_mat != null and ws._bunker_metal_mat.albedo_texture != null, "v0.49.0: Bunker-Metall nutzt echte PBR-Textur")
+
+	var sh_node := ws.get_node_or_null("Surface_Schachtkopf")
+	var has_schacht_glb := sh_node != null and sh_node.get_node_or_null("SchachtEingangGLB") != null
+	_assert(has_schacht_glb, "v0.49.0: Surface_Schachtkopf nutzt echtes schacht_eingang.glb")
+
+	var well_tex_ok := false
+	var hut_tex_ok := false
+	var door_tex_ok := false
+	for d in ws.building_doors:
+		if d != null and is_instance_valid(d):
+			for mi in _collect_mesh_instances_recursive(d):
+				if mi.material_override is StandardMaterial3D and (mi.material_override as StandardMaterial3D).albedo_texture != null:
+					door_tex_ok = true
+					break
+		if door_tex_ok:
+			break
+	for ch in ws.get_children():
+		var w_n := ch.find_child("WellCurb", true, false)
+		if w_n is MeshInstance3D and (w_n as MeshInstance3D).material_override is StandardMaterial3D and ((w_n as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture != null:
+			well_tex_ok = true
+		var h_n := ch.find_child("WallBack", true, false)
+		if h_n is MeshInstance3D and (h_n as MeshInstance3D).material_override is StandardMaterial3D and ((h_n as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture != null:
+			hut_tex_ok = true
+	_assert(well_tex_ok and hut_tex_ok and door_tex_ok, "v0.49.0: Dorfbrunnen, Fischerhuette & BuildingDoor tragen PBR-Texturen (well=%s, hut=%s, door=%s)" % [str(well_tex_ok), str(hut_tex_ok), str(door_tex_ok)])
+
+	var harbor_pm: Dictionary = {}
+	for pm in ws.fisher_piers_meta:
+		if bool(pm.get("is_harbor", false)):
+			harbor_pm = pm
+			break
+	_assert(not harbor_pm.is_empty() and bool(harbor_pm.get("has_boat_stairs", false)) and float(harbor_pm.get("low_dock_y", 99.0)) <= 63.2, "v0.49.0: Hafen-Steg besitzt 2-stufige Bootstreppe bis Ebbe-Anleger (<=63.2 m)")
+
+	# Reale CharacterBody3D-Gehprobe die Bootssteg-Treppe hinab bis zum Ebbe-Anleger + Boots-Reichweite
+	if not harbor_pm.is_empty() and not ws.boats.is_empty():
+		var boat := ws.boats[0]
+		boat.position.y = 62.0 + 0.14 # Ebbe!
+		var top_p: Vector3 = harbor_pm["stair_top_world_pos"]
+		var low_p: Vector3 = harbor_pm["boat_dock_pos"]
+		var wd: Vector3 = harbor_pm["water_dir"]
+		var pier_y := float(harbor_pm["pier_y"])
+		var walker := CharacterBody3D.new()
+		walker.floor_max_angle = deg_to_rad(45.0)
+		var cs := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.30
+		cap.height = 1.65
+		cs.shape = cap
+		cs.position = Vector3(0.0, 0.825, 0.0)
+		walker.add_child(cs)
+		walker.position = Vector3(top_p.x, pier_y + 0.12, top_p.z)
+		root.add_child(walker)
+		for _f in 6:
+			await physics_frame
+		for _step in 240:
+			var to_low := Vector3(low_p.x - walker.global_position.x, 0.0, low_p.z - walker.global_position.z)
+			if to_low.length() < 0.45 and walker.global_position.y <= 63.4:
+				break
+			var dir_w := to_low.normalized() if to_low.length() > 0.05 else wd
+			walker.velocity.x = dir_w.x * 4.5
+			walker.velocity.z = dir_w.z * 4.5
+			walker.velocity.y = -3.0 if walker.is_on_floor() else maxf(walker.velocity.y - 24.0 * (1.0 / 60.0), -12.0)
+			walker.move_and_slide()
+			await physics_frame
+		var reached_y := walker.global_position.y
+		var near_b := ws.find_nearest_boat(walker.global_position, 5.2)
+		_assert(reached_y <= 63.4, "v0.49.0: Spieler laeuft Stegtreppe ohne Springen bis Ebbe-Anleger hinab (end_y=%.2f, target_y=%.2f)" % [reached_y, low_p.y])
+		_assert(near_b != null, "v0.49.0: Fischerboot bei Ebbe direkt vom unteren Anleger erreichbar (<=5.2 m)")
+		walker.queue_free()
+		await process_frame
+	ws.queue_free()
+	await process_frame
+
+	# 5) Geriggte Untergrund-Mobs & skulpturierte PBR bunker_wache
+	var fm := FaunaManager.new()
+	root.add_child(fm)
+	var kh := fm.spawn_underground_mob("kristall_hetzer", Vector3(0.0, -4.0, 0.0), "v049_kh")
+	var bw := fm.spawn_underground_mob("bunker_wache", Vector3(4.0, 19.0, 0.0), "v049_bw")
+	_assert(kh != null and kh.get_animation_names().size() >= 1 and kh._mesh_instances.size() >= 2, "v0.49.0: kristall_hetzer nutzt geriggtes GLB + echte Kristall-Stacheln (anims=%d, meshes=%d)" % [kh.get_animation_names().size() if kh != null else 0, kh._mesh_instances.size() if kh != null else 0])
+	var bw_has_tex := false
+	if bw != null:
+		for mi in bw._mesh_instances:
+			if mi.material_override is StandardMaterial3D and (mi.material_override as StandardMaterial3D).albedo_texture != null:
+				bw_has_tex = true
+				break
+	_assert(bw != null and bw._mesh_instances.size() >= 14 and bw_has_tex, "v0.49.0: bunker_wache ist skulpturierte PBR-Waechterfigur (meshes=%d, tex=%s)" % [bw._mesh_instances.size() if bw != null else 0, str(bw_has_tex)])
+	fm.queue_free()
+	await process_frame
+
+
+func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	if node is MeshInstance3D:
+		out.append(node as MeshInstance3D)
+	for ch in node.get_children():
+		out.append_array(_collect_mesh_instances_recursive(ch))
+	return out
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

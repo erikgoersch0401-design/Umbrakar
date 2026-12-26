@@ -16,7 +16,9 @@ var _rider: PlayerController = null
 var _rider_prev_fly: bool = false
 var _exit_offset := Vector3(0.0, 1.5, 2.2)
 var _pier_exit_pos: Vector3 = Vector3.ZERO
+var _pier_low_exit_pos: Vector3 = Vector3.ZERO
 var _has_pier_exit: bool = false
+var _has_low_exit: bool = false
 
 
 func _ready() -> void:
@@ -31,108 +33,225 @@ func set_pier_exit_pos(p: Vector3) -> void:
 	_has_pier_exit = true
 
 
+func set_landing_positions(low_landing: Vector3, high_landing: Vector3) -> void:
+	_pier_low_exit_pos = low_landing
+	_pier_exit_pos = high_landing
+	_has_low_exit = true
+	_has_pier_exit = true
+
+
+static func _make_boat_pbr(diff_p: String, nor_p: String, rough_p: String, tint: Color, metal: float = 0.0, rough_v: float = 0.88, tri_s: float = 0.85) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	if ResourceLoader.exists(diff_p):
+		m.albedo_texture = ResourceLoader.load(diff_p) as Texture2D
+	m.albedo_color = tint
+	if ResourceLoader.exists(nor_p):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load(nor_p) as Texture2D
+	if ResourceLoader.exists(rough_p):
+		m.roughness_texture = ResourceLoader.load(rough_p) as Texture2D
+	m.metallic = metal
+	m.roughness = rough_v
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * tri_s
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
 func _build_mesh() -> void:
-	var hull_mat := StandardMaterial3D.new()
-	hull_mat.albedo_color = Color(0.36, 0.24, 0.14)
-	hull_mat.roughness = 0.88
+	var hull_mat := _make_boat_pbr(
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_rough.png",
+		Color(0.82, 0.68, 0.54), 0.0, 0.84, 0.85)
 
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.16, 0.34, 0.46)
-	trim_mat.roughness = 0.72
+	var oak_mat := _make_boat_pbr(
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_diff.jpg",
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_nor.jpg",
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_rough.png",
+		Color(0.76, 0.60, 0.44), 0.0, 0.88, 0.90)
 
-	var deck_mat := StandardMaterial3D.new()
-	deck_mat.albedo_color = Color(0.46, 0.34, 0.22)
-	deck_mat.roughness = 0.90
+	var trim_mat := _make_boat_pbr(
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+		Color(0.45, 0.52, 0.58), 0.68, 0.48, 1.4)
+
+	var deck_mat := _make_boat_pbr(
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_rough.png",
+		Color(0.95, 0.84, 0.70), 0.0, 0.86, 0.95)
 
 	# Boden / Kiel
 	var floor_mi := MeshInstance3D.new()
 	floor_mi.name = "BoatFloor"
 	var fm := BoxMesh.new()
-	fm.size = Vector3(1.65, 0.18, 3.80)
+	fm.size = Vector3(1.66, 0.16, 3.84)
 	floor_mi.mesh = fm
 	floor_mi.material_override = deck_mat
 	floor_mi.position = Vector3(0.0, 0.08, 0.0)
 	floor_mi.create_trimesh_collision()
 	add_child(floor_mi)
 
-	# Seitenwaende links & rechts
+	# Kielbalken unter dem Boden
+	var keel := MeshInstance3D.new()
+	var km := BoxMesh.new()
+	km.size = Vector3(0.18, 0.16, 4.45)
+	keel.mesh = km
+	keel.material_override = oak_mat
+	keel.position = Vector3(0.0, -0.04, -0.15)
+	add_child(keel)
+
+	# Leicht ausgestellte Bordwaende links & rechts + Dollbord + Eisenbeschlag
 	for side in [-1.0, 1.0]:
 		var wall := MeshInstance3D.new()
 		var wm := BoxMesh.new()
-		wm.size = Vector3(0.14, 0.56, 3.80)
+		wm.size = Vector3(0.12, 0.58, 3.82)
 		wall.mesh = wm
 		wall.material_override = hull_mat
-		wall.position = Vector3(side * 0.78, 0.36, 0.0)
+		wall.position = Vector3(side * 0.81, 0.36, 0.0)
+		wall.rotation.z = side * -0.14
 		add_child(wall)
 
-		var stripe := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(0.16, 0.10, 3.82)
-		stripe.mesh = sm
-		stripe.material_override = trim_mat
-		stripe.position = Vector3(side * 0.78, 0.58, 0.0)
-		add_child(stripe)
+		var rail := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		rm.size = Vector3(0.18, 0.09, 3.92)
+		rail.mesh = rm
+		rail.material_override = oak_mat
+		rail.position = Vector3(side * 0.85, 0.64, 0.0)
+		add_child(rail)
 
-	# Bug (spitz nach -Z) & Heck (+Z)
+		# Rudergabeln
+		var oarlock := MeshInstance3D.new()
+		var om := CylinderMesh.new()
+		om.top_radius = 0.035
+		om.bottom_radius = 0.035
+		om.height = 0.11
+		oarlock.mesh = om
+		oarlock.material_override = trim_mat
+		oarlock.position = Vector3(side * 0.85, 0.72, 0.12)
+		add_child(oarlock)
+
+		# Ruder liegt quer ueber Baenken
+		var oar := MeshInstance3D.new()
+		var orm := CylinderMesh.new()
+		orm.top_radius = 0.025
+		orm.bottom_radius = 0.032
+		orm.height = 2.15
+		oar.mesh = orm
+		oar.material_override = oak_mat
+		oar.rotation_degrees = Vector3(88.0, side * 12.0, 0.0)
+		oar.position = Vector3(side * 0.42, 0.50, 0.20)
+		add_child(oar)
+
+		var blade := MeshInstance3D.new()
+		var blm := BoxMesh.new()
+		blm.size = Vector3(0.18, 0.03, 0.56)
+		blade.mesh = blm
+		blade.material_override = deck_mat
+		blade.rotation_degrees = Vector3(0.0, side * 12.0, 0.0)
+		blade.position = Vector3(side * 0.62, 0.46, 1.18)
+		add_child(blade)
+
+	# Spanten / Rippen innen fuer echte Bootsstruktur
+	for rz in [-1.15, -0.35, 0.45, 1.25]:
+		var rib := MeshInstance3D.new()
+		var rbm := BoxMesh.new()
+		rbm.size = Vector3(1.56, 0.08, 0.08)
+		rib.mesh = rbm
+		rib.material_override = oak_mat
+		rib.position = Vector3(0.0, 0.19, rz)
+		add_child(rib)
+
+	# Heck (+Z) & Bug-Spitze (-Z) mit Deckkappe
 	var stern := MeshInstance3D.new()
 	var stm := BoxMesh.new()
-	stm.size = Vector3(1.70, 0.56, 0.16)
+	stm.size = Vector3(1.74, 0.60, 0.14)
 	stern.mesh = stm
-	stern.material_override = hull_mat
-	stern.position = Vector3(0.0, 0.36, 1.86)
+	stern.material_override = oak_mat
+	stern.position = Vector3(0.0, 0.37, 1.88)
 	add_child(stern)
 
 	var bow := MeshInstance3D.new()
 	var bm := PrismMesh.new()
-	bm.size = Vector3(1.68, 0.90, 0.62)
+	bm.size = Vector3(1.72, 0.96, 0.64)
 	bow.mesh = bm
 	bow.material_override = hull_mat
 	bow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	bow.position = Vector3(0.0, 0.36, -2.30)
+	bow.position = Vector3(0.0, 0.37, -2.35)
 	add_child(bow)
 
-	# Zwei Sitzbaenke
-	for bz in [-0.55, 0.85]:
+	var bow_cap := MeshInstance3D.new()
+	var bcm := BoxMesh.new()
+	bcm.size = Vector3(1.48, 0.08, 0.72)
+	bow_cap.mesh = bcm
+	bow_cap.material_override = oak_mat
+	bow_cap.position = Vector3(0.0, 0.64, -1.62)
+	add_child(bow_cap)
+
+	# Festmach-Klampe am Bug
+	var cleat := MeshInstance3D.new()
+	var clm := CylinderMesh.new()
+	clm.top_radius = 0.06
+	clm.bottom_radius = 0.07
+	clm.height = 0.22
+	cleat.mesh = clm
+	cleat.material_override = trim_mat
+	cleat.position = Vector3(0.0, 0.78, -1.66)
+	add_child(cleat)
+
+	# Zwei robuste Sitzbaenke
+	for bz in [-0.52, 0.86]:
 		var bench := MeshInstance3D.new()
 		var bem := BoxMesh.new()
-		bem.size = Vector3(1.52, 0.08, 0.34)
+		bem.size = Vector3(1.62, 0.09, 0.38)
 		bench.mesh = bem
 		bench.material_override = deck_mat
-		bench.position = Vector3(0.0, 0.38, bz)
+		bench.position = Vector3(0.0, 0.42, bz)
 		add_child(bench)
 
-	# Kleiner Laternenmast am Bug
+	# Laternenmast am Bug mit geschmiedetem Kaefig & warmem Glas
 	var pole := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
-	pm.top_radius = 0.035
-	pm.bottom_radius = 0.045
-	pm.height = 1.15
+	pm.top_radius = 0.036
+	pm.bottom_radius = 0.048
+	pm.height = 1.22
 	pole.mesh = pm
-	pole.material_override = hull_mat
-	pole.position = Vector3(0.0, 0.92, -1.72)
+	pole.material_override = oak_mat
+	pole.position = Vector3(0.0, 0.98, -1.78)
 	add_child(pole)
+
+	var l_cap := MeshInstance3D.new()
+	var lcm := CylinderMesh.new()
+	lcm.top_radius = 0.06
+	lcm.bottom_radius = 0.14
+	lcm.height = 0.08
+	l_cap.mesh = lcm
+	l_cap.material_override = trim_mat
+	l_cap.position = Vector3(0.0, 1.66, -1.78)
+	add_child(l_cap)
 
 	var lantern := OmniLight3D.new()
 	lantern.name = "BoatLantern"
-	lantern.position = Vector3(0.0, 1.48, -1.72)
+	lantern.position = Vector3(0.0, 1.54, -1.78)
 	lantern.light_color = Color(1.0, 0.78, 0.42)
-	lantern.light_energy = 1.8
+	lantern.light_energy = 1.6
 	lantern.omni_range = 8.0
 	lantern.shadow_enabled = false
 	add_child(lantern)
 
 	var bulb := MeshInstance3D.new()
-	var bum := SphereMesh.new()
-	bum.radius = 0.09
-	bum.height = 0.18
+	var bum := BoxMesh.new()
+	bum.size = Vector3(0.14, 0.20, 0.14)
 	bulb.mesh = bum
 	var bmat := StandardMaterial3D.new()
 	bmat.albedo_color = Color(1.0, 0.86, 0.56)
 	bmat.emission_enabled = true
 	bmat.emission = Color(1.0, 0.74, 0.30)
-	bmat.emission_energy_multiplier = 2.2
+	bmat.emission_energy_multiplier = 1.9
 	bulb.material_override = bmat
-	bulb.position = Vector3(0.0, 1.48, -1.72)
+	bulb.position = Vector3(0.0, 1.54, -1.78)
 	add_child(bulb)
 
 
@@ -155,7 +274,9 @@ func dismount() -> void:
 		return
 	if _rider != null:
 		_rider.set_fly_mode(_rider_prev_fly)
-		if _has_pier_exit and global_position.distance_to(_pier_exit_pos) <= 12.0:
+		if _has_low_exit and water_level < 63.45 and global_position.distance_to(_pier_low_exit_pos) <= 12.0:
+			_rider.global_position = _pier_low_exit_pos
+		elif _has_pier_exit and global_position.distance_to(_pier_exit_pos) <= 12.0:
 			_rider.global_position = _pier_exit_pos
 		else:
 			_rider.global_position = global_position + global_transform.basis * _exit_offset

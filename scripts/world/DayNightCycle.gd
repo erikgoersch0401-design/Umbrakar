@@ -194,7 +194,7 @@ func _apply_lighting() -> void:
 		_sun_light.rotation = Vector3(pitch, yaw, 0.0)
 		var warm_col := Color("#FF9D52").lerp(Color("#FFF5E4"), clampf(sun_height * 2.0, 0.0, 1.0))
 		_sun_light.light_color = warm_col
-		_sun_light.light_energy = lerpf(0.55, 1.42, day_factor) * weather_sun_mult
+		_sun_light.light_energy = lerpf(0.52, 1.18, day_factor) * weather_sun_mult
 		_sun_light.shadow_enabled = true
 	else:
 		_sun_light.rotation = Vector3(-0.72, -0.65, 0.0)

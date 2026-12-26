@@ -280,13 +280,23 @@ void fragment() {
 
 	// Leichte Mikro-Tiefe ohne die originalen 1K-PBR-Farben zu vermatschen
 	col *= mix(0.92, 1.06, n_micro);
+	// Sandgebirge (10): warmes Gold-Ocker gegen ueberbelichteten weissen Sand
+	if (b_l1 == 10 && cave_mask < 0.2) {
+		col *= vec3(0.82, 0.72, 0.56);
+	} else if ((b_l1 == 0 || b_l1 == 2 || b_l1 == 4) && cave_mask < 0.2) {
+		// Sattes natuerliches Wiesen-/Almgruen statt grellem Pastell-Weissgruen
+		col *= vec3(0.60, 0.72, 0.46);
+	} else if (b_l1 == 6 && cave_mask < 0.2) {
+		col = min(col, vec3(0.76, 0.80, 0.84));
+	}
 
 	// 2) Fels & Erde fuer Steilwaende / gegrabene Flaechen / Untergrund
 	bool is_clean_ground = (b_l1 == 6 || b_l1 == 7 || b_l1 == 8 || b_l1 == 10 || b_l1 == 11 || b_l1 == 13 || b_l1 == 5);
 	float cliff_mask = (1.0 - smoothstep(0.36, 0.68, slope + (n_patch - 0.5) * 0.10)) * (1.0 - cave_mask);
 	float earth_slope_mask = smoothstep(0.34, 0.58, slope) * (1.0 - smoothstep(0.62, 0.80, slope)) * (1.0 - cave_mask) * (is_clean_ground ? 0.18 : 0.72);
+	bool biome_allows_snow = (b_l1 == 1 || b_l1 == 4 || b_l1 == 5 || b_l1 == 7);
 	float eff_snow_line = mix(u_snow_line, 92.0, is_alpine);
-	float snow_mask = smoothstep(eff_snow_line - 8.0, eff_snow_line + 12.0, wp.y + (n_macro - 0.4) * 14.0) * smoothstep(0.38, 0.72, slope) * (1.0 - cave_mask);
+	float snow_mask = biome_allows_snow ? (smoothstep(eff_snow_line - 8.0, eff_snow_line + 12.0, wp.y + (n_macro - 0.4) * 14.0) * smoothstep(0.38, 0.72, slope) * (1.0 - cave_mask)) : 0.0;
 	float shore_height = (1.0 - smoothstep(u_water_level + 0.1, u_water_level + 2.8, wp.y + (n_macro - 0.5) * 1.4)) * smoothstep(0.42, 0.82, slope) * (1.0 - cave_mask);
 	// Nicht auf Futuro/Frosttundra/Ascheforst/Glimmer-Hain durch fremden Strandsand uebermalen
 	float shore_blend = shore_height * ((b_l1 == 8 || b_l1 == 11) ? 0.90 : ((b_l1 == 5 || b_l1 == 13 || b_l1 == 15) ? 0.0 : 0.55));
@@ -318,10 +328,14 @@ void fragment() {
 	}
 
 	if (cliff_mask > 0.01) {
-		// In Fels-/Berg-Biomen harmonischen 1K-Gebirgsfels einblenden
+		// In Fels-/Berg-Biomen harmonischen 1K-Gebirgsfels einblenden, in Sandgebirge warmen Sandstein
 		vec3 c_rock_use = rock_col;
 		vec3 n_rock_use = rock_n;
-		if (b_l1 == 7 || b_l1 == 6 || b_l1 == 10) {
+		if (b_l1 == 10) {
+			vec3 sandstone_strata = vec3(0.56, 0.37, 0.22) * mix(0.75, 1.12, strata) * mix(0.85, 1.08, n_patch);
+			c_rock_use = mix(col * vec3(0.88, 0.78, 0.66), sandstone_strata, 0.68);
+			n_rock_use = mix(norm_mix, rock_n, 0.55);
+		} else if (b_l1 == 7 || b_l1 == 6) {
 			c_rock_use = mix(col, rock_col, 0.38);
 			n_rock_use = mix(norm_mix, rock_n, 0.38);
 		}
@@ -342,9 +356,10 @@ void fragment() {
 		norm_mix = mix(norm_mix, sh_nor, shore_blend);
 		base_rough = mix(base_rough, sh_rough, shore_blend);
 	}
-	if (snow_mask > 0.01 && b_l1 != 6) {
+	if (snow_mask > 0.01 && biome_allows_snow && b_l1 != 6) {
 		vec3 sn_col; vec3 sn_nor; float sn_rough; vec3 sn_emis;
 		sample_biome_layer(6, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, sn_col, sn_nor, sn_rough, sn_emis);
+		sn_col = min(sn_col, vec3(0.76, 0.80, 0.84));
 		col = mix(col, sn_col, snow_mask * 0.95);
 		norm_mix = mix(norm_mix, sn_nor, snow_mask * 0.95);
 		base_rough = mix(base_rough, sn_rough, snow_mask * 0.90);
@@ -370,7 +385,7 @@ void fragment() {
 		vec3 fels_ug = rock_col * mix(vec3(0.68, 0.71, 0.76), vec3(0.86, 0.88, 0.90), strata * 0.55);
 		float fine_crack = smoothstep(0.58, 0.82, vnoise2(wp.xz * 0.55 + wp.y * 0.45));
 		vec3 tiefen_ug = rock_col * mix(vec3(0.42, 0.46, 0.52), vec3(0.24, 0.27, 0.32), fine_crack * 0.65);
-		vec3 kristall_ug = mix(rock_col * vec3(0.22, 0.38, 0.54), vec3(0.32, 0.58, 0.74), smoothstep(0.55, 0.92, slope) * 0.45);
+		vec3 kristall_ug = rock_col * mix(vec3(0.56, 0.74, 0.92), vec3(0.78, 0.95, 1.12), smoothstep(0.45, 0.90, slope) * 0.50);
 		vec3 hollow_ug = rock_col * vec3(0.28, 0.22, 0.21);
 		vec3 hollow_nor = rock_n;
 		float hollow_rough = 0.88;
@@ -398,14 +413,16 @@ void fragment() {
 		base_rough = mix(base_rough, mix(0.90, hollow_rough, w_l_hollow), cave_mask * 0.85);
 		emissive_out = mix(emissive_out, hollow_emis, w_l_hollow * cave_mask);
 
-		// Kristalltiefe: leuchtende Cyan-/Violett-Adern und Frostschimmer
+		// Kristalltiefe: feine organische Mineral-Adern und dezentes Kristall-Glitzern (kein Neon-Gitter!)
 		if (w_l_kristall > 0.01) {
 			float km = w_l_kristall * cave_mask;
 			vec2 kw = vec2(vnoise2(wp.xz * 0.20 + wp.y * 0.14), vnoise2(wp.zx * 0.22 - wp.y * 0.16)) - 0.5;
 			vec2 k_net = voronoi_web(wp.xz * 0.26 + wp.xy * 0.12 + kw * 0.8);
-			float c_vein = (1.0 - smoothstep(0.016, 0.082, k_net.x)) * smoothstep(0.30, 0.75, n_patch);
-			vec3 c_glow_col = mix(vec3(0.16, 0.80, 1.0), vec3(0.64, 0.34, 1.0), smoothstep(0.30, 0.70, n_macro));
-			emissive_out += c_glow_col * c_vein * km * 0.78;
+			float pocket_mask = smoothstep(0.56, 0.86, n_patch) * smoothstep(0.38, 0.82, n_fine);
+			float c_vein = (1.0 - smoothstep(0.005, 0.026, k_net.x)) * pocket_mask;
+			float glint = smoothstep(0.88, 0.985, n_micro) * smoothstep(0.35, 0.80, n_fine);
+			vec3 c_glow_col = mix(vec3(0.18, 0.68, 0.86), vec3(0.46, 0.32, 0.82), smoothstep(0.30, 0.72, n_macro));
+			emissive_out += c_glow_col * (c_vein * 0.20 + glint * 0.16) * km;
 		}
 	}
 
@@ -423,14 +440,14 @@ void fragment() {
 	col *= mix(1.0, 0.58, dark_wet);
 
 	NORMAL_MAP = normalize(norm_mix);
-	NORMAL_MAP_DEPTH = mix(1.05, 0.55, snow_mask * 0.65);
+	NORMAL_MAP_DEPTH = (b_l1 == 10 && cave_mask < 0.2) ? 1.18 : mix(1.05, 0.55, snow_mask * 0.65);
 
 	float rough = mix(base_rough, 0.26, gloss_wet);
-	rough = mix(rough, 0.54, w_l_kristall * cave_mask);
+	rough = mix(rough, 0.38, w_l_kristall * cave_mask);
 
 	ALBEDO = col;
 	EMISSION = emissive_out;
 	ROUGHNESS = clamp(rough, 0.14, 0.99);
 	METALLIC = (b_l1 == 13 ? 0.16 * (1.0 - cave_mask) : 0.0);
-	SPECULAR = mix(0.22, 0.58, max(gloss_wet, max(w_crystal_v * 0.55, w_l_kristall * cave_mask * 0.45)));
+	SPECULAR = mix(0.22, 0.58, max(gloss_wet, max(w_crystal_v * 0.55, w_l_kristall * cave_mask * 0.55)));
 }

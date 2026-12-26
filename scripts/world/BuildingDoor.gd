@@ -21,6 +21,30 @@ var _pivot_right: Node3D = null
 var _col_shapes: Array[CollisionShape3D] = []
 
 
+static var _door_pbr_cache: Dictionary = {}
+
+
+static func _get_door_pbr(key: String, diff_p: String, nor_p: String, rough_p: String, tint: Color, metal: float, rough_v: float, tri_scale: float = 0.65) -> StandardMaterial3D:
+	if _door_pbr_cache.has(key):
+		return _door_pbr_cache[key]
+	var m := StandardMaterial3D.new()
+	if ResourceLoader.exists(diff_p):
+		m.albedo_texture = ResourceLoader.load(diff_p) as Texture2D
+	m.albedo_color = tint
+	if ResourceLoader.exists(nor_p):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load(nor_p) as Texture2D
+	if ResourceLoader.exists(rough_p):
+		m.roughness_texture = ResourceLoader.load(rough_p) as Texture2D
+	m.metallic = metal
+	m.roughness = rough_v
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * tri_scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_door_pbr_cache[key] = m
+	return m
+
+
 func setup(
 	p_label: String,
 	width: float,
@@ -44,24 +68,47 @@ func setup(
 	_cur_angle_deg = 0.0
 	_target_angle_deg = 0.0
 
-	var base_wood: Color = style.get("hut_wood", Color(0.32, 0.21, 0.13))
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = base_wood.darkened(0.14)
-	wood_mat.roughness = 0.88
+	var is_metal := bool(style.get("is_metal", false))
+	var base_wood: Color = style.get("hut_wood", Color(0.72, 0.56, 0.42))
+	var style_key := str(style.get("key", "default")) + ("_m" if is_metal else "_w")
+	var wood_mat: StandardMaterial3D
+	var brace_mat: StandardMaterial3D
+	if is_metal:
+		var metal_tint: Color = style.get("wood", Color(0.55, 0.59, 0.64)).lerp(Color.WHITE, 0.42)
+		wood_mat = _get_door_pbr("panel_" + style_key,
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_nor.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_rough.png",
+			metal_tint, 0.72, 0.48, 0.75)
+		brace_mat = _get_door_pbr("brace_" + style_key,
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+			Color(0.78, 0.74, 0.70), 0.60, 0.58, 0.90)
+	else:
+		var plank_tint := base_wood.lerp(Color.WHITE, 0.46)
+		wood_mat = _get_door_pbr("panel_" + style_key,
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_diff.jpg",
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_nor.jpg",
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_rough.png",
+			plank_tint, 0.0, 0.88, 0.85)
+		brace_mat = _get_door_pbr("brace_" + style_key,
+			"res://assets/models/structures/schacht_eingang_timber_oak_beam_diff.jpg",
+			"res://assets/models/structures/schacht_eingang_timber_oak_beam_nor.jpg",
+			"res://assets/models/structures/schacht_eingang_timber_oak_beam_rough.png",
+			plank_tint.darkened(0.22), 0.0, 0.90, 0.85)
 
-	var brace_mat := StandardMaterial3D.new()
-	brace_mat.albedo_color = base_wood.darkened(0.30)
-	brace_mat.roughness = 0.90
+	var iron_mat := _get_door_pbr("iron_hinge",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+		Color(0.62, 0.64, 0.68), 0.76, 0.46, 1.1)
 
-	var iron_mat := StandardMaterial3D.new()
-	iron_mat.albedo_color = Color(0.18, 0.20, 0.23)
-	iron_mat.metallic = 0.78
-	iron_mat.roughness = 0.42
-
-	var handle_mat := StandardMaterial3D.new()
-	handle_mat.albedo_color = Color(0.78, 0.62, 0.30)
-	handle_mat.metallic = 0.85
-	handle_mat.roughness = 0.32
+	var handle_mat := _get_door_pbr("brass_handle",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_diff.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_nor.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_rough.png",
+		Color(0.95, 0.84, 0.56), 0.85, 0.34, 1.5)
 
 	if double_leaf:
 		var leaf_w := _door_width * 0.5 - 0.015

@@ -52,6 +52,11 @@ var _cullable_groups: Array[Dictionary] = []
 var _bunker_mat: StandardMaterial3D = null
 var _bunker_floor_mat: StandardMaterial3D = null
 var _bunker_metal_mat: StandardMaterial3D = null
+var _bunker_rust_mat: StandardMaterial3D = null
+var _bunker_brass_mat: StandardMaterial3D = null
+var _bunker_crate_mat: StandardMaterial3D = null
+var _bunker_glass_mat: StandardMaterial3D = null
+var _pbr_cache: Dictionary = {}
 
 
 func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
@@ -324,20 +329,281 @@ func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat
 	return best
 
 
+func _make_pbr_mat(
+	cache_key: String,
+	diff_path: String,
+	nor_path: String,
+	rough_path: String,
+	tint: Color = Color.WHITE,
+	rough_v: float = 0.88,
+	metal_v: float = 0.0,
+	tri_scale: float = 0.45,
+	emis_path: String = "",
+	emis_energy: float = 0.0
+) -> StandardMaterial3D:
+	if _pbr_cache.has(cache_key):
+		return _pbr_cache[cache_key]
+	var m := StandardMaterial3D.new()
+	if not diff_path.is_empty() and ResourceLoader.exists(diff_path):
+		m.albedo_texture = ResourceLoader.load(diff_path) as Texture2D
+	m.albedo_color = tint
+	if not nor_path.is_empty() and ResourceLoader.exists(nor_path):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load(nor_path) as Texture2D
+	if not rough_path.is_empty() and ResourceLoader.exists(rough_path):
+		m.roughness_texture = ResourceLoader.load(rough_path) as Texture2D
+	if not emis_path.is_empty() and emis_energy > 0.01 and ResourceLoader.exists(emis_path):
+		m.emission_enabled = true
+		m.emission_texture = ResourceLoader.load(emis_path) as Texture2D
+		m.emission_energy_multiplier = emis_energy
+	elif emis_energy > 0.01:
+		m.emission_enabled = true
+		m.emission = tint
+		m.emission_energy_multiplier = emis_energy
+	m.roughness = rough_v
+	m.metallic = metal_v
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * tri_scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_pbr_cache[cache_key] = m
+	return m
+
+
+func _get_wood_planks_mat(key_suffix: String, tint: Color, tri_scale: float = 0.55) -> StandardMaterial3D:
+	return _make_pbr_mat(
+		"wood_planks_" + key_suffix,
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_wood_planks_floor_rough.png",
+		tint, 0.88, 0.0, tri_scale
+	)
+
+
+func _get_oak_timber_mat(key_suffix: String, tint: Color, tri_scale: float = 0.65) -> StandardMaterial3D:
+	return _make_pbr_mat(
+		"timber_oak_" + key_suffix,
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_diff.jpg",
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_nor.jpg",
+		"res://assets/models/structures/schacht_eingang_timber_oak_beam_rough.png",
+		tint, 0.90, 0.0, tri_scale
+	)
+
+
+func _get_stone_mat(style: Dictionary, key_suffix: String, tri_scale: float = 0.42) -> StandardMaterial3D:
+	var use_sand := bool(style.get("use_sandstone", false))
+	var sk := str(style.get("key", "default")) + "_" + key_suffix
+	if use_sand:
+		return _make_pbr_mat(
+			"sandstone_" + sk,
+			"res://assets/textures/pbr/sandstone_diff.jpg",
+			"res://assets/textures/pbr/sandstone_nor.jpg",
+			"res://assets/textures/pbr/sandstone_rough.jpg",
+			Color(0.96, 0.86, 0.72), 0.92, 0.0, tri_scale
+		)
+	var tint: Color = style.get("wall_tint", Color.WHITE).lerp(Color.WHITE, 0.45)
+	return _make_pbr_mat(
+		"stone_" + sk,
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_rough.png",
+		tint, 0.94, 0.0, tri_scale
+	)
+
+
+func _get_roof_mat(style: Dictionary, key_suffix: String, tri_scale: float = 0.50) -> StandardMaterial3D:
+	var use_thatch := bool(style.get("use_thatch", false))
+	var sk := str(style.get("key", "default")) + "_" + key_suffix
+	if use_thatch:
+		return _make_pbr_mat(
+			"thatch_" + sk,
+			"res://assets/models/buildings/haus_bauer_roof_thatch_diff.jpg",
+			"res://assets/models/buildings/haus_bauer_roof_thatch_nor.jpg",
+			"res://assets/models/buildings/haus_bauer_roof_thatch_rough.png",
+			Color(0.96, 0.86, 0.68), 0.94, 0.0, tri_scale
+		)
+	var rt: Color = style.get("roof_tint", style.get("hut_roof", Color(0.75, 0.80, 0.86))).lerp(Color.WHITE, 0.48)
+	return _make_pbr_mat(
+		"slate_" + sk,
+		"res://assets/models/buildings/haus_schmied_roof_slate_blue_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_roof_slate_blue_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_roof_slate_blue_rough.png",
+		rt, 0.84, 0.0, tri_scale
+	)
+
+
+func _get_bark_pile_mat() -> StandardMaterial3D:
+	return _make_pbr_mat(
+		"bark_pile",
+		"res://assets/textures/pbr/bark_dark_diff.jpg",
+		"res://assets/textures/pbr/bark_dark_nor.jpg",
+		"res://assets/textures/pbr/bark_dark_rough.jpg",
+		Color(0.84, 0.78, 0.72), 0.96, 0.0, 0.80
+	)
+
+
+func _add_pitched_roof(
+	parent: Node3D,
+	base_pos: Vector3,
+	span_x: float,
+	length_z: float,
+	rise_y: float,
+	roof_mat: Material,
+	timber_mat: Material,
+	gable_mat: Material = null,
+	node_prefix: String = "Roof"
+) -> void:
+	var half_x := span_x * 0.5
+	var slope_len := sqrt(half_x * half_x + rise_y * rise_y) + 0.24
+	var angle_rad := atan2(rise_y, half_x)
+	var thick := 0.14
+	for side_v in [-1.0, 1.0]:
+		var side := float(side_v)
+		var slab := MeshInstance3D.new()
+		slab.name = "%sSlope_%s" % [node_prefix, "L" if side < 0.0 else "R"]
+		var bm := BoxMesh.new()
+		bm.size = Vector3(slope_len, thick, length_z)
+		slab.mesh = bm
+		slab.material_override = roof_mat
+		slab.position = base_pos + Vector3(side * half_x * 0.5, rise_y * 0.5, 0.0)
+		slab.rotation.z = -side * angle_rad
+		parent.add_child(slab)
+	# Firstbalken (Ridge beam)
+	var ridge := MeshInstance3D.new()
+	ridge.name = node_prefix + "Ridge"
+	var rbm := BoxMesh.new()
+	rbm.size = Vector3(0.20, 0.22, length_z + 0.10)
+	ridge.mesh = rbm
+	ridge.material_override = timber_mat
+	ridge.position = base_pos + Vector3(0.0, rise_y + 0.04, 0.0)
+	parent.add_child(ridge)
+	# Giebel-Dreiecke vorne/hinten fuer dichten Abschluss
+	if gable_mat != null:
+		for gz_v in [-1.0, 1.0]:
+			var gz := float(gz_v) * (length_z * 0.5 - 0.34)
+			var gable := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(span_x - 0.44, rise_y - 0.06, 0.20)
+			gable.mesh = pm
+			gable.material_override = gable_mat
+			gable.position = base_pos + Vector3(0.0, (rise_y - 0.06) * 0.5, gz)
+			parent.add_child(gable)
+
+
+func _add_lantern_fixture(parent: Node3D, pos: Vector3, light_col: Color, energy: float = 2.0, rng: float = 10.0) -> void:
+	var iron_m := _bunker_rust_mat if _bunker_rust_mat != null else _make_pbr_mat(
+		"lantern_iron",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+		Color(0.55, 0.55, 0.58), 0.58, 0.72, 1.4
+	)
+	var cap := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.06
+	cm.bottom_radius = 0.20
+	cm.height = 0.12
+	cm.radial_segments = 8
+	cap.mesh = cm
+	cap.material_override = iron_m
+	cap.position = pos + Vector3(0.0, 0.20, 0.0)
+	parent.add_child(cap)
+	var base := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.16
+	bm.bottom_radius = 0.12
+	bm.height = 0.07
+	bm.radial_segments = 8
+	base.mesh = bm
+	base.material_override = iron_m
+	base.position = pos + Vector3(0.0, -0.15, 0.0)
+	parent.add_child(base)
+	var glass := MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(0.20, 0.26, 0.20)
+	glass.mesh = gm
+	var gmat := _make_pbr_mat(
+		"lantern_glass_" + light_col.to_html(false),
+		"res://assets/models/structures/schacht_eingang_window_warm_glass_diff.jpg",
+		"res://assets/models/structures/schacht_eingang_window_warm_glass_nor.jpg",
+		"res://assets/models/structures/schacht_eingang_window_warm_glass_rough.png",
+		light_col, 0.25, 0.0, 1.0,
+		"res://assets/models/structures/schacht_eingang_window_warm_glass_emis.jpg",
+		1.45
+	)
+	glass.material_override = gmat
+	glass.position = pos + Vector3(0.0, 0.02, 0.0)
+	parent.add_child(glass)
+	var pl := OmniLight3D.new()
+	pl.position = pos
+	pl.light_color = light_col
+	pl.light_energy = energy
+	pl.omni_range = rng
+	pl.shadow_enabled = false
+	pl.distance_fade_enabled = true
+	pl.distance_fade_begin = 38.0
+	pl.distance_fade_length = 12.0
+	parent.add_child(pl)
+
+
 func _ensure_shared_mats() -> void:
 	if _bunker_mat == null:
-		_bunker_mat = StandardMaterial3D.new()
-		_bunker_mat.albedo_color = Color(0.22, 0.24, 0.27)
-		_bunker_mat.roughness = 0.90
+		_bunker_mat = _make_pbr_mat(
+			"bunker_concrete",
+			"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_diff.jpg",
+			"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_nor.jpg",
+			"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_rough.png",
+			Color(0.54, 0.58, 0.62), 0.90, 0.04, 0.36
+		)
 	if _bunker_floor_mat == null:
-		_bunker_floor_mat = StandardMaterial3D.new()
-		_bunker_floor_mat.albedo_color = Color(0.16, 0.18, 0.21)
-		_bunker_floor_mat.roughness = 0.78
+		_bunker_floor_mat = _make_pbr_mat(
+			"bunker_floor_basalt",
+			"res://assets/models/structures/iglu_begehbar_rock_basalt_diff.jpg",
+			"res://assets/models/structures/iglu_begehbar_rock_basalt_nor.jpg",
+			"res://assets/models/structures/iglu_begehbar_rock_basalt_rough.png",
+			Color(0.70, 0.74, 0.78), 0.74, 0.14, 0.42
+		)
 	if _bunker_metal_mat == null:
-		_bunker_metal_mat = StandardMaterial3D.new()
-		_bunker_metal_mat.albedo_color = Color(0.32, 0.36, 0.42)
-		_bunker_metal_mat.metallic = 0.65
-		_bunker_metal_mat.roughness = 0.42
+		_bunker_metal_mat = _make_pbr_mat(
+			"bunker_vault_steel",
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_nor.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_rough.png",
+			Color(0.78, 0.82, 0.86), 0.44, 0.78, 0.65
+		)
+	if _bunker_rust_mat == null:
+		_bunker_rust_mat = _make_pbr_mat(
+			"bunker_iron_rust",
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+			"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+			Color(0.78, 0.70, 0.66), 0.62, 0.64, 0.85
+		)
+	if _bunker_brass_mat == null:
+		_bunker_brass_mat = _make_pbr_mat(
+			"bunker_temple_brass",
+			"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_diff.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_nor.jpg",
+			"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_rough.png",
+			Color(0.95, 0.84, 0.56), 0.36, 0.84, 1.15
+		)
+	if _bunker_crate_mat == null:
+		_bunker_crate_mat = _make_pbr_mat(
+			"bunker_crate_wood",
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_diff.jpg",
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_nor.jpg",
+			"res://assets/models/buildings/haus_schmied_wood_planks_floor_rough.png",
+			Color(0.84, 0.74, 0.60), 0.90, 0.0, 0.95
+		)
+	if _bunker_glass_mat == null:
+		_bunker_glass_mat = _make_pbr_mat(
+			"bunker_warm_glass",
+			"res://assets/models/structures/schacht_eingang_window_warm_glass_diff.jpg",
+			"res://assets/models/structures/schacht_eingang_window_warm_glass_nor.jpg",
+			"res://assets/models/structures/schacht_eingang_window_warm_glass_rough.png",
+			Color(1.0, 0.84, 0.58), 0.24, 0.0, 1.0,
+			"res://assets/models/structures/schacht_eingang_window_warm_glass_emis.jpg",
+			1.25
+		)
 
 
 func _is_far_from_villages(wx: float, wz: float, min_sep: float) -> bool:
@@ -357,6 +623,12 @@ func _find_flat_spot(generator: TerrainGenerator, origin: Vector3, min_r: float,
 			var wx := origin.x + cos(ang) * r
 			var wz := origin.z + sin(ang) * r
 			if min_village_sep > 0.0 and not _is_far_from_villages(wx, wz, min_village_sep):
+				continue
+			var sh_e := generator.get_surface_shaft_pos()
+			var bk_e := generator.get_surface_bunker_entry_pos()
+			var hl_e := generator.get_hollow_entrance_pos()
+			var p2_e := Vector2(wx, wz)
+			if (sh_e != Vector3.ZERO and p2_e.distance_to(Vector2(sh_e.x, sh_e.z)) < 62.0) or (bk_e != Vector3.ZERO and p2_e.distance_to(Vector2(bk_e.x, bk_e.z)) < 62.0) or (hl_e != Vector3.ZERO and p2_e.distance_to(Vector2(hl_e.x, hl_e.z)) < 48.0):
 				continue
 			if require_biome >= 0:
 				var col := generator.get_column_info(int(floor(wx)), int(floor(wz)))
@@ -573,76 +845,130 @@ func _find_flat_building_site(
 
 func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary) -> float:
 	var wy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) - 0.04
-	generator.register_terrain_pad(wx, wz, 2.2, 2.2, 0.0, wy, 4.0, 0.0, false)
+	generator.register_terrain_pad(wx, wz, 2.5, 2.5, 0.0, wy, 4.5, 0.0, false)
 	StructureCatalog.register_clear_zone(wx, wz, 5.5)
 
 	var well := Node3D.new()
 	well.name = "Dorfbrunnen"
 	well.position = Vector3(wx, wy, wz)
 
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = style.get("foundation_color", Color(0.32, 0.31, 0.29))
-	stone_mat.roughness = 0.96
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = style.get("hut_wood", Color(0.36, 0.25, 0.16))
-	wood_mat.roughness = 0.92
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = style.get("hut_roof", Color(0.24, 0.29, 0.36))
-	roof_mat.roughness = 0.86
-	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.14, 0.36, 0.48)
-	water_mat.roughness = 0.18
+	var stone_mat := _get_stone_mat(style, "well_stone", 0.55)
+	var coping_mat := _get_stone_mat(style, "well_coping", 0.72)
+	var wood_tint: Color = style.get("hut_wood", Color(0.76, 0.62, 0.46)).lerp(Color.WHITE, 0.42)
+	var timber_mat := _get_oak_timber_mat("well_" + str(style.get("key", "def")), wood_tint, 0.75)
+	var plank_mat := _get_wood_planks_mat("well_bucket", Color(0.84, 0.70, 0.54), 1.1)
+	var roof_mat := _get_roof_mat(style, "well_roof", 0.62)
+	var iron_mat := _bunker_rust_mat if _bunker_rust_mat != null else _bunker_metal_mat
 
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.10, 0.30, 0.42)
+	if ResourceLoader.exists("res://assets/textures/water/water_surface_albedo.png"):
+		water_mat.albedo_texture = ResourceLoader.load("res://assets/textures/water/water_surface_albedo.png") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/water/water_normal_primary.png"):
+		water_mat.normal_enabled = true
+		water_mat.normal_texture = ResourceLoader.load("res://assets/textures/water/water_normal_primary.png") as Texture2D
+	water_mat.roughness = 0.08
+	water_mat.metallic = 0.14
+	water_mat.uv1_scale = Vector3(2.0, 2.0, 1.0)
+
+	# Pflasterstein-Sockelring rund um den Brunnen
+	var apron := MeshInstance3D.new()
+	apron.name = "WellApron"
+	var apm := CylinderMesh.new()
+	apm.top_radius = 1.95
+	apm.bottom_radius = 2.15
+	apm.height = 0.22
+	apm.radial_segments = 16
+	apron.mesh = apm
+	apron.material_override = coping_mat
+	apron.position = Vector3(0.0, -0.02, 0.0)
+	well.add_child(apron)
+
+	# Gemauerter Brunnenring (16 Segmente) + ueberstehender Decksteinrand
 	var rim := MeshInstance3D.new()
+	rim.name = "WellCurb"
 	var cm := CylinderMesh.new()
-	cm.top_radius = 1.15
-	cm.bottom_radius = 1.24
-	cm.height = 0.95
-	cm.radial_segments = 12
+	cm.top_radius = 1.12
+	cm.bottom_radius = 1.22
+	cm.height = 1.02
+	cm.radial_segments = 16
 	rim.mesh = cm
 	rim.material_override = stone_mat
-	rim.position = Vector3(0.0, 0.42, 0.0)
-	_add_box_collider(rim, Vector3(2.2, 0.95, 2.2), true, "Dorfbrunnen")
+	rim.position = Vector3(0.0, 0.46, 0.0)
+	_add_box_collider(rim, Vector3(2.25, 1.02, 2.25), true, "Dorfbrunnen")
 	well.add_child(rim)
+
+	var lip := MeshInstance3D.new()
+	var lm := CylinderMesh.new()
+	lm.top_radius = 1.28
+	lm.bottom_radius = 1.24
+	lm.height = 0.16
+	lm.radial_segments = 16
+	lip.mesh = lm
+	lip.material_override = coping_mat
+	lip.position = Vector3(0.0, 0.96, 0.0)
+	well.add_child(lip)
 
 	var water := MeshInstance3D.new()
 	var wm := CylinderMesh.new()
-	wm.top_radius = 0.86
-	wm.bottom_radius = 0.86
-	wm.height = 0.08
-	wm.radial_segments = 12
+	wm.top_radius = 0.88
+	wm.bottom_radius = 0.88
+	wm.height = 0.06
+	wm.radial_segments = 16
 	water.mesh = wm
 	water.material_override = water_mat
-	water.position = Vector3(0.0, 0.88, 0.0)
+	water.position = Vector3(0.0, 1.01, 0.0)
 	well.add_child(water)
 
-	for px in [-0.95, 0.95]:
-		var post := MeshInstance3D.new()
-		var pm := BoxMesh.new()
-		pm.size = Vector3(0.16, 1.95, 0.16)
-		post.mesh = pm
-		post.material_override = wood_mat
-		post.position = Vector3(px, 1.50, 0.0)
-		well.add_child(post)
+	# Eichen-Tragebalken + Kopfbänder + Winde + Seil + Eimer
+	for px_v in [-0.98, 0.98]:
+		var px := float(px_v)
+		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, false, "Dorfbrunnen")
+		var brace := _add_local_box(well, "WellBrace", Vector3(0.12, 0.62, 0.12), Vector3(px * 0.78, 2.55, 0.0), timber_mat, false, "Dorfbrunnen")
+		brace.rotation.z = signf(px) * 0.72
+	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, false, "Dorfbrunnen")
 
-	var roof := MeshInstance3D.new()
-	var rm := PrismMesh.new()
-	rm.size = Vector3(2.65, 0.92, 2.05)
-	roof.mesh = rm
-	roof.material_override = roof_mat
-	roof.position = Vector3(0.0, 2.86, 0.0)
-	well.add_child(roof)
+	var drum := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 0.11
+	dm.bottom_radius = 0.11
+	dm.height = 1.98
+	drum.mesh = dm
+	drum.material_override = timber_mat
+	drum.rotation_degrees.z = 90.0
+	drum.position = Vector3(0.0, 1.72, 0.0)
+	well.add_child(drum)
 
-	var lantern := OmniLight3D.new()
-	lantern.position = Vector3(0.0, 2.15, 0.0)
-	lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
-	lantern.light_energy = 2.0
-	lantern.omni_range = 11.0
-	lantern.shadow_enabled = false
-	lantern.distance_fade_enabled = true
-	lantern.distance_fade_begin = 42.0
-	lantern.distance_fade_length = 14.0
-	well.add_child(lantern)
+	var crank := _add_local_box(well, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 1.84, 0.0), iron_mat, false, "Dorfbrunnen")
+	crank.rotation.z = 0.0
+	_add_local_box(well, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 1.99, 0.0), timber_mat, false, "Dorfbrunnen")
+
+	var rope := MeshInstance3D.new()
+	var rpm := CylinderMesh.new()
+	rpm.top_radius = 0.024
+	rpm.bottom_radius = 0.024
+	rpm.height = 0.62
+	rope.mesh = rpm
+	rope.material_override = plank_mat
+	rope.position = Vector3(0.0, 1.40, 0.0)
+	well.add_child(rope)
+
+	var bucket := MeshInstance3D.new()
+	var bkm := CylinderMesh.new()
+	bkm.top_radius = 0.18
+	bkm.bottom_radius = 0.14
+	bkm.height = 0.28
+	bkm.radial_segments = 10
+	bucket.mesh = bkm
+	bucket.material_override = plank_mat
+	bucket.position = Vector3(0.0, 1.12, 0.0)
+	well.add_child(bucket)
+
+	# Echtes zweiflaechiges Satteldach mit Firstbalken & Giebel-Dreieck (kein rohes PrismMesh!)
+	_add_pitched_roof(well, Vector3(0.0, 2.86, 0.0), 2.75, 2.25, 0.96, roof_mat, timber_mat, timber_mat, "WellRoof")
+
+	# Geschmiedete Laterne unter dem Dachfirst
+	_add_lantern_fixture(well, Vector3(0.0, 2.52, 0.62), style.get("light_color", Color(1.0, 0.78, 0.42)), 2.0, 11.0)
 
 	parent.add_child(well)
 	return wy
@@ -896,7 +1222,7 @@ func _find_waterfront_pier_site(
 						if py > pier_y - 0.35:
 							pier_ok = false
 							break
-						if d >= 7.5 and py > sea - 0.45:
+						if d >= maxf(7.5, pier_len * 0.50) and py > sea - 0.45:
 							pier_ok = false
 							break
 						if d >= max_d - 1.5 and lat_off == 0.0:
@@ -938,6 +1264,63 @@ func _add_local_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector3
 	return mi
 
 
+func _add_pier_stair_flight(
+	pier_node: Node3D,
+	local_x: float,
+	width: float,
+	z_start: float,
+	y_start: float,
+	z_end: float,
+	y_end: float,
+	deck_mat: Material,
+	timber_mat: Material,
+	node_prefix: String
+) -> void:
+	var run := z_end - z_start
+	var drop := y_start - y_end
+	var slope_l := sqrt(run * run + drop * drop)
+	# +X rotation: local +Z sinks by -sin(tilt_x) -> positive tilt_x lowers +Z!
+	var tilt_x := atan2(drop, run)
+	var thick := 0.14
+	var top_mid := Vector3(local_x, (y_start + y_end) * 0.5, (z_start + z_end) * 0.5)
+	var c_pos := top_mid - Vector3(0.0, cos(tilt_x), sin(tilt_x)) * (thick * 0.5)
+	# Unsichtbarer glatter Rampen-Collider -> kein Hängenbleiben an Stufen!
+	var col_sb := StaticBody3D.new()
+	col_sb.name = node_prefix + "_RampCollider"
+	col_sb.position = c_pos
+	col_sb.rotation.x = tilt_x
+	col_sb.set_meta("village_structure", true)
+	col_sb.set_meta("structure_label", "Bootssteg-Treppe")
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(width, thick, slope_l)
+	cs.shape = bs
+	col_sb.add_child(cs)
+	pier_node.add_child(col_sb)
+
+	# Sichtbare Treppenwangen (Stringers)
+	for sx_v in [-width * 0.46, width * 0.46]:
+		var sx := float(sx_v)
+		var st := _add_local_box(pier_node, node_prefix + "_Stringer", Vector3(0.11, 0.20, slope_l + 0.12), c_pos + Vector3(sx, -0.02, 0.0), timber_mat, false, "Holzsteg")
+		st.rotation.x = tilt_x
+
+	# Sichtbare Holzstufen entlang der Rampe
+	var step_cnt := maxi(4, int(ceil(absf(drop) / 0.24)))
+	for i in step_cnt:
+		var t := (float(i) + 0.5) / float(step_cnt)
+		var sz_p := lerpf(z_start, z_end, t)
+		var sy_p := lerpf(y_start, y_end, t) - 0.06
+		_add_local_box(pier_node, node_prefix + "_Step", Vector3(width - 0.08, 0.08, (absf(run) / float(step_cnt)) + 0.08), Vector3(local_x, sy_p, sz_p), deck_mat, false, "Holzsteg")
+
+	# Ausseres Handlauf-Gelaender an der Treppe
+	var rail_x := local_x - width * 0.46
+	var hr_mid := top_mid + Vector3(rail_x - local_x, 0.90, 0.0)
+	var hr := _add_local_box(pier_node, node_prefix + "_Handrail", Vector3(0.08, 0.08, slope_l + 0.14), hr_mid, timber_mat, false, "Holzsteg")
+	hr.rotation.x = tilt_x
+	_add_local_box(pier_node, node_prefix + "_PostStart", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_start + 0.45, z_start + 0.08), timber_mat, false, "Holzsteg")
+	_add_local_box(pier_node, node_prefix + "_PostEnd", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_end + 0.45, z_end - 0.08), timber_mat, false, "Holzsteg")
+
+
 func _build_fisherman_hut_and_pier(
 	parent: Node3D,
 	generator: TerrainGenerator,
@@ -967,35 +1350,43 @@ func _build_fisherman_hut_and_pier(
 	hut.position = Vector3(land_pos.x, pier_y, land_pos.z)
 	hut.rotation_degrees.y = yaw_deg
 
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = style.get("hut_wood", Color(0.38, 0.27, 0.17))
-	wood_mat.roughness = 0.92
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = style.get("hut_wood", Color(0.38, 0.27, 0.17)).lightened(0.08)
-	wall_mat.roughness = 0.90
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = style.get("hut_roof", Color(0.18, 0.30, 0.40))
-	roof_mat.roughness = 0.85
-	var pile_mat := StandardMaterial3D.new()
-	pile_mat.albedo_color = Color(0.24, 0.18, 0.12)
-	pile_mat.roughness = 0.96
+	var sk := str(style.get("key", "default"))
+	var wood_tint: Color = style.get("hut_wood", Color(0.76, 0.62, 0.46)).lerp(Color.WHITE, 0.44)
+	var wood_mat := _get_wood_planks_mat("hut_" + sk, wood_tint, 0.58)
+	var timber_mat := _get_oak_timber_mat("hut_" + sk, wood_tint.darkened(0.18), 0.72)
+	var roof_mat := _get_roof_mat(style, "hut_roof", 0.48)
+	var pile_mat := _get_bark_pile_mat()
+	var wall_mat := _make_pbr_mat(
+		"hut_wall_" + sk,
+		"res://assets/textures/pbr/sandstone_diff.jpg" if bool(style.get("use_sandstone", false)) else "res://assets/models/buildings/haus_schmied_fachwerk_plaster_diff.jpg",
+		"res://assets/textures/pbr/sandstone_nor.jpg" if bool(style.get("use_sandstone", false)) else "res://assets/models/buildings/haus_schmied_fachwerk_plaster_nor.jpg",
+		"res://assets/textures/pbr/sandstone_rough.jpg" if bool(style.get("use_sandstone", false)) else "res://assets/models/buildings/haus_schmied_fachwerk_plaster_rough.png",
+		Color(0.95, 0.85, 0.70) if bool(style.get("use_sandstone", false)) else style.get("wall_tint", Color(0.94, 0.90, 0.84)),
+		0.92, 0.0, 0.46
+	)
+	var iron_mat := _bunker_rust_mat if _bunker_rust_mat != null else _bunker_metal_mat
+	var glass_mat := _bunker_glass_mat
 
 	# Begehbarer Boden & Veranda (+Z = Wasserseite), oben exakt auf y = 0.0
 	_add_local_box(hut, "HutFloor", Vector3(4.6, 0.22, 4.2), Vector3(0.0, -0.11, -0.4), wood_mat, true, "Fischerhütte")
 	_add_local_box(hut, "VerandaDeck", Vector3(4.6, 0.22, 1.8), Vector3(0.0, -0.11, 2.5), wood_mat, true, "Fischerhütte")
 
-	# Schlanke Eckpfosten statt massivem Steinkasten
-	for sx in [-2.05, 2.05]:
-		for sz in [-2.25, 1.50, 3.15]:
+	# Robustes Holz-Stelzenwerk + Querstreben unter der Huette
+	for sx_v in [-2.05, 2.05]:
+		var sx := float(sx_v)
+		for sz_v in [-2.25, 1.50, 3.15]:
+			var sz := float(sz_v)
 			var stilt := MeshInstance3D.new()
 			var sm := CylinderMesh.new()
-			sm.top_radius = 0.14
-			sm.bottom_radius = 0.17
-			sm.height = 6.5
+			sm.top_radius = 0.15
+			sm.bottom_radius = 0.18
+			sm.height = 6.8
 			stilt.mesh = sm
 			stilt.material_override = pile_mat
-			stilt.position = Vector3(sx, -3.35, sz)
+			stilt.position = Vector3(sx, -3.50, sz)
 			hut.add_child(stilt)
+		_add_local_box(hut, "StiltTie", Vector3(0.14, 0.20, 5.6), Vector3(sx, -0.26, 0.45), timber_mat, false, "Fischerhütte")
+	_add_local_box(hut, "StiltCrossF", Vector3(4.3, 0.18, 0.14), Vector3(0.0, -1.05, 3.15), timber_mat, false, "Fischerhütte")
 
 	# Hohler begehbarer Innenraum (4 duenne Waende, Fronttuer 1.40 x 2.25 m offen!)
 	_add_local_box(hut, "WallBack", Vector3(4.6, 2.65, 0.22), Vector3(0.0, 1.325, -2.39), wall_mat, true, "Fischerhütte")
@@ -1005,20 +1396,73 @@ func _build_fisherman_hut_and_pier(
 	_add_local_box(hut, "WallFrontR", Vector3(1.60, 2.65, 0.22), Vector3(1.50, 1.325, 1.59), wall_mat, true, "Fischerhütte")
 	_add_local_box(hut, "WallFrontLintel", Vector3(1.44, 0.40, 0.22), Vector3(0.0, 2.45, 1.59), wall_mat, true, "Fischerhütte")
 
-	# Satteldach (frei ueber dem Innenraum)
-	var roof := MeshInstance3D.new()
-	roof.name = "HutRoof"
-	var rm := PrismMesh.new()
-	rm.size = Vector3(5.2, 1.65, 4.8)
-	roof.mesh = rm
-	roof.material_override = roof_mat
-	roof.position = Vector3(0.0, 3.475, -0.4)
-	hut.add_child(roof)
+	# Echtes Fachwerk: Eckpfosten, Schwellbalken, Traufbalken & Tuerrahmen
+	for cx_v in [-2.22, 2.22]:
+		var cx := float(cx_v)
+		for cz_v in [-2.42, 1.62]:
+			var cz := float(cz_v)
+			_add_local_box(hut, "CornerPost", Vector3(0.24, 2.74, 0.24), Vector3(cx, 1.36, cz), timber_mat, false, "Fischerhütte")
+	for by_v in [0.09, 2.62]:
+		var by := float(by_v)
+		_add_local_box(hut, "SillX_F", Vector3(4.74, 0.16, 0.26), Vector3(0.0, by, 1.62), timber_mat, false, "Fischerhütte")
+		_add_local_box(hut, "SillX_B", Vector3(4.74, 0.16, 0.26), Vector3(0.0, by, -2.42), timber_mat, false, "Fischerhütte")
+		_add_local_box(hut, "SillZ_L", Vector3(0.26, 0.16, 4.30), Vector3(-2.22, by, -0.40), timber_mat, false, "Fischerhütte")
+		_add_local_box(hut, "SillZ_R", Vector3(0.26, 0.16, 4.30), Vector3(2.22, by, -0.40), timber_mat, false, "Fischerhütte")
+	# Tuerzarge
+	for dx_v in [-0.73, 0.73]:
+		_add_local_box(hut, "DoorJamb", Vector3(0.11, 2.28, 0.28), Vector3(float(dx_v), 1.14, 1.60), timber_mat, false, "Fischerhütte")
+	_add_local_box(hut, "DoorHeader", Vector3(1.58, 0.12, 0.30), Vector3(0.0, 2.28, 1.60), timber_mat, false, "Fischerhütte")
+
+	# Gerahmte Fenster links & rechts mit warmem Glas & Fensterlaeden
+	for s_v in [-1.0, 1.0]:
+		var s := float(s_v)
+		var wx := s * 2.31
+		_add_local_box(hut, "WinGlass", Vector3(0.06, 0.72, 0.86), Vector3(wx, 1.48, -0.40), glass_mat, false, "Fischerhütte")
+		_add_local_box(hut, "WinSill", Vector3(0.18, 0.08, 1.08), Vector3(wx + s * 0.04, 1.09, -0.40), timber_mat, false, "Fischerhütte")
+		_add_local_box(hut, "WinTop", Vector3(0.16, 0.08, 1.06), Vector3(wx + s * 0.03, 1.87, -0.40), timber_mat, false, "Fischerhütte")
+		for sz_v in [-0.94, 0.14]:
+			_add_local_box(hut, "WinShutter", Vector3(0.06, 0.76, 0.24), Vector3(wx + s * 0.02, 1.48, float(sz_v)), wood_mat, false, "Fischerhütte")
+
+	# Zweiflaechiges ueberstehendes Satteldach mit Firstbalken & Giebel-Dreieck
+	_add_pitched_roof(hut, Vector3(0.0, 2.66, -0.40), 5.65, 5.20, 1.72, roof_mat, timber_mat, wood_mat, "HutRoof")
+
+	# Veranda-Vordach + Stuetzpfosten + seitliches Gelaender
+	for vx_v in [-2.08, 2.08]:
+		var vx := float(vx_v)
+		_add_local_box(hut, "VerandaPost", Vector3(0.16, 2.28, 0.16), Vector3(vx, 1.14, 3.16), timber_mat, false, "Fischerhütte")
+		_add_local_box(hut, "VerandaRail", Vector3(0.10, 0.09, 1.60), Vector3(vx, 0.92, 2.40), timber_mat, false, "Fischerhütte")
+	var awning := _add_local_box(hut, "VerandaAwning", Vector3(5.20, 0.12, 1.98), Vector3(0.0, 2.38, 2.52), roof_mat, false, "Fischerhütte")
+	awning.rotation.x = 0.24
+	_add_local_box(hut, "VerandaBeam", Vector3(4.56, 0.14, 0.16), Vector3(0.0, 2.22, 3.16), timber_mat, false, "Fischerhütte")
 
 	# Innenraum-Einrichtung seitlich (Durchgang & Mitte komplett frei!)
-	_add_local_box(hut, "HutTable", Vector3(1.25, 0.78, 0.72), Vector3(-1.35, 0.39, -1.78), wood_mat, true, "Fischerhütte")
-	_add_local_box(hut, "HutCrateIn", Vector3(0.70, 0.60, 0.70), Vector3(1.55, 0.30, -1.78), wood_mat, true, "Fischerhütte")
-	_add_local_box(hut, "VerandaCrate", Vector3(0.65, 0.55, 0.65), Vector3(1.75, 0.275, 2.75), wood_mat, true, "Fischerhütte")
+	_add_local_box(hut, "HutTable", Vector3(1.25, 0.10, 0.72), Vector3(-1.35, 0.74, -1.78), wood_mat, true, "Fischerhütte")
+	for lx_v in [-1.85, -0.85]:
+		_add_local_box(hut, "TableLeg", Vector3(0.10, 0.70, 0.56), Vector3(float(lx_v), 0.35, -1.78), timber_mat, false, "Fischerhütte")
+	_add_local_box(hut, "HutCrateIn", Vector3(0.70, 0.60, 0.70), Vector3(1.55, 0.30, -1.78), _bunker_crate_mat, true, "Fischerhütte")
+	_add_local_box(hut, "VerandaCrate", Vector3(0.65, 0.55, 0.65), Vector3(1.75, 0.275, 2.75), _bunker_crate_mat, true, "Fischerhütte")
+	# Holzfass auf Veranda
+	var barrel := MeshInstance3D.new()
+	var brm := CylinderMesh.new()
+	brm.top_radius = 0.24
+	brm.bottom_radius = 0.26
+	brm.height = 0.72
+	brm.radial_segments = 12
+	barrel.mesh = brm
+	barrel.material_override = wood_mat
+	barrel.position = Vector3(-1.68, 0.36, 2.78)
+	hut.add_child(barrel)
+	for bh_v in [0.16, 0.56]:
+		var hoop := MeshInstance3D.new()
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.265
+		hm.bottom_radius = 0.265
+		hm.height = 0.05
+		hm.radial_segments = 12
+		hoop.mesh = hm
+		hoop.material_override = iron_mat
+		hoop.position = Vector3(-1.68, float(bh_v), 2.78)
+		hut.add_child(hoop)
 
 	# Interaktive E-Tuer Richtung Steg (+Z)
 	var door := BuildingDoor.new()
@@ -1067,7 +1511,7 @@ func _build_fisherman_hut_and_pier(
 			var run := clampf(drop * 2.2, 1.8, 3.6)
 			var end_drop := drop + 0.28
 			var slope_l := sqrt(run * run + end_drop * end_drop)
-			var tilt_z := -sx_sign * atan2(end_drop, run) # -X: +tilt (+X hoeher), +X: -tilt (-X hoeher)
+			var tilt_z := -sx_sign * atan2(end_drop, run)
 			var thick := 0.16
 			var top_mid := Vector3(sx_sign * (2.30 + run * 0.5), -end_drop * 0.5, probe_z)
 			var c_pos := top_mid - Vector3(-sin(tilt_z), cos(tilt_z), 0.0) * (thick * 0.5)
@@ -1085,7 +1529,7 @@ func _build_fisherman_hut_and_pier(
 	var in_lantern := OmniLight3D.new()
 	in_lantern.position = Vector3(0.0, 2.25, -0.4)
 	in_lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
-	in_lantern.light_energy = 2.0
+	in_lantern.light_energy = 1.9
 	in_lantern.omni_range = 8.0
 	in_lantern.shadow_enabled = false
 	in_lantern.distance_fade_enabled = true
@@ -1093,16 +1537,7 @@ func _build_fisherman_hut_and_pier(
 	in_lantern.distance_fade_length = 12.0
 	hut.add_child(in_lantern)
 
-	var porch_lantern := OmniLight3D.new()
-	porch_lantern.position = Vector3(1.15, 2.05, 1.95)
-	porch_lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
-	porch_lantern.light_energy = 2.0
-	porch_lantern.omni_range = 9.0
-	porch_lantern.shadow_enabled = false
-	porch_lantern.distance_fade_enabled = true
-	porch_lantern.distance_fade_begin = 38.0
-	porch_lantern.distance_fade_length = 12.0
-	hut.add_child(porch_lantern)
+	_add_lantern_fixture(hut, Vector3(1.18, 2.02, 2.15), style.get("light_color", Color(1.0, 0.78, 0.42)), 1.9, 9.0)
 
 	parent.add_child(hut)
 	StructureCatalog.register_clear_zone(land_pos.x, land_pos.z, 6.0)
@@ -1122,36 +1557,148 @@ func _build_fisherman_hut_and_pier(
 	var deck := _add_local_box(pier_node, "StegDeck", Vector3(2.8, 0.22, pier_len), Vector3(0.0, -0.11, 0.0), wood_mat, true, "Holzsteg")
 	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
+	# Seitliche Bohlen-Randbalken
+	for rx_v in [-1.34, 1.34]:
+		_add_local_box(pier_node, "DeckCurb", Vector3(0.14, 0.14, pier_len), Vector3(float(rx_v), 0.06, 0.0), timber_mat, false, "Holzsteg")
+
 	var pile_z_start := -pier_len * 0.5 + 0.9
 	var pile_z_end := pier_len * 0.5 - 0.55
 	var pile_pairs := maxi(3, int(round((pile_z_end - pile_z_start) / 3.6)) + 1)
 	for pi_idx in pile_pairs:
 		var t_p := float(pi_idx) / float(maxi(1, pile_pairs - 1))
 		var z_off := lerpf(pile_z_start, pile_z_end, t_p)
-		for px in [-1.15, 1.15]:
+		for px_v in [-1.18, 1.18]:
+			var px := float(px_v)
 			var pile := MeshInstance3D.new()
 			var pm := CylinderMesh.new()
-			pm.top_radius = 0.14
-			pm.bottom_radius = 0.17
+			pm.top_radius = 0.15
+			pm.bottom_radius = 0.18
 			pm.height = 14.0
 			pile.mesh = pm
 			pile.material_override = pile_mat
-			pile.position = Vector3(px, -7.0, z_off)
+			pile.position = Vector3(px, -6.95, z_off)
 			pier_node.add_child(pile)
+			# Pollerkappe ragt als Festmacher ueber das Stegdeck
+			var cap := MeshInstance3D.new()
+			var cpm := CylinderMesh.new()
+			cpm.top_radius = 0.14
+			cpm.bottom_radius = 0.15
+			cpm.height = 0.78
+			cap.mesh = cpm
+			cap.material_override = timber_mat
+			cap.position = Vector3(px, 0.39, z_off)
+			pier_node.add_child(cap)
+			var band := MeshInstance3D.new()
+			var bdm := CylinderMesh.new()
+			bdm.top_radius = 0.156
+			bdm.bottom_radius = 0.156
+			bdm.height = 0.06
+			band.mesh = bdm
+			band.material_override = iron_mat
+			band.position = Vector3(px, 0.62, z_off)
+			pier_node.add_child(band)
+		# Unterzug / Querstrebe unter dem Deck
+		_add_local_box(pier_node, "PileCross", Vector3(2.50, 0.14, 0.14), Vector3(0.0, -0.34, z_off), timber_mat, false, "Holzsteg")
 
-	var pier_light := OmniLight3D.new()
-	pier_light.position = Vector3(0.0, 2.3, pier_len * 0.5 - 0.8)
-	pier_light.light_color = Color(1.0, 0.78, 0.42)
-	pier_light.light_energy = 2.2
-	pier_light.omni_range = 10.0
-	pier_light.shadow_enabled = false
-	pier_light.distance_fade_enabled = true
-	pier_light.distance_fade_begin = 38.0
-	pier_light.distance_fade_length = 12.0
-	pier_node.add_child(pier_light)
+	# Durchgaengiges Gelaender auf der rechten Seite (+X), links (-X) offen zum Treppen-Abstieg
+	_add_local_box(pier_node, "PierRailR", Vector3(0.09, 0.09, pier_len - 1.2), Vector3(1.18, 0.76, 0.0), timber_mat, false, "Holzsteg")
+	_add_local_box(pier_node, "PierMidRailR", Vector3(0.07, 0.07, pier_len - 1.2), Vector3(1.18, 0.42, 0.0), timber_mat, false, "Holzsteg")
+
+	# Laternenpfosten an der Stegspitze
+	var l_post_z := pier_len * 0.5 - 0.75
+	_add_local_box(pier_node, "LanternPost", Vector3(0.16, 2.55, 0.16), Vector3(1.14, 1.28, l_post_z), timber_mat, false, "Holzsteg")
+	_add_local_box(pier_node, "LanternArm", Vector3(0.75, 0.10, 0.10), Vector3(0.82, 2.48, l_post_z), iron_mat, false, "Holzsteg")
+	_add_lantern_fixture(pier_node, Vector3(0.50, 2.22, l_post_z), Color(1.0, 0.78, 0.42), 2.1, 10.5)
+
+	# 2-stufiger begehbarer Boots-Abstieg (local -X == world +side_vec -> direkt ans Boot bei Ebbe UND Flut!)
+	var low_dock_world_y := 62.7
+	var mid_dock_world_y := clampf(64.5, low_dock_world_y + 1.4, (pier_y + low_dock_world_y) * 0.52)
+	var mid_local_y := mid_dock_world_y - pier_y
+	var low_local_y := low_dock_world_y - pier_y
+	var dock_w := 1.65
+	var dock_lx := -1.4 - dock_w * 0.5 # buendig an linker Kante des Hauptstegs (-1.4 .. -3.05)
+
+	var z_tip := pier_len * 0.5
+	var z_low_end := z_tip - 0.25
+	var low_len_set := 3.1 if pier_len >= 15.0 else 2.6
+	var ramp2_run := 2.5 if pier_len >= 15.0 else 2.3
+	var mid_len_set := 1.8 if pier_len >= 15.0 else 1.5
+	var ramp1_run := 3.6 if pier_len >= 15.0 else 3.2
+	var top_land_len := 1.5 if pier_len >= 15.0 else 1.3
+	var z_low_start := z_low_end - low_len_set
+	var z_ramp2_start := z_low_start - ramp2_run
+	var z_mid_start := z_ramp2_start - mid_len_set
+	var z_ramp1_start := z_mid_start - ramp1_run
+
+	# Obere Einstiegs-Plattform-Bruecke (verbindet Hauptsteg auf y=0 mit Treppe 1)
+	_add_local_box(pier_node, "StairTopLanding", Vector3(dock_w, 0.20, top_land_len), Vector3(dock_lx, -0.10, z_ramp1_start - top_land_len * 0.5), wood_mat, true, "Bootssteg")
+	# Links-Gelaender auf dem Hauptsteg nur bis vor die Einstiegs-Oeffnung
+	var pre_rail_len := maxf(0.0, (z_ramp1_start - top_land_len) - (-pier_len * 0.5 + 0.6))
+	if pre_rail_len > 1.0:
+		_add_local_box(pier_node, "PierRailL_Pre", Vector3(0.09, 0.09, pre_rail_len), Vector3(-1.18, 0.76, -pier_len * 0.5 + 0.6 + pre_rail_len * 0.5), timber_mat, false, "Holzsteg")
+
+	# Treppe 1: Oberer Steg (pier_y) -> Mittleres Flut-Podest (mid_dock_world_y)
+	_add_pier_stair_flight(pier_node, dock_lx, dock_w, z_ramp1_start, 0.0, z_mid_start, mid_local_y, wood_mat, timber_mat, "BoatStairUpper")
+	# Mittleres Podest (Flut-Einstieg)
+	var mid_len := z_ramp2_start - z_mid_start
+	_add_local_box(pier_node, "MidBoatDock", Vector3(dock_w, 0.20, mid_len), Vector3(dock_lx, mid_local_y - 0.10, (z_mid_start + z_ramp2_start) * 0.5), wood_mat, true, "Bootssteg")
+	# Treppe 2: Mittleres Podest -> Unterer Ebbe-Bootsanleger (62.7 m)
+	_add_pier_stair_flight(pier_node, dock_lx, dock_w, z_ramp2_start, mid_local_y, z_low_start, low_local_y, wood_mat, timber_mat, "BoatStairLower")
+	# Unterer Bootsanleger (Ebbe-Einstieg, trocken bei Ebbe 62.0!)
+	var low_len := z_low_end - z_low_start
+	var low_mid_z := (z_low_start + z_low_end) * 0.5
+	_add_local_box(pier_node, "LowBoatDock", Vector3(dock_w + 0.15, 0.22, low_len), Vector3(dock_lx - 0.05, low_local_y - 0.11, low_mid_z), wood_mat, true, "Bootssteg")
+
+	# Stuetzpfaehle unter Podesten buendig unter jeweiliger Deck-Hoehe (ragen nicht in die Luft!)
+	var dock_pile_specs := [
+		[z_ramp1_start - 0.6, 0.0],
+		[z_mid_start + 0.2, mid_local_y],
+		[z_ramp2_start - 0.2, mid_local_y],
+		[z_low_start + 0.25, low_local_y],
+		[z_low_end - 0.25, low_local_y],
+	]
+	for spec in dock_pile_specs:
+		var dp_z := float(spec[0])
+		var dp_top := float(spec[1]) - 0.05
+		var dp_h := 9.0
+		var dp := MeshInstance3D.new()
+		var dpm := CylinderMesh.new()
+		dpm.top_radius = 0.12
+		dpm.bottom_radius = 0.14
+		dpm.height = dp_h
+		dp.mesh = dpm
+		dp.material_override = pile_mat
+		dp.position = Vector3(dock_lx - dock_w * 0.42, dp_top - dp_h * 0.5, dp_z)
+		pier_node.add_child(dp)
+	# Poller am unteren Bootsanleger
+	for bz_v in [z_low_start + 0.45, z_low_end - 0.45]:
+		var boll := MeshInstance3D.new()
+		var bm_p := CylinderMesh.new()
+		bm_p.top_radius = 0.10
+		bm_p.bottom_radius = 0.11
+		bm_p.height = 0.55
+		boll.mesh = bm_p
+		boll.material_override = timber_mat
+		boll.position = Vector3(dock_lx - dock_w * 0.36, low_local_y + 0.26, float(bz_v))
+		pier_node.add_child(boll)
+	# Kleine Eisenleiter an der Stirnseite des unteren Docks fuer Schwimmer
+	var lad_top := low_local_y + 0.05
+	var lad_bot := 61.3 - pier_y
+	var lad_h := lad_top - lad_bot
+	for lx_v in [dock_lx - 0.30, dock_lx + 0.30]:
+		_add_local_box(pier_node, "SwimLadderRail", Vector3(0.05, lad_h, 0.05), Vector3(float(lx_v), (lad_top + lad_bot) * 0.5, z_low_end + 0.08), iron_mat, false, "Bootssteg")
+	var rung_cnt := maxi(3, int(round(lad_h / 0.32)))
+	for ri in rung_cnt:
+		var ry := lerpf(lad_bot + 0.15, lad_top - 0.15, float(ri) / float(maxi(1, rung_cnt - 1)))
+		_add_local_box(pier_node, "SwimLadderRung", Vector3(0.62, 0.04, 0.04), Vector3(dock_lx, ry, z_low_end + 0.08), iron_mat, false, "Bootssteg")
 
 	parent.add_child(pier_node)
-	StructureCatalog.register_clear_zone(pier_mid.x, pier_mid.z, pier_len * 0.55)
+	StructureCatalog.register_clear_zone(pier_mid.x, pier_mid.z, pier_len * 0.58)
+
+	var low_dock_world_pos := pier_mid + wd * low_mid_z + side_vec * absf(dock_lx)
+	low_dock_world_pos.y = low_dock_world_y + 0.95
+	var high_dock_world_pos := pier_mid + wd * ((z_mid_start + z_ramp2_start) * 0.5) + side_vec * absf(dock_lx)
+	high_dock_world_pos.y = mid_dock_world_y + 0.95
 
 	fisher_piers_meta.append({
 		"hut_pos": Vector3(land_pos.x, pier_y, land_pos.z),
@@ -1163,42 +1710,67 @@ func _build_fisherman_hut_and_pier(
 		"pier_len": pier_len,
 		"tip_seabed_y": tip_seabed_y,
 		"is_harbor": with_boat,
+		"has_boat_stairs": true,
+		"low_dock_y": low_dock_world_y,
+		"mid_dock_y": mid_dock_world_y,
+		"boat_dock_pos": low_dock_world_pos,
+		"stair_top_world_pos": pier_mid + wd * (z_ramp1_start - 0.75) + side_vec * absf(dock_lx),
 	})
 
 	if with_boat:
-		var boat_pos := pier_start + wd * (pier_len - 1.5) + side_vec * 2.55
+		# Boot liegt direkt neben dem unteren Bootsanleger (local_x = -4.25 -> +side_vec * 4.25!)
+		var boat_pos := pier_mid + wd * low_mid_z + side_vec * 4.25
 		boat_pos.y = float(TerrainGenerator.SEA_LEVEL) + 0.14
 		var boat := FishingBoat.new()
 		boat.name = "Fischerboot_1"
 		boat.position = boat_pos
 		boat.rotation_degrees.y = yaw_deg
-		var exit_p := pier_start + wd * (pier_len - 2.0)
-		exit_p.y = pier_y + 1.2
-		boat.set_pier_exit_pos(exit_p)
+		boat.set_landing_positions(low_dock_world_pos, high_dock_world_pos)
 		parent.add_child(boat)
 		boats.append(boat)
 
-		var lm := pier_start + wd * (pier_len - 3.0)
+		var lm := pier_mid + wd * (z_tip - 2.4)
 		lm.y = pier_y + 1.6
 		landmarks["hafen"] = lm
 		landmarks["steg"] = lm
-		landmarks["boot"] = lm
+		landmarks["boot"] = low_dock_world_pos
 
 	return hut
 
 
 func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# Suche echten Kuestenpunkt am Meer-Biom (oder naechstes tiefes Gewaesser)
+	# Suche echten Kuestenpunkt am Meer-Biom (von Tiefwasser Richtung Spawn entlanggehen -> echte Uferlinie!)
 	var ocean_res := generator.find_nearest_biome(spawn_pos.x, spawn_pos.z, TerrainGenerator.BIOME_OCEAN, 12000)
 	var target_origin := spawn_pos
 	if bool(ocean_res.get("found", false)):
-		target_origin = ocean_res["pos"]
+		var op: Vector3 = ocean_res["pos"]
+		target_origin = op
+		var to_spawn := Vector3(spawn_pos.x - op.x, 0.0, spawn_pos.z - op.z)
+		var total_d := to_spawn.length()
+		if total_d > 32.0:
+			var step_dir := to_spawn / total_d
+			var d := 0.0
+			while d <= total_d:
+				var probe := op + step_dir * d
+				var py := float(generator.get_column_info(int(floor(probe.x)), int(floor(probe.z)))["surface_y_f"])
+				if py >= float(TerrainGenerator.SEA_LEVEL):
+					target_origin = probe
+					break
+				d += 28.0
 
-	var coast := _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 560.0, 16.0, 22.0)
+	var pier_len := 16.0
+	var coast := _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 560.0, 16.0, 20.0)
 	if not bool(coast.get("found", false)):
-		coast = _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 560.0, 16.0, 14.0)
+		coast = _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 680.0, 22.0, 22.0)
+		if bool(coast.get("found", false)):
+			pier_len = 22.0
 	if not bool(coast.get("found", false)):
-		coast = _find_waterfront_pier_site(generator, spawn_pos.x, spawn_pos.z, 0.0, 680.0, 16.0, 12.0)
+		coast = _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 820.0, 26.0, 24.0)
+		if bool(coast.get("found", false)):
+			pier_len = 26.0
+	if not bool(coast.get("found", false)):
+		coast = _find_waterfront_pier_site(generator, spawn_pos.x, spawn_pos.z, 0.0, 960.0, 16.0, 18.0)
+		pier_len = 16.0
 	if not bool(coast.get("found", false)):
 		return
 
@@ -1211,56 +1783,61 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	_register_cullable(harbor_root, land_p.x, land_p.z, 460.0)
 
 	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
-	_build_fisherman_hut_and_pier(harbor_root, generator, land_p, water_dir, style, 16.0, true)
+	_build_fisherman_hut_and_pier(harbor_root, generator, land_p, water_dir, style, pier_len, true)
 
 
 func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# Minen NUR in Fels-Eingaengen / Steilhaengen!
+	# Minen NUR in Fels-Eingaengen / Steilhaengen! (Pass 1: Hochland/Gebirge, Pass 2: echte Hangflanke >= SEA_LEVEL+10)
 	var best_pos := Vector3.ZERO
 	var best_score := -9999.0
 	var best_yaw := 0.0
 	var found_rock := false
 
-	var r := 96.0
-	while r <= 680.0:
-		for i in 24:
-			var ang := float(i) * (TAU / 24.0)
-			var wx := spawn_pos.x + cos(ang) * r
-			var wz := spawn_pos.z + sin(ang) * r
-			if not _is_far_from_villages(wx, wz, 80.0):
-				continue
-			var col := generator.get_column_info(int(floor(wx)), int(floor(wz)))
-			var sy := float(col["surface_y"])
-			var bid := int(col["biome"])
-			var is_rocky := (
-				bool(col.get("is_mountain", false))
-				or bid == TerrainGenerator.BIOME_MOUNTAIN
-				or bid == TerrainGenerator.BIOME_SAND_MOUNTAIN
-				or bid == TerrainGenerator.BIOME_GIGANT
-				or sy >= float(TerrainGenerator.SEA_LEVEL) + 18.0
-			)
-			if not is_rocky or sy < float(TerrainGenerator.SEA_LEVEL) + 8.0:
-				continue
-			# Suche abfallende Flanke -> Portal schaut aus dem Fels hinaus ins Tal
-			var h_n := float(generator.get_column_info(int(floor(wx)), int(floor(wz - 6.0)))["surface_y"])
-			var h_s := float(generator.get_column_info(int(floor(wx)), int(floor(wz + 6.0)))["surface_y"])
-			var h_e := float(generator.get_column_info(int(floor(wx + 6.0)), int(floor(wz)))["surface_y"])
-			var h_w := float(generator.get_column_info(int(floor(wx - 6.0)), int(floor(wz)))["surface_y"])
-			var max_h := maxf(maxf(h_n, h_s), maxf(h_e, h_w))
-			var min_h := minf(minf(h_n, h_s), minf(h_e, h_w))
-			var diff := max_h - min_h
-			if diff >= 2.0:
-				var score := sy + diff * 2.0
-				if score > best_score:
-					best_score = score
-					best_pos = Vector3(wx, sy, wz)
-					# Portal oeffnet zur niedrigsten Seite (weg von der Felswand)
-					if min_h == h_s: best_yaw = 0.0
-					elif min_h == h_n: best_yaw = 180.0
-					elif min_h == h_e: best_yaw = 90.0
-					else: best_yaw = -90.0
-					found_rock = true
-		r += 32.0
+	for pass_idx in 2:
+		var max_r := 1088.0 if pass_idx == 0 else 960.0
+		var r := 96.0
+		while r <= max_r:
+			for i in 24:
+				var ang := float(i) * (TAU / 24.0)
+				var wx := spawn_pos.x + cos(ang) * r
+				var wz := spawn_pos.z + sin(ang) * r
+				if not _is_far_from_villages(wx, wz, 80.0):
+					continue
+				var col := generator.get_column_info(int(floor(wx)), int(floor(wz)))
+				var sy := float(col["surface_y"])
+				var bid := int(col["biome"])
+				var is_rocky := (
+					bool(col.get("is_mountain", false))
+					or bid == TerrainGenerator.BIOME_MOUNTAIN
+					or bid == TerrainGenerator.BIOME_SAND_MOUNTAIN
+					or bid == TerrainGenerator.BIOME_GIGANT
+					or sy >= float(TerrainGenerator.SEA_LEVEL) + (18.0 if pass_idx == 0 else 10.0)
+				)
+				if not is_rocky or sy < float(TerrainGenerator.SEA_LEVEL) + 8.0:
+					continue
+				# Suche abfallende Flanke -> Portal schaut aus dem Fels hinaus ins Tal
+				var h_n := float(generator.get_column_info(int(floor(wx)), int(floor(wz - 6.0)))["surface_y"])
+				var h_s := float(generator.get_column_info(int(floor(wx)), int(floor(wz + 6.0)))["surface_y"])
+				var h_e := float(generator.get_column_info(int(floor(wx + 6.0)), int(floor(wz)))["surface_y"])
+				var h_w := float(generator.get_column_info(int(floor(wx - 6.0)), int(floor(wz)))["surface_y"])
+				var max_h := maxf(maxf(h_n, h_s), maxf(h_e, h_w))
+				var min_h := minf(minf(h_n, h_s), minf(h_e, h_w))
+				var diff := max_h - min_h
+				var req_diff := 2.0 if pass_idx == 0 else 2.5
+				if diff >= req_diff:
+					var score := sy + diff * 2.0 - r * 0.015
+					if score > best_score:
+						best_score = score
+						best_pos = Vector3(wx, sy, wz)
+						# Portal oeffnet zur niedrigsten Seite (weg von der Felswand)
+						if min_h == h_s: best_yaw = 0.0
+						elif min_h == h_n: best_yaw = 180.0
+						elif min_h == h_e: best_yaw = 90.0
+						else: best_yaw = -90.0
+						found_rock = true
+			r += 32.0
+		if found_rock:
+			break
 
 	if not found_rock:
 		var fb := _find_flat_spot(generator, spawn_pos, 120.0, 420.0, 24.0, 12.0, 16.0, 80.0)
@@ -1275,9 +1852,13 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	add_child(m_root)
 	_register_cullable(m_root, best_pos.x, best_pos.z, 440.0)
 
-	var found_mat := StandardMaterial3D.new()
-	found_mat.albedo_color = Color(0.28, 0.27, 0.26)
-	found_mat.roughness = 0.96
+	var found_mat := _make_pbr_mat(
+		"mine_gravel_bed",
+		"res://assets/models/structures/schacht_eingang_rock_felsen_diff.jpg",
+		"res://assets/models/structures/schacht_eingang_rock_felsen_nor.jpg",
+		"res://assets/models/structures/schacht_eingang_rock_felsen_rough.png",
+		Color(0.80, 0.78, 0.76), 0.95, 0.0, 0.42
+	)
 	StructureCatalog.register_clear_zone(best_pos.x, best_pos.z, 12.0)
 
 	# Ebenes Fels-/Schotter-Gleisbett + Felsen-Einbettung direkt hinter dem Portal
@@ -1298,63 +1879,185 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 
 
 func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
-	var timber_m := StandardMaterial3D.new()
-	timber_m.albedo_color = Color(0.36, 0.24, 0.14)
-	timber_m.roughness = 0.92
-	var iron_m := StandardMaterial3D.new()
-	iron_m.albedo_color = Color(0.28, 0.30, 0.34)
-	iron_m.metallic = 0.72
-	iron_m.roughness = 0.44
-	var concrete_m := StandardMaterial3D.new()
-	concrete_m.albedo_color = Color(0.38, 0.39, 0.40)
-	concrete_m.roughness = 0.94
-
-	# 1) Oberboden-Schachtkopf (Holz-Foerderturm + Laterne ueber shaft_showcase_mine)
+	# 1) Oberboden-Schachtkopf: echtes schacht_eingang.glb + PBR-Mauerkragen + A-Rahmen-Foerderturm + Gleise!
 	var sh_p := generator.get_surface_shaft_pos()
 	if sh_p != Vector3.ZERO:
+		var sh_col := generator.get_column_info(int(floor(sh_p.x)), int(floor(sh_p.z)))
+		var sh_style := VillageBiomeStyles.get_style(int(sh_col["biome"]))
+		var sh_sk := str(sh_style.get("key", "default"))
+		var stone_m := _make_pbr_mat(
+			"shaft_collar_sand_weathered",
+			"res://assets/textures/pbr/sandstone_diff.jpg",
+			"res://assets/textures/pbr/sandstone_nor.jpg",
+			"res://assets/textures/pbr/sandstone_rough.jpg",
+			Color(0.68, 0.60, 0.50), 0.94, 0.02, 0.44
+		) if bool(sh_style.get("use_sandstone", false)) else _get_stone_mat(sh_style, "shaft_collar", 0.44)
+		var timber_m := _get_oak_timber_mat("shaft_" + sh_sk, Color(0.84, 0.72, 0.56), 0.72)
+		var plank_m := _get_wood_planks_mat("shaft_" + sh_sk, Color(0.82, 0.70, 0.56), 0.65)
+		var roof_m := _get_roof_mat(sh_style, "shaft_roof", 0.52)
+		var iron_m := _bunker_rust_mat
+		var steel_m := _bunker_metal_mat
+
+		# Sanfte Gelaende-Anpassung rund um den Schachtkopf (keine groben Sand-Krater!)
+		generator.register_terrain_pad(sh_p.x + 2.5, sh_p.z, 6.2, 6.2, 0.0, sh_p.y, 9.0, 0.0, false)
+
 		var sh_root := Node3D.new()
 		sh_root.name = "Surface_Schachtkopf"
 		sh_root.position = Vector3(sh_p.x, sh_p.y, sh_p.z)
 		add_child(sh_root)
 		_register_cullable(sh_root, sh_p.x, sh_p.z, 420.0)
-		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 7.5)
-		for sx in [-3.4, 3.4]:
-			for sz in [-3.4, 3.4]:
-				_add_bunker_box(sh_root, "HeadPost", Vector3(0.42, 6.2, 0.42), Vector3(sx, 2.8, sz), timber_m)
-		_add_bunker_box(sh_root, "HeadBeamTopX1", Vector3(7.4, 0.42, 0.42), Vector3(0.0, 5.7, -3.4), timber_m)
-		_add_bunker_box(sh_root, "HeadBeamTopX2", Vector3(7.4, 0.42, 0.42), Vector3(0.0, 5.7, 3.4), timber_m)
-		_add_bunker_box(sh_root, "HeadBeamTopZ1", Vector3(0.42, 0.42, 7.4), Vector3(-3.4, 5.7, 0.0), timber_m)
-		_add_bunker_box(sh_root, "HeadBeamTopZ2", Vector3(0.42, 0.42, 7.4), Vector3(3.4, 5.7, 0.0), timber_m)
-		# Seilwinde / Balken oben quer ueber dem Schacht
-		_add_bunker_box(sh_root, "WinchBeam", Vector3(7.2, 0.36, 0.36), Vector3(0.0, 4.9, 0.0), iron_m, false)
-		# Schutzgelaender an 3 Seiten (+X bleibt offen als Einstieg!)
-		_add_bunker_box(sh_root, "RailN", Vector3(7.0, 0.24, 0.24), Vector3(0.0, 1.05, -3.4), timber_m)
-		_add_bunker_box(sh_root, "RailS", Vector3(7.0, 0.24, 0.24), Vector3(0.0, 1.05, 3.4), timber_m)
-		_add_bunker_box(sh_root, "RailW", Vector3(0.24, 0.24, 7.0), Vector3(-3.4, 1.05, 0.0), timber_m)
-		# Warme Laterne zur klaren Lesbarkeit an der Oberflaeche
-		_add_bunker_light(sh_root, Vector3(3.6, 3.8, 0.0), Color(1.0, 0.78, 0.40), 3.0, 16.0)
-		landmarks["schachtkopf"] = sh_p + Vector3(5.2, 1.8, 0.0)
+		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 10.5)
 
-	# 2) Oberboden-Bunkertuer (Beton-Rahmen + interaktive Eisentuer ueber bunker_surface_stair)
+		# Massiver PBR-Mauerkragen auf 3 Seiten (tief verankert -2.2 m gegen Hang-Spalte!), +X bleibt Einstieg
+		_add_bunker_box(sh_root, "CollarN", Vector3(7.6, 3.2, 0.85), Vector3(0.0, -0.55, -3.55), stone_m)
+		_add_bunker_box(sh_root, "CollarS", Vector3(7.6, 3.2, 0.85), Vector3(0.0, -0.55, 3.55), stone_m)
+		_add_bunker_box(sh_root, "CollarW", Vector3(0.85, 3.2, 6.6), Vector3(-3.55, -0.55, 0.0), stone_m)
+		# Abdeckplatten / Steinrand oben auf dem Mauerkragen
+		_add_bunker_box(sh_root, "CollarCapN", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, -3.55), stone_m, false)
+		_add_bunker_box(sh_root, "CollarCapS", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, 3.55), stone_m, false)
+		_add_bunker_box(sh_root, "CollarCapW", Vector3(1.05, 0.22, 6.8), Vector3(-3.55, 1.12, 0.0), stone_m, false)
+		# Vorplatz-Plattform & Gleisschotter vor dem Portal (+X)
+		_add_bunker_box(sh_root, "ShaftApron", Vector3(6.8, 0.45, 7.6), Vector3(6.6, -0.18, 0.0), plank_m, true)
+
+		# Echtes 3D-GLB Minenportal (schacht_eingang.glb) rahmt den Einstieg auf der +X-Seite
+		var portal := StructureCatalog.instantiate_structure("schacht_eingang", true, sh_style)
+		if portal != null:
+			portal.name = "SchachtEingangGLB"
+			portal.position = Vector3(3.35, -0.05, 0.0)
+			portal.rotation_degrees.y = 90.0
+			sh_root.add_child(portal)
+		# Zwei echte Minenschienen + Prellbock auf der Vorplatz-Achse (+X)
+		for ti in 2:
+			var rail := StructureCatalog.instantiate_structure("schiene_gerade", true)
+			if rail != null:
+				rail.position = Vector3(6.2 + float(ti) * 2.0, 0.06, 0.0)
+				rail.rotation_degrees.y = 90.0
+				sh_root.add_child(rail)
+		var buf := StructureCatalog.instantiate_structure("schiene_prellbock", true)
+		if buf != null:
+			buf.position = Vector3(9.45, 0.06, 0.0)
+			buf.rotation_degrees.y = 90.0
+			sh_root.add_child(buf)
+
+		# Stabiler A-Rahmen-Holz-Foerderturm fest auf CollarN/CollarS verankert mit Satteldach & Eisen-Seilscheibe
+		for sz_v in [-3.48, 3.48]:
+			var sz := float(sz_v)
+			var leg_l := _add_bunker_box(sh_root, "ALegL", Vector3(0.32, 6.6, 0.32), Vector3(-1.35, 3.15, sz), timber_m, false)
+			leg_l.rotation_degrees.z = -18.0
+			var leg_r := _add_bunker_box(sh_root, "ALegR", Vector3(0.32, 6.6, 0.32), Vector3(1.35, 3.15, sz), timber_m, false)
+			leg_r.rotation_degrees.z = 18.0
+			_add_bunker_box(sh_root, "ACross", Vector3(3.9, 0.24, 0.24), Vector3(0.0, 3.4, sz), timber_m, false)
+			_add_bunker_box(sh_root, "ATopBeam", Vector3(2.4, 0.28, 0.28), Vector3(0.0, 6.15, sz), timber_m, false)
+		_add_bunker_box(sh_root, "AxleBeam", Vector3(0.30, 0.30, 7.6), Vector3(0.0, 6.15, 0.0), steel_m, false)
+		_add_pitched_roof(sh_root, Vector3(0.0, 6.30, 0.0), 3.6, 7.9, 1.15, roof_m, timber_m, timber_m, "ShaftRoof")
+
+		# Eisen-Seilscheibe mit Nabe & Stahlseil in den Schacht
+		var wheel := MeshInstance3D.new()
+		wheel.name = "PulleyWheel"
+		var wm := CylinderMesh.new()
+		wm.top_radius = 1.15
+		wm.bottom_radius = 1.15
+		wm.height = 0.22
+		wm.radial_segments = 16
+		wheel.mesh = wm
+		wheel.material_override = iron_m
+		wheel.rotation_degrees.x = 90.0
+		wheel.position = Vector3(0.0, 5.15, 0.0)
+		sh_root.add_child(wheel)
+		var hub := MeshInstance3D.new()
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.24
+		hm.bottom_radius = 0.24
+		hm.height = 0.50
+		hub.mesh = hm
+		hub.material_override = _bunker_brass_mat
+		hub.rotation_degrees.x = 90.0
+		hub.position = Vector3(0.0, 5.15, 0.0)
+		sh_root.add_child(hub)
+		var cable := MeshInstance3D.new()
+		var cbm := CylinderMesh.new()
+		cbm.top_radius = 0.032
+		cbm.bottom_radius = 0.032
+		cbm.height = 10.5
+		cable.mesh = cbm
+		cable.material_override = steel_m
+		cable.position = Vector3(0.0, 0.10, 0.0)
+		sh_root.add_child(cable)
+
+		# Geschmiedete Laterne am Schachtportal
+		_add_lantern_fixture(sh_root, Vector3(3.9, 3.25, 2.35), Color(1.0, 0.78, 0.40), 2.4, 15.0)
+		landmarks["schachtkopf"] = sh_p + Vector3(7.0, 1.8, 0.0)
+
+	# 2) Oberboden-Bunkertuer: massiv in den Hang eingebettetes Stahlbeton-Bunkerportal!
 	var be_p := generator.get_surface_bunker_entry_pos()
 	if be_p != Vector3.ZERO:
+		var be_col := generator.get_column_info(int(floor(be_p.x)), int(floor(be_p.z)))
+		var be_style := VillageBiomeStyles.get_style(int(be_col["biome"]))
+		var wall_m := _make_pbr_mat(
+			"bunker_portal_sand_weathered",
+			"res://assets/textures/pbr/sandstone_diff.jpg",
+			"res://assets/textures/pbr/sandstone_nor.jpg",
+			"res://assets/textures/pbr/sandstone_rough.jpg",
+			Color(0.66, 0.58, 0.48), 0.94, 0.02, 0.34
+		) if bool(be_style.get("use_sandstone", false)) else _bunker_mat
+		var steel_m := _bunker_metal_mat
+		var rust_m := _bunker_rust_mat
+		var trim_m := _bunker_brass_mat
+
+		# Sanfte Hang-Einbettung -> kein scharfkantiges Sandloch um das Portal!
+		generator.register_terrain_pad(be_p.x, be_p.z, 4.4, 3.8, 0.0, be_p.y, 8.5, 0.0, false)
+
 		var be_root := Node3D.new()
 		be_root.name = "Surface_Bunkertuer"
 		be_root.position = Vector3(be_p.x, be_p.y, be_p.z)
 		add_child(be_root)
 		_register_cullable(be_root, be_p.x, be_p.z, 420.0)
-		StructureCatalog.register_clear_zone(be_p.x, be_p.z, 7.5)
-		_add_bunker_box(be_root, "EntryWallL", Vector3(1.6, 3.2, 4.4), Vector3(-2.3, 1.2, 0.0), concrete_m)
-		_add_bunker_box(be_root, "EntryWallR", Vector3(1.6, 3.2, 4.4), Vector3(2.3, 1.2, 0.0), concrete_m)
-		_add_bunker_box(be_root, "EntryRoof", Vector3(6.4, 0.65, 4.6), Vector3(0.0, 2.85, 0.0), concrete_m)
-		var b_style := {"wood": Color(0.28, 0.30, 0.34), "trim": Color(0.45, 0.36, 0.22)}
+		StructureCatalog.register_clear_zone(be_p.x, be_p.z, 8.5)
+
+		# Tief verankerte Beton-Hauptwaende & abgeschrägte Stuetzmauern (-2.4 m tief gegen Spalten!)
+		_add_bunker_box(be_root, "EntryWallL", Vector3(1.85, 5.4, 4.8), Vector3(-2.10, 0.45, -0.2), wall_m)
+		_add_bunker_box(be_root, "EntryWallR", Vector3(1.85, 5.4, 4.8), Vector3(2.10, 0.45, -0.2), wall_m)
+		_add_bunker_box(be_root, "EntryBackLintel", Vector3(2.6, 2.2, 1.4), Vector3(0.0, 3.25, 1.5), wall_m)
+		# Seitliche abgeschrägte Fluegelmauern rahmen den Eingang sauber ein
+		for side_v in [-1.0, 1.0]:
+			var s := float(side_v)
+			var wing := _add_bunker_box(be_root, "EntryWing", Vector3(0.85, 3.8, 3.2), Vector3(s * 2.95, 0.15, 2.45), wall_m)
+			wing.rotation_degrees.y = -s * 22.0
+			var butt := _add_bunker_box(be_root, "EntryButtress", Vector3(0.65, 3.4, 1.15), Vector3(s * 1.48, 1.25, 2.25), wall_m)
+			butt.rotation_degrees.x = -12.0
+		# Schweres ueberstehendes Stahlbetondach + Bruestung + Lueftungsanlage
+		_add_bunker_box(be_root, "EntryRoof", Vector3(6.8, 0.72, 5.4), Vector3(0.0, 3.25, 0.0), wall_m)
+		_add_bunker_box(be_root, "EntryParapetF", Vector3(6.95, 0.42, 0.42), Vector3(0.0, 3.74, 2.52), wall_m, false)
+		_add_bunker_box(be_root, "EntryParapetL", Vector3(0.42, 0.42, 5.4), Vector3(-3.26, 3.74, 0.0), wall_m, false)
+		_add_bunker_box(be_root, "EntryParapetR", Vector3(0.42, 0.42, 5.4), Vector3(3.26, 3.74, 0.0), wall_m, false)
+		_add_bunker_box(be_root, "VentBox", Vector3(1.55, 0.65, 1.15), Vector3(-1.35, 3.92, -0.8), rust_m, false)
+		var pipe := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.18
+		pm.bottom_radius = 0.18
+		pm.height = 1.25
+		pipe.mesh = pm
+		pipe.material_override = rust_m
+		pipe.position = Vector3(1.55, 4.18, -0.8)
+		be_root.add_child(pipe)
+		# Gepanzerter Stahl-Tuerrahmen + Regendach + Steinstufen vor der Tuer
+		_add_bunker_box(be_root, "SteelFrameL", Vector3(0.28, 2.68, 0.48), Vector3(-1.06, 1.32, 1.98), steel_m, false)
+		_add_bunker_box(be_root, "SteelFrameR", Vector3(0.28, 2.68, 0.48), Vector3(1.06, 1.32, 1.98), steel_m, false)
+		_add_bunker_box(be_root, "SteelFrameTop", Vector3(2.40, 0.30, 0.56), Vector3(0.0, 2.55, 1.98), steel_m, false)
+		var hood := _add_bunker_box(be_root, "SteelRainHood", Vector3(2.65, 0.14, 0.95), Vector3(0.0, 2.74, 2.38), rust_m, false)
+		hood.rotation_degrees.x = 14.0
+		_add_bunker_box(be_root, "EntryApronPad", Vector3(3.4, 0.45, 2.6), Vector3(0.0, -0.22, 3.15), wall_m, true)
+		_add_bunker_box(be_root, "EntryThreshold", Vector3(2.2, 0.14, 0.9), Vector3(0.0, -0.02, 2.02), steel_m, true)
+		_add_bunker_box(be_root, "BrassBadge", Vector3(0.92, 0.22, 0.08), Vector3(0.0, 2.56, 2.28), trim_m, false)
+
+		var b_style := {"key": "bunker_surface", "is_metal": true, "wood": Color(0.56, 0.60, 0.64), "trim": Color(0.72, 0.56, 0.30)}
 		var b_door := BuildingDoor.new()
 		b_door.name = "SurfaceBunkerDoor"
-		b_door.position = Vector3(0.0, 0.0, 1.9)
+		b_door.position = Vector3(0.0, 0.0, 1.96)
 		b_door.setup("Oberboden-Bunkertür", 1.85, 2.38, false, 96.0, b_style)
 		be_root.add_child(b_door)
 		building_doors.append(b_door)
-		_add_bunker_light(be_root, Vector3(0.0, 2.3, 2.6), Color(1.0, 0.62, 0.26), 2.4, 12.0)
+		_add_bunker_fixture(be_root, Vector3(0.0, 2.94, 2.48), Color(1.0, 0.66, 0.30), 2.2, 12.0)
 		landmarks["bunkertuer_oben"] = be_p + Vector3(0.0, 1.8, 5.2)
 
 
@@ -1373,23 +2076,30 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	add_child(ab_root)
 	_register_cullable(ab_root, bx, bz, 360.0)
 
-	var rusty_m := StandardMaterial3D.new()
-	rusty_m.albedo_color = Color(0.28, 0.25, 0.23)
-	rusty_m.roughness = 0.96
-	var cot_m := StandardMaterial3D.new()
-	cot_m.albedo_color = Color(0.36, 0.30, 0.24)
-	cot_m.roughness = 0.92
+	var rusty_m := _make_pbr_mat(
+		"ab_bunker_wall",
+		"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_diff.jpg",
+		"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_nor.jpg",
+		"res://assets/models/buildings/haus_kirche_zwei_boegen_temple_stone_umbrakar_rough.png",
+		Color(0.68, 0.62, 0.56), 0.94, 0.06, 0.36
+	)
+	var cot_m := _bunker_crate_mat
 	var kc_mat := StandardMaterial3D.new()
 	kc_mat.albedo_color = Color(0.26, 0.88, 1.0)
 	kc_mat.emission_enabled = true
 	kc_mat.emission = Color(0.22, 0.82, 1.0)
-	kc_mat.emission_energy_multiplier = 2.4
+	kc_mat.emission_energy_multiplier = 2.0
 
 	# Boden & Decke ueber alle 4 verbundenen Raeume (Eingang, Lager, Schlafbereich, Technik)
 	_add_bunker_box(ab_root, "AB_Boden", Vector3(15.6, 0.4, 16.8), Vector3(0.0, -0.2, -3.5), _bunker_floor_mat)
 	_add_bunker_box(ab_root, "AB_Decke", Vector3(15.6, 0.4, 16.8), Vector3(0.0, 3.8, -3.5), rusty_m)
 	_add_bunker_box(ab_root, "AB_Wand_L", Vector3(0.4, 4.0, 16.8), Vector3(-7.6, 1.8, -3.5), rusty_m)
 	_add_bunker_box(ab_root, "AB_Wand_R", Vector3(0.4, 4.0, 16.8), Vector3(7.6, 1.8, -3.5), rusty_m)
+	for rib_z_v in [2.0, -1.5, -5.5, -9.5]:
+		var rz := float(rib_z_v)
+		_add_bunker_box(ab_root, "AB_RibL", Vector3(0.28, 3.65, 0.34), Vector3(-7.28, 1.82, rz), _bunker_rust_mat, false)
+		_add_bunker_box(ab_root, "AB_RibR", Vector3(0.28, 3.65, 0.34), Vector3(7.28, 1.82, rz), _bunker_rust_mat, false)
+		_add_bunker_box(ab_root, "AB_Girder", Vector3(14.8, 0.28, 0.32), Vector3(0.0, 3.48, rz), _bunker_rust_mat, false)
 	# Echter 2.4 m breiter Eingangsdurchgang in AB_Wand_V (Z = +4.8) fuer Treppengang & Schacht-Stollen!
 	_add_bunker_box(ab_root, "AB_Wand_V_L", Vector3(6.6, 4.0, 0.4), Vector3(-4.5, 1.8, 4.8), rusty_m)
 	_add_bunker_box(ab_root, "AB_Wand_V_R", Vector3(6.6, 4.0, 0.4), Vector3(4.5, 1.8, 4.8), rusty_m)
@@ -1397,7 +2107,7 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	var ab_door := BuildingDoor.new()
 	ab_door.name = "AbandonedBunkerDoor"
 	ab_door.position = Vector3(0.0, 0.0, 4.8)
-	ab_door.setup("Verlassene Bunkertür", 2.25, 2.38, false, 98.0, {"wood": Color(0.32, 0.25, 0.20), "trim": Color(0.42, 0.34, 0.24)})
+	ab_door.setup("Verlassene Bunkertür", 2.25, 2.38, false, 98.0, {"key": "bunker_ab", "is_metal": true, "wood": Color(0.54, 0.48, 0.44), "trim": Color(0.68, 0.54, 0.32)})
 	ab_root.add_child(ab_door)
 	building_doors.append(ab_door)
 
@@ -1413,10 +2123,10 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	_add_bunker_box(ab_root, "Technik_Konsole", Vector3(3.2, 1.1, 1.2), Vector3(4.8, 0.55, -9.5), _bunker_metal_mat)
 	_add_bunker_box(ab_root, "Keycard_Beacon", Vector3(0.42, 0.14, 0.28), Vector3(4.8, 1.18, -9.3), kc_mat, false)
 	_abandoned_bunker_console_pos = Vector3(bx + 4.8, by + 1.1, bz - 8.5)
-	# Schwache alte Notlampen
-	_add_bunker_light(ab_root, Vector3(0.0, 3.1, 1.5), Color(0.95, 0.80, 0.54), 2.2, 11.0)
-	_add_bunker_light(ab_root, Vector3(-4.6, 3.0, -8.2), Color(0.92, 0.72, 0.48), 1.8, 10.0)
-	_add_bunker_light(ab_root, Vector3(4.6, 3.0, -8.2), Color(0.76, 0.86, 0.92), 1.8, 10.0)
+	# Schwache alte Notlampen mit Kaefig-Fassung
+	_add_bunker_fixture(ab_root, Vector3(0.0, 3.42, 1.5), Color(0.95, 0.80, 0.54), 2.1, 11.0)
+	_add_bunker_fixture(ab_root, Vector3(-4.6, 3.42, -8.2), Color(0.92, 0.72, 0.48), 1.8, 10.0)
+	_add_bunker_fixture(ab_root, Vector3(4.6, 3.42, -8.2), Color(0.76, 0.86, 0.92), 1.8, 10.0)
 	landmarks["bunker_verlassen"] = Vector3(bx, by + 1.2, bz + 2.6)
 
 
@@ -1437,13 +2147,35 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	add_child(vault_root)
 	_register_cullable(vault_root, bx, bz, 380.0)
 
-	# 1) Vorraum (Z = +0.2 .. +4.6) mit echtem Durchgang hinten (Z = +4.9) & Durchgang rechts zur Sicherheits-Nische!
+	# 1) Vorraum (Z = +0.2 .. +4.6) mit PBR Beton/Basalt/Stahlrippen & Sockelleisten
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
+	_add_bunker_box(vault_root, "Vorraum_Runner", Vector3(1.85, 0.04, 4.3), Vector3(0.0, 0.015, 2.4), _bunker_metal_mat, false)
 	_add_bunker_box(vault_root, "Vorraum_Decke", Vector3(6.2, 0.4, 4.8), Vector3(0.0, 3.6, 2.5), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Wand_L", Vector3(0.4, 3.8, 4.8), Vector3(-2.9, 1.7, 2.5), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Rueck_L", Vector3(1.8, 3.8, 0.4), Vector3(-2.2, 1.7, 4.9), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Rueck_R", Vector3(1.8, 3.8, 0.4), Vector3(2.2, 1.7, 4.9), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Rueck_Oben", Vector3(2.7, 1.2, 0.4), Vector3(0.0, 3.0, 4.9), _bunker_mat)
+	# Sockelleisten & vertikale Stahltraeger / Decken-Quertraeger im Vorraum
+	_add_bunker_box(vault_root, "Vor_BaseL", Vector3(0.14, 0.24, 4.6), Vector3(-2.66, 0.12, 2.5), _bunker_metal_mat, false)
+	for rz_v in [0.9, 2.5, 4.2]:
+		var rz := float(rz_v)
+		_add_bunker_box(vault_root, "Vor_RibL", Vector3(0.24, 3.45, 0.28), Vector3(-2.62, 1.72, rz), _bunker_metal_mat, false)
+		_add_bunker_box(vault_root, "Vor_Girder", Vector3(5.6, 0.22, 0.26), Vector3(0.0, 3.30, rz), _bunker_metal_mat, false)
+	# Kabelrohre / Rohrleitungen an der linken Wand mit Messing-Schellen
+	for py_v in [2.62, 2.86]:
+		var pipe := MeshInstance3D.new()
+		var ppm := CylinderMesh.new()
+		ppm.top_radius = 0.055
+		ppm.bottom_radius = 0.055
+		ppm.height = 4.6
+		pipe.mesh = ppm
+		pipe.material_override = _bunker_rust_mat
+		pipe.rotation_degrees.x = 90.0
+		pipe.position = Vector3(-2.58, float(py_v), 2.5)
+		vault_root.add_child(pipe)
+		for bz_v in [1.1, 2.5, 3.9]:
+			var clamp_m := _add_bunker_box(vault_root, "PipeClamp", Vector3(0.14, 0.15, 0.10), Vector3(-2.58, float(py_v), float(bz_v)), _bunker_brass_mat, false)
+			clamp_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# Sicherheits-Nebenraum rechts vom Vorraum (X = +3.0 .. +8.8, Z = +0.2 .. +4.8) mit Wartungsluke (Nebeneingang!)
 	_add_bunker_box(vault_root, "Sec_Boden", Vector3(6.0, 0.4, 4.8), Vector3(5.9, -0.2, 2.5), _bunker_floor_mat)
@@ -1455,90 +2187,163 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	hatch_door.name = "MaintenanceHatchDoor"
 	hatch_door.position = Vector3(8.7, 0.0, 2.5)
 	hatch_door.rotation_degrees.y = 90.0
-	hatch_door.setup("Wartungsluke (Nebeneingang)", 1.72, 2.30, false, 96.0, {"wood": Color(0.28, 0.34, 0.38), "trim": Color(0.82, 0.56, 0.16)})
+	hatch_door.setup("Wartungsluke (Nebeneingang)", 1.72, 2.30, false, 96.0, {"key": "bunker_hatch", "is_metal": true, "wood": Color(0.50, 0.56, 0.62), "trim": Color(0.84, 0.58, 0.18)})
 	vault_root.add_child(hatch_door)
 	building_doors.append(hatch_door)
 	_add_bunker_box(vault_root, "Sec_Wand_V", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 0.2), _bunker_mat)
 	_add_bunker_box(vault_root, "Sec_Wand_H", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 4.9), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_RibF", Vector3(0.26, 3.45, 0.28), Vector3(3.0, 1.72, 0.48), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Sec_RibB", Vector3(0.26, 3.45, 0.28), Vector3(3.0, 1.72, 4.62), _bunker_metal_mat, false)
 	# Interaktiver Strom-/Sicherheitsschalter (E entriegelt Bunker & loescht Alarm!)
-	_add_bunker_box(vault_root, "Security_Panel", Vector3(0.8, 1.6, 0.6), Vector3(7.4, 0.8, 2.5), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Security_Panel", Vector3(0.82, 1.65, 0.72), Vector3(7.4, 0.82, 2.5), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Security_Trim", Vector3(0.88, 0.12, 0.78), Vector3(7.4, 1.68, 2.5), _bunker_brass_mat, false)
 	var sw_mat := StandardMaterial3D.new()
 	sw_mat.albedo_color = Color(0.98, 0.56, 0.14)
 	sw_mat.emission_enabled = true
 	sw_mat.emission = Color(1.0, 0.48, 0.10)
-	sw_mat.emission_energy_multiplier = 2.6
-	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.45, 0.45, 0.22), Vector3(7.0, 1.15, 2.5), sw_mat, false)
+	sw_mat.emission_energy_multiplier = 2.0
+	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.36, 0.36, 0.18), Vector3(6.95, 1.15, 2.5), sw_mat, false)
 	_active_bunker_switch_pos = Vector3(bx + 6.4, by + 1.1, bz + 2.5)
 
-	# Schwenkende Sicherheitskamera im Vorraum oben (mit Status-LED)
+	# Schwenkende detaillierte Industrie-Sicherheitskamera (Flansch, Arm, Zylinder-Gehaeuse, Linse, winzige LED)
 	var cam_mount := Node3D.new()
 	cam_mount.name = "SecurityCameraMount"
-	cam_mount.position = Vector3(-2.1, 3.15, 0.65)
+	cam_mount.position = Vector3(-2.45, 3.08, 0.65)
 	vault_root.add_child(cam_mount)
-	_add_bunker_box(cam_mount, "CamBase", Vector3(0.24, 0.24, 0.24), Vector3.ZERO, _bunker_metal_mat, false)
+	var flange := MeshInstance3D.new()
+	var flm := CylinderMesh.new()
+	flm.top_radius = 0.14
+	flm.bottom_radius = 0.14
+	flm.height = 0.08
+	flange.mesh = flm
+	flange.material_override = _bunker_metal_mat
+	flange.rotation_degrees.z = 90.0
+	cam_mount.add_child(flange)
+	_add_bunker_box(cam_mount, "CamArm", Vector3(0.34, 0.07, 0.07), Vector3(0.18, 0.0, 0.0), _bunker_rust_mat, false)
 	_security_camera_head = Node3D.new()
 	_security_camera_head.name = "CameraHead"
+	_security_camera_head.position = Vector3(0.32, -0.06, 0.0)
 	cam_mount.add_child(_security_camera_head)
-	_add_bunker_box(_security_camera_head, "CamBody", Vector3(0.28, 0.22, 0.48), Vector3(0.0, -0.10, 0.24), _bunker_metal_mat, false)
+	var barrel := MeshInstance3D.new()
+	var brm := CylinderMesh.new()
+	brm.top_radius = 0.10
+	brm.bottom_radius = 0.11
+	brm.height = 0.44
+	brm.radial_segments = 12
+	barrel.mesh = brm
+	barrel.material_override = _bunker_metal_mat
+	barrel.rotation_degrees.x = 90.0
+	barrel.position = Vector3(0.0, -0.06, 0.18)
+	_security_camera_head.add_child(barrel)
+	_add_bunker_box(_security_camera_head, "CamHood", Vector3(0.24, 0.05, 0.48), Vector3(0.0, 0.05, 0.22), _bunker_rust_mat, false)
+	var lens_m := StandardMaterial3D.new()
+	lens_m.albedo_color = Color(0.04, 0.06, 0.09)
+	lens_m.metallic = 0.90
+	lens_m.roughness = 0.08
+	var lens := MeshInstance3D.new()
+	var lsm := CylinderMesh.new()
+	lsm.top_radius = 0.072
+	lsm.bottom_radius = 0.072
+	lsm.height = 0.05
+	lsm.radial_segments = 12
+	lens.mesh = lsm
+	lens.material_override = lens_m
+	lens.rotation_degrees.x = 90.0
+	lens.position = Vector3(0.0, -0.06, 0.40)
+	_security_camera_head.add_child(lens)
 	_security_camera_led_mat = StandardMaterial3D.new()
 	_security_camera_led_mat.albedo_color = Color(0.98, 0.56, 0.12)
 	_security_camera_led_mat.emission_enabled = true
 	_security_camera_led_mat.emission = Color(0.98, 0.56, 0.12)
 	_security_camera_led_mat.emission_energy_multiplier = 1.9
-	_add_bunker_box(_security_camera_head, "CamLED", Vector3(0.10, 0.08, 0.06), Vector3(0.0, -0.10, 0.50), _security_camera_led_mat, false)
+	var led := MeshInstance3D.new()
+	var led_s := SphereMesh.new()
+	led_s.radius = 0.028
+	led_s.height = 0.056
+	led.mesh = led_s
+	led.material_override = _security_camera_led_mat
+	led.position = Vector3(0.07, 0.0, 0.41)
+	_security_camera_head.add_child(led)
 
-	# Stirnwand mit Durchgang (Z = 0.0) rund um den Tresorrahmen
+	# Stirnwand mit Durchgang (Z = 0.0) rund um den Tresorrahmen + Stahl-Einfassung
 	_add_bunker_box(vault_root, "Stirn_L", Vector3(2.0, 3.8, 0.5), Vector3(-2.05, 1.7, 0.0), _bunker_mat)
 	_add_bunker_box(vault_root, "Stirn_R", Vector3(2.0, 3.8, 0.5), Vector3(2.05, 1.7, 0.0), _bunker_mat)
 	_add_bunker_box(vault_root, "Stirn_Oben", Vector3(2.3, 1.25, 0.5), Vector3(0.0, 3.05, 0.0), _bunker_mat)
+	_add_bunker_box(vault_root, "Stirn_BaseL", Vector3(1.85, 0.24, 0.14), Vector3(-2.05, 0.12, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_BaseR", Vector3(1.85, 0.24, 0.14), Vector3(2.05, 0.12, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_PilasterL", Vector3(0.24, 3.45, 0.24), Vector3(-1.32, 1.72, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_PilasterR", Vector3(0.24, 3.45, 0.24), Vector3(1.32, 1.72, 0.30), _bunker_metal_mat, false)
 
 	# 2) Begehbarer Bunker-Innenraum hinter der Tresortuer (Z = -0.2 .. -10.8)
 	_add_bunker_box(vault_root, "Innen_Boden", Vector3(9.4, 0.4, 11.0), Vector3(0.0, -0.2, -5.6), _bunker_floor_mat)
+	_add_bunker_box(vault_root, "Innen_Runner", Vector3(2.0, 0.04, 10.2), Vector3(0.0, 0.015, -5.4), _bunker_metal_mat, false)
 	_add_bunker_box(vault_root, "Innen_Decke", Vector3(9.4, 0.4, 11.0), Vector3(0.0, 3.8, -5.6), _bunker_mat)
 	_add_bunker_box(vault_root, "Innen_Wand_L", Vector3(0.4, 4.0, 11.0), Vector3(-4.5, 1.8, -5.6), _bunker_mat)
 	_add_bunker_box(vault_root, "Innen_Wand_R", Vector3(0.4, 4.0, 11.0), Vector3(4.5, 1.8, -5.6), _bunker_mat)
 	_add_bunker_box(vault_root, "Innen_Rueckwand", Vector3(9.4, 4.0, 0.5), Vector3(0.0, 1.8, -11.0), _bunker_mat)
+	for iz_v in [-2.0, -5.5, -9.0]:
+		var iz := float(iz_v)
+		_add_bunker_box(vault_root, "In_RibL", Vector3(0.28, 3.62, 0.30), Vector3(-4.20, 1.80, iz), _bunker_metal_mat, false)
+		_add_bunker_box(vault_root, "In_RibR", Vector3(0.28, 3.62, 0.30), Vector3(4.20, 1.80, iz), _bunker_metal_mat, false)
+		_add_bunker_box(vault_root, "In_Girder", Vector3(8.7, 0.26, 0.30), Vector3(0.0, 3.48, iz), _bunker_metal_mat, false)
 
-	# Einrichtung im Bunker-Innenraum: Schaltpult, Bildschirm, Regale, Kisten
+	# Einrichtung im Bunker-Innenraum: PBR Schaltpult, Monitor mit Rahmen, Regale, Kisten
 	_add_bunker_box(vault_root, "Schaltpult", Vector3(3.2, 0.95, 1.1), Vector3(0.0, 0.48, -8.2), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Schaltpult_Trim", Vector3(3.3, 0.08, 1.18), Vector3(0.0, 0.98, -8.2), _bunker_brass_mat, false)
+	_add_bunker_box(vault_root, "Terminal_Bezel", Vector3(2.28, 0.92, 0.14), Vector3(0.0, 1.48, -8.68), _bunker_metal_mat, false)
 	var screen_mat := StandardMaterial3D.new()
 	screen_mat.albedo_color = Color(0.18, 0.78, 1.0)
 	screen_mat.emission_enabled = true
 	screen_mat.emission = Color(0.12, 0.68, 1.0)
-	screen_mat.emission_energy_multiplier = 2.4
-	_add_bunker_box(vault_root, "Terminal_Screen", Vector3(2.1, 0.75, 0.08), Vector3(0.0, 1.45, -8.65), screen_mat, false)
+	screen_mat.emission_energy_multiplier = 1.9
+	_add_bunker_box(vault_root, "Terminal_Screen", Vector3(2.08, 0.72, 0.06), Vector3(0.0, 1.48, -8.61), screen_mat, false)
 
-	var crate_mat := StandardMaterial3D.new()
-	crate_mat.albedo_color = Color(0.38, 0.34, 0.24)
-	crate_mat.roughness = 0.88
-	_add_bunker_box(vault_root, "Regal_Links", Vector3(0.8, 2.2, 3.6), Vector3(-3.8, 1.1, -5.0), _bunker_metal_mat)
-	_add_bunker_box(vault_root, "Vorratskiste_1", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 0.4, -3.5), crate_mat)
-	_add_bunker_box(vault_root, "Vorratskiste_2", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 0.4, -4.6), crate_mat)
-	_add_bunker_box(vault_root, "Vorratskiste_3", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 1.2, -4.05), crate_mat)
+	# Regal mit echten Ebenen & Pfosten
+	_add_bunker_box(vault_root, "Regal_Links_Col", Vector3(0.85, 2.25, 3.65), Vector3(-3.8, 1.12, -5.0), _bunker_metal_mat)
+	for sy_v in [0.55, 1.25, 1.95]:
+		_add_bunker_box(vault_root, "Regal_Plank", Vector3(0.92, 0.07, 3.72), Vector3(-3.8, float(sy_v), -5.0), _bunker_brass_mat, false)
+	_add_bunker_box(vault_root, "Vorratskiste_1", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 0.4, -3.5), _bunker_crate_mat)
+	_add_bunker_box(vault_root, "Vorratskiste_2", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 0.4, -4.6), _bunker_crate_mat)
+	_add_bunker_box(vault_root, "Vorratskiste_3", Vector3(0.9, 0.8, 0.9), Vector3(3.5, 1.2, -4.05), _bunker_crate_mat)
 	_add_bunker_box(vault_root, "Werkbank_Rechts", Vector3(1.1, 0.9, 3.0), Vector3(3.6, 0.45, -7.8), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Werkbank_Top", Vector3(1.18, 0.08, 3.08), Vector3(3.6, 0.93, -7.8), _bunker_crate_mat, false)
 
-	# Alarm-Warnleuchte ueber der verriegelten Stahl-Tresortuer
+	# Industrie-Schutzkaefig-Warnleuchte ueber der Stahl-Tresortuer (kein weisser Klotz!)
+	_add_bunker_box(vault_root, "Alarm_Plate", Vector3(0.66, 0.34, 0.08), Vector3(0.0, 2.94, 0.28), _bunker_metal_mat, false)
 	_active_bunker_beacon_mat = StandardMaterial3D.new()
 	_active_bunker_beacon_mat.albedo_color = Color(0.98, 0.56, 0.12)
 	_active_bunker_beacon_mat.emission_enabled = true
 	_active_bunker_beacon_mat.emission = Color(0.98, 0.56, 0.12)
-	_active_bunker_beacon_mat.emission_energy_multiplier = 2.0
-	_add_bunker_box(vault_root, "Alarm_Beacon", Vector3(0.55, 0.28, 0.26), Vector3(0.0, 3.05, 0.42), _active_bunker_beacon_mat, false)
+	_active_bunker_beacon_mat.emission_energy_multiplier = 1.65
+	var dome := MeshInstance3D.new()
+	dome.name = "Alarm_Beacon"
+	var dm_s := CylinderMesh.new()
+	dm_s.top_radius = 0.12
+	dm_s.bottom_radius = 0.13
+	dm_s.height = 0.20
+	dm_s.radial_segments = 12
+	dome.mesh = dm_s
+	dome.material_override = _active_bunker_beacon_mat
+	dome.rotation_degrees.x = 90.0
+	dome.position = Vector3(0.0, 2.94, 0.38)
+	vault_root.add_child(dome)
+	for gx_v in [-0.14, 0.0, 0.14]:
+		_add_bunker_box(vault_root, "BeaconCage", Vector3(0.025, 0.28, 0.16), Vector3(float(gx_v), 2.94, 0.41), _bunker_rust_mat, false)
 	var b_pl := OmniLight3D.new()
-	b_pl.position = Vector3(0.0, 2.9, 0.9)
+	b_pl.position = Vector3(0.0, 2.86, 0.95)
 	b_pl.light_color = Color(0.98, 0.56, 0.12)
-	b_pl.light_energy = 2.6
+	b_pl.light_energy = 2.1
 	b_pl.omni_range = 10.0
 	b_pl.shadow_enabled = false
 	vault_root.add_child(b_pl)
 	_active_bunker_beacon_light = b_pl
 
-	# Beleuchtung (Vorraum + Sicherheitsnische + Innenraum)
-	_add_bunker_light(vault_root, Vector3(0.0, 3.1, 2.5), Color(0.88, 0.94, 1.0), 2.4, 10.0)
-	_add_bunker_light(vault_root, Vector3(5.9, 3.1, 2.5), Color(1.0, 0.72, 0.36), 2.0, 9.0)
-	_add_bunker_light(vault_root, Vector3(0.0, 3.3, -4.0), Color(0.76, 0.90, 1.0), 2.8, 12.0)
-	_add_bunker_light(vault_root, Vector3(0.0, 3.3, -8.5), Color(0.28, 0.82, 1.0), 2.4, 10.0)
-	_add_bunker_light(vault_root, Vector3(-3.8, 2.6, -9.8), Color(1.0, 0.30, 0.16), 1.4, 6.0)
+	# Beleuchtung mit realen Decken-Kaefigleuchten (Vorraum + Sicherheitsnische + Innenraum)
+	_add_bunker_fixture(vault_root, Vector3(0.0, 3.34, 2.5), Color(0.86, 0.92, 1.0), 2.2, 10.0)
+	_add_bunker_fixture(vault_root, Vector3(5.9, 3.34, 2.5), Color(1.0, 0.72, 0.36), 1.9, 9.0)
+	_add_bunker_fixture(vault_root, Vector3(0.0, 3.52, -4.0), Color(0.76, 0.90, 1.0), 2.4, 12.0)
+	_add_bunker_fixture(vault_root, Vector3(0.0, 3.52, -8.5), Color(0.32, 0.80, 1.0), 2.1, 10.0)
+	_add_bunker_light(vault_root, Vector3(-3.8, 2.6, -9.8), Color(1.0, 0.30, 0.16), 1.3, 6.0)
 
 	# 3) Interaktive Eisen-Tresortuer + physischer Lock-Collider (mit E-Taste oeffnen/schliessen!)
 	_vault_lock_collider = StaticBody3D.new()
@@ -1581,6 +2386,19 @@ func _add_bunker_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector
 		_add_box_collider(mi, sz)
 	parent.add_child(mi)
 	return mi
+
+
+func _add_bunker_fixture(parent: Node3D, pos: Vector3, col: Color, energy: float, rng: float) -> void:
+	_add_bunker_box(parent, "FixtureFrame", Vector3(0.92, 0.10, 0.34), pos + Vector3(0.0, 0.04, 0.0), _bunker_metal_mat, false)
+	var diff_m := StandardMaterial3D.new()
+	diff_m.albedo_color = col.lerp(Color.WHITE, 0.25)
+	diff_m.emission_enabled = true
+	diff_m.emission = col
+	diff_m.emission_energy_multiplier = 1.35
+	_add_bunker_box(parent, "FixtureDiffuser", Vector3(0.76, 0.06, 0.22), pos + Vector3(0.0, -0.02, 0.0), diff_m, false)
+	for cx_v in [-0.26, 0.0, 0.26]:
+		_add_bunker_box(parent, "FixtureBar", Vector3(0.03, 0.08, 0.26), pos + Vector3(float(cx_v), -0.03, 0.0), _bunker_rust_mat, false)
+	_add_bunker_light(parent, pos + Vector3(0.0, -0.18, 0.0), col, energy, rng)
 
 
 func _add_bunker_light(parent: Node3D, pos: Vector3, col: Color, energy: float, rng: float) -> void:

@@ -304,8 +304,25 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 		var top_mid := Vector3(dx, (floor_y - 0.06) * 0.5, bridge_front_z + ramp_run * 0.5)
 		var center_pos := top_mid - Vector3(0.0, cos(tilt), sin(tilt)) * (thick * 0.5)
 
+		var use_sand := bool(style.get("use_sandstone", false))
+		var base_col: Color = style.get("foundation_color", Color(0.76, 0.72, 0.66))
 		var ramp_mat := StandardMaterial3D.new()
-		ramp_mat.albedo_color = style.get("foundation_color", Color(0.32, 0.30, 0.28))
+		var d_path := "res://assets/textures/pbr/sandstone_diff.jpg" if use_sand else "res://assets/models/buildings/haus_schmied_stone_wall_medieval_diff.jpg"
+		var n_path := "res://assets/textures/pbr/sandstone_nor.jpg" if use_sand else "res://assets/models/buildings/haus_schmied_stone_wall_medieval_nor.jpg"
+		var r_path := "res://assets/textures/pbr/sandstone_rough.jpg" if use_sand else "res://assets/models/buildings/haus_schmied_stone_wall_medieval_rough.png"
+		if ResourceLoader.exists(d_path):
+			ramp_mat.albedo_texture = ResourceLoader.load(d_path) as Texture2D
+			ramp_mat.albedo_color = Color(0.95, 0.85, 0.72) if use_sand else base_col.lerp(Color.WHITE, 0.55)
+		else:
+			ramp_mat.albedo_color = base_col
+		if ResourceLoader.exists(n_path):
+			ramp_mat.normal_enabled = true
+			ramp_mat.normal_texture = ResourceLoader.load(n_path) as Texture2D
+		if ResourceLoader.exists(r_path):
+			ramp_mat.roughness_texture = ResourceLoader.load(r_path) as Texture2D
+		ramp_mat.uv1_triplanar = true
+		ramp_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+		ramp_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		ramp_mat.roughness = 0.94
 
 		var ramp_mi := MeshInstance3D.new()

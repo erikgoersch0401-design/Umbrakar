@@ -230,10 +230,10 @@ static func get_layer_visual_profile(layer_id: String) -> Dictionary:
 		"kristalltiefe":
 			return {
 				"display_name": "Kristalltiefe",
-				"ambient_color": Color(0.22, 0.52, 0.72),
-				"ambient_energy": 0.88,
-				"fog_color": Color(0.04, 0.11, 0.18),
-				"fog_density": 0.0095,
+				"ambient_color": Color(0.32, 0.56, 0.78),
+				"ambient_energy": 1.05,
+				"fog_color": Color(0.08, 0.16, 0.26),
+				"fog_density": 0.0075,
 				"sun_energy_mult": 0.0,
 				"shader_depth_t": 0.74
 			}

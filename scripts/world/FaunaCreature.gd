@@ -86,6 +86,8 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	global_position = p_pos
 	_model_root = _build_underground_mesh(p_id)
 	add_child(_model_root)
+	_collect_model_nodes(_model_root)
+	_prepare_animations()
 	var sz: Vector3 = info.get("size", Vector3(0.85, 1.2, 0.85))
 	var col_s := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -106,71 +108,282 @@ func force_aggro_player() -> void:
 	_set_state(AIState.CHASE, 12.0)
 
 
+static var _ug_mat_cache: Dictionary = {}
+static var _ug_glb_cache: Dictionary = {}
+
+
+static func _get_ug_pbr_mat(key: String, diff_p: String, nor_p: String, rough_p: String, tint: Color, rough_v: float, metal_v: float, tri_scale: float = 1.0, em_col: Color = Color.BLACK, em_e: float = 0.0) -> StandardMaterial3D:
+	if _ug_mat_cache.has(key):
+		return _ug_mat_cache[key]
+	var m := StandardMaterial3D.new()
+	if not diff_p.is_empty() and ResourceLoader.exists(diff_p):
+		m.albedo_texture = ResourceLoader.load(diff_p) as Texture2D
+	m.albedo_color = tint
+	if not nor_p.is_empty() and ResourceLoader.exists(nor_p):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load(nor_p) as Texture2D
+	if not rough_p.is_empty() and ResourceLoader.exists(rough_p):
+		m.roughness_texture = ResourceLoader.load(rough_p) as Texture2D
+	m.roughness = rough_v
+	m.metallic = metal_v
+	if tint.a < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if em_e > 0.01:
+		m.emission_enabled = true
+		m.emission = em_col
+		m.emission_energy_multiplier = em_e
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * tri_scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_ug_mat_cache[key] = m
+	return m
+
+
+static func _load_ug_glb(path: String) -> Node3D:
+	if not _ug_glb_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		_ug_glb_cache[path] = ResourceLoader.load(path)
+	var res = _ug_glb_cache[path]
+	if not (res is PackedScene):
+		return null
+	return (res as PackedScene).instantiate() as Node3D
+
+
+static func _override_rig_material(node: Node, body_mat: Material, eye_mat: Material = null) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				var base := mi.get_active_material(s)
+				var mn := base.resource_name.to_lower() if base != null else ""
+				if eye_mat != null and (mn.contains("eye") or mn.contains("pupil")):
+					mi.set_surface_override_material(s, eye_mat)
+				else:
+					mi.set_surface_override_material(s, body_mat)
+	for ch in node.get_children():
+		_override_rig_material(ch, body_mat, eye_mat)
+
+
 func _build_underground_mesh(mob_id: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "UGMesh"
-	var body_col := Color(0.24, 0.24, 0.26)
-	var accent_col := Color(0.95, 0.62, 0.20)
-	var accent_em := 1.4
-	match mob_id:
-		"bunker_wache":
-			body_col = Color(0.20, 0.24, 0.28)
-			accent_col = Color(1.0, 0.16, 0.12)
-			accent_em = 2.6
-		"kristall_hetzer":
-			body_col = Color(0.22, 0.30, 0.44)
-			accent_col = Color(0.26, 0.90, 1.0)
-			accent_em = 2.2
-		"tiefenfels_schatten":
-			body_col = Color(0.14, 0.16, 0.22)
-			accent_col = Color(0.58, 0.72, 1.0)
-			accent_em = 1.8
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = body_col
-	bmat.roughness = 0.68
-	bmat.metallic = 0.55 if mob_id == "bunker_wache" else 0.12
-	var amat := StandardMaterial3D.new()
-	amat.albedo_color = accent_col
-	amat.emission_enabled = true
-	amat.emission = accent_col
-	amat.emission_energy_multiplier = accent_em
 
-	var add_part := func(sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
+	if mob_id == "kristall_hetzer":
+		var rig := _load_ug_glb("res://assets/models/fauna/02_wildtiere_zwerge/polarfuchs.glb")
+		if rig == null:
+			rig = _load_ug_glb("res://assets/models/fauna/02_wildtiere_zwerge/husky.glb")
+		if rig != null:
+			rig.scale = Vector3(1.22, 1.18, 1.22)
+			rig.rotation.y = PI
+			var body_m := _get_ug_pbr_mat(
+				"kh_body_ice",
+				"res://assets/textures/pbr/basalt_diff.jpg",
+				"res://assets/textures/pbr/eis_gletscher_nor.jpg",
+				"res://assets/textures/pbr/eis_gletscher_rough.jpg",
+				Color(0.58, 0.76, 0.96), 0.30, 0.16, 1.8, Color(0.14, 0.28, 0.46), 0.22
+			)
+			var eye_m := _get_ug_pbr_mat("kh_eye", "", "", "", Color(0.42, 0.90, 1.0), 0.12, 0.0, 1.0, Color(0.32, 0.86, 1.0), 1.45)
+			_override_rig_material(rig, body_m, eye_m)
+			var base_info := FaunaCatalog.get_info("polarfuchs")
+			if not base_info.is_empty() and base_info.has("anims"):
+				info["anims"] = (base_info["anims"] as Dictionary).duplicate()
+			root.add_child(rig)
+			# Echte 3D-Kristallstacheln am Ruecken statt Neon-Balken!
+			var shard_m := _get_ug_pbr_mat(
+				"kh_shard",
+				"res://assets/textures/pbr/eis_gletscher_diff.jpg",
+				"res://assets/textures/pbr/eis_gletscher_nor.jpg",
+				"res://assets/textures/pbr/eis_gletscher_rough.jpg",
+				Color(0.46, 0.84, 1.0, 0.90), 0.16, 0.12, 1.2, Color(0.22, 0.72, 0.95), 0.45
+			)
+			var sp_specs := [
+				{"pos": Vector3(0.0, 0.56, -0.10), "rot": Vector3(-16.0, 22.0, 8.0), "sc": 0.16},
+				{"pos": Vector3(0.07, 0.52, 0.14), "rot": Vector3(18.0, 125.0, -14.0), "sc": 0.13},
+				{"pos": Vector3(-0.07, 0.50, 0.28), "rot": Vector3(24.0, -64.0, 12.0), "sc": 0.11},
+			]
+			for s_spec in sp_specs:
+				var shard := _load_ug_glb("res://assets/models/rocks/eis_kristall_formation.glb")
+				if shard != null:
+					shard.position = s_spec["pos"]
+					shard.rotation_degrees = s_spec["rot"]
+					shard.scale = Vector3.ONE * float(s_spec["sc"])
+					_override_rig_material(shard, shard_m)
+					root.add_child(shard)
+			return root
+
+	if mob_id == "fels_kriecher":
+		var ant := _load_ug_glb("res://assets/models/fauna/03_insekten/insekt_ameise.glb")
+		if ant != null:
+			ant.scale = Vector3.ONE * 2.8
+			ant.rotation.y = PI
+			var body_m := _get_ug_pbr_mat(
+				"fk_basalt",
+				"res://assets/textures/pbr/basalt_diff.jpg",
+				"res://assets/textures/pbr/basalt_nor.jpg",
+				"res://assets/textures/pbr/basalt_rough.jpg",
+				Color(0.56, 0.52, 0.48), 0.78, 0.10, 2.2
+			)
+			var eye_m := _get_ug_pbr_mat("fk_eye", "", "", "", Color(0.95, 0.62, 0.20), 0.2, 0.0, 1.0, Color(0.95, 0.55, 0.14), 1.3)
+			_override_rig_material(ant, body_m, eye_m)
+			var base_info := FaunaCatalog.get_info("insekt_ameise")
+			if not base_info.is_empty() and base_info.has("anims"):
+				info["anims"] = (base_info["anims"] as Dictionary).duplicate()
+			root.add_child(ant)
+			return root
+
+	if mob_id == "tiefenfels_schatten":
+		var wolf := _load_ug_glb("res://assets/models/fauna/02_wildtiere_zwerge/husky.glb")
+		if wolf != null:
+			wolf.scale = Vector3(1.12, 1.12, 1.12)
+			wolf.rotation.y = PI
+			var body_m := _get_ug_pbr_mat(
+				"ts_obsidian",
+				"res://assets/textures/pbr/basalt_diff.jpg",
+				"res://assets/textures/pbr/basalt_nor.jpg",
+				"res://assets/textures/pbr/basalt_rough.jpg",
+				Color(0.24, 0.26, 0.36), 0.46, 0.18, 1.6
+			)
+			var eye_m := _get_ug_pbr_mat("ts_eye", "", "", "", Color(0.56, 0.78, 1.0), 0.12, 0.0, 1.0, Color(0.46, 0.70, 1.0), 1.6)
+			_override_rig_material(wolf, body_m, eye_m)
+			var base_info := FaunaCatalog.get_info("husky")
+			if not base_info.is_empty() and base_info.has("anims"):
+				info["anims"] = (base_info["anims"] as Dictionary).duplicate()
+			root.add_child(wolf)
+			return root
+
+	# bunker_wache: skulpturierter gepanzerter Industrie-Wachroboter mit PBR Stahl/Rost/Messing (null Roblox-Kloetze!)
+	var steel_m := _get_ug_pbr_mat(
+		"bw_steel",
+		"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_nor.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_rough.png",
+		Color(0.92, 0.95, 0.98), 0.36, 0.58, 1.1
+	)
+	var rust_m := _get_ug_pbr_mat(
+		"bw_rust",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_nor.jpg",
+		"res://assets/models/structures/schiene_gerade_iron_rail_rust_rough.png",
+		Color(0.68, 0.62, 0.58), 0.58, 0.68, 1.2
+	)
+	var brass_m := _get_ug_pbr_mat(
+		"bw_brass",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_diff.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_nor.jpg",
+		"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_rough.png",
+		Color(0.95, 0.82, 0.52), 0.34, 0.86, 1.4
+	)
+	var visor_m := _get_ug_pbr_mat("bw_visor_dark", "", "", "", Color(0.05, 0.06, 0.08), 0.08, 0.90)
+	var strip_m := _get_ug_pbr_mat("bw_scanner", "", "", "", Color(1.0, 0.24, 0.14), 0.12, 0.0, 1.0, Color(1.0, 0.20, 0.10), 2.1)
+
+	var add_m := func(mesh_res: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		mi.mesh = bm
+		mi.mesh = mesh_res
 		mi.material_override = mat
 		mi.position = pos
 		mi.rotation_degrees = rot_deg
 		root.add_child(mi)
-		_mesh_instances.append(mi)
 
-	if mob_id == "bunker_wache":
-		add_part.call(Vector3(0.22, 0.78, 0.22), Vector3(-0.18, 0.39, 0.0), bmat)
-		add_part.call(Vector3(0.22, 0.78, 0.22), Vector3(0.18, 0.39, 0.0), bmat)
-		add_part.call(Vector3(0.62, 0.72, 0.36), Vector3(0.0, 1.12, 0.0), bmat)
-		add_part.call(Vector3(0.42, 0.38, 0.40), Vector3(0.0, 1.66, 0.0), bmat)
-		add_part.call(Vector3(0.36, 0.10, 0.08), Vector3(0.0, 1.68, -0.21), amat)
-		add_part.call(Vector3(0.16, 0.58, 0.16), Vector3(-0.40, 1.10, 0.0), bmat)
-		add_part.call(Vector3(0.16, 0.58, 0.16), Vector3(0.40, 1.10, 0.0), bmat)
-	elif mob_id == "kristall_hetzer":
-		add_part.call(Vector3(0.68, 0.44, 1.05), Vector3(0.0, 0.58, 0.0), bmat)
-		for lx in [-0.30, 0.30]:
-			for lz in [-0.34, 0.34]:
-				add_part.call(Vector3(0.14, 0.50, 0.14), Vector3(lx, 0.25, lz), bmat)
-		add_part.call(Vector3(0.18, 0.62, 0.18), Vector3(-0.14, 0.98, 0.12), amat, Vector3(14.0, 0.0, -18.0))
-		add_part.call(Vector3(0.18, 0.54, 0.18), Vector3(0.16, 0.94, -0.18), amat, Vector3(-12.0, 0.0, 16.0))
-		add_part.call(Vector3(0.34, 0.12, 0.10), Vector3(0.0, 0.64, -0.54), amat)
-	else:
-		add_part.call(Vector3(0.76, 0.42, 0.98), Vector3(0.0, 0.44, 0.0), bmat)
-		for lx in [-0.38, 0.38]:
-			for lz in [-0.32, 0.32]:
-				add_part.call(Vector3(0.14, 0.36, 0.14), Vector3(lx, 0.18, lz), bmat)
-		add_part.call(Vector3(0.14, 0.10, 0.08), Vector3(-0.16, 0.52, -0.50), amat)
-		add_part.call(Vector3(0.14, 0.10, 0.08), Vector3(0.16, 0.52, -0.50), amat)
-		if mob_id == "tiefenfels_schatten":
-			add_part.call(Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.80, 0.05), amat, Vector3(-14.0, 0.0, 0.0))
+	# Schwere Beine: Stiefel, Schienbeine, Kniegelenke, Oberschenkel
+	for side_v in [-1.0, 1.0]:
+		var s := float(side_v)
+		var boot := CylinderMesh.new()
+		boot.top_radius = 0.10
+		boot.bottom_radius = 0.13
+		boot.height = 0.18
+		add_m.call(boot, Vector3(s * 0.19, 0.09, -0.02), rust_m)
+		var shin := CylinderMesh.new()
+		shin.top_radius = 0.105
+		shin.bottom_radius = 0.09
+		shin.height = 0.36
+		add_m.call(shin, Vector3(s * 0.19, 0.34, 0.0), steel_m)
+		var knee := SphereMesh.new()
+		knee.radius = 0.10
+		knee.height = 0.20
+		add_m.call(knee, Vector3(s * 0.19, 0.54, -0.03), brass_m)
+		var thigh := CapsuleMesh.new()
+		thigh.radius = 0.105
+		thigh.height = 0.38
+		add_m.call(thigh, Vector3(s * 0.19, 0.72, 0.0), rust_m)
+
+	# Becken & geformte Brustpanzerung
+	var pelvis := CylinderMesh.new()
+	pelvis.top_radius = 0.24
+	pelvis.bottom_radius = 0.21
+	pelvis.height = 0.22
+	add_m.call(pelvis, Vector3(0.0, 0.90, 0.0), rust_m)
+	var torso := CapsuleMesh.new()
+	torso.radius = 0.28
+	torso.height = 0.78
+	add_m.call(torso, Vector3(0.0, 1.24, 0.0), steel_m, Vector3(0.0, 0.0, 90.0))
+	var chest := CylinderMesh.new()
+	chest.top_radius = 0.31
+	chest.bottom_radius = 0.24
+	chest.height = 0.46
+	chest.radial_segments = 10
+	add_m.call(chest, Vector3(0.0, 1.22, -0.04), steel_m)
+	# Ruecken-Reaktor mit Messing-Auspuffrohren
+	var pack := CapsuleMesh.new()
+	pack.radius = 0.15
+	pack.height = 0.46
+	add_m.call(pack, Vector3(0.0, 1.26, 0.26), rust_m)
+	for ex_s in [-0.10, 0.10]:
+		var stack := CylinderMesh.new()
+		stack.top_radius = 0.04
+		stack.bottom_radius = 0.05
+		stack.height = 0.36
+		add_m.call(stack, Vector3(float(ex_s), 1.56, 0.29), brass_m)
+
+	# Schulterpanzer, Arme, Gelenke & Elektroschlagstock rechts
+	for side_v in [-1.0, 1.0]:
+		var s := float(side_v)
+		var pauldron := SphereMesh.new()
+		pauldron.radius = 0.17
+		pauldron.height = 0.28
+		add_m.call(pauldron, Vector3(s * 0.37, 1.38, 0.0), steel_m)
+		var upper_arm := CapsuleMesh.new()
+		upper_arm.radius = 0.075
+		upper_arm.height = 0.32
+		add_m.call(upper_arm, Vector3(s * 0.41, 1.18, 0.0), rust_m)
+		var elbow := SphereMesh.new()
+		elbow.radius = 0.075
+		elbow.height = 0.15
+		add_m.call(elbow, Vector3(s * 0.41, 1.01, -0.02), brass_m)
+		var forearm := CylinderMesh.new()
+		forearm.top_radius = 0.072
+		forearm.bottom_radius = 0.062
+		forearm.height = 0.32
+		add_m.call(forearm, Vector3(s * 0.41, 0.86, -0.10), steel_m, Vector3(32.0, 0.0, 0.0))
+	var baton := CylinderMesh.new()
+	baton.top_radius = 0.028
+	baton.bottom_radius = 0.036
+	baton.height = 0.62
+	add_m.call(baton, Vector3(0.41, 0.78, -0.34), brass_m, Vector3(72.0, 0.0, 0.0))
+	var baton_tip := SphereMesh.new()
+	baton_tip.radius = 0.044
+	baton_tip.height = 0.088
+	add_m.call(baton_tip, Vector3(0.41, 0.88, -0.63), strip_m)
+
+	# Gewölbter Panzerhelm + Halsring + dunkles Visier + schmaler Scanner-Streifen
+	var collar := CylinderMesh.new()
+	collar.top_radius = 0.19
+	collar.bottom_radius = 0.23
+	collar.height = 0.10
+	add_m.call(collar, Vector3(0.0, 1.50, 0.0), brass_m)
+	var helmet := SphereMesh.new()
+	helmet.radius = 0.20
+	helmet.height = 0.36
+	add_m.call(helmet, Vector3(0.0, 1.66, 0.0), steel_m)
+	var visor := CylinderMesh.new()
+	visor.top_radius = 0.175
+	visor.bottom_radius = 0.175
+	visor.height = 0.12
+	visor.radial_segments = 12
+	add_m.call(visor, Vector3(0.0, 1.66, -0.05), visor_m)
+	var scan := BoxMesh.new()
+	scan.size = Vector3(0.16, 0.026, 0.03)
+	add_m.call(scan, Vector3(0.0, 1.66, -0.188), strip_m)
 	return root
 
 
@@ -636,7 +849,7 @@ func _physics_process(delta: float) -> void:
 		if global_position.y < floor_y_hint - 2.5:
 			global_position.y = floor_y_hint
 			velocity.y = 0.0
-		if _model_root != null and step_h.length_squared() > 0.08:
+		if _anim_player == null and _model_root != null and step_h.length_squared() > 0.08:
 			_ug_anim_phase += delta * (9.0 if _state == AIState.CHASE else 5.5)
 			_model_root.position.y = absf(sin(_ug_anim_phase)) * 0.08
 	else:

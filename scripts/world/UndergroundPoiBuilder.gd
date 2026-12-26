@@ -256,6 +256,101 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 	_add_fade_light(root, Vector3(0.0, min_y + 2.8, 0.0), Color(1.0, 0.68, 0.36), 2.2, 16.0)
 
 
+static var _glb_cache: Dictionary = {}
+
+
+static func _instantiate_rock_glb(path: String) -> Node3D:
+	if not _glb_cache.has(path):
+		if not ResourceLoader.exists(path):
+			return null
+		_glb_cache[path] = ResourceLoader.load(path)
+	var res = _glb_cache[path]
+	if not (res is PackedScene):
+		return null
+	return (res as PackedScene).instantiate() as Node3D
+
+
+static func _apply_override_and_collect(node: Node, mat: Material, out_meshes: Array) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mat != null:
+			mi.material_override = mat
+		out_meshes.append(mi)
+	for ch in node.get_children():
+		_apply_override_and_collect(ch, mat, out_meshes)
+
+
+static func _get_glacier_ice_mat() -> StandardMaterial3D:
+	if _mats.has("kr_glacier_pbr"):
+		return _mats["kr_glacier_pbr"]
+	var m := StandardMaterial3D.new()
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_diff.jpg"):
+		m.albedo_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_diff.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_nor.jpg"):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_nor.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_rough.jpg"):
+		m.roughness_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_rough.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_emis.jpg"):
+		m.emission_enabled = true
+		m.emission_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_emis.jpg") as Texture2D
+		m.emission_energy_multiplier = 0.03
+	m.albedo_color = Color(0.42, 0.64, 0.80, 0.88)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.14
+	m.metallic = 0.08
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.32, 0.32, 0.32)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats["kr_glacier_pbr"] = m
+	return m
+
+
+static func _get_crystal_pbr_mat(key: String, tint: Color, em_col: Color, em_e: float) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_diff.jpg"):
+		m.albedo_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_diff.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_nor.jpg"):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_nor.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_rough.jpg"):
+		m.roughness_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_rough.jpg") as Texture2D
+	m.albedo_color = tint
+	if tint.a < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.16
+	m.metallic = 0.12
+	m.emission_enabled = true
+	m.emission = em_col
+	m.emission_energy_multiplier = em_e
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.65, 0.65, 0.65)
+	_mats[key] = m
+	return m
+
+
+static func _get_mineral_pool_mat() -> StandardMaterial3D:
+	if _mats.has("kr_pool_dark"):
+		return _mats["kr_pool_dark"]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.06, 0.20, 0.30, 0.76)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if ResourceLoader.exists("res://assets/textures/water/water_normal_primary.png"):
+		m.normal_enabled = true
+		m.normal_texture = ResourceLoader.load("res://assets/textures/water/water_normal_primary.png") as Texture2D
+	m.roughness = 0.05
+	m.metallic = 0.18
+	m.emission_enabled = true
+	m.emission = Color(0.10, 0.42, 0.56)
+	m.emission_energy_multiplier = 0.06
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.55, 0.55, 0.55)
+	_mats["kr_pool_dark"] = m
+	return m
+
+
 static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", local_c.y - 4.4))
 	var ceil_y := float(reg.get("ceil_y", local_c.y + 6.8))
@@ -271,94 +366,167 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 	root.position = Vector3(local_c.x, 0.0, local_c.z)
 	parent.add_child(root)
 
-	var cyan_mat := _get_mat("kr_cyan", Color(0.28, 0.84, 0.98), 0.16, 0.15, Color(0.18, 0.82, 1.0), 1.15)
-	var viol_mat := _get_mat("kr_viol", Color(0.56, 0.34, 0.96), 0.18, 0.15, Color(0.58, 0.28, 1.0), 1.05)
-	var ice_mat := _get_mat("kr_ice", Color(0.68, 0.90, 0.98), 0.12, 0.05, Color(0.24, 0.64, 0.82), 0.45, 0.86)
-	var puddle_mat := _get_mat("kr_puddle", Color(0.22, 0.90, 1.0), 0.08, 0.05, Color(0.22, 0.88, 1.0), 0.95, 0.88)
+	var cyan_mat := _get_crystal_pbr_mat("kr_cyan_pbr", Color(0.32, 0.72, 0.90, 0.92), Color(0.18, 0.62, 0.86), 0.36)
+	var viol_mat := _get_crystal_pbr_mat("kr_viol_pbr", Color(0.46, 0.36, 0.78, 0.92), Color(0.40, 0.28, 0.76), 0.32)
+	var ice_mat := _get_glacier_ice_mat()
+	var pool_mat := _get_mineral_pool_mat()
 
-	# 1) Kristall-Saeulen & Decken-Stalaktiten (abbaubar!)
-	var spire := CylinderMesh.new()
-	spire.top_radius = 0.08
-	spire.bottom_radius = 0.68
-	spire.height = 4.2
-	for i in 10:
-		var ang := float(i) * (TAU / 10.0)
-		var px := cos(ang) * rx * 0.64
-		var pz := sin(ang) * rz * 0.62
-		var m_use := cyan_mat if (i % 2 == 0) else viol_mat
+	var kristall_glb := "res://assets/models/rocks/eis_kristall_formation.glb"
+	var cluster_glb := "res://assets/models/rocks/stein_kristall_set.glb"
+	var eis_block_glb := "res://assets/models/rocks/eis_block.glb"
+	var basalt_glb := "res://assets/models/rocks/fels_basalt.glb"
+
+	# 1) Echte 3D-Kristallformationen & Decken-Stalaktiten (abbaubar, keine 6-Eck-Zylinder!)
+	for i in 12:
+		var ang := float(i) * (TAU / 12.0) + 0.14
+		var px := cos(ang) * rx * (0.58 + float(i % 3) * 0.06)
+		var pz := sin(ang) * rz * (0.56 + float((i + 1) % 3) * 0.06)
+		var m_use := cyan_mat if (i % 3 != 1) else viol_mat
 		var g_wp := Vector3(base_x + local_c.x + px, floor_y, base_z + local_c.z + pz)
 		if not _is_poi_broken(delta_storage, g_wp):
-			var mi := MeshInstance3D.new()
-			mi.mesh = spire
-			mi.material_override = m_use
-			mi.position = Vector3(px, floor_y + 1.8, pz)
-			mi.rotation_degrees = Vector3(sin(ang) * 14.0, float(i) * 35.0, cos(ang) * 16.0)
-			root.add_child(mi)
-			_add_poi_record(poi_records, g_wp, 0.90, 3.8, "kristall", "crystal", "Kristall-Säule", [{"id": "kristall", "count": 2}], [mi])
-		# Gegenstueck an der Decke
-		var c_wp := Vector3(base_x + local_c.x + px * 0.78, ceil_y - 3.2, base_z + local_c.z + pz * 0.78)
-		if not _is_poi_broken(delta_storage, c_wp):
-			var hang := MeshInstance3D.new()
-			hang.mesh = spire
-			hang.material_override = m_use
-			hang.scale = Vector3(0.75, 0.72, 0.75)
-			hang.position = Vector3(px * 0.78, ceil_y - 1.6, pz * 0.78)
-			hang.rotation_degrees = Vector3(180.0 + cos(ang) * 10.0, float(i) * 51.0, sin(ang) * 10.0)
-			root.add_child(hang)
-			_add_poi_record(poi_records, c_wp, 0.75, 3.0, "kristall", "crystal", "Kristall-Stalaktit", [{"id": "kristall", "count": 2}], [hang])
+			var use_path := kristall_glb if (i % 2 == 0) else cluster_glb
+			var node_k := _instantiate_rock_glb(use_path)
+			if node_k != null:
+				var sc_f := 1.05 + float(i % 4) * 0.19 if use_path == kristall_glb else 1.55 + float(i % 3) * 0.30
+				node_k.position = Vector3(px, floor_y - 0.18, pz)
+				node_k.rotation_degrees = Vector3(sin(ang) * 8.0, float(i) * 43.0, cos(ang) * 9.0)
+				node_k.scale = Vector3.ONE * sc_f
+				var k_meshes: Array = []
+				_apply_override_and_collect(node_k, m_use, k_meshes)
+				root.add_child(node_k)
+				_add_poi_record(poi_records, g_wp, 0.95, 3.4, "kristall", "crystal", "Kristall-Formation", [{"id": "kristall", "count": 2}], k_meshes)
 
-	# 2) Begehbare gefrorene Eisflaeche in der Kammer
-	var ice_local := Vector3(ic_w.x - base_x - local_c.x, floor_y + 0.06, ic_w.z - base_z - local_c.z)
+	# 10 haengende Decken-Kristallcluster (verankert in ceil_y)
+	for i in 10:
+		var ang := float(i) * (TAU / 10.0) + 0.31
+		var px := cos(ang) * rx * 0.46
+		var pz := sin(ang) * rz * 0.44
+		var m_use := cyan_mat if (i % 2 == 0) else viol_mat
+		var c_wp := Vector3(base_x + local_c.x + px, ceil_y - 2.6, base_z + local_c.z + pz)
+		if not _is_poi_broken(delta_storage, c_wp):
+			var hang_k := _instantiate_rock_glb(kristall_glb)
+			if hang_k != null:
+				var sc_h := 0.85 + float(i % 3) * 0.24
+				hang_k.position = Vector3(px, ceil_y + 0.32, pz)
+				hang_k.rotation_degrees = Vector3(180.0 + cos(ang) * 7.0, float(i) * 57.0, sin(ang) * 7.0)
+				hang_k.scale = Vector3(sc_h * 0.85, sc_h, sc_h * 0.85)
+				var h_meshes: Array = []
+				_apply_override_and_collect(hang_k, m_use, h_meshes)
+				root.add_child(hang_k)
+				_add_poi_record(poi_records, c_wp, 0.80, 2.8, "kristall", "crystal", "Kristall-Stalaktit", [{"id": "kristall", "count": 2}], h_meshes)
+
+	# Frost-ueberzogenes Basalt-PBR fuer sichtbare Felsfacetten statt schwarzer Silhouetten
+	var basalt_frost_mat: StandardMaterial3D = _mats.get("kr_basalt_frost", null) as StandardMaterial3D
+	if basalt_frost_mat == null:
+		basalt_frost_mat = StandardMaterial3D.new()
+		if ResourceLoader.exists("res://assets/textures/pbr/basalt_diff.jpg"):
+			basalt_frost_mat.albedo_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_diff.jpg") as Texture2D
+		if ResourceLoader.exists("res://assets/textures/pbr/basalt_nor.jpg"):
+			basalt_frost_mat.normal_enabled = true
+			basalt_frost_mat.normal_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_nor.jpg") as Texture2D
+		if ResourceLoader.exists("res://assets/textures/pbr/basalt_rough.jpg"):
+			basalt_frost_mat.roughness_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_rough.jpg") as Texture2D
+		basalt_frost_mat.albedo_color = Color(0.56, 0.68, 0.80)
+		basalt_frost_mat.roughness = 0.62
+		basalt_frost_mat.uv1_triplanar = true
+		basalt_frost_mat.uv1_scale = Vector3(0.55, 0.55, 0.55)
+		_mats["kr_basalt_frost"] = basalt_frost_mat
+
+	# Dunkle Basalt-Felsen entlang der Kammerwand & Ueberhang fuer glaubwuerdige Silhouette
+	for bi in 9:
+		var bang := float(bi) * (TAU / 9.0) + 0.22
+		var b_node := _instantiate_rock_glb(basalt_glb)
+		if b_node != null:
+			b_node.position = Vector3(cos(bang) * rx * 0.78, floor_y - 0.35, sin(bang) * rz * 0.76)
+			b_node.rotation_degrees = Vector3(0.0, float(bi) * 61.0, 0.0)
+			b_node.scale = Vector3.ONE * (0.95 + float(bi % 3) * 0.42)
+			var b_dummy: Array = []
+			_apply_override_and_collect(b_node, basalt_frost_mat, b_dummy)
+			root.add_child(b_node)
+
+	# 2) Begehbare Gletschereis-Flaeche (echte eis_gletscher PBR-Textur + Eisblock-/Basalt-Rand!)
+	var ice_local := Vector3(ic_w.x - base_x - local_c.x, floor_y + 0.02, ic_w.z - base_z - local_c.z)
 	var ice_mesh := CylinderMesh.new()
 	ice_mesh.top_radius = ir
-	ice_mesh.bottom_radius = ir
-	ice_mesh.height = 0.14
+	ice_mesh.bottom_radius = ir + 0.35
+	ice_mesh.height = 0.08
+	ice_mesh.radial_segments = 24
 	var ice_mi := MeshInstance3D.new()
 	ice_mi.mesh = ice_mesh
 	ice_mi.material_override = ice_mat
 	ice_mi.position = ice_local
 	root.add_child(ice_mi)
-	_add_cyl_col(root, ice_local, ir, 0.16)
+	_add_cyl_col(root, ice_local, ir, 0.14)
+	for ri in 9:
+		var rang := float(ri) * (TAU / 9.0) + 0.18
+		var r_path := eis_block_glb if (ri % 2 == 0) else basalt_glb
+		var rim_n := _instantiate_rock_glb(r_path)
+		if rim_n != null:
+			rim_n.position = Vector3(ice_local.x + cos(rang) * (ir - 0.15), floor_y - 0.25, ice_local.z + sin(rang) * (ir - 0.15))
+			rim_n.rotation_degrees = Vector3(0.0, float(ri) * 47.0, 0.0)
+			var rsc := 0.85 + float(ri % 3) * 0.28
+			rim_n.scale = Vector3(rsc * 1.15, rsc * 0.62, rsc)
+			if r_path == basalt_glb:
+				var r_dummy: Array = []
+				_apply_override_and_collect(rim_n, basalt_frost_mat, r_dummy)
+			root.add_child(rim_n)
 
-	# 3) Kristalltropfen-Regen-Zone (sichtbare Tropfen, Deckenglitzern & leuchtende Bodenpfuetzen!)
+	# 3) Feiner Kristalltropfen-Regen (zarte halbtransparente Tropfen statt dicker Neon-Balken!)
 	var drip_local := Vector3(dc_w.x - base_x - local_c.x, ceil_y - 0.8, dc_w.z - base_z - local_c.z)
 	var rain := CPUParticles3D.new()
 	rain.name = "CrystalRainParticles"
 	rain.position = drip_local
-	rain.amount = 64
-	rain.lifetime = 1.15
+	rain.amount = 96
+	rain.lifetime = 1.05
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	rain.emission_sphere_radius = dr * 0.75
+	rain.emission_sphere_radius = dr * 0.82
 	rain.direction = Vector3(0.0, -1.0, 0.0)
-	rain.spread = 4.0
-	rain.initial_velocity_min = 6.5
-	rain.initial_velocity_max = 9.5
-	rain.gravity = Vector3(0.0, -14.0, 0.0)
+	rain.spread = 3.0
+	rain.initial_velocity_min = 8.0
+	rain.initial_velocity_max = 12.0
+	rain.gravity = Vector3(0.0, -15.0, 0.0)
+	var drop_mat := StandardMaterial3D.new()
+	drop_mat.albedo_color = Color(0.65, 0.92, 1.0, 0.52)
+	drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_mat.roughness = 0.08
+	drop_mat.emission_enabled = true
+	drop_mat.emission = Color(0.45, 0.84, 1.0)
+	drop_mat.emission_energy_multiplier = 0.42
 	var shard_m := BoxMesh.new()
-	shard_m.size = Vector3(0.08, 0.55, 0.08)
-	shard_m.material = cyan_mat
+	shard_m.size = Vector3(0.016, 0.16, 0.016)
+	shard_m.material = drop_mat
 	rain.mesh = shard_m
 	rain.emitting = true
 	root.add_child(rain)
 
-	# Leuchtende Kristall-Pfuetzen am Boden unter der Regen-Zone
+	# Spiegelnde dunkle Mineral-Pfuetzen unter der Regen-Zone + Basalt- & Kristall-Einfassung
 	var pud_mesh := CylinderMesh.new()
-	pud_mesh.top_radius = 1.5
-	pud_mesh.bottom_radius = 1.6
-	pud_mesh.height = 0.06
+	pud_mesh.top_radius = 1.65
+	pud_mesh.bottom_radius = 1.75
+	pud_mesh.height = 0.03
+	pud_mesh.radial_segments = 20
 	for pi in 3:
 		var pang := float(pi) * (TAU / 3.0) + 0.3
+		var px_p := drip_local.x + cos(pang) * 2.0
+		var pz_p := drip_local.z + sin(pang) * 2.0
 		var pm := MeshInstance3D.new()
 		pm.mesh = pud_mesh
-		pm.material_override = puddle_mat
-		pm.scale = Vector3(1.0 + float(pi % 2) * 0.35, 1.0, 0.85 + float(pi % 3) * 0.25)
-		pm.position = Vector3(drip_local.x + cos(pang) * 1.9, floor_y + 0.06, drip_local.z + sin(pang) * 1.9)
+		pm.material_override = pool_mat
+		pm.scale = Vector3(1.0 + float(pi % 2) * 0.35, 1.0, 0.82 + float(pi % 3) * 0.24)
+		pm.position = Vector3(px_p, floor_y + 0.025, pz_p)
 		root.add_child(pm)
+		var pebble := _instantiate_rock_glb(cluster_glb if pi % 2 == 0 else basalt_glb)
+		if pebble != null:
+			pebble.position = Vector3(px_p + cos(pang + 1.2) * 1.45, floor_y - 0.12, pz_p + sin(pang + 1.2) * 1.45)
+			pebble.rotation_degrees = Vector3(0.0, float(pi) * 95.0, 0.0)
+			pebble.scale = Vector3.ONE * (0.72 if pi % 2 == 0 else 0.42)
+			root.add_child(pebble)
 
-	# Lichtakzente (hell genug um Frost, Kristalle & Regen klar abzulesen!)
-	_add_fade_light(root, Vector3(0.0, floor_y + 4.8, 0.0), Color(0.32, 0.84, 1.0), 3.4, 34.0)
-	_add_fade_light(root, Vector3(drip_local.x, floor_y + 2.8, drip_local.z), Color(0.58, 0.42, 1.0), 2.8, 20.0)
-	_add_fade_light(root, Vector3(ice_local.x, floor_y + 2.4, ice_local.z), Color(0.62, 0.92, 1.0), 2.2, 18.0)
+	# Atmosphaerische, kontrastreiche Hoehlenbeleuchtung (Saphir + dezentes Violett + Eis-Reflex + Wand-Tiefe)
+	_add_fade_light(root, Vector3(0.0, floor_y + 5.8, 0.0), Color(0.38, 0.74, 0.96), 3.6, 44.0)
+	_add_fade_light(root, Vector3(drip_local.x, floor_y + 4.0, drip_local.z), Color(0.56, 0.44, 0.92), 3.0, 28.0)
+	_add_fade_light(root, Vector3(ice_local.x, floor_y + 3.2, ice_local.z), Color(0.48, 0.82, 0.96), 2.6, 26.0)
+	_add_fade_light(root, Vector3(0.0, floor_y + 3.8, -rz * 0.45), Color(0.32, 0.62, 0.88), 2.8, 30.0)
 
 
 static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:

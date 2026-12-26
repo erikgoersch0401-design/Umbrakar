@@ -255,7 +255,7 @@ static func _make_entry(biome_key: String, idx: int, rock_name: String) -> Dicti
 			em_hue = 0.82 if (idx % 2 == 0) else 0.90 # Glutrot / Magma-Orange
 			em_str = lerpf(0.85, 1.65, f2)
 		"sandgebirge":
-			var pool := ["sandstone", "slab_flat", "boulder", "spire", "monolith", "slate"]
+			var pool := ["slab_flat", "sandstone", "slab_flat", "boulder", "pebble", "sandstone"]
 			shape = pool[idx % pool.size()]
 			var lum := lerpf(0.54, 0.82, f0)
 			var warm := lerpf(0.06, 0.16, f1)
@@ -275,6 +275,10 @@ static func _make_entry(biome_key: String, idx: int, rock_name: String) -> Dicti
 	var sx := lerpf(0.68, 1.42, f0)
 	var sy := lerpf(0.62, 1.36, f1)
 	var sz := lerpf(0.68, 1.38, f2)
+	if biome_key == "sandgebirge":
+		sx *= 1.42
+		sy *= 0.36
+		sz *= 1.32
 	return {
 		"id": "%s_%02d" % [biome_key, idx + 1],
 		"name": rock_name,

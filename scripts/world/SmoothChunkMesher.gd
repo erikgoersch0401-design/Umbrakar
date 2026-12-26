@@ -290,8 +290,9 @@ static func build_smooth_chunk(
 							var gp_yaw := float(r_hash % 360) * (PI / 180.0)
 							_append_ground_tracked(ground_by_type, ground_records, gp_kind, Transform3D(Basis(Vector3.UP, gp_yaw).scaled(Vector3.ONE * gp_sc), Vector3(fx, gp_py, fz)), Vector3(fwx, sy_center, fwz), gp_key)
 
-			# Biom-Gesteine in natuerlichen Gruppen (Hauptfels + 2 kleinere Begleitsteine am Fuss)
-			if solid_here and not near_entrance and sy_min4 >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % 29) == 0:
+			# Biom-Gesteine in natuerlichen Gruppen (in Sandgebirge weitlaeufiger fuer freie Duenen!)
+			var rock_mod := 89 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 29
+			if solid_here and not near_entrance and sy_min4 >= float(TerrainGenerator.SEA_LEVEL + 0.5) and (r_hash % rock_mod) == 0:
 				var r_px := h_px
 				var r_mx := h_mx
 				var r_pz := h_pz
@@ -300,14 +301,15 @@ static func build_smooth_chunk(
 				var avg_nb := (r_px + r_mx + r_pz + r_mz) * 0.25
 				var crest_bulge := sy_center - avg_nb
 				if cell_slope <= 0.72 and r_slope <= 0.78 and crest_bulge <= 0.38:
-					var sand_extra := 0.32 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 0.0
+					var sand_extra := 0.38 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 0.0
 					var sink := 1.05 + r_slope * 0.60 + maxf(0.0, crest_bulge) * 0.75 + sand_extra
 					var rk_base_y := minf(sy_center, sy_min4 + 0.12)
 					var rpos_w := Vector3(fx, rk_base_y - sink, fz)
 					var rk_key := DeltaStorage.object_key(Vector3(fwx, rk_base_y - sink, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
 						_append_instanced_rock(rocks_instanced, biome, r_hash, rpos_w, 1.0, r_slope, rk_key, rock_records, Vector3(fwx, rk_base_y, fwz))
-					for sat_i in 2:
+					var sat_cnt := 1 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 2
+					for sat_i in sat_cnt:
 						var sat_a := float((r_hash + sat_i * 137) % 360) * (PI / 180.0)
 						var sat_d := 0.95 + float(sat_i) * 0.65
 						var sx_off := cos(sat_a) * sat_d
