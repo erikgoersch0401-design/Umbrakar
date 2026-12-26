@@ -47,10 +47,10 @@ void fragment() {
 	float distant_fade = 1.0;
 	if (u_is_distant > 0.5) {
 		if (u_use_chunk_mask > 0.5) {
-			float l0 = _chunk_loaded_at(v_world_pos.xz + vec2(-1.5, -1.5));
-			float l1 = _chunk_loaded_at(v_world_pos.xz + vec2(1.5, -1.5));
-			float l2 = _chunk_loaded_at(v_world_pos.xz + vec2(-1.5, 1.5));
-			float l3 = _chunk_loaded_at(v_world_pos.xz + vec2(1.5, 1.5));
+			float l0 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, -4.0));
+			float l1 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, -4.0));
+			float l2 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, 4.0));
+			float l3 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, 4.0));
 			if (min(min(l0, l1), min(l2, l3)) > 0.5) {
 				discard;
 			}

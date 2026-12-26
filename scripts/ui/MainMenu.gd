@@ -190,12 +190,14 @@ func _on_selected_world_changed(world: Dictionary) -> void:
 	var diff := str(world.get("difficulty", "Normal"))
 	var wname := str(world.get("name", "Hollow - Erste Welt"))
 	var seed_str := str(world.get("seed", "482917305"))
+	var temp_z := TerrainGenerator.normalize_temperature_zone(str(world.get("temperature_zone", "zufaellig")))
+	var zone_part := ("  ·  Zone: %s" % TerrainGenerator.get_temperature_zone_label(temp_z)) if temp_z != "zufaellig" else ""
 	_pending_difficulty = diff
 	selected_world_title.text = wname
-	selected_world_meta.text = "Seed: %s  ·  %s: ca. 30.000 Leben" % [seed_str, GameConfig.BOSS_NAME]
+	selected_world_meta.text = "Seed: %s%s  ·  %s: ca. 30.000 Leben" % [seed_str, zone_part, GameConfig.BOSS_NAME]
 	worlds_menu_sub_label.text = "%s · %s" % [wname, diff]
 	if active_world_left_label != null:
-		active_world_left_label.text = "Spielt: %s · %s · Seed %s" % [wname, diff, seed_str]
+		active_world_left_label.text = "Spielt: %s · %s%s · Seed %s" % [wname, diff, (" · " + TerrainGenerator.get_temperature_zone_label(temp_z)) if temp_z != "zufaellig" else "", seed_str]
 	delete_world_button.disabled = false
 	preview_banner.set_world_preview(seed_str, diff)
 	_refresh_difficulty_buttons(diff)

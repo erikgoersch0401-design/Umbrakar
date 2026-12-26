@@ -120,6 +120,7 @@ const ITEMS := {
 	"feder": {"name": "Feder", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items/feder.png", "desc": "Leichte Vogel- oder Hühnerfeder."},
 	"knochen": {"name": "Knochen", "category": "resource", "stack": 48, "icon_path": "res://assets/icons/items/knochen.png", "desc": "Stabiler Tierknochen."},
 	"schlangengift": {"name": "Schlangengift", "category": "resource", "stack": 16, "icon_path": "res://assets/icons/items/schlangengift.png", "desc": "Seltenes Gift der grünen Schlange."},
+	"bunker_keycard": {"name": "Bunker-Schlüsselkarte", "category": "resource", "stack": 4, "icon_path": "res://assets/icons/items/kristall.png", "desc": "Entriegelt geschützte Tiefenfels-Bunker ohne Stromschalter & Alarm."},
 }
 
 static var _icon_cache: Dictionary = {}

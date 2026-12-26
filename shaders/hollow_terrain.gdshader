@@ -217,10 +217,10 @@ void fragment() {
 		if (d_xz > u_distant_max_radius) {
 			discard;
 		}
-		float l0 = _chunk_loaded_at(wp.xz + vec2(-2.0, -2.0));
-		float l1 = _chunk_loaded_at(wp.xz + vec2(2.0, -2.0));
-		float l2 = _chunk_loaded_at(wp.xz + vec2(-2.0, 2.0));
-		float l3 = _chunk_loaded_at(wp.xz + vec2(2.0, 2.0));
+		float l0 = _chunk_loaded_at(wp.xz + vec2(-6.0, -6.0));
+		float l1 = _chunk_loaded_at(wp.xz + vec2(6.0, -6.0));
+		float l2 = _chunk_loaded_at(wp.xz + vec2(-6.0, 6.0));
+		float l3 = _chunk_loaded_at(wp.xz + vec2(6.0, 6.0));
 		if (min(min(l0, l1), min(l2, l3)) > 0.5) {
 			discard;
 		}

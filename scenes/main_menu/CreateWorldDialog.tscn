@@ -94,7 +94,7 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Panel" type="PanelContainer" parent="Center"]
-custom_minimum_size = Vector2(520, 0)
+custom_minimum_size = Vector2(560, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_modal")
 
@@ -159,6 +159,75 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_btn_primary")
 text = "Zufall"
 icon = ExtResource("2_dice")
 expand_icon = true
+
+[node name="TempZoneLabel" type="Label" parent="Center/Panel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.70, 0.42, 1)
+theme_override_font_sizes/font_size = 13
+text = "Start-Temperaturzone (zufälliges Biom der Zone)"
+
+[node name="TempZoneGrid" type="GridContainer" parent="Center/Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+columns = 3
+
+[node name="TempBtnRandom" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Zufällig"
+
+[node name="TempBtnCold" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Kalt"
+
+[node name="TempBtnCool" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Kühl"
+
+[node name="TempBtnTemperate" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Gemäßigt"
+
+[node name="TempBtnWarm" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Warm"
+
+[node name="TempBtnHot" type="Button" parent="Center/Panel/VBox/TempZoneGrid"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Heiß"
+
+[node name="TempZoneHint" type="Label" parent="Center/Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.78, 0.85, 1)
+theme_override_font_sizes/font_size = 12
+text = "Zufällig: Alle 15 Oberflächen-Biome mit gleicher Wahrscheinlichkeit."
+autowrap_mode = 2
 
 [node name="DiffLabel" type="Label" parent="Center/Panel/VBox"]
 layout_mode = 2

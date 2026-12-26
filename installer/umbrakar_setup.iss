@@ -2,10 +2,10 @@
 ; Erzeugt builds\windows\Umbrakar-Hollow-Setup.exe (Benutzer-Installation ohne Admin-Zwang).
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.47.0"
+  #define MyAppVersion "0.48.0"
 #endif
 #ifndef MyAppFullVersion
-  #define MyAppFullVersion "v0.47.0"
+  #define MyAppFullVersion "v0.48.0"
 #endif
 #ifndef MyAppCommit
   #define MyAppCommit "local"

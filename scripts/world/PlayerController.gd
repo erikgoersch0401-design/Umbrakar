@@ -242,6 +242,33 @@ func set_fly_mode(enabled: bool) -> void:
 	_stuck_timer = 0.0
 	if not enabled:
 		_target_fov = 72.0
+		if chunk_manager != null and chunk_manager.generator != null:
+			var gen := chunk_manager.generator
+			if gen.sample_density(global_position.x, global_position.y + 0.8, global_position.z) > 0.3:
+				var rescued := false
+				for dy in range(1, 13):
+					if gen.sample_density(global_position.x, global_position.y + float(dy) + 0.8, global_position.z) < -0.1:
+						global_position.y += float(dy)
+						rescued = true
+						break
+				if not rescued:
+					for r_v in [2.0, 4.0, 6.0, 9.0, 12.0]:
+						var r := float(r_v)
+						for ang_i in 8:
+							var ang := float(ang_i) * (TAU / 8.0)
+							var tx := global_position.x + cos(ang) * r
+							var tz := global_position.z + sin(ang) * r
+							if gen.sample_density(tx, global_position.y + 0.8, tz) < -0.1:
+								global_position.x = tx
+								global_position.z = tz
+								rescued = true
+								break
+						if rescued:
+							break
+				if not rescued:
+					var sy := float(gen.get_column_info(int(floor(global_position.x)), int(floor(global_position.z)))["surface_y"])
+					global_position.y = sy + 1.5
+				status_message.emit("Aus massivem Gestein befreit.")
 	if _col_shape != null:
 		_col_shape.disabled = enabled
 	fly_mode_changed.emit(fly_mode)

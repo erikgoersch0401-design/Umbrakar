@@ -94,13 +94,14 @@ func select_world(world_id: String) -> bool:
 	return true
 
 
-func create_world(world_name: String, seed_input: String = "", difficulty: String = "Normal") -> Dictionary:
+func create_world(world_name: String, seed_input: String = "", difficulty: String = "Normal", temperature_zone: String = "zufaellig") -> Dictionary:
 	var trimmed_name := world_name.strip_edges()
 	if trimmed_name.is_empty():
 		return {"ok": false, "error": "Bitte einen Weltnamen eingeben."}
 	if trimmed_name.length() > 48:
 		return {"ok": false, "error": "Der Weltname darf höchstens 48 Zeichen lang sein."}
 	var valid_difficulty := difficulty if difficulty in GameConfig.DIFFICULTIES else "Normal"
+	var valid_temp_zone := TerrainGenerator.normalize_temperature_zone(temperature_zone)
 	var final_seed := normalize_seed(seed_input)
 	if final_seed.is_empty():
 		final_seed = generate_random_seed()
@@ -114,6 +115,7 @@ func create_world(world_name: String, seed_input: String = "", difficulty: Strin
 		"subtitle": GameConfig.WORLD_SUBTITLE,
 		"seed": final_seed,
 		"difficulty": valid_difficulty,
+		"temperature_zone": valid_temp_zone,
 		"created_at": iso_now,
 		"created_at_display": display_now,
 		"last_played_at": iso_now,
@@ -211,6 +213,7 @@ func _seed_initial_world() -> void:
 		"subtitle": GameConfig.WORLD_SUBTITLE,
 		"seed": FIRST_WORLD_SEED,
 		"difficulty": "Normal",
+		"temperature_zone": "zufaellig",
 		"created_at": _format_iso(dt),
 		"created_at_display": _format_display(dt),
 		"last_played_at": _format_iso(dt),
@@ -225,6 +228,7 @@ func _sanitize_world(raw: Dictionary) -> Dictionary:
 	var diff := str(raw.get("difficulty", "Normal"))
 	if not (diff in GameConfig.DIFFICULTIES):
 		diff = "Normal"
+	var temp_zone := TerrainGenerator.normalize_temperature_zone(str(raw.get("temperature_zone", "zufaellig")))
 	var created_iso := str(raw.get("created_at", _format_iso(dt)))
 	var created_disp := str(raw.get("created_at_display", _format_display(dt)))
 	var w_seed := normalize_seed(str(raw.get("seed", "")))
@@ -242,6 +246,7 @@ func _sanitize_world(raw: Dictionary) -> Dictionary:
 		"subtitle": str(raw.get("subtitle", GameConfig.WORLD_SUBTITLE)),
 		"seed": w_seed,
 		"difficulty": diff,
+		"temperature_zone": temp_zone,
 		"created_at": created_iso,
 		"created_at_display": created_disp,
 		"last_played_at": str(raw.get("last_played_at", created_iso)),

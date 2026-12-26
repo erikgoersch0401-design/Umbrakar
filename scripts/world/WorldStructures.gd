@@ -8,9 +8,11 @@ extends Node3D
 ## 4) Minenschacht NUR in Fels-Eingaengen (inkl. sauber ausgerichteter 90°-Schienenkurve)
 ## 5) Unterirdischer Bunker NUR in den Hoehlen-Ebenen (Fels/Tiefenfels) mit E-Tresortuer & Innenraum
 
+signal bunker_alarm_triggered(vault_pos: Vector3)
+
 const PIER_MIN_DECK_Y := float(TerrainGenerator.SEA_LEVEL) + TideCycle.AMPLITUDE + 0.85
 
-var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" -> Vector3
+var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" / "schachtkopf" / "bunkertuer_oben" -> Vector3
 var village_centers: Array[Vector2] = []
 var village_count: int = 0
 var villages_by_cell: Dictionary = {} # "cx,cz" -> int
@@ -25,17 +27,24 @@ var _avoid_spawn_pos: Vector3 = Vector3.INF
 
 var _vault_door_node: Node3D = null
 var _vault_door_world_pos: Vector3 = Vector3.ZERO
+var _vault_lock_collider: StaticBody3D = null
+var _vault_lock_col_shape: CollisionShape3D = null
 var _vault_is_open: bool = false
 var _vault_angle_deg: float = 0.0
 var _vault_target_angle_deg: float = 0.0
 var _bunker_layer_id: String = "tiefenfels"
 var _abandoned_bunker_rooms: Array[String] = []
+var _abandoned_bunker_console_pos: Vector3 = Vector3.ZERO
+var _abandoned_bunker_keycard_taken: bool = false
 var _active_bunker_purpose: String = "Forschung"
 var _active_bunker_locked: bool = true
 var _active_bunker_alarm: bool = false
 var _active_bunker_switch_pos: Vector3 = Vector3.ZERO
 var _active_bunker_beacon_light: OmniLight3D = null
 var _active_bunker_beacon_mat: StandardMaterial3D = null
+var _security_camera_head: Node3D = null
+var _security_camera_led_mat: StandardMaterial3D = null
+var _cam_scan_accum: float = 0.0
 var _alarm_blink_accum: float = 0.0
 var _mine_is_rock_face: bool = false
 var _cullable_groups: Array[Dictionary] = []
@@ -62,6 +71,8 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	fisher_hut_count = 0
 	_avoid_spawn_pos = spawn_pos
 	_vault_door_node = null
+	_vault_lock_collider = null
+	_vault_lock_col_shape = null
 	_vault_is_open = false
 	_vault_angle_deg = 0.0
 	_vault_target_angle_deg = 0.0
@@ -69,7 +80,12 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	_active_bunker_alarm = false
 	_active_bunker_beacon_light = null
 	_active_bunker_beacon_mat = null
+	_security_camera_head = null
+	_security_camera_led_mat = null
+	_cam_scan_accum = 0.0
 	_abandoned_bunker_rooms.clear()
+	_abandoned_bunker_console_pos = Vector3.ZERO
+	_abandoned_bunker_keycard_taken = false
 	_mine_is_rock_face = false
 	StructureCatalog.clear_all_zones()
 	if generator == null:
@@ -80,6 +96,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	_place_all_biome_villages(generator, spawn_pos)
 	_place_ocean_harbor(generator, spawn_pos)
 	_place_mine_in_rock(generator, spawn_pos)
+	_place_surface_cave_entries(generator)
 	_place_abandoned_fels_bunker(generator)
 	_place_underground_bunker(generator, spawn_pos)
 	_place_cold_igloo(generator, spawn_pos)
@@ -179,9 +196,34 @@ func is_mine_in_rock_face() -> bool:
 	return _mine_is_rock_face
 
 
+func get_abandoned_bunker_console_pos() -> Vector3:
+	return _abandoned_bunker_console_pos
+
+
+func try_loot_abandoned_bunker_keycard(inventory: PlayerInventory) -> Dictionary:
+	if _abandoned_bunker_console_pos == Vector3.ZERO:
+		return {"handled": false}
+	if not _abandoned_bunker_keycard_taken:
+		_abandoned_bunker_keycard_taken = true
+		if inventory != null:
+			inventory.add_item("bunker_keycard", 1)
+		return {
+			"handled": true,
+			"looted": true,
+			"message": "Log-Notiz & Bunker-Schlüsselkarte gefunden! Damit lässt sich der aktive Tiefenfels-Bunker ohne Alarm öffnen.",
+		}
+	return {
+		"handled": true,
+		"looted": false,
+		"message": "Log-Notiz: „Tief unter dem Schachtkopf liegt der aktive %s-Bunker. Nebenraum-Schalter oder Schlüsselkarte nutzen!“" % _active_bunker_purpose,
+	}
+
+
 func toggle_vault_door() -> bool:
 	_vault_is_open = not _vault_is_open
 	_vault_target_angle_deg = -95.0 if _vault_is_open else 0.0
+	if _vault_lock_col_shape != null and is_instance_valid(_vault_lock_col_shape):
+		_vault_lock_col_shape.disabled = _vault_is_open
 	return _vault_is_open
 
 
@@ -194,6 +236,10 @@ func _set_beacon_state(unlocked: bool, alarm: bool) -> void:
 		_active_bunker_beacon_mat.albedo_color = col
 		_active_bunker_beacon_mat.emission = col
 		_active_bunker_beacon_mat.emission_energy_multiplier = 3.0 if alarm else 1.8
+	if _security_camera_led_mat != null:
+		_security_camera_led_mat.albedo_color = col
+		_security_camera_led_mat.emission = col
+		_security_camera_led_mat.emission_energy_multiplier = 3.2 if alarm else 1.8
 
 
 func unlock_active_bunker() -> void:
@@ -202,7 +248,7 @@ func unlock_active_bunker() -> void:
 	_set_beacon_state(true, false)
 
 
-func try_interact_underground_bunker(player_pos: Vector3) -> Dictionary:
+func try_interact_underground_bunker(player_pos: Vector3, has_keycard: bool = false) -> Dictionary:
 	if _active_bunker_switch_pos != Vector3.ZERO and player_pos.distance_to(_active_bunker_switch_pos) <= 3.6:
 		if _active_bunker_locked:
 			unlock_active_bunker()
@@ -210,9 +256,14 @@ func try_interact_underground_bunker(player_pos: Vector3) -> Dictionary:
 		return {"handled": true, "message": "Sicherheitssystem ist bereits abgeschaltet (Bunker entriegelt)."}
 	if _vault_door_world_pos != Vector3.ZERO and player_pos.distance_to(_vault_door_world_pos) <= 4.5:
 		if _active_bunker_locked:
+			if has_keycard:
+				unlock_active_bunker()
+				var opened_kc := toggle_vault_door()
+				return {"handled": true, "opened": opened_kc, "used_keycard": true, "message": "Bunker-Schlüsselkarte akzeptiert — Sicherheitssystem abgeschaltet & Tresortür geöffnet!"}
 			_active_bunker_alarm = true
 			_set_beacon_state(false, true)
-			return {"handled": true, "alarm": true, "message": "ALARM! Tresortür verschlossen — deaktiviere zuerst den Stromschalter im Nebenraum rechts!"}
+			bunker_alarm_triggered.emit(_vault_door_world_pos)
+			return {"handled": true, "alarm": true, "message": "ALARM! Tresortür verschlossen — deaktiviere zuerst den Stromschalter im Nebenraum rechts oder nutze eine Schlüsselkarte!"}
 		var opened := toggle_vault_door()
 		return {"handled": true, "opened": opened, "message": "Tresortür wird %s." % ("geöffnet" if opened else "geschlossen")}
 	return {"handled": false}
@@ -247,9 +298,15 @@ func step_animations(delta: float) -> void:
 	if _vault_door_node != null:
 		_vault_angle_deg = move_toward(_vault_angle_deg, _vault_target_angle_deg, 78.0 * delta)
 		_vault_door_node.rotation_degrees.y = _vault_angle_deg
+	if _security_camera_head != null and is_instance_valid(_security_camera_head):
+		var speed_m := 3.2 if _active_bunker_alarm else 0.75
+		_cam_scan_accum += delta * speed_m
+		_security_camera_head.rotation_degrees.y = sin(_cam_scan_accum) * 34.0
 	if _active_bunker_alarm and _active_bunker_beacon_light != null and is_instance_valid(_active_bunker_beacon_light):
 		_alarm_blink_accum += delta * 6.0
 		_active_bunker_beacon_light.light_energy = 1.2 + 2.8 * (0.5 + 0.5 * sin(_alarm_blink_accum))
+		if _security_camera_led_mat != null:
+			_security_camera_led_mat.emission_energy_multiplier = 1.4 + 3.2 * (0.5 + 0.5 * sin(_alarm_blink_accum * 1.6))
 	for d in building_doors:
 		if d != null and is_instance_valid(d):
 			d.step_animation(delta)
@@ -442,11 +499,11 @@ func _find_flat_building_site(
 	}
 
 	for pass_idx in 3:
-		var max_r := 54.0 if pass_idx == 0 else (78.0 if pass_idx == 1 else 110.0)
+		var max_r := 56.0 if pass_idx == 0 else (88.0 if pass_idx == 1 else 156.0)
 		var step_r := 8.0
-		var max_slope := 1.25 if pass_idx == 0 else (2.40 if pass_idx == 1 else 10.0)
+		var max_slope := 1.10 if pass_idx == 0 else (1.90 if pass_idx == 1 else 4.20)
 		var require_same_biome := (pass_idx == 0)
-		var min_y_req := sea_min if pass_idx < 2 else (float(TerrainGenerator.SEA_LEVEL) + 1.0)
+		var min_y_req := sea_min if pass_idx < 2 else (float(TerrainGenerator.SEA_LEVEL) + 1.1)
 		var r := 12.0
 		while r <= max_r:
 			for i in 12:
@@ -460,7 +517,7 @@ func _find_flat_building_site(
 				var sep_ok := true
 				for ps in placed_sites:
 					var d_p := Vector2(wx - float(ps["wx"]), wz - float(ps["wz"])).length()
-					if d_p < r_this + float(ps["r"]) + 9.0:
+					if d_p < r_this + float(ps["r"]) + 11.0:
 						sep_ok = false
 						break
 				if not sep_ok:
@@ -475,11 +532,15 @@ func _find_flat_building_site(
 					continue
 				var yaw_to_vc := rad_to_deg(atan2(vc.x - wx, vc.z - wz))
 				var ev := _eval_oriented_footprint(generator, wx, wz, fp_hx, fp_hz, yaw_to_vc, c_y)
-				var min_y := float(ev["min_y"])
 				var slope := float(ev["slope_diff"])
-				if min_y < min_y_req or slope > max_slope:
+				if float(ev["min_y"]) < min_y_req or slope > max_slope:
 					continue
-				var score := slope * 12.0 + absf(r - 24.0) * 0.25 + (0.0 if same_biome else 6.0)
+				var ev_outer := _eval_oriented_footprint(generator, wx, wz, fp_hx + 2.5, fp_hz + 2.5, yaw_to_vc, c_y)
+				var min_y := minf(float(ev["min_y"]), float(ev_outer["min_y"]))
+				var outer_slope := float(ev_outer["slope_diff"])
+				if min_y < min_y_req or outer_slope > max_slope + 1.4:
+					continue
+				var score := slope * 14.0 + outer_slope * 6.0 + absf(r - 24.0) * 0.25 + (0.0 if same_biome else 6.0)
 				if score < float(best["score"]):
 					var base_y := float(ev["avg_y"]) - 0.04
 					best = {
@@ -493,13 +554,13 @@ func _find_flat_building_site(
 						"r": r_this,
 						"sz": sz,
 					}
-					if pass_idx == 0 and same_biome and slope <= 0.85 and r <= 42.0:
+					if pass_idx == 0 and same_biome and slope <= 0.78 and r <= 42.0:
 						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
-					if pass_idx == 1 and slope <= 1.65:
+					if pass_idx == 1 and slope <= 1.40:
 						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
-					if pass_idx == 2:
+					if pass_idx == 2 and slope <= 2.4:
 						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
 			r += step_r
@@ -618,7 +679,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var r_this := float(site.get("r", maxf(sz.x, sz.z) * 0.5))
 
 		# Sanfte Gelaende-Anpassung (Pad) ohne Podest oder Kasten!
-		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 0.9, sz.z * 0.5 + 0.9, yaw_deg, base_y, 5.5, 2.8, false)
+		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 1.5, sz.z * 0.5 + 1.5, yaw_deg, base_y, 8.0, 2.8, false)
 		var b_node := _place_grounded_building(v_root, b_id, wx, wz, yaw_deg, base_y, 0.0, null, style)
 		placed_sites.append({"wx": wx, "wz": wz, "r": r_this})
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
@@ -690,9 +751,8 @@ func _place_extra_villages_in_cell(generator: TerrainGenerator, cell: Dictionary
 			var r_val: float = float(r_item)
 			candidates.append(Vector2(center_wx + cos(f_ang) * r_val, center_wz + sin(f_ang) * r_val))
 
+	var scored_cands: Array[Dictionary] = []
 	for pt in candidates:
-		if placed >= max_v:
-			break
 		if not _is_far_from_villages(pt.x, pt.y, min_sep):
 			continue
 		var mc := generator.get_macro_cell_info(pt.x, pt.y)
@@ -704,7 +764,32 @@ func _place_extra_villages_in_cell(generator: TerrainGenerator, cell: Dictionary
 		var sy := float(col["surface_y"])
 		if sy < float(TerrainGenerator.SEA_LEVEL) + 2.2:
 			continue
-		_build_village_at(generator, bid, Vector3(pt.x, sy, pt.y), false, placed + 1, cell)
+		var min_y24 := sy
+		var max_y24 := sy
+		var card_offs: Array[Vector2] = [
+			Vector2(-12.0, 0.0),
+			Vector2(12.0, 0.0),
+			Vector2(0.0, -12.0),
+			Vector2(0.0, 12.0),
+		]
+		for off_v in card_offs:
+			var hs := float(generator.get_column_info(int(floor(pt.x + off_v.x)), int(floor(pt.y + off_v.y)))["surface_y_f"])
+			min_y24 = minf(min_y24, hs)
+			max_y24 = maxf(max_y24, hs)
+		var flat_span := max_y24 - min_y24
+		if min_y24 < float(TerrainGenerator.SEA_LEVEL) + 1.2:
+			flat_span += 12.0
+		scored_cands.append({"pt": pt, "sy": sy, "span": flat_span})
+	scored_cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["span"]) < float(b["span"])
+	)
+	for cand in scored_cands:
+		if placed >= max_v:
+			break
+		var pt: Vector2 = cand["pt"]
+		if not _is_far_from_villages(pt.x, pt.y, min_sep):
+			continue
+		_build_village_at(generator, bid, Vector3(pt.x, float(cand["sy"]), pt.y), false, placed + 1, cell)
 		placed += 1
 	return placed
 
@@ -768,7 +853,7 @@ func _find_waterfront_pier_site(
 			var wx := origin_x + cos(ang) * r
 			var wz := origin_z + sin(ang) * r
 			var lsy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"])
-			if lsy < sea + 0.35 or lsy > sea + 4.8:
+			if lsy < PIER_MIN_DECK_Y - 0.65 or lsy > sea + 4.8:
 				continue
 			for h_idx in 8:
 				var h_ang := float(h_idx) * (TAU / 8.0)
@@ -781,22 +866,23 @@ func _find_waterfront_pier_site(
 				var side := Vector3(-wd.z, 0.0, wd.x)
 				var pier_y := maxf(PIER_MIN_DECK_Y, lsy + 0.08)
 
-				# 1) Huetten-Grundflaeche muss trocken und relativ eben sein
+				# 1) Huetten-Grundflaeche: Mitte/Rueckseite trocken ueber Wasser, vordere Uferkante auf trockenem Strand
 				var hut_ok := true
 				var h_min := 9999.0
 				var h_max := -9999.0
 				for fwd_off in [-2.6, 0.0, 2.0]:
+					var min_req_y := (sea + 0.35) if float(fwd_off) > 0.5 else (sea + 1.0)
 					for lat_off in [-2.3, 0.0, 2.3]:
 						var hp := Vector3(wx, 0.0, wz) + wd * float(fwd_off) + side * float(lat_off)
 						var h_y := float(generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["surface_y_f"])
-						if h_y < sea + 0.25:
+						if h_y < min_req_y:
 							hut_ok = false
 							break
 						h_min = minf(h_min, h_y)
 						h_max = maxf(h_max, h_y)
 					if not hut_ok:
 						break
-				if not hut_ok or (h_max - h_min) > 2.2:
+				if not hut_ok or (h_max - h_min) > 2.4:
 					continue
 
 				# 2) Gesamter Steg-Korridor (Breite ±1.2 m) darf nicht vom Boden geschnitten werden
@@ -952,25 +1038,49 @@ func _build_fisherman_hut_and_pier(
 	var g_right := float(generator.get_column_info(int(floor(p_right_w.x)), int(floor(p_right_w.z)))["surface_y_f"])
 	var sx_sign := -1.0 if g_left >= g_right else 1.0
 	var side_g_y := maxf(g_left, g_right)
-	var drop := pier_y - side_g_y
-	if drop > 0.14:
-		var run := clampf(drop * 2.2, 1.8, 3.6)
-		var end_drop := drop + 0.28
-		var slope_l := sqrt(run * run + end_drop * end_drop)
-		var tilt_z := -sx_sign * atan2(end_drop, run) # -X: +tilt (+X hoeher), +X: -tilt (-X hoeher)
-		var thick := 0.16
-		var top_mid := Vector3(sx_sign * (2.30 + run * 0.5), -end_drop * 0.5, probe_z)
-		var c_pos := top_mid - Vector3(-sin(tilt_z), cos(tilt_z), 0.0) * (thick * 0.5)
-		var ramp_mi := MeshInstance3D.new()
-		ramp_mi.name = "LandAccessRamp"
-		var rbm := BoxMesh.new()
-		rbm.size = Vector3(slope_l, thick, 1.45)
-		ramp_mi.mesh = rbm
-		ramp_mi.material_override = wood_mat
-		ramp_mi.position = c_pos
-		ramp_mi.rotation.z = tilt_z
-		_add_box_collider(ramp_mi, rbm.size, true, "Fischerhütte")
-		hut.add_child(ramp_mi)
+	var sea_f := float(TerrainGenerator.SEA_LEVEL)
+	var rear_w := land_pos - wd * 4.6
+	var rear_g_y := float(generator.get_column_info(int(floor(rear_w.x)), int(floor(rear_w.z)))["surface_y_f"])
+	if side_g_y < sea_f + 1.2 and rear_g_y >= sea_f + 1.0:
+		var r_drop := pier_y - rear_g_y
+		if r_drop > 0.14:
+			var r_run := clampf(r_drop * 2.2, 1.8, 3.8)
+			var r_end_drop := r_drop + 0.28
+			var r_slope_l := sqrt(r_run * r_run + r_end_drop * r_end_drop)
+			var tilt_x := -atan2(r_end_drop, r_run)
+			var r_thick := 0.16
+			var r_top_mid := Vector3(0.0, -r_end_drop * 0.5, -2.50 - r_run * 0.5)
+			var r_c_pos := r_top_mid - Vector3(0.0, cos(tilt_x), -sin(tilt_x)) * (r_thick * 0.5)
+			var rr_mi := MeshInstance3D.new()
+			rr_mi.name = "LandAccessRampRear"
+			var rrbm := BoxMesh.new()
+			rrbm.size = Vector3(1.50, r_thick, r_slope_l)
+			rr_mi.mesh = rrbm
+			rr_mi.material_override = wood_mat
+			rr_mi.position = r_c_pos
+			rr_mi.rotation.x = tilt_x
+			_add_box_collider(rr_mi, rrbm.size, true, "Fischerhütte")
+			hut.add_child(rr_mi)
+	else:
+		var drop := pier_y - side_g_y
+		if drop > 0.14:
+			var run := clampf(drop * 2.2, 1.8, 3.6)
+			var end_drop := drop + 0.28
+			var slope_l := sqrt(run * run + end_drop * end_drop)
+			var tilt_z := -sx_sign * atan2(end_drop, run) # -X: +tilt (+X hoeher), +X: -tilt (-X hoeher)
+			var thick := 0.16
+			var top_mid := Vector3(sx_sign * (2.30 + run * 0.5), -end_drop * 0.5, probe_z)
+			var c_pos := top_mid - Vector3(-sin(tilt_z), cos(tilt_z), 0.0) * (thick * 0.5)
+			var ramp_mi := MeshInstance3D.new()
+			ramp_mi.name = "LandAccessRamp"
+			var rbm := BoxMesh.new()
+			rbm.size = Vector3(slope_l, thick, 1.45)
+			ramp_mi.mesh = rbm
+			ramp_mi.material_override = wood_mat
+			ramp_mi.position = c_pos
+			ramp_mi.rotation.z = tilt_z
+			_add_box_collider(ramp_mi, rbm.size, true, "Fischerhütte")
+			hut.add_child(ramp_mi)
 
 	var in_lantern := OmniLight3D.new()
 	in_lantern.position = Vector3(0.0, 2.25, -0.4)
@@ -1084,9 +1194,11 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	if bool(ocean_res.get("found", false)):
 		target_origin = ocean_res["pos"]
 
-	var coast := _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 480.0, 16.0, 24.0)
+	var coast := _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 560.0, 16.0, 22.0)
 	if not bool(coast.get("found", false)):
-		coast = _find_waterfront_pier_site(generator, spawn_pos.x, spawn_pos.z, 0.0, 420.0, 16.0, 16.0)
+		coast = _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 560.0, 16.0, 14.0)
+	if not bool(coast.get("found", false)):
+		coast = _find_waterfront_pier_site(generator, spawn_pos.x, spawn_pos.z, 0.0, 680.0, 16.0, 12.0)
 	if not bool(coast.get("found", false)):
 		return
 
@@ -1180,7 +1292,70 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	_place_grounded_building(m_root, "schiene_prellbock", 3.15, 10.30, 90.0, 0.0, 0.0, null)
 
 	var lm_local := Vector3(0.0, 1.8, 8.5)
-	landmarks["mine"] = m_root.to_global(lm_local)
+	landmarks["mine"] = Transform3D(Basis(Vector3.UP, deg_to_rad(best_yaw)), best_pos) * lm_local
+	var inward_dir := -Vector3(sin(deg_to_rad(best_yaw)), 0.0, cos(deg_to_rad(best_yaw)))
+	generator.register_surface_mine_tunnel(best_pos, inward_dir)
+
+
+func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
+	var timber_m := StandardMaterial3D.new()
+	timber_m.albedo_color = Color(0.36, 0.24, 0.14)
+	timber_m.roughness = 0.92
+	var iron_m := StandardMaterial3D.new()
+	iron_m.albedo_color = Color(0.28, 0.30, 0.34)
+	iron_m.metallic = 0.72
+	iron_m.roughness = 0.44
+	var concrete_m := StandardMaterial3D.new()
+	concrete_m.albedo_color = Color(0.38, 0.39, 0.40)
+	concrete_m.roughness = 0.94
+
+	# 1) Oberboden-Schachtkopf (Holz-Foerderturm + Laterne ueber shaft_showcase_mine)
+	var sh_p := generator.get_surface_shaft_pos()
+	if sh_p != Vector3.ZERO:
+		var sh_root := Node3D.new()
+		sh_root.name = "Surface_Schachtkopf"
+		sh_root.position = Vector3(sh_p.x, sh_p.y, sh_p.z)
+		add_child(sh_root)
+		_register_cullable(sh_root, sh_p.x, sh_p.z, 420.0)
+		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 7.5)
+		for sx in [-3.4, 3.4]:
+			for sz in [-3.4, 3.4]:
+				_add_bunker_box(sh_root, "HeadPost", Vector3(0.42, 6.2, 0.42), Vector3(sx, 2.8, sz), timber_m)
+		_add_bunker_box(sh_root, "HeadBeamTopX1", Vector3(7.4, 0.42, 0.42), Vector3(0.0, 5.7, -3.4), timber_m)
+		_add_bunker_box(sh_root, "HeadBeamTopX2", Vector3(7.4, 0.42, 0.42), Vector3(0.0, 5.7, 3.4), timber_m)
+		_add_bunker_box(sh_root, "HeadBeamTopZ1", Vector3(0.42, 0.42, 7.4), Vector3(-3.4, 5.7, 0.0), timber_m)
+		_add_bunker_box(sh_root, "HeadBeamTopZ2", Vector3(0.42, 0.42, 7.4), Vector3(3.4, 5.7, 0.0), timber_m)
+		# Seilwinde / Balken oben quer ueber dem Schacht
+		_add_bunker_box(sh_root, "WinchBeam", Vector3(7.2, 0.36, 0.36), Vector3(0.0, 4.9, 0.0), iron_m, false)
+		# Schutzgelaender an 3 Seiten (+X bleibt offen als Einstieg!)
+		_add_bunker_box(sh_root, "RailN", Vector3(7.0, 0.24, 0.24), Vector3(0.0, 1.05, -3.4), timber_m)
+		_add_bunker_box(sh_root, "RailS", Vector3(7.0, 0.24, 0.24), Vector3(0.0, 1.05, 3.4), timber_m)
+		_add_bunker_box(sh_root, "RailW", Vector3(0.24, 0.24, 7.0), Vector3(-3.4, 1.05, 0.0), timber_m)
+		# Warme Laterne zur klaren Lesbarkeit an der Oberflaeche
+		_add_bunker_light(sh_root, Vector3(3.6, 3.8, 0.0), Color(1.0, 0.78, 0.40), 3.0, 16.0)
+		landmarks["schachtkopf"] = sh_p + Vector3(5.2, 1.8, 0.0)
+
+	# 2) Oberboden-Bunkertuer (Beton-Rahmen + interaktive Eisentuer ueber bunker_surface_stair)
+	var be_p := generator.get_surface_bunker_entry_pos()
+	if be_p != Vector3.ZERO:
+		var be_root := Node3D.new()
+		be_root.name = "Surface_Bunkertuer"
+		be_root.position = Vector3(be_p.x, be_p.y, be_p.z)
+		add_child(be_root)
+		_register_cullable(be_root, be_p.x, be_p.z, 420.0)
+		StructureCatalog.register_clear_zone(be_p.x, be_p.z, 7.5)
+		_add_bunker_box(be_root, "EntryWallL", Vector3(1.6, 3.2, 4.4), Vector3(-2.3, 1.2, 0.0), concrete_m)
+		_add_bunker_box(be_root, "EntryWallR", Vector3(1.6, 3.2, 4.4), Vector3(2.3, 1.2, 0.0), concrete_m)
+		_add_bunker_box(be_root, "EntryRoof", Vector3(6.4, 0.65, 4.6), Vector3(0.0, 2.85, 0.0), concrete_m)
+		var b_style := {"wood": Color(0.28, 0.30, 0.34), "trim": Color(0.45, 0.36, 0.22)}
+		var b_door := BuildingDoor.new()
+		b_door.name = "SurfaceBunkerDoor"
+		b_door.position = Vector3(0.0, 0.0, 1.9)
+		b_door.setup("Oberboden-Bunkertür", 1.85, 2.38, false, 96.0, b_style)
+		be_root.add_child(b_door)
+		building_doors.append(b_door)
+		_add_bunker_light(be_root, Vector3(0.0, 2.3, 2.6), Color(1.0, 0.62, 0.26), 2.4, 12.0)
+		landmarks["bunkertuer_oben"] = be_p + Vector3(0.0, 1.8, 5.2)
 
 
 func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
@@ -1204,13 +1379,28 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	var cot_m := StandardMaterial3D.new()
 	cot_m.albedo_color = Color(0.36, 0.30, 0.24)
 	cot_m.roughness = 0.92
+	var kc_mat := StandardMaterial3D.new()
+	kc_mat.albedo_color = Color(0.26, 0.88, 1.0)
+	kc_mat.emission_enabled = true
+	kc_mat.emission = Color(0.22, 0.82, 1.0)
+	kc_mat.emission_energy_multiplier = 2.4
 
 	# Boden & Decke ueber alle 4 verbundenen Raeume (Eingang, Lager, Schlafbereich, Technik)
 	_add_bunker_box(ab_root, "AB_Boden", Vector3(15.6, 0.4, 16.8), Vector3(0.0, -0.2, -3.5), _bunker_floor_mat)
 	_add_bunker_box(ab_root, "AB_Decke", Vector3(15.6, 0.4, 16.8), Vector3(0.0, 3.8, -3.5), rusty_m)
 	_add_bunker_box(ab_root, "AB_Wand_L", Vector3(0.4, 4.0, 16.8), Vector3(-7.6, 1.8, -3.5), rusty_m)
 	_add_bunker_box(ab_root, "AB_Wand_R", Vector3(0.4, 4.0, 16.8), Vector3(7.6, 1.8, -3.5), rusty_m)
-	_add_bunker_box(ab_root, "AB_Wand_V", Vector3(15.6, 4.0, 0.4), Vector3(0.0, 1.8, 4.8), rusty_m)
+	# Echter 2.4 m breiter Eingangsdurchgang in AB_Wand_V (Z = +4.8) fuer Treppengang & Schacht-Stollen!
+	_add_bunker_box(ab_root, "AB_Wand_V_L", Vector3(6.6, 4.0, 0.4), Vector3(-4.5, 1.8, 4.8), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_V_R", Vector3(6.6, 4.0, 0.4), Vector3(4.5, 1.8, 4.8), rusty_m)
+	_add_bunker_box(ab_root, "AB_Wand_V_Oben", Vector3(2.5, 1.4, 0.4), Vector3(0.0, 3.1, 4.8), rusty_m)
+	var ab_door := BuildingDoor.new()
+	ab_door.name = "AbandonedBunkerDoor"
+	ab_door.position = Vector3(0.0, 0.0, 4.8)
+	ab_door.setup("Verlassene Bunkertür", 2.25, 2.38, false, 98.0, {"wood": Color(0.32, 0.25, 0.20), "trim": Color(0.42, 0.34, 0.24)})
+	ab_root.add_child(ab_door)
+	building_doors.append(ab_door)
+
 	_add_bunker_box(ab_root, "AB_Wand_H", Vector3(15.6, 4.0, 0.4), Vector3(0.0, 1.8, -11.8), rusty_m)
 	# Offene Trennwaende mit breitem Durchgang zwischen den 4 Bereichen
 	_add_bunker_box(ab_root, "AB_Div_Mid_L", Vector3(5.6, 4.0, 0.35), Vector3(-4.8, 1.8, -3.5), rusty_m)
@@ -1221,6 +1411,8 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	_add_bunker_box(ab_root, "Schlaf_Bett_1", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -7.2), cot_m)
 	_add_bunker_box(ab_root, "Schlaf_Bett_2", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -9.4), cot_m)
 	_add_bunker_box(ab_root, "Technik_Konsole", Vector3(3.2, 1.1, 1.2), Vector3(4.8, 0.55, -9.5), _bunker_metal_mat)
+	_add_bunker_box(ab_root, "Keycard_Beacon", Vector3(0.42, 0.14, 0.28), Vector3(4.8, 1.18, -9.3), kc_mat, false)
+	_abandoned_bunker_console_pos = Vector3(bx + 4.8, by + 1.1, bz - 8.5)
 	# Schwache alte Notlampen
 	_add_bunker_light(ab_root, Vector3(0.0, 3.1, 1.5), Color(0.95, 0.80, 0.54), 2.2, 11.0)
 	_add_bunker_light(ab_root, Vector3(-4.6, 3.0, -8.2), Color(0.92, 0.72, 0.48), 1.8, 10.0)
@@ -1245,16 +1437,27 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	add_child(vault_root)
 	_register_cullable(vault_root, bx, bz, 380.0)
 
-	# 1) Vorraum (Z = +0.2 .. +4.6) mit Durchgang rechts in die Sicherheits-Nische (Stromschalter!)
+	# 1) Vorraum (Z = +0.2 .. +4.6) mit echtem Durchgang hinten (Z = +4.9) & Durchgang rechts zur Sicherheits-Nische!
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
 	_add_bunker_box(vault_root, "Vorraum_Decke", Vector3(6.2, 0.4, 4.8), Vector3(0.0, 3.6, 2.5), _bunker_mat)
 	_add_bunker_box(vault_root, "Vorraum_Wand_L", Vector3(0.4, 3.8, 4.8), Vector3(-2.9, 1.7, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Rueck", Vector3(6.2, 3.8, 0.4), Vector3(0.0, 1.7, 4.9), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_L", Vector3(1.8, 3.8, 0.4), Vector3(-2.2, 1.7, 4.9), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_R", Vector3(1.8, 3.8, 0.4), Vector3(2.2, 1.7, 4.9), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_Oben", Vector3(2.7, 1.2, 0.4), Vector3(0.0, 3.0, 4.9), _bunker_mat)
 
-	# Sicherheits-Nebenraum rechts vom Vorraum (X = +3.0 .. +8.8, Z = +0.2 .. +4.8)
+	# Sicherheits-Nebenraum rechts vom Vorraum (X = +3.0 .. +8.8, Z = +0.2 .. +4.8) mit Wartungsluke (Nebeneingang!)
 	_add_bunker_box(vault_root, "Sec_Boden", Vector3(6.0, 0.4, 4.8), Vector3(5.9, -0.2, 2.5), _bunker_floor_mat)
 	_add_bunker_box(vault_root, "Sec_Decke", Vector3(6.0, 0.4, 4.8), Vector3(5.9, 3.6, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_Wand_R", Vector3(0.4, 3.8, 4.8), Vector3(8.7, 1.7, 2.5), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_V", Vector3(0.4, 3.8, 1.5), Vector3(8.7, 1.7, 0.85), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_H", Vector3(0.4, 3.8, 1.5), Vector3(8.7, 1.7, 4.15), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_Oben", Vector3(0.4, 1.3, 1.9), Vector3(8.7, 3.0, 2.5), _bunker_mat)
+	var hatch_door := BuildingDoor.new()
+	hatch_door.name = "MaintenanceHatchDoor"
+	hatch_door.position = Vector3(8.7, 0.0, 2.5)
+	hatch_door.rotation_degrees.y = 90.0
+	hatch_door.setup("Wartungsluke (Nebeneingang)", 1.72, 2.30, false, 96.0, {"wood": Color(0.28, 0.34, 0.38), "trim": Color(0.82, 0.56, 0.16)})
+	vault_root.add_child(hatch_door)
+	building_doors.append(hatch_door)
 	_add_bunker_box(vault_root, "Sec_Wand_V", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 0.2), _bunker_mat)
 	_add_bunker_box(vault_root, "Sec_Wand_H", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 4.9), _bunker_mat)
 	# Interaktiver Strom-/Sicherheitsschalter (E entriegelt Bunker & loescht Alarm!)
@@ -1266,6 +1469,23 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	sw_mat.emission_energy_multiplier = 2.6
 	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.45, 0.45, 0.22), Vector3(7.0, 1.15, 2.5), sw_mat, false)
 	_active_bunker_switch_pos = Vector3(bx + 6.4, by + 1.1, bz + 2.5)
+
+	# Schwenkende Sicherheitskamera im Vorraum oben (mit Status-LED)
+	var cam_mount := Node3D.new()
+	cam_mount.name = "SecurityCameraMount"
+	cam_mount.position = Vector3(-2.1, 3.15, 0.65)
+	vault_root.add_child(cam_mount)
+	_add_bunker_box(cam_mount, "CamBase", Vector3(0.24, 0.24, 0.24), Vector3.ZERO, _bunker_metal_mat, false)
+	_security_camera_head = Node3D.new()
+	_security_camera_head.name = "CameraHead"
+	cam_mount.add_child(_security_camera_head)
+	_add_bunker_box(_security_camera_head, "CamBody", Vector3(0.28, 0.22, 0.48), Vector3(0.0, -0.10, 0.24), _bunker_metal_mat, false)
+	_security_camera_led_mat = StandardMaterial3D.new()
+	_security_camera_led_mat.albedo_color = Color(0.98, 0.56, 0.12)
+	_security_camera_led_mat.emission_enabled = true
+	_security_camera_led_mat.emission = Color(0.98, 0.56, 0.12)
+	_security_camera_led_mat.emission_energy_multiplier = 1.9
+	_add_bunker_box(_security_camera_head, "CamLED", Vector3(0.10, 0.08, 0.06), Vector3(0.0, -0.10, 0.50), _security_camera_led_mat, false)
 
 	# Stirnwand mit Durchgang (Z = 0.0) rund um den Tresorrahmen
 	_add_bunker_box(vault_root, "Stirn_L", Vector3(2.0, 3.8, 0.5), Vector3(-2.05, 1.7, 0.0), _bunker_mat)
@@ -1320,7 +1540,19 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	_add_bunker_light(vault_root, Vector3(0.0, 3.3, -8.5), Color(0.28, 0.82, 1.0), 2.4, 10.0)
 	_add_bunker_light(vault_root, Vector3(-3.8, 2.6, -9.8), Color(1.0, 0.30, 0.16), 1.4, 6.0)
 
-	# 3) Interaktive Eisen-Tresortuer (mit E-Taste oeffnen/schliessen!)
+	# 3) Interaktive Eisen-Tresortuer + physischer Lock-Collider (mit E-Taste oeffnen/schliessen!)
+	_vault_lock_collider = StaticBody3D.new()
+	_vault_lock_collider.name = "VaultLockBlocker"
+	_vault_lock_collider.collision_layer = 1
+	_vault_lock_collider.position = Vector3(0.0, 1.25, 0.18)
+	_vault_lock_col_shape = CollisionShape3D.new()
+	var lbs := BoxShape3D.new()
+	lbs.size = Vector3(2.2, 2.6, 0.45)
+	_vault_lock_col_shape.shape = lbs
+	_vault_lock_col_shape.disabled = false
+	_vault_lock_collider.add_child(_vault_lock_col_shape)
+	vault_root.add_child(_vault_lock_collider)
+
 	var frame := StructureCatalog.instantiate_structure("tresor_tuer_rahmen", true)
 	if frame != null:
 		frame.position = Vector3(0.0, 0.0, 0.18)

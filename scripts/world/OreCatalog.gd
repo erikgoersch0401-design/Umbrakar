@@ -9,57 +9,57 @@ const ORE_IDS := ["kohle", "kupfer", "eisen", "silber", "gold", "kristall", "umb
 const ORES := {
 	"kohle": {
 		"name": "Kohle",
-		"min_y": 30, "max_y": 75,
-		"caves": ["faust", "orvex", "surface"],
+		"min_y": 24, "max_y": 75,
+		"caves": ["faust", "fels", "orvex", "surface"],
 		"rarity": "Häufig", "weight": 34,
 		"color": Color(0.14, 0.14, 0.16),
 		"glow": Color(0.0, 0.0, 0.0), "glow_energy": 0.0
 	},
 	"kupfer": {
 		"name": "Kupfer",
-		"min_y": 26, "max_y": 64,
-		"caves": ["faust", "surface"],
+		"min_y": 22, "max_y": 64,
+		"caves": ["faust", "fels", "surface"],
 		"rarity": "Häufig", "weight": 26,
 		"color": Color(0.76, 0.44, 0.24),
 		"glow": Color(0.32, 0.16, 0.08), "glow_energy": 0.12
 	},
 	"eisen": {
 		"name": "Eisen",
-		"min_y": 20, "max_y": 56,
-		"caves": ["faust", "orvex"],
+		"min_y": 8, "max_y": 56,
+		"caves": ["faust", "fels", "tiefenfels", "orvex"],
 		"rarity": "Mittel", "weight": 20,
 		"color": Color(0.56, 0.58, 0.62),
 		"glow": Color(0.18, 0.20, 0.24), "glow_energy": 0.08
 	},
 	"silber": {
 		"name": "Silber",
-		"min_y": 16, "max_y": 44,
-		"caves": ["faust", "orvex"],
+		"min_y": -10, "max_y": 44,
+		"caves": ["faust", "tiefenfels", "orvex"],
 		"rarity": "Selten", "weight": 10,
 		"color": Color(0.84, 0.88, 0.94),
 		"glow": Color(0.45, 0.55, 0.72), "glow_energy": 0.22
 	},
 	"gold": {
 		"name": "Gold",
-		"min_y": 12, "max_y": 36,
-		"caves": ["orvex", "feuerhoehle"],
+		"min_y": -24, "max_y": 36,
+		"caves": ["tiefenfels", "orvex", "kristalltiefe", "feuerhoehle"],
 		"rarity": "Selten", "weight": 6,
 		"color": Color(0.95, 0.76, 0.24),
 		"glow": Color(0.85, 0.62, 0.14), "glow_energy": 0.35
 	},
 	"kristall": {
 		"name": "Kristall",
-		"min_y": 14, "max_y": 48,
-		"caves": ["orvex", "faust"],
+		"min_y": -28, "max_y": 48,
+		"caves": ["orvex", "faust", "kristalltiefe"],
 		"rarity": "Sehr selten", "weight": 3,
 		"color": Color(0.46, 0.90, 0.98),
 		"glow": Color(0.24, 0.82, 0.96), "glow_energy": 0.85
 	},
 	"umbrakit": {
 		"name": "Umbrakit",
-		"min_y": 10, "max_y": 28,
-		"caves": ["orvex"],
-		"rarity": "Ultra-selten (Orvex-exklusiv)", "weight": 1,
+		"min_y": -32, "max_y": 28,
+		"caves": ["orvex", "kristalltiefe"],
+		"rarity": "Ultra-selten (Orvex & Kristalltiefe)", "weight": 1,
 		"color": Color(0.22, 0.18, 0.44),
 		"glow": Color(0.48, 0.32, 0.96), "glow_energy": 1.35
 	}

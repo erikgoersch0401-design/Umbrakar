@@ -165,8 +165,15 @@ func dismount() -> void:
 	_speed = 0.0
 
 
-func step_boat(delta: float, forward_in: float, turn_in: float, generator: TerrainGenerator) -> void:
+func step_boat(delta: float, forward_in: float, turn_in: float, generator: TerrainGenerator, live_water_y: float = -9999.0) -> void:
 	_bob_time += delta
+	if live_water_y > -9000.0:
+		var target_y := live_water_y + 0.14
+		if generator != null:
+			var seabed_y := generator.get_surface_height_smooth(global_position.x, global_position.z)
+			target_y = maxf(target_y, seabed_y + 0.22)
+		_base_y = lerpf(_base_y, target_y, minf(1.0, delta * 3.5))
+		water_level = _base_y
 	# Sanftes Wellen-Schaukeln auf dem Meer
 	position.y = _base_y + sin(_bob_time * 1.9) * 0.09
 	rotation.z = sin(_bob_time * 1.45 + 0.6) * 0.035

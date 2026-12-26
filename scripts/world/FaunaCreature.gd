@@ -28,6 +28,9 @@ var run_speed: float = 4.2
 var is_flying: bool = false
 var is_dead: bool = false
 var is_tamed: bool = false
+var is_underground: bool = false
+var chase_persistence_range: float = 0.0
+var floor_y_hint: float = 0.0
 var parent_creature: FaunaCreature = null
 var spawn_origin := Vector3.ZERO
 var spawn_cell_key: String = ""
@@ -43,6 +46,7 @@ var _knockback_vel := Vector3.ZERO
 var _target_dir := Vector3.FORWARD
 var _fly_alt: float = 2.0
 var _aggro_active: bool = false
+var _ug_anim_phase: float = 0.0
 var _model_root: Node3D = null
 var _anim_player: AnimationPlayer = null
 var _mesh_instances: Array[MeshInstance3D] = []
@@ -51,6 +55,123 @@ var _hp_fill_mi: MeshInstance3D = null
 var _hp_fill_mat: ShaderMaterial = null
 var _current_clip: String = ""
 var _rng := RandomNumberGenerator.new()
+
+
+func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player: Node3D = null, p_cell_key: String = "") -> bool:
+	creature_id = p_id
+	info = spec.duplicate(true)
+	is_underground = true
+	label = str(info.get("label", p_id))
+	behavior = str(info.get("behavior", "territorial"))
+	species = str(info.get("species", p_id))
+	max_hp = float(info.get("max_hp", 6.0))
+	current_hp = max_hp
+	attack_damage = float(info.get("attack_damage", 1.2))
+	aggro_range = float(info.get("aggro_range", 14.0))
+	chase_persistence_range = float(info.get("chase_persistence_range", 30.0))
+	move_speed = float(info.get("move_speed", 2.4))
+	run_speed = float(info.get("run_speed", 4.6))
+	is_flying = false
+	floor_y_hint = p_pos.y
+	chunk_manager = p_chunk_manager
+	player_ref = p_player
+	parent_creature = null
+	spawn_cell_key = p_cell_key
+	spawn_origin = p_pos
+	_rng.seed = hash("ug_%s_%d_%d" % [p_id, int(round(p_pos.x * 10.0)), int(round(p_pos.z * 10.0))])
+	name = "UndergroundMob_%s" % p_id
+	collision_layer = FAUNA_COLLISION_LAYER
+	collision_mask = TERRAIN_COLLISION_MASK
+	set_meta("fauna_creature", self)
+	global_position = p_pos
+	_model_root = _build_underground_mesh(p_id)
+	add_child(_model_root)
+	var sz: Vector3 = info.get("size", Vector3(0.85, 1.2, 0.85))
+	var col_s := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(maxf(0.55, sz.x), maxf(0.65, sz.y), maxf(0.55, sz.z))
+	col_s.shape = box
+	col_s.position = Vector3(0.0, box.size.y * 0.5, 0.0)
+	add_child(col_s)
+	_build_hp_bar(maxf(0.95, sz.y + 0.35), clampf(sz.x * 1.15, 0.65, 1.35))
+	_set_state(AIState.WANDER, _rng.randf_range(1.5, 3.5))
+	rotation.y = _rng.randf_range(0.0, TAU)
+	return true
+
+
+func force_aggro_player() -> void:
+	if is_dead:
+		return
+	_aggro_active = true
+	_set_state(AIState.CHASE, 12.0)
+
+
+func _build_underground_mesh(mob_id: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "UGMesh"
+	var body_col := Color(0.24, 0.24, 0.26)
+	var accent_col := Color(0.95, 0.62, 0.20)
+	var accent_em := 1.4
+	match mob_id:
+		"bunker_wache":
+			body_col = Color(0.20, 0.24, 0.28)
+			accent_col = Color(1.0, 0.16, 0.12)
+			accent_em = 2.6
+		"kristall_hetzer":
+			body_col = Color(0.22, 0.30, 0.44)
+			accent_col = Color(0.26, 0.90, 1.0)
+			accent_em = 2.2
+		"tiefenfels_schatten":
+			body_col = Color(0.14, 0.16, 0.22)
+			accent_col = Color(0.58, 0.72, 1.0)
+			accent_em = 1.8
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = body_col
+	bmat.roughness = 0.68
+	bmat.metallic = 0.55 if mob_id == "bunker_wache" else 0.12
+	var amat := StandardMaterial3D.new()
+	amat.albedo_color = accent_col
+	amat.emission_enabled = true
+	amat.emission = accent_col
+	amat.emission_energy_multiplier = accent_em
+
+	var add_part := func(sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = pos
+		mi.rotation_degrees = rot_deg
+		root.add_child(mi)
+		_mesh_instances.append(mi)
+
+	if mob_id == "bunker_wache":
+		add_part.call(Vector3(0.22, 0.78, 0.22), Vector3(-0.18, 0.39, 0.0), bmat)
+		add_part.call(Vector3(0.22, 0.78, 0.22), Vector3(0.18, 0.39, 0.0), bmat)
+		add_part.call(Vector3(0.62, 0.72, 0.36), Vector3(0.0, 1.12, 0.0), bmat)
+		add_part.call(Vector3(0.42, 0.38, 0.40), Vector3(0.0, 1.66, 0.0), bmat)
+		add_part.call(Vector3(0.36, 0.10, 0.08), Vector3(0.0, 1.68, -0.21), amat)
+		add_part.call(Vector3(0.16, 0.58, 0.16), Vector3(-0.40, 1.10, 0.0), bmat)
+		add_part.call(Vector3(0.16, 0.58, 0.16), Vector3(0.40, 1.10, 0.0), bmat)
+	elif mob_id == "kristall_hetzer":
+		add_part.call(Vector3(0.68, 0.44, 1.05), Vector3(0.0, 0.58, 0.0), bmat)
+		for lx in [-0.30, 0.30]:
+			for lz in [-0.34, 0.34]:
+				add_part.call(Vector3(0.14, 0.50, 0.14), Vector3(lx, 0.25, lz), bmat)
+		add_part.call(Vector3(0.18, 0.62, 0.18), Vector3(-0.14, 0.98, 0.12), amat, Vector3(14.0, 0.0, -18.0))
+		add_part.call(Vector3(0.18, 0.54, 0.18), Vector3(0.16, 0.94, -0.18), amat, Vector3(-12.0, 0.0, 16.0))
+		add_part.call(Vector3(0.34, 0.12, 0.10), Vector3(0.0, 0.64, -0.54), amat)
+	else:
+		add_part.call(Vector3(0.76, 0.42, 0.98), Vector3(0.0, 0.44, 0.0), bmat)
+		for lx in [-0.38, 0.38]:
+			for lz in [-0.32, 0.32]:
+				add_part.call(Vector3(0.14, 0.36, 0.14), Vector3(lx, 0.18, lz), bmat)
+		add_part.call(Vector3(0.14, 0.10, 0.08), Vector3(-0.16, 0.52, -0.50), amat)
+		add_part.call(Vector3(0.14, 0.10, 0.08), Vector3(0.16, 0.52, -0.50), amat)
+		if mob_id == "tiefenfels_schatten":
+			add_part.call(Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.80, 0.05), amat, Vector3(-14.0, 0.0, 0.0))
+	return root
 
 
 func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player: Node3D = null, p_parent: FaunaCreature = null, p_cell_key: String = "") -> bool:
@@ -406,11 +527,12 @@ func _physics_process(delta: float) -> void:
 	_state_timer -= delta
 
 	# Zustaende bewerten
+	var drop_aggro_dist := maxf(chase_persistence_range, maxf(aggro_range * 1.9, 18.0))
 	if is_hostile_behavior() and attack_damage > 0.0 and player_dist <= aggro_range:
 		_aggro_active = true
 		if _state != AIState.CHASE and _state != AIState.ATTACK:
 			_set_state(AIState.CHASE, 5.0)
-	elif _aggro_active and player_dist > maxf(aggro_range * 1.9, 18.0):
+	elif _aggro_active and player_dist > drop_aggro_dist:
 		_aggro_active = false
 		_set_state(AIState.IDLE, 2.0)
 
@@ -484,8 +606,13 @@ func _physics_process(delta: float) -> void:
 			if _state_timer <= 0.0:
 				_set_state(AIState.CHASE if _aggro_active else AIState.IDLE, 2.0)
 
-	# Wasser-Vermeidung fuer Landtiere
-	if not is_flying and chunk_manager != null and desired_h.length_squared() > 0.01:
+	# Wasser-Vermeidung nur fuer Oberflaechen-Landtiere; Wand-Check fuer Unterwelt-Mobs
+	if is_underground and chunk_manager != null and chunk_manager.generator != null and desired_h.length_squared() > 0.01:
+		var look_p := global_position + desired_h.normalized() * 0.95 + Vector3(0.0, 0.9, 0.0)
+		if chunk_manager.generator.sample_density(look_p.x, look_p.y, look_p.z) >= 0.25:
+			_target_dir = -_target_dir
+			desired_h = _target_dir * move_speed * 0.4
+	elif not is_flying and chunk_manager != null and desired_h.length_squared() > 0.01:
 		var look_x := global_position.x + desired_h.x * 0.85
 		var look_z := global_position.z + desired_h.z * 0.85
 		var look_sy := chunk_manager.get_surface_height_world(look_x, look_z)
@@ -494,15 +621,34 @@ func _physics_process(delta: float) -> void:
 			desired_h = _target_dir * move_speed * 0.5
 
 	var step_h := desired_h + _knockback_vel
-	global_position.x += step_h.x * delta
-	global_position.z += step_h.z * delta
+	if is_underground:
+		velocity.x = step_h.x
+		velocity.z = step_h.z
+		velocity.y = maxf(velocity.y - 16.0 * delta, -12.0)
+		if is_on_floor():
+			velocity.y = 0.0
+		if is_inside_tree():
+			move_and_slide()
+		else:
+			global_position.x += step_h.x * delta
+			global_position.z += step_h.z * delta
+		# Sicherheits-Bodenlimit verhindert Durchfallen unter die Kammer-Sohle
+		if global_position.y < floor_y_hint - 2.5:
+			global_position.y = floor_y_hint
+			velocity.y = 0.0
+		if _model_root != null and step_h.length_squared() > 0.08:
+			_ug_anim_phase += delta * (9.0 if _state == AIState.CHASE else 5.5)
+			_model_root.position.y = absf(sin(_ug_anim_phase)) * 0.08
+	else:
+		global_position.x += step_h.x * delta
+		global_position.z += step_h.z * delta
 
 	if step_h.length_squared() > 0.08:
 		var target_yaw := atan2(-step_h.x, -step_h.z)
 		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 7.5))
 
-	# Saubere Bodenhaftung / Flughoehe ohne Clipping
-	if chunk_manager != null:
+	# Saubere Bodenhaftung / Flughoehe ohne Clipping (nur Oberflaeche!)
+	if not is_underground and chunk_manager != null:
 		var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z)
 		if is_flying:
 			var target_y := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt + sin(float(Time.get_ticks_msec()) * 0.004) * 0.25

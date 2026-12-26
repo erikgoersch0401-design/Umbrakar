@@ -418,6 +418,7 @@ static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, base_x: flo
 	# Vorgorth-Spur: riesige verbrannte Rippenboegen am Rand des Lava-Grabens (abbaubar!)
 	_build_vorgorth_ribs(root, Vector3(-11.0, floor_y, -7.2), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
 	_build_vorgorth_ribs(root, Vector3(10.5, floor_y, 7.2), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
+	_build_vorgorth_claws(root, Vector3(-5.2, floor_y + 0.04, 8.2), 18.0)
 
 	_add_fade_light(root, Vector3(-8.0, floor_y + 3.2, 0.0), Color(1.0, 0.44, 0.12), 4.2, 26.0)
 	_add_fade_light(root, Vector3(8.0, floor_y + 3.2, 0.0), Color(1.0, 0.38, 0.10), 4.2, 26.0)
@@ -550,6 +551,7 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, base_
 		_add_poi_record(poi_records, a_wp, 2.2, 0.85, "ash_mound", "rock", "Aschehügel", [{"id": "asche", "count": 2}], [am])
 
 	_build_vorgorth_ribs(root, Vector3(12.5, floor_y, 0.0), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
+	_build_vorgorth_claws(root, Vector3(-3.0, floor_y + 0.04, 3.5), -26.0)
 	_add_fade_light(root, Vector3(0.0, ceil_y - 7.8, 0.0), Color(1.0, 0.42, 0.14), 3.8, 30.0)
 	_add_fade_light(root, Vector3(-7.0, floor_y + 4.5, 4.0), Color(1.0, 0.34, 0.10), 2.5, 22.0)
 	_add_fade_light(root, Vector3(7.0, floor_y + 4.5, -4.0), Color(1.0, 0.34, 0.10), 2.5, 22.0)
@@ -608,6 +610,23 @@ static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, base_x: floa
 
 	_add_fade_light(root, Vector3(0.0, floor_y + 7.5, 0.0), Color(1.0, 0.50, 0.16), 3.8, 28.0)
 	_add_fade_light(root, Vector3(-5.0, floor_y + 4.8, 3.0), Color(1.0, 0.42, 0.12), 2.2, 18.0)
+
+
+static func _build_vorgorth_claws(parent: Node3D, base_pos: Vector3, yaw_deg: float) -> void:
+	var scratch_mat := _get_mat("vorgorth_claw_glow", Color(0.18, 0.06, 0.04), 0.72, 0.0, Color(1.0, 0.28, 0.05), 1.35)
+	var holder := Node3D.new()
+	holder.name = "VorgorthClawMarks"
+	holder.position = base_pos
+	holder.rotation_degrees.y = yaw_deg
+	parent.add_child(holder)
+	var groove := BoxMesh.new()
+	groove.size = Vector3(0.18, 0.06, 4.4)
+	for gi in 3:
+		var m := MeshInstance3D.new()
+		m.mesh = groove
+		m.material_override = scratch_mat
+		m.position = Vector3((float(gi) - 1.0) * 0.72, 0.0, float(gi - 1) * 0.18)
+		holder.add_child(m)
 
 
 static func _build_vorgorth_ribs(parent: Node3D, base_pos: Vector3, mat: Material, origin_wx: float, origin_wz: float, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:

@@ -58,6 +58,8 @@ var _focus_label: Label = null
 var _fps_panel: PanelContainer = null
 var _fps_label: Label = null
 var _fps_accum: float = 0.0
+var _active_target_label: String = ""
+var _active_interaction_prompt: String = ""
 var _hud_window_focused: bool = true
 var _show_fps_counter: bool = false
 
@@ -145,19 +147,26 @@ func update_compass(player_yaw: float, has_gigant: bool, gigant_bearing: float, 
 		_compass_canvas.queue_redraw()
 
 
-func set_target_block(block_name: String) -> void:
-	if block_name.is_empty():
+func _refresh_target_hint_panel() -> void:
+	if target_hint_panel == null or target_hint_label == null:
+		return
+	var display_text := _active_interaction_prompt if not _active_interaction_prompt.is_empty() else _active_target_label
+	if display_text.is_empty():
+		target_hint_label.text = ""
 		target_hint_panel.visible = false
 	else:
-		target_hint_label.text = block_name
+		target_hint_label.text = display_text
 		target_hint_panel.visible = true
 
 
+func set_target_block(block_name: String) -> void:
+	_active_target_label = block_name
+	_refresh_target_hint_panel()
+
+
 func set_interaction_prompt(prompt_text: String) -> void:
-	if prompt_text.is_empty():
-		return
-	target_hint_label.text = prompt_text
-	target_hint_panel.visible = true
+	_active_interaction_prompt = prompt_text
+	_refresh_target_hint_panel()
 
 
 func update_health(cur_hp: float, max_hp: float) -> void:
@@ -721,10 +730,13 @@ func _build_status_toast() -> void:
 	_toast_panel.visible = false
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_toast_panel.offset_left = -330.0
+	_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_toast_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_toast_panel.custom_minimum_size = Vector2(220.0, 0.0)
+	_toast_panel.offset_left = -460.0
 	_toast_panel.offset_top = 60.0
 	_toast_panel.offset_right = -18.0
-	_toast_panel.offset_bottom = 94.0
+	_toast_panel.offset_bottom = 96.0
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.043, 0.071, 0.102, 0.92)
 	box.border_color = Color(0.24, 0.78, 0.65, 0.85)
@@ -736,15 +748,17 @@ func _build_status_toast() -> void:
 	box.corner_radius_top_right = 3
 	box.corner_radius_bottom_left = 3
 	box.corner_radius_bottom_right = 3
-	box.content_margin_left = 10
-	box.content_margin_right = 10
-	box.content_margin_top = 5
-	box.content_margin_bottom = 5
+	box.content_margin_left = 12
+	box.content_margin_right = 12
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
 	_toast_panel.add_theme_stylebox_override("panel", box)
 	_toast_label = Label.new()
 	_toast_label.add_theme_font_size_override("font_size", 11)
 	_toast_label.add_theme_color_override("font_color", Color("#DCE9EE"))
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast_label.custom_minimum_size = Vector2(416.0, 0.0)
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.add_child(_toast_label)
 	add_child(_toast_panel)

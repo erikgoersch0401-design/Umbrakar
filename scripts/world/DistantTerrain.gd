@@ -6,7 +6,7 @@ extends Node3D
 ## blendet ueber die geladene Chunk-Maske (u_loaded_chunk_mask) sauber um echte Chunks herum aus
 ## und verhindert so scharfe Land-Abbrueche / sichtbares Aufpoppen am Horizont beim Laufen & Fliegen.
 
-const GRID_N := 81
+const GRID_N := 113
 const MAX_RADIUS_M := 1152.0
 const REBUILD_STEP_M := 80.0
 
@@ -147,7 +147,7 @@ func _apply_result(res: Dictionary) -> void:
 
 
 static func _warp_coord(u: float) -> float:
-	return signf(u) * (0.42 * absf(u) + 0.58 * u * u) * MAX_RADIUS_M
+	return signf(u) * (0.28 * absf(u) + 0.72 * u * u) * MAX_RADIUS_M
 
 
 static func _build_grid_data(center: Vector2, gen: TerrainGenerator) -> Dictionary:
@@ -186,7 +186,7 @@ static func _build_grid_data(center: Vector2, gen: TerrainGenerator) -> Dictiona
 			var info := gen.get_column_info(iw_x, iw_z)
 			var sy := float(info.get("surface_y_f", float(info["surface_y"])))
 			var dist_xz := sqrt(lx * lx + lz * lz)
-			var skirt := lerpf(0.55, 0.0, clampf((dist_xz - 260.0) / 180.0, 0.0, 1.0))
+			var skirt := lerpf(0.35, 0.65, clampf((dist_xz - 180.0) / 360.0, 0.0, 1.0))
 			var idx := row + gx
 			raw_h[idx] = sy - skirt
 			verts[idx] = Vector3(lx, sy - skirt, lz)

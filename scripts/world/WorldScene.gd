@@ -55,10 +55,17 @@ var _last_uw_cell := Vector2i(999999, 999999)
 var _last_uw_sy: int = 64
 var _last_mask_info: Dictionary = {}
 var _window_focused: bool = true
+var _ash_footprints_root: Node3D = null
+var _ash_footprints: Array[MeshInstance3D] = []
+var _ash_fp_idx: int = 0
+var _last_ash_step_pos: Vector3 = Vector3.INF
 
 
 func _ready() -> void:
 	_setup_distant_ocean()
+	_ash_footprints_root = Node3D.new()
+	_ash_footprints_root.name = "HollowAshFootprints"
+	add_child(_ash_footprints_root)
 	inventory = PlayerInventory.new()
 	fauna_manager = FaunaManager.new()
 	fauna_manager.name = "FaunaManager"
@@ -302,7 +309,8 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	var day_num := 1
 	var tide_phase := 0.0
 
-	var temp_gen := TerrainGenerator.new(world_seed)
+	var temp_zone := TerrainGenerator.normalize_temperature_zone(str(world_data.get("temperature_zone", "zufaellig")))
+	var temp_gen := TerrainGenerator.new(world_seed, temp_zone)
 	if not state.is_empty():
 		var pp = state.get("player_position", [])
 		if typeof(pp) == TYPE_ARRAY and pp.size() == 3:
@@ -328,9 +336,15 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	ws_node.name = "WorldStructures"
 	add_child(ws_node)
 	ws_node.populate(temp_gen, spawn_pos)
+	ws_node.bunker_alarm_triggered.connect(func(vp: Vector3):
+		if fauna_manager != null and is_instance_valid(fauna_manager):
+			fauna_manager.alert_bunker_guards(vp)
+		if world_hud != null:
+			world_hud.show_status_toast("ALARM! Aktive Bunker-Wachen wurden alarmiert!", 3.2)
+	)
 
 	var interactive_async := (DisplayServer.get_name() != "headless")
-	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async, temp_gen)
+	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async, temp_gen, temp_zone)
 	HollowMaterials.update_biome_maps(chunk_manager.generator, spawn_pos, true)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.shutdown()
@@ -578,6 +592,7 @@ func _process(delta: float) -> void:
 				float(cp_live["lightning_flash"])
 			)
 	_update_compass_bar()
+	_step_hollow_ash_footprints()
 	_step_structures_and_interactions(delta)
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
@@ -589,6 +604,63 @@ func _process(delta: float) -> void:
 		if _autosave_timer >= AUTOSAVE_INTERVAL:
 			_autosave_timer = 0.0
 			save_current_world()
+
+
+func _step_hollow_ash_footprints() -> void:
+	if _ash_footprints_root == null or player == null or chunk_manager == null or chunk_manager.generator == null:
+		return
+	if _is_paused or _console_open or _inventory_open or player.is_dead or player.fly_mode or player.is_swimming:
+		return
+	var ppos := player.global_position
+	if ppos.y > -15.0:
+		return
+	if not player.is_on_floor():
+		return
+	if _last_ash_step_pos != Vector3.INF and ppos.distance_squared_to(_last_ash_step_pos) < 0.95 * 0.95:
+		return
+	var pc := ChunkManager.world_to_chunk(ppos)
+	var regions: Array[Dictionary] = chunk_manager.generator.get_planned_underground_regions_in_chunk(pc.x, pc.y)
+	var in_feuer_wald := false
+	for reg in regions:
+		if str(reg.get("poi_kind", "")) == "hollow_feuer_wald":
+			var c: Vector3 = reg.get("center", Vector3.ZERO)
+			var rx := float(reg.get("rx", 20.0))
+			var rz := float(reg.get("rz", 20.0))
+			var min_y := float(reg.get("min_y", -999.0))
+			var max_y := float(reg.get("max_y", 999.0))
+			if ppos.y >= min_y and ppos.y <= max_y:
+				var nx := (ppos.x - c.x) / maxf(1.0, rx)
+				var nz := (ppos.z - c.z) / maxf(1.0, rz)
+				if nx * nx + nz * nz <= 1.05:
+					in_feuer_wald = true
+					break
+	if not in_feuer_wald:
+		return
+	_last_ash_step_pos = ppos
+	var fp: MeshInstance3D = null
+	if _ash_footprints.size() < 48:
+		fp = MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.32, 0.44)
+		fp.mesh = qm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.05, 0.04, 0.04, 0.72)
+		mat.roughness = 0.98
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		fp.material_override = mat
+		fp.rotation.x = -PI * 0.5
+		fp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ash_footprints_root.add_child(fp)
+		_ash_footprints.append(fp)
+	else:
+		fp = _ash_footprints[_ash_fp_idx]
+		_ash_fp_idx = (_ash_fp_idx + 1) % _ash_footprints.size()
+	var side_off := 0.14 if ((_ash_fp_idx % 2) == 0) else -0.14
+	var yaw := player.get_yaw()
+	var right_v := Vector3(cos(yaw), 0.0, -sin(yaw))
+	fp.global_position = Vector3(ppos.x, ppos.y + 0.03, ppos.z) + right_v * side_off
+	fp.rotation = Vector3(-PI * 0.5, yaw, 0.0)
 
 
 func _force_dismount_boat() -> void:
@@ -622,7 +694,14 @@ func _handle_interact_key() -> bool:
 		_force_dismount_boat()
 		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
 		return true
-	var b_int := ws_l.try_interact_underground_bunker(player.global_position)
+	var ab_cp := ws_l.get_abandoned_bunker_console_pos()
+	if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
+		var kc_res := ws_l.try_loot_abandoned_bunker_keycard(inventory)
+		if bool(kc_res.get("handled", false)):
+			world_hud.show_status_toast(str(kc_res.get("message", "")), 3.4)
+			return true
+	var has_kc := inventory != null and inventory.count_item("bunker_keycard") > 0
+	var b_int := ws_l.try_interact_underground_bunker(player.global_position, has_kc)
 	if bool(b_int.get("handled", false)):
 		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
 		return true
@@ -651,37 +730,48 @@ func _step_structures_and_interactions(delta: float) -> void:
 		if Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
 		if Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
 		if Input.is_action_pressed("move_left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn_in -= 1.0
+	var live_wl := tide_cycle.get_water_level() if tide_cycle != null else float(TerrainGenerator.SEA_LEVEL)
 	for b in ws_l.boats:
 		if is_instance_valid(b):
 			if b == _active_boat:
-				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator)
+				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator, live_wl)
 			else:
-				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator)
+				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator, live_wl)
 	if world_hud != null and not _is_paused and not _console_open and not _inventory_open:
 		var interact_key_lbl := "E"
 		var ss_i := get_node_or_null("/root/SettingsStore")
 		if ss_i != null and ss_i.has_method("get_keybinding"):
 			interact_key_lbl = SettingsStore.key_to_label(int(ss_i.get_keybinding("interact")))
+		var prompt_str := ""
 		if _active_boat != null and is_instance_valid(_active_boat):
-			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl)
+			prompt_str = "Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl
 		else:
 			var swp := ws_l.get_active_bunker_switch_pos()
 			var vp := ws_l.get_vault_door_pos()
 			if swp != Vector3.ZERO and player.global_position.distance_to(swp) <= 3.6:
-				world_hud.set_interaction_prompt("[%s] Sicherheitssystem %s" % [interact_key_lbl, "deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"])
+				prompt_str = "[%s] Sicherheitssystem %s" % [interact_key_lbl, "deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"]
 			elif vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
 				if ws_l.is_active_bunker_locked():
-					world_hud.set_interaction_prompt("[%s] Tresortür (verschlossen · Stromschalter rechts)" % interact_key_lbl)
+					var has_kc := inventory != null and inventory.count_item("bunker_keycard") > 0
+					if has_kc:
+						prompt_str = "[%s] Tresortür mit Bunker-Schlüsselkarte öffnen" % interact_key_lbl
+					else:
+						prompt_str = "[%s] Tresortür (verschlossen · Stromschalter rechts / Schlüsselkarte)" % interact_key_lbl
 				else:
-					world_hud.set_interaction_prompt("[%s] Tresortür %s" % [interact_key_lbl, "schließen" if ws_l.is_vault_open() else "öffnen"])
+					prompt_str = "[%s] Tresortür %s" % [interact_key_lbl, "schließen" if ws_l.is_vault_open() else "öffnen"]
 			else:
-				var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
-				if near_door != null:
-					world_hud.set_interaction_prompt("[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"])
+				var ab_cp := ws_l.get_abandoned_bunker_console_pos()
+				if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
+					prompt_str = "[%s] Technik-Konsole untersuchen (Notiz / Schlüsselkarte)" % interact_key_lbl
 				else:
-					var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
-					if near_boat != null:
-						world_hud.set_interaction_prompt("[%s] Fischerboot fahren" % interact_key_lbl)
+					var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
+					if near_door != null:
+						prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
+					else:
+						var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+						if near_boat != null:
+							prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
+		world_hud.set_interaction_prompt(prompt_str)
 
 
 func _notification(what: int) -> void:
@@ -1353,7 +1443,7 @@ func execute_console_command(cmd_line: String) -> String:
 			if chunk_manager == null or chunk_manager.generator == null:
 				return _log_con("Weltgenerator nicht verfuegbar.")
 			if parts.size() < 2:
-				return _log_con("Ebenen: oberboden | erdschicht | fels | teich | schacht | bunker_verlassen | tiefenfels | bunker_aktiv | orvex | kristalltiefe | kristallregen | hollow | lavagraben | feuerwald | feuerpilze")
+				return _log_con("Ebenen: oberboden | erdschicht | schachtkopf | bunkertuer | fels | teich | schacht | bunker_verlassen | tiefenfels | bunker_aktiv | orvex | kristalltiefe | kristallregen | hollow | lavagraben | feuerwald | feuerpilze")
 			var arg_e := _normalize_de(str(parts[1]))
 			var gen_e := chunk_manager.generator
 			var ws_e := get_node_or_null("WorldStructures") as WorldStructures
@@ -1370,6 +1460,14 @@ func execute_console_command(cmd_line: String) -> String:
 					var ent_e := gen_e.get_hollow_entrance_pos()
 					dest_e = ent_e + Vector3(-1.5, -2.5, 0.0)
 					label_e = "Erdschicht (massiver Eingangsbereich)"
+					ok_e = true
+				"schachtkopf", "mineeingang", "mineneingang":
+					dest_e = gen_e.get_surface_shaft_pos() + Vector3(4.5, 1.5, 0.0)
+					label_e = "Oberboden · Schachtkopf (Zugang Fels -> Tiefenfels)"
+					ok_e = true
+				"bunkertuer", "bunkereingang":
+					dest_e = gen_e.get_surface_bunker_entry_pos() + Vector3(0.0, 1.5, 4.5)
+					label_e = "Oberboden · Bunkertür (Zugang verlassener Fels-Bunker)"
 					ok_e = true
 				"fels", "faust":
 					var fa_e := gen_e.find_faust_cave(player.global_position.x, player.global_position.z, 600)

@@ -22,12 +22,12 @@ const PRECOMPUTE_COL_RADIUS := 5
 const MAX_CONCURRENT_JOBS := 6
 const MAX_COMMITS_PER_FRAME := 1
 const PRELOAD_COMMITS_PER_FRAME := 8
-const COMMIT_TIME_BUDGET_USEC := 2500
+const COMMIT_TIME_BUDGET_USEC := 4000
 const FAR_CHUNK_COMMIT_INTERVAL := 0.045
-const NEAR_URGENT_RADIUS := 5
+const NEAR_URGENT_RADIUS := 8
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
-const KEEP_VISIBLE_MARGIN := 6
+const KEEP_VISIBLE_MARGIN := 2
 const SHADOW_CAST_TREE_RADIUS := 7
 const SHADOW_CAST_TERRAIN_RADIUS := 10
 const MAX_CACHED_CHUNKS := 1600
@@ -35,7 +35,7 @@ const MAX_CACHED_CHUNKS_MITTEL := 900
 const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
 const UNDERGROUND_SURFACE_RADIUS := 2
-const UNDERGROUND_CAVE_RADIUS := 5
+const UNDERGROUND_CAVE_RADIUS := 8
 const ROT_REFRESH_MIN_DOT := 0.62
 const ROT_REFRESH_COOLDOWN_MS := 750
 const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
@@ -83,6 +83,8 @@ var _initialized: bool = false
 var _loaded_mask_tex: ImageTexture = null
 var _mask_origin_chunk := Vector2i(-64, -64)
 var _mask_dirty: bool = true
+var _active_stream_loaded: int = 0
+var _active_stream_total: int = 1
 
 
 func _ready() -> void:
@@ -98,7 +100,7 @@ func _exit_tree() -> void:
 	shutdown()
 
 
-func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false, existing_generator: TerrainGenerator = null) -> void:
+func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false, existing_generator: TerrainGenerator = null, temperature_zone: String = "zufaellig") -> void:
 	shutdown()
 	_shutting_down = false
 	_access_tick = 1
@@ -106,7 +108,7 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	HollowMaterials.ensure_initialized()
 	UndergroundLayerSystem.ensure_loaded()
 	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
-	generator = existing_generator if existing_generator != null else TerrainGenerator.new(seed_str)
+	generator = existing_generator if existing_generator != null else TerrainGenerator.new(seed_str, temperature_zone)
 	delta_storage = p_delta_storage
 	override_render_distance = custom_radius
 	var ss := get_node_or_null("/root/SettingsStore")
@@ -268,10 +270,10 @@ func _process(delta: float) -> void:
 				_attach_tree_colliders_if_missing(c_coord)
 				built_collision_this_frame = true
 
-	# Frame-Budget gegen Input-Freeze: waehrend Gameplay nie Kollision + Mesh-Upload im selben Frame stapeln,
-	# und ferne Horizont-Chunks ruhig takten (FAR_CHUNK_COMMIT_INTERVAL)!
+	# Frame-Budget gegen Input-Freeze: nahe Chunks (<= NEAR_URGENT_RADIUS) bevorzugt & bis zu 3/Frame,
+	# ferne Horizont-Chunks ruhig takten (FAR_CHUNK_COMMIT_INTERVAL)!
 	var t_start := Time.get_ticks_usec()
-	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else MAX_COMMITS_PER_FRAME
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else 3
 	var committed := 0
 	if not (_preload_complete and built_collision_this_frame):
 		while committed < max_commits:
@@ -280,15 +282,28 @@ func _process(delta: float) -> void:
 			var item: Dictionary = {}
 			_results_mutex.lock()
 			if not _completed_results.is_empty():
-				var peek_coord: Vector2i = _completed_results[0]["coord"]
-				if _preload_complete and not _coord_in_range(peek_coord, _last_player_chunk, NEAR_URGENT_RADIUS):
-					if _far_commit_accum < FAR_CHUNK_COMMIT_INTERVAL:
+				var best_idx := 0
+				var best_d2 := 999999999.0
+				for ci in _completed_results.size():
+					var cc: Vector2i = _completed_results[ci]["coord"]
+					var ddx := float(cc.x - _last_player_chunk.x)
+					var ddz := float(cc.y - _last_player_chunk.y)
+					var d2 := ddx * ddx + ddz * ddz
+					if d2 < best_d2:
+						best_d2 = d2
+						best_idx = ci
+				var best_coord: Vector2i = _completed_results[best_idx]["coord"]
+				var is_near := _coord_in_range(best_coord, _last_player_chunk, NEAR_URGENT_RADIUS)
+				if _preload_complete and not is_near:
+					if committed >= 1 or _far_commit_accum < FAR_CHUNK_COMMIT_INTERVAL:
 						_results_mutex.unlock()
 						break
-					item = _completed_results.pop_front()
+					item = _completed_results[best_idx]
+					_completed_results.remove_at(best_idx)
 					_far_commit_accum = 0.0
 				else:
-					item = _completed_results.pop_front()
+					item = _completed_results[best_idx]
+					_completed_results.remove_at(best_idx)
 			_results_mutex.unlock()
 			if item.is_empty():
 				break
@@ -828,7 +843,15 @@ static func score_chunk_priority(rel: Vector2, fwd: Vector2) -> float:
 
 
 func _get_look_ahead_distance() -> int:
-	return compute_lookahead_chunks(_player_flying, _player_speed)
+	var raw_la := compute_lookahead_chunks(_player_flying, _player_speed)
+	var cap := target_render_distance + (14 if _player_flying else 8)
+	return mini(raw_la, cap)
+
+
+func _get_corridor_half_width() -> float:
+	if _player_flying:
+		return clampf(float(target_render_distance) * 0.45, 6.0, 10.0)
+	return clampf(float(target_render_distance) * 0.45, 5.0, 9.0)
 
 
 func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int = 0) -> bool:
@@ -844,7 +867,7 @@ func _is_within_streaming_area(c: Vector2i, center: Vector2i, extra_margin: int 
 	if proj < 0.0 or proj > look_ahead:
 		return false
 	var perp := absf(dx * (-fwd.y) + dz * fwd.x)
-	var half_w := clampf(float(target_render_distance) * 0.55 + proj * 0.32 + float(extra_margin), 9.0, 22.0)
+	var half_w := _get_corridor_half_width() + float(extra_margin)
 	return perp <= half_w
 
 
@@ -856,7 +879,7 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	# Non-Deleting Chunk-Cache: entfernte Chunks werden ausgeblendet (node.visible=false + Kollision frei),
 	# bleiben aber warm im RAM, damit beim Zuruecklaufen nichts verschwindet oder neu berechnet werden muss!
 	var hidden_candidates: Array = []
-	var keep_360_r := maxi(target_render_distance + KEEP_VISIBLE_MARGIN, 26)
+	var keep_360_r := target_render_distance + KEEP_VISIBLE_MARGIN
 	var keep_360_sq := float(keep_360_r * keep_360_r + 2)
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
@@ -925,8 +948,7 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	var fwd := _look_dir_xz
 	var fx := fwd.x
 	var fz := fwd.y
-	var half_w0 := clampf(float(r_i) * 0.55, 9.0, 22.0)
-	var half_w1 := clampf(float(r_i) * 0.55 + look_ahead_f * 0.32, 9.0, 22.0)
+	var corr_hw := _get_corridor_half_width()
 	var rx := -fz
 	var rz := fx
 	var min_dx := -r_i
@@ -934,18 +956,19 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	var min_dz := -r_i
 	var max_dz := r_i
 	for pt in [
-		Vector2(rx * half_w0, rz * half_w0),
-		Vector2(-rx * half_w0, -rz * half_w0),
-		Vector2(fx * look_ahead_f + rx * half_w1, fz * look_ahead_f + rz * half_w1),
-		Vector2(fx * look_ahead_f - rx * half_w1, fz * look_ahead_f - rz * half_w1),
+		Vector2(rx * corr_hw, rz * corr_hw),
+		Vector2(-rx * corr_hw, -rz * corr_hw),
+		Vector2(fx * look_ahead_f + rx * corr_hw, fz * look_ahead_f + rz * corr_hw),
+		Vector2(fx * look_ahead_f - rx * corr_hw, fz * look_ahead_f - rz * corr_hw),
 	]:
 		min_dx = mini(min_dx, int(floor(pt.x)) - 1)
 		max_dx = maxi(max_dx, int(ceil(pt.x)) + 1)
 		min_dz = mini(min_dz, int(floor(pt.y)) - 1)
 		max_dz = maxi(max_dz, int(ceil(pt.y)) + 1)
-	var base_hw := float(r_i) * 0.55
 	var cx0 := center.x
 	var cz0 := center.y
+	var desired_total := 0
+	var desired_loaded := 0
 	for dz in range(min_dz, max_dz + 1):
 		var dfz := float(dz)
 		var dz2 := dfz * dfz
@@ -960,14 +983,19 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				if proj < 0.0 or proj > look_ahead_f:
 					continue
 				var perp := absf(dfx * rx + perp_z)
-				var hw := clampf(base_hw + proj * 0.32, 9.0, 22.0)
-				if perp > hw:
+				if perp > corr_hw:
 					continue
+			desired_total += 1
 			var c := Vector2i(cx0 + dx, wz_c)
-			if _chunks.has(c) or _queued_set.has(c):
+			if _chunks.has(c):
+				desired_loaded += 1
+				continue
+			if _queued_set.has(c):
 				continue
 			_queued_set[c] = true
 			_pending_queue.append(c)
+	_active_stream_total = maxi(1, desired_total)
+	_active_stream_loaded = desired_loaded
 
 	var fwd_norm := fwd.normalized() if fwd.length_squared() > 0.0001 else Vector2(0.0, -1.0)
 	var f_rx := -fwd_norm.y
@@ -1053,11 +1081,19 @@ func get_max_cached_chunks() -> int:
 
 func get_streaming_progress() -> Dictionary:
 	var pending := get_pending_count()
-	var loaded := _chunks.size()
-	var total := maxi(1, loaded + pending)
-	var pct := clampf(float(loaded) / float(total) * 100.0, 0.0, 100.0)
+	if pending <= 0:
+		return {
+			"active": false,
+			"loaded": _active_stream_total,
+			"pending": 0,
+			"total": _active_stream_total,
+			"percent": 100.0
+		}
+	var total := maxi(pending, _active_stream_total)
+	var loaded := maxi(0, total - pending)
+	var pct := clampf(float(loaded) / float(maxi(1, total)) * 100.0, 0.0, 99.0)
 	return {
-		"active": pending > 12,
+		"active": pending > 8,
 		"loaded": loaded,
 		"pending": pending,
 		"total": total,

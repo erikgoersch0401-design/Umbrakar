@@ -62,6 +62,7 @@ func _run_all() -> void:
 	await _test_v0451_movement_and_focus_fixes()
 	await _test_v046_settings_and_multimonitor_focus()
 	await _test_v047_elements_villages_doors_and_piers()
+	await _test_v048_video_fixes_caves_and_tempzones()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -1847,11 +1848,12 @@ func _test_v030_view_distance_and_distant_terrain() -> void:
 	_assert(m_img != null and m_img.get_width() == 128 and m_img.get_height() == 128 and m_img.get_pixel(64, 64).r > 0.5, "v0.30.0: 128x128 Chunk-Maske markiert Zentrum-Chunk aktiv")
 	cm.free()
 
-	# DistantTerrain (81x81 = 6.561 Vertices, Radius 1.152 m) synchron pruefen
+	# DistantTerrain (mind. 81x81, seit v0.48.0 113x113 = 12.769 Vertices, Radius 1.152 m) synchron pruefen
 	var gen := TerrainGenerator.new("482917305")
 	var dt := DistantTerrain.new()
 	dt.setup(gen, Vector3(0.0, 70.0, 0.0), true)
-	_assert(dt.is_ready() and dt.get_vertex_count() == 6561 and DistantTerrain.MAX_RADIUS_M >= 1000.0, "v0.30.0: DistantTerrain erzeugt 6.561 Vertices (Radius %.0f m)" % DistantTerrain.MAX_RADIUS_M)
+	var exp_dt_verts := DistantTerrain.GRID_N * DistantTerrain.GRID_N
+	_assert(dt.is_ready() and dt.get_vertex_count() == exp_dt_verts and exp_dt_verts >= 6561 and DistantTerrain.MAX_RADIUS_M >= 1000.0, "v0.30.0: DistantTerrain erzeugt %d Vertices (Radius %.0f m)" % [exp_dt_verts, DistantTerrain.MAX_RADIUS_M])
 	dt.shutdown()
 	dt.free()
 
@@ -2909,8 +2911,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.47.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.47.0: export_presets.cfg hat 0.47.0.0 & embed_pck=true"
+		ep_txt.contains("0.48.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.48.0: export_presets.cfg hat 0.48.0.0 & embed_pck=true"
 	)
 
 
@@ -3514,6 +3516,229 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 		_assert(local_end.z <= -0.2, "v0.47.0: Walk-In ohne Springen in Fischerhuette erfolgreich (local_z=%.2f)" % local_end.z)
 	f_arena.queue_free()
 	await process_frame
+
+
+func _test_v048_video_fixes_caves_and_tempzones() -> void:
+	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
+	_assert(GameConfig.BUILD_VERSION == "v0.48.0", "v0.48.0: GameConfig BUILD_VERSION == v0.48.0 (%s)" % GameConfig.BUILD_VERSION)
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ver := ""
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		if typeof(bi_d) == TYPE_DICTIONARY:
+			bi_ver = str(bi_d.get("version", ""))
+	_assert(bi_ver == "v0.48.0", "v0.48.0: build_info.json version == v0.48.0 (%s)" % bi_ver)
+
+	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
+	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
+	var th_f := FileAccess.open("res://shaders/hollow_terrain.gdshader", FileAccess.READ)
+	var th_txt := th_f.get_as_text() if th_f != null else ""
+	if th_f != null:
+		th_f.close()
+	var tw_f := FileAccess.open("res://shaders/hollow_water.gdshader", FileAccess.READ)
+	var tw_txt := tw_f.get_as_text() if tw_f != null else ""
+	if tw_f != null:
+		tw_f.close()
+	_assert(th_txt.contains("6.0"), "v0.48.0: hollow_terrain.gdshader nutzt erweiterten 6m Corner-Discard-Inset")
+	_assert(tw_txt.contains("4.0"), "v0.48.0: hollow_water.gdshader nutzt erweiterten 4m Corner-Discard-Inset")
+
+	# 2) ChunkManager Streaming-Radius (Mittel=14 -> keep_360_r <= 18) & Progress-Abschluss
+	_assert(ChunkManager.KEEP_VISIBLE_MARGIN == 2, "v0.48.0: ChunkManager.KEEP_VISIBLE_MARGIN == 2")
+	var cm_s := ChunkManager.new()
+	root.add_child(cm_s)
+	cm_s.target_render_distance = 14
+	cm_s._player_flying = false
+	var la_walk := cm_s._get_look_ahead_distance()
+	var hw_walk := cm_s._get_corridor_half_width()
+	cm_s._player_flying = true
+	var la_fly := cm_s._get_look_ahead_distance()
+	var hw_fly := cm_s._get_corridor_half_width()
+	_assert(la_walk <= 22 and la_fly <= 28, "v0.48.0: Look-Ahead bei Mittel=14 begrenzt (walk=%d, fly=%d)" % [la_walk, la_fly])
+	_assert(hw_walk >= 5 and hw_walk <= 9 and hw_fly >= 6 and hw_fly <= 10, "v0.48.0: Korridor-Halbbreite begrenzt (walk=%d, fly=%d)" % [hw_walk, hw_fly])
+	var sp_done := cm_s.get_streaming_progress()
+	_assert(not bool(sp_done.get("active", true)) and float(sp_done.get("percent", 0.0)) >= 99.9, "v0.48.0: get_streaming_progress meldet 100%% / inaktiv bei 0 pending")
+	cm_s.shutdown()
+	cm_s.queue_free()
+	await process_frame
+
+	# 3) FishingBoat folgt Ebbe (Y=62) & Flut (Y=66) live
+	var boat_g := TerrainGenerator.new("482917305")
+	var ocean_res := boat_g.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_OCEAN, 4000)
+	var bx := 200.0
+	var bz := 200.0
+	if bool(ocean_res.get("found", false)):
+		var op: Vector3 = ocean_res["pos"]
+		bx = op.x
+		bz = op.z
+	var bt := FishingBoat.new()
+	bt.position = Vector3(bx, 64.14, bz)
+	root.add_child(bt)
+	for _bi in 25:
+		bt.step_boat(0.1, 0.0, 0.0, boat_g, 62.0)
+	var y_ebbe := bt.position.y
+	for _bi in 25:
+		bt.step_boat(0.1, 0.0, 0.0, boat_g, 66.0)
+	var y_flut := bt.position.y
+	_assert(y_flut > y_ebbe + 1.5, "v0.48.0: Fischerboot folgt Ebbe/Flut live (ebbe=%.2f, flut=%.2f)" % [y_ebbe, y_flut])
+	bt.queue_free()
+
+	# 4) WorldHUD Toast-Umbruch & sofortiges Loeschen des Interaktions-Hinweises
+	var hud_packed := ResourceLoader.load("res://scenes/world/WorldHUD.tscn") as PackedScene
+	_assert(hud_packed != null, "v0.48.0: WorldHUD.tscn ladbar")
+	if hud_packed != null:
+		var hud := hud_packed.instantiate()
+		root.add_child(hud)
+		await process_frame
+		_assert(hud._toast_label != null and hud._toast_label.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "v0.48.0: Status-Toast hat AUTOWRAP_WORD_SMART")
+		_assert(hud._toast_panel != null and hud._toast_panel.grow_horizontal == Control.GROW_DIRECTION_BEGIN, "v0.48.0: Status-Toast waechst nach links (GROW_DIRECTION_BEGIN)")
+		hud.set_target_block("")
+		hud.set_interaction_prompt("[E] Schmiedetür schließen")
+		_assert(hud.target_hint_panel.visible and hud.target_hint_label.text.contains("Schmiedetür"), "v0.48.0: Interaktions-Hinweis wird angezeigt")
+		hud.set_interaction_prompt("")
+		_assert(not hud.target_hint_panel.visible and hud.target_hint_label.text.is_empty(), "v0.48.0: set_interaction_prompt('') blendet Hinweis sofort aus")
+		hud.queue_free()
+		await process_frame
+
+	# 5) Kompletter 6-Ebenen-Hoehlenplan (3 Zugaenge, durchgehende Tunnel, diggable_rim, Tiefenfels ohne falsche Lava-Risse)
+	var gen := TerrainGenerator.new("482917305")
+	_assert(not UndergroundLayerSystem.is_hollow_dig_access_enabled(), "v0.48.0: Hollow bleibt von oben versiegelt (Abnahme #12)")
+	var ent := gen.get_hollow_entrance_pos()
+	var sh_top := gen.get_surface_shaft_pos()
+	var bk_top := gen.get_surface_bunker_entry_pos()
+	_assert(sh_top != Vector3.ZERO and bk_top != Vector3.ZERO and ent.distance_to(sh_top) >= 10.0 and ent.distance_to(bk_top) >= 10.0 and sh_top.distance_to(bk_top) >= 10.0, "v0.48.0: 3 getrennte Oberboden-Hoehlenzugaenge vorhanden (Hollow/Schachtkopf/Bunkertuer)")
+	for dry_seed in ["32052940", "482917305", "970462140"]:
+		var gd := TerrainGenerator.new(dry_seed)
+		var d_sh := gd.get_surface_shaft_pos()
+		var d_bk := gd.get_surface_bunker_entry_pos()
+		_assert(d_sh.y >= float(TerrainGenerator.SEA_LEVEL) + 3.0 and d_bk.y >= float(TerrainGenerator.SEA_LEVEL) + 3.0, "v0.48.0: Schachtkopf & Bunkertuer auf trockenem Land Seed %s (sh_y=%.1f, bk_y=%.1f)" % [dry_seed, d_sh.y, d_bk.y])
+
+	var required_cavs := ["fels_pool_to_shaft", "shaft_to_tiefenfels_pool", "shaft_to_active_bunker", "active_bunker_side_tunnel", "active_bunker_side_entry", "tiefenfels_to_kristall_shaft", "kristall_shaft_to_chamber", "hollow_tunnel_lava_to_pilze", "hollow_tunnel_pilze_to_wald"]
+	var found_cav_ids: Dictionary = {}
+	var tunnel_blocked := 0
+	var checked_tunnels := 0
+	for cav in gen._showcase_cavities:
+		var cid := str(cav.get("id", ""))
+		found_cav_ids[cid] = true
+		if cid in required_cavs and str(cav.get("kind", "")) == "tunnel":
+			checked_tunnels += 1
+			var p0: Vector3 = cav["p0"]
+			var p1: Vector3 = cav["p1"]
+			for t in [0.15, 0.5, 0.85]:
+				var pt := p0.lerp(p1, float(t))
+				var d := gen.sample_density(pt.x, pt.y, pt.z)
+				if d >= 0.0:
+					tunnel_blocked += 1
+					print("   [DEBUG] Blocked tunnel %s t=%.2f at %s d=%.2f" % [cid, float(t), str(pt), d])
+	var all_cavs_ok := true
+	for rcid in required_cavs:
+		if not found_cav_ids.has(rcid):
+			all_cavs_ok = false
+			print("   [DEBUG] Missing cavity id: " + rcid)
+	_assert(all_cavs_ok and checked_tunnels >= 7, "v0.48.0: Alle verbindenden Hoehlen-Tunnel & Hollow-Gaenge registriert (%d geprueft)" % checked_tunnels)
+	_assert(tunnel_blocked == 0, "v0.48.0: Alle verbindenden Tunnel sind frei begehbar (sample_density < 0.0, blockiert=%d)" % tunnel_blocked)
+
+	# Natuerlicher Hoehlenrand abbaubar, massiver Fels & Hollow gesperrt
+	var kr_c := gen.find_crystal_depths_chamber(0.0, 0.0, false)
+	var rim_ok := false
+	if bool(kr_c.get("found", false)):
+		var kp: Vector3 = kr_c["pos"]
+		for off_x in range(18, 30):
+			var ccheck := gen.can_carve_at(kp.x + float(off_x), kp.y + 1.0, kp.z)
+			if bool(ccheck.get("allowed", false)) and gen.sample_density(kp.x + float(off_x), kp.y + 1.0, kp.z) > 0.0:
+				rim_ok = true
+				break
+	_assert(rim_ok, "v0.48.0: Natuerlicher Hoehlenrand (diggable_rim) ist abbaubar")
+	_assert(not bool(gen.can_carve_at(290.0, 22.0, 290.0).get("allowed", true)), "v0.48.0: Massives Nicht-Hoehlen-Gestein bleibt gesperrt")
+	_assert(not bool(gen.can_carve_at(0.0, -50.0, 0.0).get("allowed", true)), "v0.48.0: Hollow-Tiefenbarriere/Bedrock bleibt gesperrt")
+
+	# Tiefenfels ausserhalb fire_pocket darf NICHT feuerhoehle sein (fixt falsche rote Lava-Risse)
+	var tf_ct := gen.get_cave_type_at(sh_top.x, sh_top.y - 44.0, sh_top.z)
+	_assert(tf_ct == "tiefenfels", "v0.48.0: Tiefenfels ausserhalb Feuerkammer liefert cave_type 'tiefenfels' (ist '%s')" % tf_ct)
+	_assert(gen.get_cave_type_at(156.0, 16.5, 12.0) == "feuerhoehle", "v0.48.0: Echte fire_pocket liefert weiter 'feuerhoehle'")
+
+	# Tiefen-Erze in Kristalltiefe
+	var kt_ores: Dictionary = {}
+	for h in range(0, 600):
+		kt_ores[OreCatalogRef.pick_ore_for_depth(-18, "kristalltiefe", h)] = true
+	_assert(kt_ores.has("kristall") and kt_ores.has("gold") and kt_ores.has("umbrakit"), "v0.48.0: OreCatalog liefert Kristall, Gold & Umbrakit in Kristalltiefe (%s)" % str(kt_ores.keys()))
+
+	# 6) Bunker-Keycard, Alarm-Signal, Wachen & Kristall-Hetzer-Rudel
+	_assert(ItemCatalog.has_item("bunker_keycard"), "v0.48.0: ItemCatalog enthaelt bunker_keycard")
+	var ws_b := WorldStructures.new()
+	root.add_child(ws_b)
+	ws_b.populate(gen, gen.find_spawn_position())
+	var alarm_box := [false]
+	ws_b.bunker_alarm_triggered.connect(func(_vp: Vector3): alarm_box[0] = true)
+	var ab_console := ws_b.get_abandoned_bunker_console_pos()
+	var test_inv := PlayerInventory.new()
+	_assert(ab_console != Vector3.ZERO, "v0.48.0: Verlassener Fels-Bunker hat Technik-Konsole fuer Keycard")
+	var loot_res := ws_b.try_loot_abandoned_bunker_keycard(test_inv)
+	_assert(bool(loot_res.get("looted", false)) and test_inv.count_item("bunker_keycard") == 1, "v0.48.0: Technik-Konsole vergibt bunker_keycard ins Inventar")
+	var vp_b := ws_b.get_vault_door_pos()
+	var no_kc := ws_b.try_interact_underground_bunker(vp_b, false)
+	_assert(bool(no_kc.get("alarm", false)) and bool(alarm_box[0]) and ws_b.is_active_bunker_locked(), "v0.48.0: Tresortuer ohne Keycard loest bunker_alarm_triggered aus")
+	var with_kc := ws_b.try_interact_underground_bunker(vp_b, true)
+	_assert(bool(with_kc.get("used_keycard", false)) and not ws_b.is_active_bunker_locked() and ws_b.is_vault_open(), "v0.48.0: Tresortuer mit Keycard entriegelt & oeffnet ohne Alarm")
+	ws_b.queue_free()
+	await process_frame
+
+	var fm_u := FaunaManager.new()
+	root.add_child(fm_u)
+	var kh_mob := fm_u.spawn_underground_mob("kristall_hetzer", Vector3(10.0, -4.0, 10.0), "test_kristall")
+	var bw_mob := fm_u.spawn_underground_mob("bunker_wache", Vector3(14.0, 19.0, 14.0), "test_bunker")
+	_assert(kh_mob != null and kh_mob.chase_persistence_range >= 60.0 and bw_mob != null and fm_u.get_underground_mob_count() == 2, "v0.48.0: Untergrund-Mobs kristall_hetzer (>=60m Jagd) & bunker_wache spawnbar")
+	fm_u.queue_free()
+	await process_frame
+
+	# 7) Wuesten-Fauna ehrlich balanciert & exakt 27 Katalog-IDs erhalten
+	_assert(FaunaCatalog.get_all_ids().size() == 27, "v0.48.0: FaunaCatalog behaelt exakt 27 Arten")
+	var sand_sp := FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_SAND_MOUNTAIN)
+	_assert("hase_feld" in sand_sp and "insekt_fliege" in sand_sp and sand_sp.size() >= 4, "v0.48.0: Sandgebirge enthaelt mind. 4 Arten inkl. hase_feld & insekt_fliege (%s)" % str(sand_sp))
+
+	# 8) Start-Temperaturzone in TerrainGenerator, WorldStore & CreateWorldDialog
+	_assert(TerrainGenerator.TEMPERATURE_ZONE_IDS.size() == 6, "v0.48.0: 6 Start-Temperaturzonen definiert")
+	for z_id in TerrainGenerator.TEMPERATURE_ZONE_IDS:
+		var allowed_b := TerrainGenerator.get_spawn_biomes_for_temperature_zone(z_id)
+		_assert(not allowed_b.is_empty(), "v0.48.0: Temperaturzone '%s' hat Start-Biome (%d)" % [z_id, allowed_b.size()])
+		if z_id != "zufaellig":
+			for sd_idx in 5:
+				var gz := TerrainGenerator.new("tz_%s_%d" % [z_id, sd_idx], z_id)
+				_assert(gz.get_start_biome() in allowed_b, "v0.48.0: Zone '%s' Seed %d spawnt in passendem Biom (%s)" % [z_id, sd_idx, TerrainGenerator.get_biome_name(gz.get_start_biome())])
+
+	var ws_store := root.get_node_or_null("WorldStore")
+	if ws_store != null:
+		var orig_wp: String = ws_store.storage_path
+		var tmp_wp := "user://test_v048_worlds.json"
+		if FileAccess.file_exists(tmp_wp):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_wp))
+		ws_store.storage_path = tmp_wp
+		var created_res: Dictionary = ws_store.create_world("Test Wueste", "482917305", "Normal", "heiss")
+		var created_w: Dictionary = created_res.get("world", {}) if created_res.has("world") else created_res
+		_assert(bool(created_res.get("ok", false)) and str(created_w.get("temperature_zone", "")) == "heiss", "v0.48.0: WorldStore.create_world speichert temperature_zone='heiss'")
+		ws_store.load_worlds()
+		var loaded_ok := false
+		for w_e in ws_store.worlds:
+			if str(w_e.get("id", "")) == str(created_w.get("id", "")) and str(w_e.get("temperature_zone", "")) == "heiss":
+				loaded_ok = true
+		_assert(loaded_ok, "v0.48.0: WorldStore persistiert temperature_zone ueber Reload")
+		if FileAccess.file_exists(tmp_wp):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_wp))
+		ws_store.storage_path = orig_wp
+		ws_store.load_worlds()
+
+	var cwd_packed := ResourceLoader.load("res://scenes/main_menu/CreateWorldDialog.tscn") as PackedScene
+	_assert(cwd_packed != null, "v0.48.0: CreateWorldDialog.tscn ladbar")
+	if cwd_packed != null:
+		var cwd := cwd_packed.instantiate()
+		root.add_child(cwd)
+		await process_frame
+		cwd.set_temperature_zone("kalt")
+		_assert(cwd.get_selected_temperature_zone() == "kalt", "v0.48.0: CreateWorldDialog waehlt Temperaturzone 'kalt'")
+		cwd.set_temperature_zone("heiss")
+		_assert(cwd.get_selected_temperature_zone() == "heiss", "v0.48.0: CreateWorldDialog waehlt Temperaturzone 'heiss'")
+		cwd.queue_free()
+		await process_frame
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

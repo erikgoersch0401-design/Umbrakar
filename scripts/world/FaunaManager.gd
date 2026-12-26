@@ -10,6 +10,7 @@ signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
 
 const CELL_SIZE := 48.0
 const MAX_ACTIVE_CREATURES := 24
+const MAX_UNDERGROUND_MOBS := 12
 const MAX_SPAWNS_PER_FRAME := 1
 const MAX_QUEUE_LEN := 12
 const SPAWN_MIN_DIST := 14.0
@@ -17,14 +18,43 @@ const SPAWN_MAX_DIST := 88.0
 const DESPAWN_DIST := 116.0
 const UPDATE_INTERVAL := 1.1
 
+const UNDERGROUND_MOB_SPECS := {
+	"fels_kriecher": {
+		"label": "Fels-Kriecher", "species": "fels_kriecher", "behavior": "territorial",
+		"max_hp": 5.5, "attack_damage": 1.1, "aggro_range": 13.0, "chase_persistence_range": 26.0,
+		"move_speed": 2.2, "run_speed": 4.4, "size": Vector3(0.84, 0.72, 1.05),
+		"drops": [{"id": "stein", "min": 1, "max": 2}, {"id": "kohle", "min": 1, "max": 1}],
+	},
+	"tiefenfels_schatten": {
+		"label": "Tiefenfels-Jäger", "species": "tiefenfels_schatten", "behavior": "territorial",
+		"max_hp": 7.5, "attack_damage": 1.5, "aggro_range": 16.0, "chase_persistence_range": 34.0,
+		"move_speed": 2.5, "run_speed": 5.0, "size": Vector3(0.88, 0.96, 1.08),
+		"drops": [{"id": "eisen", "min": 1, "max": 2}, {"id": "knochen", "min": 1, "max": 2}],
+	},
+	"bunker_wache": {
+		"label": "Bunker-Wache", "species": "bunker_wache", "behavior": "territorial",
+		"max_hp": 9.0, "attack_damage": 1.7, "aggro_range": 18.0, "chase_persistence_range": 42.0,
+		"move_speed": 2.6, "run_speed": 5.3, "size": Vector3(0.85, 1.85, 0.55),
+		"drops": [{"id": "eisen", "min": 2, "max": 3}, {"id": "silber", "min": 1, "max": 1}],
+	},
+	"kristall_hetzer": {
+		"label": "Kristall-Hetzer", "species": "kristall_hetzer", "behavior": "territorial",
+		"max_hp": 8.0, "attack_damage": 1.6, "aggro_range": 24.0, "chase_persistence_range": 65.0,
+		"move_speed": 3.0, "run_speed": 5.8, "size": Vector3(0.86, 1.24, 1.15),
+		"drops": [{"id": "kristall", "min": 1, "max": 2}, {"id": "silber", "min": 1, "max": 1}],
+	},
+}
+
 var chunk_manager: ChunkManager = null
 var player_ref: Node3D = null
 var world_structures: WorldStructures = null
 
 var _creatures: Array[FaunaCreature] = []
+var _ug_mobs: Array[FaunaCreature] = []
 var _spawn_queue: Array[Dictionary] = []
 var _spawned_cells: Dictionary = {} # cell_key -> true
 var _spawned_villages: Dictionary = {} # village_idx -> true
+var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
 
@@ -45,14 +75,24 @@ func clear_all() -> void:
 		if is_instance_valid(c):
 			c.queue_free()
 	_creatures.clear()
+	for m in _ug_mobs:
+		if is_instance_valid(m):
+			m.queue_free()
+	_ug_mobs.clear()
 	_spawn_queue.clear()
 	_spawned_cells.clear()
 	_spawned_villages.clear()
+	_spawned_ug_zones.clear()
 
 
 func get_active_count() -> int:
 	_prune_invalid()
 	return _creatures.size()
+
+
+func get_underground_mob_count() -> int:
+	_prune_invalid()
+	return _ug_mobs.size()
 
 
 func get_active_creatures() -> Array[FaunaCreature]:
@@ -70,6 +110,11 @@ func _prune_invalid() -> void:
 		if is_instance_valid(c) and not c.is_dead:
 			alive.append(c)
 	_creatures = alive
+	var alive_ug: Array[FaunaCreature] = []
+	for m in _ug_mobs:
+		if is_instance_valid(m) and not m.is_dead:
+			alive_ug.append(m)
+	_ug_mobs = alive_ug
 
 
 func _enqueue_spawn(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> void:
@@ -122,6 +167,17 @@ func _despawn_far(player_pos: Vector3) -> void:
 		else:
 			kept.append(c)
 	_creatures = kept
+	var kept_ug: Array[FaunaCreature] = []
+	for m in _ug_mobs:
+		if not is_instance_valid(m) or m.is_dead:
+			continue
+		if m.global_position.distance_to(player_pos) > DESPAWN_DIST:
+			if not m.spawn_cell_key.is_empty():
+				_spawned_ug_zones.erase(m.spawn_cell_key)
+			m.queue_free()
+		else:
+			kept_ug.append(m)
+	_ug_mobs = kept_ug
 
 
 func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> FaunaCreature:
@@ -143,6 +199,47 @@ func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCr
 	return c
 
 
+func spawn_underground_mob(mob_id: String, world_pos: Vector3, zone_key: String = "") -> FaunaCreature:
+	if not UNDERGROUND_MOB_SPECS.has(mob_id):
+		return null
+	_prune_invalid()
+	if _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+		return null
+	var m := FaunaCreature.new()
+	add_child(m)
+	var spec: Dictionary = UNDERGROUND_MOB_SPECS[mob_id]
+	if not m.setup_underground(mob_id, spec, world_pos, chunk_manager, player_ref, zone_key):
+		m.queue_free()
+		return null
+	m.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
+		creature_attacked_player.emit(dmg, src, kb)
+	)
+	m.died.connect(func(cr: FaunaCreature, drops: Array, wp: Vector3) -> void:
+		creature_died.emit(cr, drops, wp)
+	)
+	_ug_mobs.append(m)
+	return m
+
+
+func alert_bunker_guards(vault_pos: Vector3) -> Array[FaunaCreature]:
+	_prune_invalid()
+	var guards: Array[FaunaCreature] = []
+	for m in _ug_mobs:
+		if is_instance_valid(m) and not m.is_dead and m.creature_id == "bunker_wache":
+			if m.global_position.distance_to(vault_pos) <= 28.0:
+				m.force_aggro_player()
+				guards.append(m)
+	var spawn_offsets := [Vector3(-1.5, -1.1, 3.6), Vector3(1.5, -1.1, 3.6)]
+	for off in spawn_offsets:
+		if guards.size() >= 2 or _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+			break
+		var g := spawn_underground_mob("bunker_wache", vault_pos + off, "bunker_guard_alarm")
+		if g != null:
+			g.force_aggro_player()
+			guards.append(g)
+	return guards
+
+
 func _alert_nearby_herd(source: FaunaCreature, herd_sp: String, attacker_pos: Vector3) -> void:
 	for c in _creatures:
 		if is_instance_valid(c) and not c.is_dead and c != source and c.species == herd_sp:
@@ -162,8 +259,42 @@ func find_nearest_interactable_npc(pos: Vector3, max_dist: float = 4.5) -> Fauna
 	return best
 
 
+func _populate_underground_around(center_pos: Vector3) -> void:
+	if chunk_manager == null or chunk_manager.generator == null or _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+		return
+	var gen := chunk_manager.generator
+	var sy := float(gen.get_column_info(int(floor(center_pos.x)), int(floor(center_pos.z)))["surface_y"])
+	if center_pos.y > sy - 9.0:
+		return
+	var layer_id := UndergroundLayerSystem.get_layer_id_at(center_pos.y, sy)
+	if layer_id == "kristalltiefe":
+		var k_key := "ug_kristall_pack"
+		if not _spawned_ug_zones.has(k_key):
+			var kr := gen.find_crystal_depths_chamber(center_pos.x, center_pos.z, false)
+			if bool(kr.get("found", false)):
+				var kc: Vector3 = kr["center"]
+				var kfl := float(kr["floor_y"])
+				if kc.distance_to(center_pos) <= 78.0:
+					_spawned_ug_zones[k_key] = true
+					for i in 4:
+						var ang := float(i) * (TAU / 4.0) + 0.5
+						var mp := Vector3(kc.x + cos(ang) * 7.5, kfl + 0.1, kc.z + sin(ang) * 6.5)
+						spawn_underground_mob("kristall_hetzer", mp, k_key)
+	elif layer_id == "tiefenfels":
+		var t_key := "ug_tf_%d_%d" % [int(floor(center_pos.x / 40.0)), int(floor(center_pos.z / 40.0))]
+		if not _spawned_ug_zones.has(t_key):
+			_spawned_ug_zones[t_key] = true
+			spawn_underground_mob("tiefenfels_schatten", center_pos + Vector3(8.5, 0.0, -5.0), t_key)
+	elif layer_id == "fels":
+		var f_key := "ug_fels_%d_%d" % [int(floor(center_pos.x / 48.0)), int(floor(center_pos.z / 48.0))]
+		if not _spawned_ug_zones.has(f_key):
+			_spawned_ug_zones[f_key] = true
+			spawn_underground_mob("fels_kriecher", center_pos + Vector3(-7.0, 0.0, 6.0), f_key)
+
+
 func populate_around(center_pos: Vector3) -> void:
 	_prune_invalid()
+	_populate_underground_around(center_pos)
 	_populate_nearby_villages(center_pos)
 	if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES or _spawn_queue.size() >= MAX_QUEUE_LEN:
 		return
