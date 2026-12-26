@@ -382,8 +382,8 @@ func _build_underground_mesh(mob_id: String) -> Node3D:
 	visor.radial_segments = 12
 	add_m.call(visor, Vector3(0.0, 1.66, -0.05), visor_m)
 	var scan := BoxMesh.new()
-	scan.size = Vector3(0.16, 0.026, 0.03)
-	add_m.call(scan, Vector3(0.0, 1.66, -0.188), strip_m)
+	scan.size = Vector3(0.14, 0.024, 0.03)
+	add_m.call(scan, Vector3(0.0, 1.66, -0.218), strip_m)
 	return root
 
 

@@ -2912,8 +2912,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.49.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.49.0: export_presets.cfg hat 0.49.0.0 & embed_pck=true"
+		ep_txt.contains("0.49.1.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.49.1: export_presets.cfg hat 0.49.1.0 & embed_pck=true"
 	)
 
 
@@ -3521,7 +3521,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION == "v0.49.0", "v0.49.0: GameConfig BUILD_VERSION == v0.49.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.49.1", "v0.49.1: GameConfig BUILD_VERSION == v0.49.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3529,7 +3529,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.49.0", "v0.49.0: build_info.json version == v0.49.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.49.1", "v0.49.1: build_info.json version == v0.49.1 (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -3891,6 +3891,15 @@ func _test_v049_visual_and_structural_overhaul() -> void:
 		_assert(near_b != null, "v0.49.0: Fischerboot bei Ebbe direkt vom unteren Anleger erreichbar (<=5.2 m)")
 		walker.queue_free()
 		await process_frame
+	# v0.49.1: Mine_Entrance ohne 6m-Gleisbett_Mine-Klotz, Portal & Schienenende buendig auf Gelaende-Pad!
+	var mine_n := ws.get_node_or_null("Mine_Entrance") as Node3D
+	_assert(mine_n != null and ws.get_node_or_null("Mine_Entrance/Gleisbett_Mine") == null, "v0.49.1: Mine_Entrance ohne freistehenden Gleisbett_Mine-Klotz")
+	if mine_n != null:
+		var m_portal_y := mine_n.position.y
+		var m_terrain_portal := float(gen.get_column_info(int(floor(mine_n.position.x)), int(floor(mine_n.position.z)))["surface_y_f"])
+		var rail_end_w := mine_n.global_transform * Vector3(3.15, 0.0, 10.30)
+		var m_terrain_end := float(gen.get_column_info(int(floor(rail_end_w.x)), int(floor(rail_end_w.z)))["surface_y_f"])
+		_assert(absf(m_portal_y - m_terrain_portal) <= 0.60 and absf(rail_end_w.y - m_terrain_end) <= 0.60, "v0.49.1: Mine_Entrance Portal & Schienenende buendig auf Gelaende-Pad (d_portal=%.2f, d_end=%.2f)" % [absf(m_portal_y - m_terrain_portal), absf(rail_end_w.y - m_terrain_end)])
 	ws.queue_free()
 	await process_frame
 

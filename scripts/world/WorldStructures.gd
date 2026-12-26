@@ -1845,25 +1845,44 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 		best_yaw = 0.0
 	_mine_is_rock_face = found_rock
 
+	var fwd_dir := Vector3(sin(deg_to_rad(best_yaw)), 0.0, cos(deg_to_rad(best_yaw)))
+	var sy_portal := float(generator.get_column_info(int(floor(best_pos.x)), int(floor(best_pos.z)))["surface_y_f"])
+	var fore_pt := best_pos + fwd_dir * 6.5
+	var sy_fore := float(generator.get_column_info(int(floor(fore_pt.x)), int(floor(fore_pt.z)))["surface_y_f"])
+	var pad_y := maxf(float(TerrainGenerator.SEA_LEVEL) + 3.0, minf(sy_portal, sy_fore + 0.85))
+	var mine_pos := Vector3(best_pos.x, pad_y, best_pos.z)
+
+	# Natuerliche Gelaende-Einbettung fuer Portal & komplettes Schienen-Vorfeld (kein freistehender 6m-Klotz!)
+	generator.register_terrain_pad(mine_pos.x, mine_pos.z, 4.6, 2.6, best_yaw, pad_y, 10.5, 9.4, false)
+
+	var m_col := generator.get_column_info(int(floor(mine_pos.x)), int(floor(mine_pos.z)))
+	var mine_style := VillageBiomeStyles.get_style(int(m_col["biome"]))
+
 	var m_root := Node3D.new()
 	m_root.name = "Mine_Entrance"
-	m_root.position = Vector3(best_pos.x, best_pos.y - 0.15, best_pos.z)
+	m_root.position = mine_pos
 	m_root.rotation_degrees.y = best_yaw
 	add_child(m_root)
-	_register_cullable(m_root, best_pos.x, best_pos.z, 440.0)
+	_register_cullable(m_root, mine_pos.x, mine_pos.z, 440.0)
+	StructureCatalog.register_clear_zone(mine_pos.x, mine_pos.z, 13.5)
 
-	var found_mat := _make_pbr_mat(
-		"mine_gravel_bed",
-		"res://assets/models/structures/schacht_eingang_rock_felsen_diff.jpg",
-		"res://assets/models/structures/schacht_eingang_rock_felsen_nor.jpg",
-		"res://assets/models/structures/schacht_eingang_rock_felsen_rough.png",
-		Color(0.80, 0.78, 0.76), 0.95, 0.0, 0.42
-	)
-	StructureCatalog.register_clear_zone(best_pos.x, best_pos.z, 12.0)
-
-	# Ebenes Fels-/Schotter-Gleisbett + Felsen-Einbettung direkt hinter dem Portal
-	_add_foundation_plinth(m_root, 1.0, -0.06, 5.2, 9.2, 15.0, 6.0, 0.0, found_mat, "Gleisbett_Mine")
-	_place_grounded_building(m_root, "schacht_eingang", 0.0, 0.0, 0.0, 0.0, 0.0, null)
+	_place_grounded_building(m_root, "schacht_eingang", 0.0, 0.0, 0.0, 0.0, 0.0, null, mine_style)
+	# Zwei Biom-Felsbrocken rahmen die Portal-Flanken organisch in den Hang ein
+	var flank_glb := "res://assets/models/rocks/fels_sandstein.glb" if bool(mine_style.get("use_sandstone", false)) else "res://assets/models/rocks/fels_basalt.glb"
+	if ResourceLoader.exists(flank_glb):
+		var rock_scene := ResourceLoader.load(flank_glb) as PackedScene
+		if rock_scene != null:
+			var specs := [
+				{"pos": Vector3(-3.2, -0.35, -0.5), "yaw": 25.0, "sc": 0.95},
+				{"pos": Vector3(3.2, -0.35, -0.5), "yaw": -140.0, "sc": 1.05},
+			]
+			for rs in specs:
+				var r_inst := rock_scene.instantiate() as Node3D
+				if r_inst != null:
+					r_inst.position = rs["pos"]
+					r_inst.rotation_degrees.y = float(rs["yaw"])
+					r_inst.scale = Vector3.ONE * float(rs["sc"])
+					m_root.add_child(r_inst)
 	# 3 gerade Schienen (je 2.0 m) entlang +Z
 	for i in 3:
 		_place_grounded_building(m_root, "schiene_gerade", 0.0, 3.2 + float(i) * 2.0, 0.0, 0.0, 0.0, null)
@@ -1873,9 +1892,9 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	_place_grounded_building(m_root, "schiene_prellbock", 3.15, 10.30, 90.0, 0.0, 0.0, null)
 
 	var lm_local := Vector3(0.0, 1.8, 8.5)
-	landmarks["mine"] = Transform3D(Basis(Vector3.UP, deg_to_rad(best_yaw)), best_pos) * lm_local
-	var inward_dir := -Vector3(sin(deg_to_rad(best_yaw)), 0.0, cos(deg_to_rad(best_yaw)))
-	generator.register_surface_mine_tunnel(best_pos, inward_dir)
+	landmarks["mine"] = Transform3D(Basis(Vector3.UP, deg_to_rad(best_yaw)), mine_pos) * lm_local
+	var inward_dir := -fwd_dir
+	generator.register_surface_mine_tunnel(mine_pos, inward_dir)
 
 
 func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
