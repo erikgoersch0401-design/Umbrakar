@@ -114,6 +114,12 @@ var _target_ray_dirty: bool = true
 var _cached_col_pos := Vector2i(999999, 999999)
 var _cached_col_info: Dictionary = {}
 var _prev_jump_phys: bool = false
+var _prev_sprint_phys: bool = false
+var _sprint_toggle_mode: bool = false
+var _sprint_toggled_on: bool = false
+var _mouse_sens_mult: float = 1.0
+var _invert_y: bool = false
+var _base_fov: float = 72.0
 var _stuck_timer: float = 0.0
 var _stuck_anchor_pos: Vector3 = Vector3.ZERO
 var auto_unstuck_count: int = 0
@@ -136,8 +142,31 @@ func _ready() -> void:
 	_build_selection_ring()
 	_build_sculpt_dust()
 	_build_headlamp()
+	apply_settings_from_store()
 	set_third_person(third_person)
 	_apply_look_rotation()
+
+
+func apply_settings_from_store() -> void:
+	var ss := get_node_or_null("/root/SettingsStore")
+	if ss == null:
+		return
+	_mouse_sens_mult = clampf(float(ss.mouse_sensitivity), 0.20, 2.50)
+	_invert_y = bool(ss.invert_y)
+	_base_fov = clampf(float(ss.fov), 60.0, 105.0)
+	_sprint_toggle_mode = bool(ss.sprint_toggle)
+	if not _sprint_toggle_mode:
+		_sprint_toggled_on = false
+	_target_fov = _base_fov
+	if _camera != null:
+		_camera.fov = _base_fov
+
+
+func _get_bound_key(action: String, fallback: Key) -> Key:
+	var ss := get_node_or_null("/root/SettingsStore")
+	if ss != null and ss.has_method("get_keybinding"):
+		return int(ss.get_keybinding(action)) as Key
+	return fallback
 
 
 func _setup_camera_rig() -> void:
@@ -502,27 +531,33 @@ func toggle_headlamp() -> void:
 
 
 func _is_move_forward_pressed() -> bool:
-	return Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
+	var kc := _get_bound_key("move_forward", KEY_W)
+	return Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc) or Input.is_physical_key_pressed(KEY_UP)
 
 
 func _is_move_back_pressed() -> bool:
-	return Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
+	var kc := _get_bound_key("move_back", KEY_S)
+	return Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc) or Input.is_physical_key_pressed(KEY_DOWN)
 
 
 func _is_move_left_pressed() -> bool:
-	return Input.is_action_pressed("move_left") or Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)
+	var kc := _get_bound_key("move_left", KEY_A)
+	return Input.is_action_pressed("move_left") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc) or Input.is_physical_key_pressed(KEY_LEFT)
 
 
 func _is_move_right_pressed() -> bool:
-	return Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)
+	var kc := _get_bound_key("move_right", KEY_D)
+	return Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc) or Input.is_physical_key_pressed(KEY_RIGHT)
 
 
 func _is_jump_pressed() -> bool:
-	return Input.is_action_pressed("jump") or Input.is_physical_key_pressed(KEY_SPACE)
+	var kc := _get_bound_key("jump", KEY_SPACE)
+	return Input.is_action_pressed("jump") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc)
 
 
 func _is_sprint_pressed() -> bool:
-	return Input.is_action_pressed("sprint") or Input.is_physical_key_pressed(KEY_SHIFT)
+	var kc := _get_bound_key("sprint", KEY_SHIFT)
+	return Input.is_action_pressed("sprint") or Input.is_physical_key_pressed(kc) or Input.is_key_pressed(kc)
 
 
 func _is_descend_pressed() -> bool:
@@ -543,8 +578,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_yaw -= event.relative.x * MOUSE_SENSITIVITY
-		_pitch = clampf(_pitch - event.relative.y * MOUSE_SENSITIVITY, -1.48, 1.48)
+		var sens := MOUSE_SENSITIVITY * _mouse_sens_mult
+		var y_sign := -1.0 if _invert_y else 1.0
+		_yaw -= event.relative.x * sens
+		_pitch = clampf(_pitch - event.relative.y * sens * y_sign, -1.48, 1.48)
 		_turn_bank = clampf(_turn_bank + event.relative.x * 0.008, -0.28, 0.28)
 		_apply_look_rotation()
 		return
@@ -559,18 +596,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				set_hotbar_slot(slot_idx)
 			return
-		if _event_matches_key(ke, KEY_F):
+		if _event_matches_key(ke, _get_bound_key("swap_hands", KEY_F)):
 			swap_hands()
 			get_viewport().set_input_as_handled()
 			return
-		if _event_matches_key(ke, KEY_I) or _event_matches_key(ke, KEY_TAB):
+		if _event_matches_key(ke, _get_bound_key("inventory", KEY_I)) or _event_matches_key(ke, KEY_TAB):
 			inventory_toggle_requested.emit()
 			get_viewport().set_input_as_handled()
 			return
 		if _event_matches_key(ke, KEY_L):
 			toggle_headlamp()
 			return
-		if _event_matches_key(ke, KEY_V):
+		if _event_matches_key(ke, _get_bound_key("camera_toggle", KEY_V)):
 			toggle_camera_mode()
 			return
 
@@ -616,9 +653,17 @@ func _physics_process(delta: float) -> void:
 
 	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
 	_update_underground_hazards(delta)
-	var sprinting := _is_sprint_pressed() and stamina > 2.0
+	var sprint_held := _is_sprint_pressed()
+	var moving_any := fwd_p or back_p or left_p or right_p
+	if _sprint_toggle_mode:
+		if sprint_held and not _prev_sprint_phys:
+			_sprint_toggled_on = not _sprint_toggled_on
+		if not moving_any or stamina <= 2.0:
+			_sprint_toggled_on = false
+	_prev_sprint_phys = sprint_held
+	var sprinting := (_sprint_toggled_on if _sprint_toggle_mode else sprint_held) and stamina > 2.0
 	if not fly_mode:
-		if sprinting and (fwd_p or back_p or left_p or right_p):
+		if sprinting and moving_any:
 			stamina = maxf(0.0, stamina - 18.0 * _cold_stamina_mult * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
 		elif stamina < MAX_STAMINA:
@@ -670,7 +715,7 @@ func _physics_process(delta: float) -> void:
 		global_position += _fly_velocity * delta
 		velocity = _fly_velocity
 		var spd_ratio := clampf(_fly_velocity.length() / maxf(1.0, fly_speed * 2.2), 0.0, 1.0)
-		_target_fov = lerpf(72.0, 80.0, spd_ratio)
+		_target_fov = lerpf(_base_fov, minf(115.0, _base_fov + 8.0), spd_ratio)
 		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting, false)
 		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
 		if run_ray_now:
@@ -823,7 +868,7 @@ func _physics_process(delta: float) -> void:
 		global_position = chunk_manager.generator.find_spawn_position()
 		velocity = Vector3.ZERO
 
-	_target_fov = 76.0 if (sprinting and move_dir.length_squared() > 0.01) else 72.0
+	_target_fov = minf(115.0, _base_fov + 4.0) if (sprinting and move_dir.length_squared() > 0.01) else _base_fov
 	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting, is_swimming)
 	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
 	if run_ray_now:

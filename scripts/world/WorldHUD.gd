@@ -53,6 +53,13 @@ var _harvest_bar: ProgressBar = null
 var _harvest_timer: float = 0.0
 var _hazard_banner: PanelContainer = null
 var _hazard_label: Label = null
+var _focus_banner: PanelContainer = null
+var _focus_label: Label = null
+var _fps_panel: PanelContainer = null
+var _fps_label: Label = null
+var _fps_accum: float = 0.0
+var _hud_window_focused: bool = true
+var _show_fps_counter: bool = false
 
 
 func _ready() -> void:
@@ -62,6 +69,8 @@ func _ready() -> void:
 	if hotbar_panel != null:
 		hotbar_panel.visible = true
 	_build_compass_bar()
+	_build_focus_banner()
+	_build_fps_counter()
 	_build_hazard_banner()
 	_build_streaming_indicator()
 	_build_status_toast()
@@ -70,6 +79,9 @@ func _ready() -> void:
 	_build_hotbar()
 	_build_damage_vignette()
 	_build_death_overlay()
+	var ss := get_node_or_null("/root/SettingsStore")
+	if ss != null:
+		apply_hud_settings(ss)
 
 
 func _process(delta: float) -> void:
@@ -84,6 +96,17 @@ func _process(delta: float) -> void:
 	if _damage_flash_alpha > 0.0 and _damage_vignette != null:
 		_damage_flash_alpha = maxf(0.0, _damage_flash_alpha - delta * 2.2)
 		_damage_vignette.color = Color(0.82, 0.08, 0.08, _damage_flash_alpha)
+	if _show_fps_counter and _fps_panel != null and _fps_panel.visible and _fps_label != null:
+		_fps_accum += delta
+		if _fps_accum >= 0.25:
+			_fps_accum = 0.0
+			var fps_now := int(round(Engine.get_frames_per_second()))
+			var f_txt := "Fokus OK" if _hud_window_focused else "Kein Fokus"
+			_fps_label.text = "%d FPS  ·  %s" % [fps_now, f_txt]
+			_fps_label.add_theme_color_override(
+				"font_color",
+				Color("#DCE9EE") if _hud_window_focused else Color("#F5B06C")
+			)
 
 
 func bind_inventory(inv: PlayerInventory) -> void:
@@ -859,3 +882,116 @@ func set_hazard_warning(text: String, kind: String = "danger") -> void:
 			box.border_color = Color(0.98, 0.28, 0.20, 0.96)
 	_hazard_label.text = text
 	_hazard_banner.visible = true
+
+
+func _build_focus_banner() -> void:
+	_focus_banner = PanelContainer.new()
+	_focus_banner.name = "FocusWarningBanner"
+	_focus_banner.visible = false
+	_focus_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_focus_banner.offset_left = -310.0
+	_focus_banner.offset_top = 52.0
+	_focus_banner.offset_right = 310.0
+	_focus_banner.offset_bottom = 84.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.043, 0.118, 0.165, 0.95)
+	box.border_color = Color(0.85, 0.66, 0.34, 0.96)
+	box.border_width_left = 2
+	box.border_width_right = 2
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 4
+	box.corner_radius_top_right = 4
+	box.corner_radius_bottom_left = 4
+	box.corner_radius_bottom_right = 4
+	box.content_margin_left = 14
+	box.content_margin_right = 14
+	box.content_margin_top = 5
+	box.content_margin_bottom = 5
+	_focus_banner.add_theme_stylebox_override("panel", box)
+	_focus_label = Label.new()
+	_focus_label.text = "Spielfenster nicht aktiv — Linksklick ins Spiel für Tastatur & Maus  ·  F11 = Fensterrahmen"
+	_focus_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_focus_label.add_theme_font_size_override("font_size", 12)
+	_focus_label.add_theme_color_override("font_color", Color("#F6DFB0"))
+	_focus_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_focus_banner.add_child(_focus_label)
+	add_child(_focus_banner)
+
+
+func set_focus_hint_visible(show_hint: bool) -> void:
+	if _focus_banner != null:
+		_focus_banner.visible = show_hint
+
+
+func set_window_focus_state(focused: bool) -> void:
+	_hud_window_focused = focused
+	if _show_fps_counter and _fps_label != null:
+		var fps_now := int(round(Engine.get_frames_per_second()))
+		var f_txt := "Fokus OK" if _hud_window_focused else "Kein Fokus"
+		_fps_label.text = "%d FPS  ·  %s" % [fps_now, f_txt]
+		_fps_label.add_theme_color_override(
+			"font_color",
+			Color("#DCE9EE") if _hud_window_focused else Color("#F5B06C")
+		)
+
+
+func _build_fps_counter() -> void:
+	_fps_panel = PanelContainer.new()
+	_fps_panel.name = "FpsCounterPanel"
+	_fps_panel.visible = false
+	_fps_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fps_panel.offset_left = -250.0
+	_fps_panel.offset_top = 48.0
+	_fps_panel.offset_right = -18.0
+	_fps_panel.offset_bottom = 72.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.043, 0.071, 0.102, 0.86)
+	box.border_color = Color(0.32, 0.42, 0.50, 0.85)
+	box.border_width_left = 1
+	box.border_width_right = 1
+	box.border_width_top = 1
+	box.border_width_bottom = 1
+	box.corner_radius_top_left = 3
+	box.corner_radius_top_right = 3
+	box.corner_radius_bottom_left = 3
+	box.corner_radius_bottom_right = 3
+	box.content_margin_left = 10
+	box.content_margin_right = 10
+	box.content_margin_top = 3
+	box.content_margin_bottom = 3
+	_fps_panel.add_theme_stylebox_override("panel", box)
+	_fps_label = Label.new()
+	_fps_label.text = "60 FPS  ·  Fokus OK"
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps_label.add_theme_font_size_override("font_size", 11)
+	_fps_label.add_theme_color_override("font_color", Color("#DCE9EE"))
+	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_panel.add_child(_fps_label)
+	add_child(_fps_panel)
+
+
+func apply_hud_settings(ss: Node) -> void:
+	if ss == null:
+		return
+	var ch_h := get_node_or_null("CrosshairH") as CanvasItem
+	var ch_v := get_node_or_null("CrosshairV") as CanvasItem
+	var show_ch := bool(ss.show_crosshair)
+	if ch_h != null:
+		ch_h.visible = show_ch
+	if ch_v != null:
+		ch_v.visible = show_ch
+	if _compass_canvas != null:
+		_compass_canvas.visible = bool(ss.show_compass)
+	var hint := get_node_or_null("BottomVBox/ControlsHint") as CanvasItem
+	if hint != null:
+		hint.visible = bool(ss.show_controls_hint)
+	_show_fps_counter = bool(ss.show_fps_counter)
+	if _fps_panel != null:
+		_fps_panel.visible = _show_fps_counter
+	if _toast_panel != null:
+		_toast_panel.offset_top = 80.0 if _show_fps_counter else 56.0
+		_toast_panel.offset_bottom = _toast_panel.offset_top + 34.0
+

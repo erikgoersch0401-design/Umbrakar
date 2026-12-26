@@ -54,6 +54,7 @@ var _struct_vis_timer: float = 1.0
 var _last_uw_cell := Vector2i(999999, 999999)
 var _last_uw_sy: int = 64
 var _last_mask_info: Dictionary = {}
+var _window_focused: bool = true
 
 
 func _ready() -> void:
@@ -171,29 +172,75 @@ func _key_matches(event: InputEventKey, target: Key) -> bool:
 	return event.keycode == target or event.physical_keycode == target
 
 
+func _get_bound_key(action: String, fallback: Key) -> Key:
+	var ss := get_node_or_null("/root/SettingsStore")
+	if ss != null and ss.has_method("get_keybinding"):
+		return int(ss.get_keybinding(action)) as Key
+	return fallback
+
+
+func _update_focus_banner() -> void:
+	if world_hud == null:
+		return
+	var playable := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and (player != null and not player.is_dead) and (settings_dialog == null or not settings_dialog.visible)
+	var show_hint := playable and (not _window_focused)
+	if world_hud.has_method("set_focus_hint_visible"):
+		world_hud.set_focus_hint_visible(show_hint)
+	if world_hud.has_method("set_window_focus_state"):
+		world_hud.set_window_focus_state(_window_focused)
+
+
 func _input(event: InputEvent) -> void:
 	if _preloading_world or player.is_dead:
 		return
+	if settings_dialog != null and settings_dialog.visible:
+		return
+
+	# Dual-Monitor-Fokus-Fang: Erster Klick ins inaktive/ungesperrte Spielfenster
+	# holt das Fenster aktiv in den Vordergrund und bindet Tastatur & Maus sofort ein.
+	if event is InputEventMouseButton and event.pressed:
+		var mb := event as InputEventMouseButton
+		if (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
+			var playable := _initialized and not _is_paused and not _console_open and not _inventory_open
+			if playable and DisplayServer.get_name() != "headless":
+				if not _window_focused or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+					var ss_f := get_node_or_null("/root/SettingsStore")
+					var auto_f: bool = true if ss_f == null else bool(ss_f.auto_focus_on_click)
+					if auto_f:
+						DisplayServer.window_move_to_foreground()
+						_window_focused = true
+						if get_viewport() != null:
+							get_viewport().gui_release_focus()
+						Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+						_update_focus_banner()
+						get_viewport().set_input_as_handled()
+						return
+
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
+		var key_console := _get_bound_key("console_toggle", KEY_F1)
+		var key_fly := _get_bound_key("fly_toggle", KEY_F2)
+		var key_inv := _get_bound_key("inventory", KEY_I)
+		var key_cam := _get_bound_key("camera_toggle", KEY_V)
+		var key_int := _get_bound_key("interact", KEY_E)
 		if _console_open:
-			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, KEY_F1):
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, key_console):
 				_close_console()
 				get_viewport().set_input_as_handled()
 			return
 		if _inventory_open:
-			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, KEY_I) or _key_matches(ke, KEY_TAB):
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, key_inv) or _key_matches(ke, KEY_TAB):
 				_close_inventory()
 				get_viewport().set_input_as_handled()
-			elif _key_matches(ke, KEY_F1):
+			elif _key_matches(ke, key_console):
 				_toggle_console()
 				get_viewport().set_input_as_handled()
 			return
-		if _key_matches(ke, KEY_F1):
+		if _key_matches(ke, key_console):
 			_toggle_console()
 			get_viewport().set_input_as_handled()
 			return
-		elif _key_matches(ke, KEY_F2):
+		elif _key_matches(ke, key_fly):
 			player.toggle_fly_mode()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
@@ -204,7 +251,7 @@ func _input(event: InputEvent) -> void:
 		elif _key_matches(ke, KEY_F4):
 			rescue_player_to_surface()
 			get_viewport().set_input_as_handled()
-		elif _key_matches(ke, KEY_V) and not _is_paused:
+		elif _key_matches(ke, key_cam) and not _is_paused:
 			player.toggle_camera_mode()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
@@ -228,7 +275,7 @@ func _input(event: InputEvent) -> void:
 			weather_system.cycle_weather()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
-		elif _key_matches(ke, KEY_E) and not _is_paused:
+		elif _key_matches(ke, key_int) and not _is_paused:
 			if _handle_interact_key():
 				get_viewport().set_input_as_handled()
 
@@ -318,6 +365,10 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	world_hud.set_world_header(world_name, world_seed)
 	if fauna_manager != null:
 		fauna_manager.setup(chunk_manager, player, ws_node, world_seed)
+	var ss_w := get_node_or_null("/root/SettingsStore")
+	if ss_w != null:
+		player.set_third_person(bool(ss_w.default_third_person))
+		player.apply_settings_from_store()
 	_apply_performance_tuning()
 	_refresh_hud_meta()
 
@@ -440,7 +491,15 @@ func _finish_world_preload() -> void:
 	if ws_vis != null and player != null:
 		ws_vis.update_visibility(player.global_position)
 	_update_distant_ocean(true)
+	if DisplayServer.get_name() != "headless":
+		var win := get_window()
+		_window_focused = (win == null or win.has_focus())
+		var ss_f := get_node_or_null("/root/SettingsStore")
+		var auto_f: bool = true if ss_f == null else bool(ss_f.auto_focus_on_click)
+		if _window_focused and auto_f:
+			DisplayServer.window_move_to_foreground()
 	_sync_player_pause_state()
+	_update_focus_banner()
 	_refresh_hud_meta()
 
 
@@ -616,13 +675,26 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_current_world()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_window_focused = true
+		var ss_in := get_node_or_null("/root/SettingsStore")
+		if ss_in != null and ss_in.has_method("set_background_muted"):
+			ss_in.set_background_muted(false)
 		if _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and player != null and not player.is_dead:
 			if get_viewport() != null:
 				get_viewport().gui_release_focus()
 			_sync_player_pause_state()
+		_update_focus_banner()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_window_focused = false
+		var ss_out := get_node_or_null("/root/SettingsStore")
+		if ss_out != null and bool(ss_out.mute_on_focus_loss) and ss_out.has_method("set_background_muted"):
+			ss_out.set_background_muted(true)
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var can_blur_pause := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and player != null and not player.is_dead
+		if ss_out != null and bool(ss_out.pause_on_focus_loss) and can_blur_pause:
+			_open_pause()
+		_update_focus_banner()
 
 
 func _setup_distant_ocean() -> void:
@@ -747,35 +819,51 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 			env.ssil_enabled = false
 			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
-			env.ssao_enabled = true
 			env.ssao_radius = 1.1
-			if sun_moon_light != null:
-				sun_moon_light.directional_shadow_max_distance = 110.0
-				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			if vp != null:
-				vp.msaa_3d = Viewport.MSAA_DISABLED
 		"Ultra":
 			env.ssil_enabled = true
 			env.ssr_enabled = true
 			env.ssr_max_steps = 24
 			env.volumetric_fog_enabled = true
-			env.ssao_enabled = true
 			env.ssao_radius = 1.6
-			if sun_moon_light != null:
-				sun_moon_light.directional_shadow_max_distance = 200.0
-				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			if vp != null:
-				vp.msaa_3d = Viewport.MSAA_2X
 		_:
 			env.ssil_enabled = false
 			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
-			env.ssao_enabled = true
 			env.ssao_radius = 1.4
-			if sun_moon_light != null:
+
+	var use_ssao: bool = true if ss == null else bool(ss.ssao_enabled)
+	env.ssao_enabled = use_ssao
+
+	var bright: float = 1.0 if ss == null else clampf(float(ss.brightness), 0.75, 1.35)
+	env.adjustment_enabled = true
+	env.adjustment_brightness = bright
+
+	var use_override := not preset_override.is_empty()
+	if sun_moon_light != null:
+		var sq: String = preset if (use_override or ss == null) else str(ss.shadow_quality)
+		match sq:
+			"Niedrig":
+				sun_moon_light.directional_shadow_max_distance = 70.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			"Mittel":
+				sun_moon_light.directional_shadow_max_distance = 110.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			"Ultra":
+				sun_moon_light.directional_shadow_max_distance = 200.0
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			_:
 				sun_moon_light.directional_shadow_max_distance = 140.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			if vp != null:
+
+	if vp != null:
+		var ms: int = (0 if preset == "Mittel" else 2) if (use_override or ss == null) else int(ss.msaa_level)
+		match ms:
+			0:
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+			4:
+				vp.msaa_3d = Viewport.MSAA_4X
+			_:
 				vp.msaa_3d = Viewport.MSAA_2X
 
 
@@ -783,10 +871,16 @@ func _apply_performance_tuning() -> void:
 	if world_env == null or world_env.environment == null:
 		return
 	_apply_performance_preset()
+	var ss := get_node_or_null("/root/SettingsStore")
+	if player != null and player.has_method("apply_settings_from_store"):
+		player.apply_settings_from_store()
+	if world_hud != null and world_hud.has_method("apply_hud_settings") and ss != null:
+		world_hud.apply_hud_settings(ss)
 	var r := chunk_manager.target_render_distance
 	day_night.base_fog_density = clampf(1.0 / maxf(200.0, float(r) * 32.0), 0.00095, 0.0020)
 	if weather_system != null:
 		_on_weather_changed(weather_system.current_weather)
+	_update_focus_banner()
 
 
 func _update_compass_bar() -> void:
@@ -908,6 +1002,7 @@ func _sync_player_pause_state() -> void:
 		player.set_paused(should_pause)
 	if world_hud != null:
 		world_hud.visible = (not _preloading_world) and (not _is_paused)
+	_update_focus_banner()
 
 
 func _toggle_pause() -> void:

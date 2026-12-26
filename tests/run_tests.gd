@@ -60,6 +60,7 @@ func _run_all() -> void:
 	await _test_v0441_seamless_shore_water()
 	_test_v045_auto_updater_and_windows_release()
 	await _test_v0451_movement_and_focus_fixes()
+	await _test_v046_settings_and_multimonitor_focus()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2799,14 +2800,14 @@ func _test_v0441_seamless_shore_water() -> void:
 
 func _test_v045_auto_updater_and_windows_release() -> void:
 	print("-- Test v0.45.0: Eigenstaendige Windows-App, Inno Setup & In-Game Auto-Updater --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.45"), "v0.45.0: GameConfig BUILD_VERSION ist v0.45.x (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.45.0: GameConfig BUILD_VERSION ist v0.4.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.45")
-	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.45.x")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.4.x")
 
 	var updater := root.get_node_or_null("AutoUpdater")
 	_assert(updater != null, "v0.45.0: Autoload AutoUpdater vorhanden")
@@ -2905,8 +2906,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.45.1.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.45.1: export_presets.cfg hat 0.45.1.0 & embed_pck=true"
+		ep_txt.contains("0.46.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.46.0: export_presets.cfg hat 0.46.0.0 & embed_pck=true"
 	)
 
 
@@ -3061,6 +3062,170 @@ func _test_v0451_movement_and_focus_fixes() -> void:
 	await process_frame
 	_remove_dir_recursive(ProjectSettings.globalize_path("user://test_v0451_worlds"))
 
+
+func _test_v046_settings_and_multimonitor_focus() -> void:
+	print("--- Test v0.46.0: Umfangreiche Einstellungen (Schema v2) & Dual-Monitor-Fokus ---")
+	_assert(GameConfig.BUILD_VERSION == "v0.46.0", "v0.46.0: GameConfig BUILD_VERSION == v0.46.0")
+	var ss := root.get_node_or_null("SettingsStore")
+	_assert(ss != null, "v0.46.0: Autoload SettingsStore vorhanden")
+	if ss == null:
+		return
+
+	var orig_path: String = ss.storage_path
+	var test_path := "user://test_v046_settings.json"
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
+
+	ss.storage_path = test_path
+	ss.reset_defaults()
+
+	# 1. Defaults & 5 Audio-Busse
+	_assert(str(ss.window_mode) == "windowed" and not bool(ss.fullscreen), "v0.46.0: Standardstart ist Fenster mit Rahmen (windowed)")
+	_assert(bool(ss.auto_focus_on_click) == true, "v0.46.0: auto_focus_on_click standardmaessig aktiv")
+	for bname in ["Master", "Music", "Ambient", "SFX", "UI"]:
+		_assert(AudioServer.get_bus_index(bname) >= 0, "v0.46.0: Audio-Bus vorhanden: " + bname)
+
+	# 2. Schema v1 -> v2 Migration (altes fullscreen:true -> maximized mit Fensterrahmen!)
+	var mig_f := FileAccess.open(test_path, FileAccess.WRITE)
+	mig_f.store_string(JSON.stringify({"fullscreen": true, "performance_preset": "Mittel", "master_volume": 0.5}))
+	mig_f.close()
+	ss.load_settings()
+	_assert(str(ss.window_mode) == "maximized" and not bool(ss.fullscreen), "v0.46.0: Migration v1 fullscreen:true -> maximized (mit Rahmen)")
+
+	# 3. Vollstaendiger 4-Kategorien-Roundtrip & Hintergrund-Mute
+	ss.set_window_mode("windowed")
+	ss.set_window_resolution("1920x1080")
+	ss.set_monitor_index(1)
+	ss.set_vsync_mode("adaptive")
+	ss.set_max_fps(120)
+	ss.set_render_distance_chunks(24)
+	ss.set_fov(88.0)
+	ss.set_shadow_quality("Ultra")
+	ss.set_msaa_level(4)
+	ss.set_brightness(1.15)
+	ss.set_ssao_enabled(false)
+	ss.set_mouse_sensitivity(1.6)
+	ss.set_invert_y(true)
+	ss.set_default_third_person(false)
+	ss.set_sprint_toggle(true)
+	ss.set_auto_focus_on_click(true)
+	ss.set_pause_on_focus_loss(true)
+	ss.set_music_volume(0.42)
+	ss.set_ambient_volume(0.55)
+	ss.set_sfx_volume(0.66)
+	ss.set_ui_volume(0.77)
+	ss.set_mute_on_focus_loss(true)
+	ss.set_show_crosshair(false)
+	ss.set_show_compass(false)
+	ss.set_show_controls_hint(false)
+	ss.set_show_fps_counter(true)
+
+	ss.window_mode = "borderless"
+	ss.fov = 62.0
+	ss.music_volume = 0.0
+	ss.show_fps_counter = false
+	ss.load_settings()
+	_assert(str(ss.window_mode) == "windowed" and str(ss.window_resolution) == "1920x1080", "v0.46.0: Fenster-Modus & Aufloesung persistent")
+	_assert(int(ss.monitor_index) == 1 and str(ss.vsync_mode) == "adaptive" and int(ss.max_fps) == 120, "v0.46.0: Monitor, V-Sync & FPS-Limit persistent")
+	_assert(int(ss.render_distance_chunks) == 24 and absf(float(ss.fov) - 88.0) < 0.1 and str(ss.shadow_quality) == "Ultra", "v0.46.0: Sichtweite, FOV & Schatten persistent")
+	_assert(int(ss.msaa_level) == 4 and absf(float(ss.brightness) - 1.15) < 0.01 and not bool(ss.ssao_enabled), "v0.46.0: MSAA, Helligkeit & SSAO persistent")
+	_assert(absf(float(ss.mouse_sensitivity) - 1.6) < 0.01 and bool(ss.invert_y) and not bool(ss.default_third_person) and bool(ss.sprint_toggle), "v0.46.0: Steuerungs-Werte persistent")
+	_assert(bool(ss.pause_on_focus_loss) and bool(ss.mute_on_focus_loss), "v0.46.0: Dual-Monitor Fokus-/Mute-Optionen persistent")
+	_assert(absf(float(ss.music_volume) - 0.42) < 0.01 and absf(float(ss.ambient_volume) - 0.55) < 0.01 and absf(float(ss.sfx_volume) - 0.66) < 0.01 and absf(float(ss.ui_volume) - 0.77) < 0.01, "v0.46.0: Alle 4 Sub-Audio-Kanaele persistent")
+	_assert(not bool(ss.show_crosshair) and not bool(ss.show_compass) and not bool(ss.show_controls_hint) and bool(ss.show_fps_counter), "v0.46.0: HUD-Sichtbarkeiten persistent")
+
+	ss.set_background_muted(true)
+	_assert(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "v0.46.0: set_background_muted(true) schaltet Master-Bus stumm")
+	ss.set_background_muted(false)
+	_assert(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "v0.46.0: set_background_muted(false) hebt Stummschaltung auf")
+
+	# 4. Keybinding-Rebinding inkl. Schutz fuer F11 & ESC
+	ss.set_keybinding("move_forward", KEY_Z)
+	_assert(int(ss.get_keybinding("move_forward")) == KEY_Z, "v0.46.0: Keybind move_forward -> KEY_Z gespeichert")
+	var has_z_in_map := false
+	for ev in InputMap.action_get_events("move_forward"):
+		if ev is InputEventKey and ((ev as InputEventKey).physical_keycode == KEY_Z or (ev as InputEventKey).keycode == KEY_Z):
+			has_z_in_map = true
+	_assert(has_z_in_map, "v0.46.0: InputMap move_forward enthaelt remapptes KEY_Z")
+	ss.set_keybinding("move_forward", KEY_F11)
+	ss.set_keybinding("move_forward", KEY_ESCAPE)
+	_assert(int(ss.get_keybinding("move_forward")) == KEY_Z, "v0.46.0: F11 und ESC duerfen nicht als Spieltaste ueberschrieben werden")
+	ss.reset_keybindings()
+	_assert(int(ss.get_keybinding("move_forward")) == KEY_W, "v0.46.0: reset_keybindings stellt KEY_W wieder her")
+
+	# 5. SettingsDialog 4-Tab-UI & ESC-Schliessen
+	var dlg_packed := load("res://scenes/main_menu/SettingsDialog.tscn") as PackedScene
+	_assert(dlg_packed != null, "v0.46.0: SettingsDialog.tscn ladbar")
+	if dlg_packed != null:
+		var dlg: Control = dlg_packed.instantiate()
+		root.add_child(dlg)
+		await process_frame
+		dlg.call("open_dialog")
+		_assert(dlg.visible, "v0.46.0: SettingsDialog oeffnet sich")
+		for req_nm in ["WindowModeOption", "PerformanceOption", "EventsToggle", "WeatherToggle", "VolumeSlider", "VolumeValueLabel", "ResetButton", "CloseButton"]:
+			_assert(dlg.find_child(req_nm, true, false) != null, "v0.46.0: SettingsDialog Node vorhanden: " + req_nm)
+		var scrolls: Array = dlg.get("_tab_scrolls")
+		_assert(scrolls.size() == 4, "v0.46.0: SettingsDialog hat exakt 4 Tabs")
+		for ti in 4:
+			dlg.call("select_tab", ti)
+			var vis_ok := true
+			for sj in scrolls.size():
+				if (scrolls[sj] as Control).visible != (sj == ti):
+					vis_ok = false
+			_assert(vis_ok, "v0.46.0: Tab %d exklusiv sichtbar" % ti)
+		var esc_ev := InputEventKey.new()
+		esc_ev.pressed = true
+		esc_ev.keycode = KEY_ESCAPE
+		esc_ev.physical_keycode = KEY_ESCAPE
+		dlg._input(esc_ev)
+		_assert(not dlg.visible, "v0.46.0: ESC schliesst SettingsDialog sauber")
+		dlg.queue_free()
+		await process_frame
+
+	# 6. WorldScene Fokusverlust/-rueckkehr + PlayerController + WorldHUD Integration
+	var ws_packed := load("res://scenes/world/WorldScene.tscn") as PackedScene
+	if ws_packed != null:
+		var ws: Node3D = ws_packed.instantiate()
+		ws.set("_initialized", true)
+		root.add_child(ws)
+		await process_frame
+		var wdata := {"id": "test-v046-focus", "name": "Focus Test", "seed": "420123", "difficulty": "Normal"}
+		ws.call("load_world", wdata, "user://test_v046_worlds", 3)
+		await process_frame
+		var p: Node = ws.get("player")
+		var hud: Control = ws.get("world_hud")
+		_assert(absf(float(p.get("_base_fov")) - 88.0) < 0.1 and bool(p.get("_invert_y")) and bool(p.get("_sprint_toggle_mode")), "v0.46.0: PlayerController uebernimmt FOV/InvertY/SprintToggle")
+		var ch_h := hud.get_node_or_null("CrosshairH") as CanvasItem
+		var fps_p := hud.get_node_or_null("FpsCounterPanel") as CanvasItem
+		_assert(ch_h != null and not ch_h.visible and fps_p != null and fps_p.visible, "v0.46.0: WorldHUD uebernimmt Crosshair/FPS-Anzeige")
+
+		ss.set_pause_on_focus_loss(false)
+		ss.set_mute_on_focus_loss(true)
+		ws._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+		var f_banner := hud.get_node_or_null("FocusWarningBanner") as CanvasItem
+		_assert(not bool(ws.get("_window_focused")) and f_banner != null and f_banner.visible, "v0.46.0: FOCUS_OUT zeigt sichtbares Fokus-Banner")
+		_assert(AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "v0.46.0: FOCUS_OUT mutet Master-Bus bei aktivem mute_on_focus_loss")
+
+		ws._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+		_assert(bool(ws.get("_window_focused")) and f_banner != null and not f_banner.visible, "v0.46.0: FOCUS_IN versteckt Fokus-Banner")
+		_assert(not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master")), "v0.46.0: FOCUS_IN hebt Master-Mute auf")
+
+		ss.set_pause_on_focus_loss(true)
+		ws._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+		_assert(bool(ws.get("_is_paused")) and bool(p.get("paused")), "v0.46.0: FOCUS_OUT pausiert Spiel bei pause_on_focus_loss=true")
+
+		var cm: Node = ws.get("chunk_manager")
+		if cm != null:
+			cm.call("shutdown")
+		ws.queue_free()
+		await process_frame
+		_remove_dir_recursive(ProjectSettings.globalize_path("user://test_v046_worlds"))
+
+	ss.reset_defaults()
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
+	ss.storage_path = orig_path
+	ss.load_settings()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
