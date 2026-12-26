@@ -155,6 +155,10 @@ static func get_max_stack(item_id: String) -> int:
 
 
 static func is_tool(item_id: String) -> bool:
+	return is_tool_item(item_id)
+
+
+static func is_tool_item(item_id: String) -> bool:
 	return str(ITEMS.get(item_id, {}).get("category", "")) == "tool"
 
 

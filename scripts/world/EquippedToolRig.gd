@@ -2,12 +2,15 @@ class_name EquippedToolRig
 extends Node3D
 
 ## Sichtbares ausgeruestetes 3D-Werkzeug / Waffe in 1st-Person (Viewmodel mit gegriffener Hand/Arm)
-## und 3rd-Person (BoneAttachment3D an Hand.R des PlayerAvatar mit gegriffener Faust).
+## und 3rd-Person (BoneAttachment3D an Hand.R / Hand.L des PlayerAvatar mit gegriffener Faust).
 ## Inkl. 3-Phasen-Schwung-Animation, Geh-Wiegen & warmem Fackellicht.
 
 const FP_ARM_GRIP_PATH := "res://assets/models/tools/fp_arm_grip_right.glb"
 const FP_ARM_OPEN_PATH := "res://assets/models/tools/fp_arm_open_right.glb"
 const TP_FIST_WRAP_PATH := "res://assets/models/tools/tp_fist_wrap_right.glb"
+const FP_ARM_GRIP_LEFT_PATH := "res://assets/models/tools/fp_arm_grip_left.glb"
+const FP_ARM_OPEN_LEFT_PATH := "res://assets/models/tools/fp_arm_open_left.glb"
+const TP_FIST_WRAP_LEFT_PATH := "res://assets/models/tools/tp_fist_wrap_left.glb"
 
 var _current_item_id: String = "__uninitialized__"
 var _rig_pivot: Node3D = null
@@ -15,6 +18,7 @@ var _model_root: Node3D = null
 var _arm_root: Node3D = null
 var _torch_light: OmniLight3D = null
 var _is_viewmodel: bool = true
+var _is_left_hand: bool = false
 var _swing_timer: float = 0.0
 var _swing_duration: float = 0.34
 var _base_pos := Vector3.ZERO
@@ -32,23 +36,36 @@ func _ensure_pivot() -> void:
 		add_child(_rig_pivot)
 
 
-func configure(is_viewmodel: bool) -> void:
+func configure(is_viewmodel: bool, is_left_hand: bool = false) -> void:
 	_ensure_pivot()
 	_is_viewmodel = is_viewmodel
+	_is_left_hand = is_left_hand
 	if _is_viewmodel:
-		_base_pos = Vector3(0.36, -0.26, -0.58)
-		_base_rot = Vector3(0.14, 0.26, -0.08)
+		if _is_left_hand:
+			_base_pos = Vector3(-0.36, -0.26, -0.58)
+			_base_rot = Vector3(0.14, -0.26, 0.08)
+		else:
+			_base_pos = Vector3(0.36, -0.26, -0.58)
+			_base_rot = Vector3(0.14, 0.26, -0.08)
 		_base_basis = Basis.from_euler(_base_rot)
 		position = _base_pos
 		basis = _base_basis
 		_rig_pivot.scale = Vector3.ONE * 0.62
 	else:
-		# Exakte Hand.R-Basis:
-		#   +X_tool (Knoechel) -> +Z_bone (Handruecken aussen)
-		#   +Y_tool (Klinge)   -> -X_bone (nach oben/vorne aus der Daumenseite)
-		#   +Z_tool (Handgel.) -> -Y_bone (zurueck zum Unterarm)
-		_base_pos = Vector3(0.0, 0.048, -0.004)
-		_base_basis = Basis(Vector3(0.0, 0.0, 1.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, -1.0, 0.0))
+		if _is_left_hand:
+			# Verifizierte Hand.L-Basis (Spiegelbild von Hand.R, det = +1):
+			#   +X_tool (Daumenseite innen) -> -Z_bone_L
+			#   +Y_tool (Klinge/Flamme)     -> +X_bone_L
+			#   +Z_tool (Handgel. zurueck)  -> -Y_bone_L
+			_base_pos = Vector3(0.0, 0.048, -0.004)
+			_base_basis = Basis(Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, -1.0, 0.0))
+		else:
+			# Exakte Hand.R-Basis:
+			#   +X_tool (Knoechel) -> +Z_bone (Handruecken aussen)
+			#   +Y_tool (Klinge)   -> -X_bone (nach oben/vorne aus der Daumenseite)
+			#   +Z_tool (Handgel.) -> -Y_bone (zurueck zum Unterarm)
+			_base_pos = Vector3(0.0, 0.048, -0.004)
+			_base_basis = Basis(Vector3(0.0, 0.0, 1.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, -1.0, 0.0))
 		_base_rot = _base_basis.get_euler()
 		position = _base_pos
 		basis = _base_basis
@@ -103,7 +120,11 @@ func set_equipped_item(item_id: String) -> void:
 					_torch_light.shadow_enabled = false
 					_model_root.add_child(_torch_light)
 
-		var hand_path := FP_ARM_GRIP_PATH if _is_viewmodel else TP_FIST_WRAP_PATH
+		var hand_path := ""
+		if _is_viewmodel:
+			hand_path = FP_ARM_GRIP_LEFT_PATH if _is_left_hand else FP_ARM_GRIP_PATH
+		else:
+			hand_path = TP_FIST_WRAP_LEFT_PATH if _is_left_hand else TP_FIST_WRAP_PATH
 		var hand_packed := _load_cached_scene(hand_path)
 		if hand_packed != null:
 			_arm_root = hand_packed.instantiate() as Node3D
@@ -111,9 +132,14 @@ func set_equipped_item(item_id: String) -> void:
 				_rig_pivot.add_child(_arm_root)
 		visible = _model_root != null
 	else:
-		# Unbewaffnet / Verbrauchsgut: in 1st-Person entspannte rechte Hand zeigen
+		# Unbewaffnet / Verbrauchsgut:
+		# Rechts in 1st-Person immer offene Hand zeigen; links nur wenn belegt (z. B. Beeren/Verband).
 		if _is_viewmodel:
-			var open_packed := _load_cached_scene(FP_ARM_OPEN_PATH)
+			if _is_left_hand and item_id.is_empty():
+				visible = false
+				return
+			var open_path := FP_ARM_OPEN_LEFT_PATH if _is_left_hand else FP_ARM_OPEN_PATH
+			var open_packed := _load_cached_scene(open_path)
 			if open_packed != null:
 				_arm_root = open_packed.instantiate() as Node3D
 				if _arm_root != null:
@@ -131,6 +157,14 @@ func has_tool_model() -> bool:
 	return _model_root != null and is_instance_valid(_model_root)
 
 
+func should_be_visible_in_fp() -> bool:
+	return has_tool_model() or has_gripping_hand()
+
+
+func has_torch_light() -> bool:
+	return _torch_light != null and is_instance_valid(_torch_light)
+
+
 func get_equipped_item() -> String:
 	return _current_item_id if _current_item_id != "__uninitialized__" else ""
 
@@ -146,9 +180,10 @@ func trigger_swing() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	var side_sign := -1.0 if _is_left_hand else 1.0
 	var move_factor := clampf(_move_speed / 6.0, 0.0, 1.0)
 	_bob_phase += delta * (2.0 + move_factor * 6.5)
-	var bob_x := cos(_bob_phase * 0.5) * (0.010 * move_factor) if _is_viewmodel else 0.0
+	var bob_x := (cos(_bob_phase * 0.5) * (0.010 * move_factor) * side_sign) if _is_viewmodel else 0.0
 	var bob_y := (sin(_bob_phase) * (0.008 + 0.012 * move_factor)) if _is_viewmodel else 0.0
 	if _torch_light != null and is_instance_valid(_torch_light):
 		_torch_light.light_energy = 2.6 + sin(_bob_phase * 3.1) * 0.35 + cos(_bob_phase * 5.3) * 0.18
@@ -172,6 +207,10 @@ func _process(delta: float) -> void:
 			pos_off = Vector3(-0.22, -0.10, -0.16).lerp(Vector3.ZERO, u)
 			rot_off = Vector3(-1.05, 0.38, 0.42).lerp(Vector3.ZERO, u)
 		if _is_viewmodel:
+			if _is_left_hand:
+				pos_off.x = -pos_off.x
+				rot_off.y = -rot_off.y
+				rot_off.z = -rot_off.z
 			position = _base_pos + Vector3(bob_x, bob_y, 0.0) + pos_off
 			basis = _base_basis * Basis.from_euler(rot_off)
 		else:

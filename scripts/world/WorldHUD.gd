@@ -11,7 +11,8 @@ signal respawn_requested
 @onready var phase_badge_label: Label = %PhaseBadgeLabel
 @onready var target_hint_panel: PanelContainer = %TargetHintPanel
 @onready var target_hint_label: Label = %TargetHintLabel
-@onready var hotbar_panel: PanelContainer = $BottomVBox/HotbarPanel
+@onready var hotbar_panel: PanelContainer = %HotbarPanel
+@onready var left_hand_panel: PanelContainer = %LeftHandPanel
 @onready var hotbar_row: HBoxContainer = %HotbarRow
 @onready var bottom_vbox: VBoxContainer = $BottomVBox
 
@@ -21,6 +22,9 @@ var _difficulty_label: String = "Normal"
 var _slot_panels: Array[PanelContainer] = []
 var _slot_icons: Array[TextureRect] = []
 var _slot_counts: Array[Label] = []
+var _left_slot_panel: PanelContainer = null
+var _left_slot_icon: TextureRect = null
+var _left_slot_count: Label = null
 var _equipped_name_label: Label = null
 var _hp_segments: Array[ColorRect] = []
 var _hp_text_label: Label = null
@@ -211,6 +215,34 @@ func refresh_hotbar() -> void:
 			var cnt := int(slot["count"])
 			icon.texture = ItemCatalog.get_icon_texture(iid)
 			qty.text = str(cnt) if cnt > 1 else ""
+	if _left_slot_panel != null and _left_slot_icon != null and _left_slot_count != null:
+		var lh_slot: Dictionary = _inventory.get_left_hand() if _inventory != null else {}
+		var lh_box := StyleBoxFlat.new()
+		lh_box.corner_radius_top_left = 3
+		lh_box.corner_radius_top_right = 3
+		lh_box.corner_radius_bottom_left = 3
+		lh_box.corner_radius_bottom_right = 3
+		if lh_slot.is_empty():
+			_left_slot_icon.texture = null
+			_left_slot_count.text = ""
+			lh_box.bg_color = Color(0.043, 0.071, 0.102, 0.88)
+			lh_box.border_color = Color(0.46, 0.39, 0.24, 0.72)
+			lh_box.border_width_left = 1
+			lh_box.border_width_right = 1
+			lh_box.border_width_top = 1
+			lh_box.border_width_bottom = 1
+		else:
+			var l_id := str(lh_slot["id"])
+			var l_cnt := int(lh_slot["count"])
+			_left_slot_icon.texture = ItemCatalog.get_icon_texture(l_id)
+			_left_slot_count.text = str(l_cnt) if l_cnt > 1 else ""
+			lh_box.bg_color = Color(0.145, 0.125, 0.075, 0.94)
+			lh_box.border_color = Color("#D8AA58")
+			lh_box.border_width_left = 2
+			lh_box.border_width_right = 2
+			lh_box.border_width_top = 2
+			lh_box.border_width_bottom = 2
+		_left_slot_panel.add_theme_stylebox_override("panel", lh_box)
 	_update_equipped_name()
 
 
@@ -220,11 +252,16 @@ func _update_equipped_name() -> void:
 	if _inventory == null:
 		_equipped_name_label.text = ""
 		return
-	var iid := _inventory.get_slot_item_id(_active_slot)
-	if iid.is_empty():
-		_equipped_name_label.text = "Hand (Slot %d)" % (_active_slot + 1)
+	var r_id := _inventory.get_slot_item_id(_active_slot)
+	var l_id := _inventory.get_left_hand_item_id()
+	var r_name := "Frei" if r_id.is_empty() else ItemCatalog.get_item_name(r_id)
+	if not l_id.is_empty():
+		var l_name := ItemCatalog.get_item_name(l_id)
+		_equipped_name_label.text = "L: %s  |  R: %s" % [l_name, r_name]
+	elif r_id.is_empty():
+		_equipped_name_label.text = "Rechte Hand (Slot %d)" % (_active_slot + 1)
 	else:
-		_equipped_name_label.text = ItemCatalog.get_item_name(iid)
+		_equipped_name_label.text = "R: %s" % r_name
 
 
 func get_hotbar_slot_count() -> int:
@@ -290,7 +327,7 @@ func _build_vitals_bar() -> void:
 	tool_panel.add_theme_stylebox_override("panel", tool_box)
 	_equipped_name_label = Label.new()
 	_equipped_name_label.text = ""
-	_equipped_name_label.custom_minimum_size = Vector2(118, 0)
+	_equipped_name_label.custom_minimum_size = Vector2(168, 0)
 	_equipped_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_equipped_name_label.add_theme_font_size_override("font_size", 11)
 	_equipped_name_label.add_theme_color_override("font_color", Color("#F2DFBA"))
@@ -335,6 +372,70 @@ func _build_vitals_bar() -> void:
 
 
 func _build_hotbar() -> void:
+	if left_hand_panel != null:
+		for ch in left_hand_panel.get_children():
+			ch.queue_free()
+		var lh_slot := PanelContainer.new()
+		lh_slot.name = "LeftHandSlot"
+		lh_slot.custom_minimum_size = Vector2(54, 54)
+		lh_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		var lh_holder := Control.new()
+		lh_holder.custom_minimum_size = Vector2(50, 50)
+		lh_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lh_slot.add_child(lh_holder)
+
+		var lh_icon := TextureRect.new()
+		lh_icon.name = "LeftHandIcon"
+		lh_icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lh_icon.offset_left = 5
+		lh_icon.offset_top = 5
+		lh_icon.offset_right = -5
+		lh_icon.offset_bottom = -5
+		lh_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lh_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lh_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lh_holder.add_child(lh_icon)
+
+		var lh_badge := Label.new()
+		lh_badge.text = "L"
+		lh_badge.position = Vector2(4, 1)
+		lh_badge.add_theme_font_size_override("font_size", 10)
+		lh_badge.add_theme_color_override("font_color", Color("#F2C97D"))
+		lh_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lh_holder.add_child(lh_badge)
+
+		var lh_key := Label.new()
+		lh_key.text = "F"
+		lh_key.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		lh_key.offset_left = 4
+		lh_key.offset_top = -15
+		lh_key.offset_right = 18
+		lh_key.offset_bottom = -1
+		lh_key.add_theme_font_size_override("font_size", 9)
+		lh_key.add_theme_color_override("font_color", Color("#9CB8CF"))
+		lh_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lh_holder.add_child(lh_key)
+
+		var lh_qty := Label.new()
+		lh_qty.name = "LeftHandCount"
+		lh_qty.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		lh_qty.offset_left = -24
+		lh_qty.offset_top = -15
+		lh_qty.offset_right = -2
+		lh_qty.offset_bottom = -1
+		lh_qty.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lh_qty.add_theme_font_size_override("font_size", 10)
+		lh_qty.add_theme_color_override("font_color", Color("#FFFFFF"))
+		lh_qty.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.92))
+		lh_qty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lh_holder.add_child(lh_qty)
+
+		left_hand_panel.add_child(lh_slot)
+		_left_slot_panel = lh_slot
+		_left_slot_icon = lh_icon
+		_left_slot_count = lh_qty
+
 	for c in hotbar_row.get_children():
 		c.queue_free()
 	_slot_panels.clear()

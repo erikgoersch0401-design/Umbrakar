@@ -23,6 +23,7 @@ signal player_damaged(amount: float, source_label: String)
 signal player_died(cause: String)
 signal status_message(msg: String)
 signal items_collected(drops: Array)
+signal hands_changed(right_item_id: String, left_item_id: String)
 
 const MAX_HP := 10.0
 const AUTO_REGEN_ENABLED := false # Verbindliche Regel: KEINE automatische Regeneration (auch auf Sanft!)
@@ -78,6 +79,7 @@ var _lava_dmg_timer: float = 0.0
 var _fall_peak_y: float = -9999.0
 var _was_airborne: bool = false
 var _fp_tool_rig: EquippedToolRig = null
+var _fp_tool_rig_left: EquippedToolRig = null
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
@@ -153,15 +155,27 @@ func _setup_camera_rig() -> void:
 		_camera.fov = _target_fov
 		_fp_tool_rig = EquippedToolRig.new()
 		_fp_tool_rig.name = "FirstPersonToolRig"
-		_fp_tool_rig.configure(true)
+		_fp_tool_rig.configure(true, false)
 		_fp_tool_rig.visible = false
 		_camera.add_child(_fp_tool_rig)
+		_fp_tool_rig_left = EquippedToolRig.new()
+		_fp_tool_rig_left.name = "FirstPersonLeftToolRig"
+		_fp_tool_rig_left.configure(true, true)
+		_fp_tool_rig_left.visible = false
+		_camera.add_child(_fp_tool_rig_left)
 
 
 func _setup_avatar() -> void:
 	_avatar = PlayerAvatar.new()
 	_avatar.name = "PlayerAvatar"
 	add_child(_avatar)
+
+
+func _update_fp_rig_visibility() -> void:
+	if _fp_tool_rig != null:
+		_fp_tool_rig.visible = (not third_person) and _fp_tool_rig.should_be_visible_in_fp()
+	if _fp_tool_rig_left != null:
+		_fp_tool_rig_left.visible = (not third_person) and _fp_tool_rig_left.should_be_visible_in_fp()
 
 
 func set_third_person(enabled: bool) -> void:
@@ -172,8 +186,7 @@ func set_third_person(enabled: bool) -> void:
 		_spring_arm.spring_length = THIRD_PERSON_ARM_LENGTH if third_person else 0.0
 	if _avatar != null:
 		_avatar.set_first_person_hidden(not third_person)
-	if _fp_tool_rig != null:
-		_fp_tool_rig.visible = (not third_person)
+	_update_fp_rig_visibility()
 	if _camera != null and not third_person:
 		_camera.position = Vector3.ZERO
 
@@ -337,14 +350,60 @@ func get_equipped_item_id() -> String:
 	return inventory.get_slot_item_id(selected_slot)
 
 
+func get_right_equipped_item_id() -> String:
+	return get_equipped_item_id()
+
+
+func get_left_equipped_item_id() -> String:
+	if inventory == null:
+		return ""
+	return inventory.get_left_hand_item_id()
+
+
+func has_torch_equipped() -> bool:
+	return ItemCatalog.get_tool_category(get_right_equipped_item_id()) == "torch" or ItemCatalog.get_tool_category(get_left_equipped_item_id()) == "torch"
+
+
+func can_dig_earth_any_hand() -> bool:
+	return ItemCatalog.can_dig_earth(get_right_equipped_item_id()) or ItemCatalog.can_dig_earth(get_left_equipped_item_id())
+
+
+func _hand_display_name(item_id: String) -> String:
+	return "Frei" if item_id.is_empty() else ItemCatalog.get_item_name(item_id)
+
+
+func swap_hands() -> bool:
+	if inventory == null:
+		return false
+	var ok := inventory.swap_with_left_hand(selected_slot)
+	_target_ray_dirty = true
+	sync_equipped_tool()
+	status_message.emit("Hände getauscht · L: %s | R: %s" % [_hand_display_name(get_left_equipped_item_id()), _hand_display_name(get_right_equipped_item_id())])
+	return ok
+
+
+func equip_slot_to_left_hand(slot_idx: int) -> bool:
+	if inventory == null or slot_idx < 0 or slot_idx >= PlayerInventory.TOTAL_SLOTS:
+		return false
+	var ok := inventory.swap_with_left_hand(slot_idx)
+	_target_ray_dirty = true
+	sync_equipped_tool()
+	status_message.emit("Linke Hand: %s" % _hand_display_name(get_left_equipped_item_id()))
+	return ok
+
+
 func sync_equipped_tool() -> void:
-	var iid := get_equipped_item_id()
+	var r_id := get_equipped_item_id()
+	var l_id := get_left_equipped_item_id()
 	if _fp_tool_rig != null:
-		_fp_tool_rig.set_equipped_item(iid)
-		_fp_tool_rig.visible = (not third_person)
+		_fp_tool_rig.set_equipped_item(r_id)
+	if _fp_tool_rig_left != null:
+		_fp_tool_rig_left.set_equipped_item(l_id)
+	_update_fp_rig_visibility()
 	if _avatar != null:
-		_avatar.set_equipped_item(iid)
+		_avatar.set_equipped_items(r_id, l_id)
 		_avatar.set_first_person_hidden(not third_person)
+	hands_changed.emit(r_id, l_id)
 
 
 func apply_damage(raw_amount: float, source_label: String = "", knockback: Vector3 = Vector3.ZERO) -> float:
@@ -431,7 +490,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode >= KEY_1 and event.keycode <= KEY_8:
-			set_hotbar_slot(int(event.keycode - KEY_1))
+			var slot_idx := int(event.keycode - KEY_1)
+			if event.alt_pressed:
+				equip_slot_to_left_hand(slot_idx)
+			else:
+				set_hotbar_slot(slot_idx)
+			return
+		if event.keycode == KEY_F:
+			swap_hands()
+			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_I or event.keycode == KEY_TAB:
 			inventory_toggle_requested.emit()
@@ -696,6 +763,8 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
 		if _fp_tool_rig != null:
 			_fp_tool_rig.set_move_speed(h_vel.length())
+		if _fp_tool_rig_left != null:
+			_fp_tool_rig_left.set_move_speed(h_vel.length())
 		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming)
 		if third_person and _camera != null and _camera_pivot != null:
 			var desired_d := THIRD_PERSON_ARM_LENGTH
@@ -956,7 +1025,7 @@ func _update_target_ray() -> void:
 			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
 
 		if target_lbl.is_empty():
-			var can_dig := fly_mode or ItemCatalog.can_dig_earth(eq_id)
+			var can_dig := fly_mode or can_dig_earth_any_hand()
 			_set_ring_color(Color(0.28, 0.68, 0.96, 0.72) if can_dig else Color(0.55, 0.62, 0.70, 0.50))
 			if hp.y < 56.0:
 				target_lbl = "[Erde/Fels] Schiefer / Hollow · %s" % ("LMB Graben" if can_dig else "Schaufel/Spitzhacke wählen")
@@ -975,11 +1044,99 @@ func _update_target_ray() -> void:
 		target_block_changed.emit(target_lbl)
 
 
-func trigger_swing_visuals() -> void:
-	if _fp_tool_rig != null:
-		_fp_tool_rig.trigger_swing()
-	if _avatar != null:
-		_avatar.trigger_swing()
+func _make_hand_result(hand: String, item_id: String, can_perform: bool) -> Dictionary:
+	return {
+		"hand": hand,
+		"item_id": item_id,
+		"tool_cat": ItemCatalog.get_tool_category(item_id),
+		"tier": ItemCatalog.get_harvest_tier(item_id),
+		"can_perform": can_perform,
+	}
+
+
+func _tier_rank(tier: String) -> int:
+	if tier == "eisen":
+		return 3
+	if tier == "stein":
+		return 2
+	return 1
+
+
+func _score_specialized_tool(cat: String, tier: String, target_cat: String) -> int:
+	if cat == target_cat:
+		return 2 + _tier_rank(tier)
+	if cat != "torch" and cat != "hand":
+		return 1
+	return 0
+
+
+func _score_dig_tool(cat: String, tier: String) -> int:
+	if cat == "shovel":
+		return 3 + _tier_rank(tier) # eisen=6, stein=5
+	if cat == "pickaxe":
+		return 1 + _tier_rank(tier) # eisen=4, stein=3
+	return 0
+
+
+func resolve_hand_for_action(action: String) -> Dictionary:
+	var r_id := get_right_equipped_item_id()
+	var l_id := get_left_equipped_item_id()
+	var r_cat := ItemCatalog.get_tool_category(r_id)
+	var l_cat := ItemCatalog.get_tool_category(l_id)
+	var r_tier := ItemCatalog.get_harvest_tier(r_id)
+	var l_tier := ItemCatalog.get_harvest_tier(l_id)
+
+	match action:
+		"combat":
+			var r_dmg := ItemCatalog.get_attack_damage(r_id)
+			var l_dmg := ItemCatalog.get_attack_damage(l_id)
+			if l_dmg > r_dmg or (is_equal_approx(l_dmg, r_dmg) and r_cat == "torch" and l_cat != "torch" and not l_id.is_empty()):
+				return _make_hand_result("left", l_id, true)
+			return _make_hand_result("right", r_id, true)
+		"mine":
+			var r_s := _score_specialized_tool(r_cat, r_tier, "pickaxe")
+			var l_s := _score_specialized_tool(l_cat, l_tier, "pickaxe")
+			if l_s > r_s:
+				return _make_hand_result("left", l_id, true)
+			return _make_hand_result("right", r_id, true)
+		"chop":
+			var r_s := _score_specialized_tool(r_cat, r_tier, "axe")
+			var l_s := _score_specialized_tool(l_cat, l_tier, "axe")
+			if l_s > r_s:
+				return _make_hand_result("left", l_id, true)
+			return _make_hand_result("right", r_id, true)
+		"dig":
+			var r_d := _score_dig_tool(r_cat, r_tier)
+			var l_d := _score_dig_tool(l_cat, l_tier)
+			var best := maxi(r_d, l_d)
+			if l_d > r_d:
+				return _make_hand_result("left", l_id, best > 0)
+			return _make_hand_result("right", r_id, best > 0)
+		"pick":
+			var r_t := _tier_rank(r_tier)
+			var l_t := _tier_rank(l_tier)
+			if l_t > r_t or (l_t == r_t and r_cat == "torch" and l_cat != "torch" and not l_id.is_empty()):
+				return _make_hand_result("left", l_id, true)
+			return _make_hand_result("right", r_id, true)
+		_:
+			var r_busy_non_tool := r_id.is_empty() or r_cat == "torch"
+			var l_has_active_tool := (not l_id.is_empty()) and l_cat != "torch" and (ItemCatalog.is_tool_item(l_id) or ItemCatalog.is_weapon(l_id))
+			if r_busy_non_tool and l_has_active_tool:
+				return _make_hand_result("left", l_id, true)
+			return _make_hand_result("right", r_id, true)
+
+
+func trigger_swing_visuals(hand: String = "right") -> void:
+	if hand == "left":
+		if _fp_tool_rig_left != null:
+			_fp_tool_rig_left.trigger_swing()
+		if _avatar != null:
+			_avatar.trigger_swing("left")
+	else:
+		if _fp_tool_rig != null:
+			_fp_tool_rig.trigger_swing()
+		if _avatar != null:
+			_avatar.trigger_swing("right")
 
 
 func _grant_drops(drops: Array) -> void:
@@ -1011,19 +1168,18 @@ func _try_primary_action() -> void:
 		return
 	if _attack_cooldown_timer > 0.0:
 		return
-	var eq_id := get_equipped_item_id()
-	var tool_cat := ItemCatalog.get_tool_category(eq_id)
-	var tool_tier := ItemCatalog.get_harvest_tier(eq_id)
-	_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(eq_id)
-	trigger_swing_visuals()
 	_update_target_ray()
 
-	# 1) Kampf gegen Fauna-Kreatur (oder Nahkampfkegel vor Spieler)
+	# 1) Kampf gegen Fauna-Kreatur (waehlt staerkste Hand egal ob links oder rechts!)
 	if _current_fauna != null and is_instance_valid(_current_fauna) and not _current_fauna.is_dead:
-		var max_r := ItemCatalog.get_attack_range(eq_id) + 1.2
+		var c_act := resolve_hand_for_action("combat")
+		var c_id := str(c_act["item_id"])
+		var max_r := ItemCatalog.get_attack_range(c_id) + 1.2
 		if global_position.distance_to(_current_fauna.global_position) <= max_r:
-			var dmg := ItemCatalog.get_attack_damage(eq_id)
-			var res := _current_fauna.take_damage(dmg, global_position, ItemCatalog.get_item_name(eq_id))
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(c_id)
+			trigger_swing_visuals(str(c_act["hand"]))
+			var dmg := ItemCatalog.get_attack_damage(c_id)
+			var res := _current_fauna.take_damage(dmg, global_position, ItemCatalog.get_item_name(c_id))
 			_spawn_dust_at(_current_fauna.global_position + Vector3(0.0, 0.7, 0.0))
 			stamina = maxf(0.0, stamina - 6.0)
 			stamina_changed.emit(stamina, MAX_STAMINA)
@@ -1050,6 +1206,9 @@ func _try_primary_action() -> void:
 	if collider is Object and (collider as Object).has_meta("fallen_tree"):
 		var ft = (collider as Object).get_meta("fallen_tree")
 		if ft != null and is_instance_valid(ft) and ft.has_method("take_chop_hit"):
+			var chop_f := resolve_hand_for_action("chop")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(chop_f["item_id"]))
+			trigger_swing_visuals(str(chop_f["hand"]))
 			var f_res: Dictionary = ft.take_chop_hit()
 			_spawn_dust_at(hp + hn * 0.12)
 			var hud_f := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
@@ -1068,21 +1227,30 @@ func _try_primary_action() -> void:
 		_spawn_dust_at(el_wp + Vector3(0.0, 0.25, 0.0))
 		var hud_e := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 		if etype == "rock":
-			var r_tier := tool_tier if tool_cat == "pickaxe" else "hand"
+			var m_act := resolve_hand_for_action("mine")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(m_act["item_id"]))
+			trigger_swing_visuals(str(m_act["hand"]))
+			var r_tier := str(m_act["tier"]) if str(m_act["tool_cat"]) == "pickaxe" else "hand"
 			var r_res := chunk_manager.hit_rock_record(cc, rec, r_tier)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(r_res["label"]), int(r_res["hits"]), int(r_res["max_hits"]), "Riss")
 			if bool(r_res.get("broken", false)):
 				_grant_drops(r_res.get("drops", []))
 		elif etype == "ore" or etype == "crystal" or etype == "treasure":
-			var o_tier := tool_tier if tool_cat == "pickaxe" else "hand"
+			var o_act := resolve_hand_for_action("mine")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(o_act["item_id"]))
+			trigger_swing_visuals(str(o_act["hand"]))
+			var o_tier := str(o_act["tier"]) if str(o_act["tool_cat"]) == "pickaxe" else "hand"
 			var o_res := chunk_manager.hit_ore_or_crystal(cc, rec, etype, o_tier)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(o_res["label"]), int(o_res["hits"]), int(o_res["max_hits"]), "Abbau")
 			if bool(o_res.get("broken", false)):
 				_grant_drops(o_res.get("drops", []))
 		else:
-			var g_res := chunk_manager.pick_ground_element(cc, rec, tool_tier)
+			var p_act := resolve_hand_for_action("pick")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(p_act["item_id"]))
+			trigger_swing_visuals(str(p_act["hand"]))
+			var g_res := chunk_manager.pick_ground_element(cc, rec, str(p_act["tier"]))
 			if hud_e != null and hud_e.has_method("show_harvest_progress") and int(g_res["max_hits"]) > 1:
 				hud_e.show_harvest_progress(str(g_res["label"]), int(g_res["hits"]), int(g_res["max_hits"]), "Schnitt")
 			if bool(g_res.get("picked", false)):
@@ -1093,49 +1261,77 @@ func _try_primary_action() -> void:
 	# 5) Stehenden Baum faellen
 	if bool(_current_hit.get("hit", false)):
 		var hit_tree_col := (collider is Object and (collider as Object).has_meta("tree_colliders"))
-		var tree_tier := tool_tier if tool_cat == "axe" else "hand"
-		var hit_res := chunk_manager.hit_tree_at(hp, tree_tier, 2.8 if hit_tree_col else 2.2)
-		if bool(hit_res.get("hit", false)):
-			_spawn_dust_at(hp + hn * 0.12)
-			var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
-			if hud_node != null and hud_node.has_method("show_harvest_progress"):
-				hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Kerbe")
-			if bool(hit_res.get("felled", false)):
-				var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
-				fall_dir.y = 0.0
-				if fall_dir.length_squared() < 0.001:
-					fall_dir = Vector3.FORWARD
-				tree_chopped.emit(hit_res, fall_dir.normalized())
-				var t_drops: Array = [{"id": "holz", "count": 3}]
-				if str(hit_res.get("species", "")) == "glass_tree":
-					t_drops = [{"id": "glas_splitter", "count": 3}, {"id": "kristall", "count": 1}]
-				elif str(hit_res.get("species", "")) == "charred_tree" or str(hit_res.get("species", "")) == "burned_tree":
-					t_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
-				elif absi(str(hit_res.get("obj_key", "")).hash()) % 2 == 0:
-					t_drops.append({"id": "harz", "count": 1})
-				_grant_drops(t_drops)
-			_update_target_ray()
-			return
+		var tree_radius := 2.8 if hit_tree_col else 2.2
+		var tinfo := chunk_manager.get_nearest_tree_info(hp, tree_radius) if chunk_manager != null else {}
+		if hit_tree_col or bool(tinfo.get("ok", false)):
+			var ch_act := resolve_hand_for_action("chop")
+			var tree_tier := str(ch_act["tier"]) if str(ch_act["tool_cat"]) == "axe" else "hand"
+			var hit_res := chunk_manager.hit_tree_at(hp, tree_tier, tree_radius)
+			if bool(hit_res.get("hit", false)):
+				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_act["item_id"]))
+				trigger_swing_visuals(str(ch_act["hand"]))
+				_spawn_dust_at(hp + hn * 0.12)
+				var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				if hud_node != null and hud_node.has_method("show_harvest_progress"):
+					hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Kerbe")
+				if bool(hit_res.get("felled", false)):
+					var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
+					fall_dir.y = 0.0
+					if fall_dir.length_squared() < 0.001:
+						fall_dir = Vector3.FORWARD
+					tree_chopped.emit(hit_res, fall_dir.normalized())
+					var t_drops: Array = [{"id": "holz", "count": 3}]
+					if str(hit_res.get("species", "")) == "glass_tree":
+						t_drops = [{"id": "glas_splitter", "count": 3}, {"id": "kristall", "count": 1}]
+					elif str(hit_res.get("species", "")) == "charred_tree" or str(hit_res.get("species", "")) == "burned_tree":
+						t_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
+					elif absi(str(hit_res.get("obj_key", "")).hash()) % 2 == 0:
+						t_drops.append({"id": "harz", "count": 1})
+					_grant_drops(t_drops)
+				_update_target_ray()
+				return
 
-	# 6) Erde / Terrain graben (NUR mit Schaufel/Spitzhacke oder im Flugmodus!)
-	if not fly_mode and not ItemCatalog.can_dig_earth(eq_id):
-		status_message.emit("Wähle Schaufel (3) oder Spitzhacke (2), um Erde/Boden zu graben.")
+	# 6) Erde / Terrain graben (mit Schaufel/Spitzhacke in BELIEBIGER Hand oder im Flugmodus!)
+	if bool(_current_hit.get("hit", false)):
+		var dig_act := resolve_hand_for_action("dig")
+		if not fly_mode and not bool(dig_act["can_perform"]):
+			status_message.emit("Nimm Schaufel oder Spitzhacke in eine Hand (1–8 / F), um Erde/Boden zu graben.")
+			return
+		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(dig_act["item_id"]))
+		trigger_swing_visuals(str(dig_act["hand"]))
+		_try_sculpt(true)
 		return
-	_try_sculpt(true)
+
+	# 7) Luftschlag (mit aktiver Nicht-Fackel-Hand falls rechts leer/Fackel)
+	var sw_act := resolve_hand_for_action("swing")
+	_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(sw_act["item_id"]))
+	trigger_swing_visuals(str(sw_act["hand"]))
 
 
 func _try_secondary_action() -> void:
 	if is_dead or paused:
 		return
-	var eq_id := get_equipped_item_id()
-	if not eq_id.is_empty() and ItemCatalog.is_consumable(eq_id) and inventory != null:
+	var r_id := get_right_equipped_item_id()
+	var l_id := get_left_equipped_item_id()
+	if not r_id.is_empty() and ItemCatalog.is_consumable(r_id) and inventory != null:
 		if current_hp >= MAX_HP:
 			status_message.emit("Du hast bereits volle 10/10 LP.")
 			return
 		var c_res := inventory.consume_slot(selected_slot)
 		if bool(c_res.get("ok", false)):
+			trigger_swing_visuals("right")
 			var gained := heal(float(c_res.get("heal", 0.0)))
 			status_message.emit("%s genutzt (+%.1f LP)" % [str(c_res.get("name", "")), gained])
+			return
+	elif not l_id.is_empty() and ItemCatalog.is_consumable(l_id) and inventory != null:
+		if current_hp >= MAX_HP:
+			status_message.emit("Du hast bereits volle 10/10 LP.")
+			return
+		var cl_res := inventory.consume_left_hand()
+		if bool(cl_res.get("ok", false)):
+			trigger_swing_visuals("left")
+			var gained_l := heal(float(cl_res.get("heal", 0.0)))
+			status_message.emit("%s genutzt (+%.1f LP)" % [str(cl_res.get("name", "")), gained_l])
 			return
 	if not fly_mode and inventory != null:
 		if inventory.has_item("erde", 1):

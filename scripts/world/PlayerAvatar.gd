@@ -23,7 +23,13 @@ var current_motion_state: String = "idle"
 var _hand_attach: BoneAttachment3D = null
 var _tool_rig: EquippedToolRig = null
 var _has_equipped_tool: bool = false
+var _right_is_torch: bool = false
 var _swing_timer: float = 0.0
+var _hand_attach_left: BoneAttachment3D = null
+var _tool_rig_left: EquippedToolRig = null
+var _has_left_tool: bool = false
+var _left_is_torch: bool = false
+var _swing_timer_left: float = 0.0
 var _swing_duration: float = 0.34
 var _cur_bone_euler: Dictionary = {}
 
@@ -64,8 +70,17 @@ func _load_character() -> void:
 			_skeleton.add_child(_hand_attach)
 			_tool_rig = EquippedToolRig.new()
 			_tool_rig.name = "ThirdPersonToolRig"
-			_tool_rig.configure(false)
+			_tool_rig.configure(false, false)
 			_hand_attach.add_child(_tool_rig)
+		if _bone_idx.has("Hand.L"):
+			_hand_attach_left = BoneAttachment3D.new()
+			_hand_attach_left.name = "LeftHandAttachment"
+			_hand_attach_left.bone_name = "Hand.L"
+			_skeleton.add_child(_hand_attach_left)
+			_tool_rig_left = EquippedToolRig.new()
+			_tool_rig_left.name = "ThirdPersonLeftToolRig"
+			_tool_rig_left.configure(false, true)
+			_hand_attach_left.add_child(_tool_rig_left)
 	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false, 1.0)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
@@ -73,14 +88,34 @@ func _load_character() -> void:
 
 func set_equipped_item(item_id: String) -> void:
 	_has_equipped_tool = not ItemCatalog.get_model_path(item_id).is_empty()
+	_right_is_torch = (ItemCatalog.get_tool_category(item_id) == "torch")
 	if _tool_rig != null:
 		_tool_rig.set_equipped_item(item_id)
+		_tool_rig.visible = (not _first_person_hidden) and _tool_rig.has_tool_model()
 
 
-func trigger_swing() -> void:
-	_swing_timer = _swing_duration
-	if _tool_rig != null:
-		_tool_rig.trigger_swing()
+func set_left_equipped_item(item_id: String) -> void:
+	_has_left_tool = not ItemCatalog.get_model_path(item_id).is_empty()
+	_left_is_torch = (ItemCatalog.get_tool_category(item_id) == "torch")
+	if _tool_rig_left != null:
+		_tool_rig_left.set_equipped_item(item_id)
+		_tool_rig_left.visible = (not _first_person_hidden) and _tool_rig_left.has_tool_model()
+
+
+func set_equipped_items(right_id: String, left_id: String) -> void:
+	set_equipped_item(right_id)
+	set_left_equipped_item(left_id)
+
+
+func trigger_swing(hand: String = "right") -> void:
+	if hand == "left":
+		_swing_timer_left = _swing_duration
+		if _tool_rig_left != null:
+			_tool_rig_left.trigger_swing()
+	else:
+		_swing_timer = _swing_duration
+		if _tool_rig != null:
+			_tool_rig.trigger_swing()
 
 
 func _collect_nodes(node: Node) -> void:
@@ -107,6 +142,8 @@ func set_first_person_hidden(hidden: bool) -> void:
 			mi.visible = not hidden
 	if _tool_rig != null:
 		_tool_rig.visible = (not hidden) and _tool_rig.has_tool_model()
+	if _tool_rig_left != null:
+		_tool_rig_left.visible = (not hidden) and _tool_rig_left.has_tool_model()
 
 
 func update_motion(
@@ -153,6 +190,8 @@ func update_motion(
 
 	if _swing_timer > 0.0:
 		_swing_timer = maxf(0.0, _swing_timer - delta)
+	if _swing_timer_left > 0.0:
+		_swing_timer_left = maxf(0.0, _swing_timer_left - delta)
 	var blend_k := 1.0 - exp(-18.0 * clampf(delta, 0.001, 0.1))
 	_apply_relaxed_pose(h_speed, _anim_phase, is_grounded, is_flying, is_sprinting, look_pitch, turn_bank, is_swimming, blend_k)
 
@@ -253,73 +292,89 @@ func _apply_relaxed_pose(
 		_set_bone_rot("Spine", Vector3(0.06, 0.0, -turn_bank * 0.25), blend_k)
 		_set_bone_rot("Chest", Vector3(0.05, 0.0, 0.0), blend_k)
 		_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.30 - 0.10, -0.45, 0.45), 0.0, 0.0), blend_k)
-		_set_bone_rot("UpperArm.L", Vector3(0.28, 0.0, -(arm_drop - 0.28 + hover_sway)), blend_k)
-		_set_bone_rot("UpperArm.R", Vector3(0.28, 0.0, (arm_drop - 0.28 + hover_sway)), blend_k)
-		_set_bone_rot("LowerArm.L", Vector3(-0.22, 0.0, 0.08), blend_k)
-		_set_bone_rot("LowerArm.R", Vector3(-0.22, 0.0, -0.08), blend_k)
+		if _left_is_torch:
+			_set_bone_rot("UpperArm.L", Vector3(-0.62, 0.08, -(arm_drop - 0.28 + hover_sway * 0.5)), blend_k)
+			_set_bone_rot("LowerArm.L", Vector3(-0.68, 0.0, -0.06), blend_k)
+		else:
+			_set_bone_rot("UpperArm.L", Vector3(0.28, 0.0, -(arm_drop - 0.28 + hover_sway)), blend_k)
+			_set_bone_rot("LowerArm.L", Vector3(-0.22, 0.0, 0.08), blend_k)
+		if _right_is_torch:
+			_set_bone_rot("UpperArm.R", Vector3(-0.62, -0.08, (arm_drop - 0.28 + hover_sway * 0.5)), blend_k)
+			_set_bone_rot("LowerArm.R", Vector3(-0.68, 0.0, 0.06), blend_k)
+		else:
+			_set_bone_rot("UpperArm.R", Vector3(0.28, 0.0, (arm_drop - 0.28 + hover_sway)), blend_k)
+			_set_bone_rot("LowerArm.R", Vector3(-0.22, 0.0, -0.08), blend_k)
 		_set_bone_rot("UpperLeg.L", Vector3(0.18 + hover_sway, 0.0, 0.04), blend_k)
 		_set_bone_rot("UpperLeg.R", Vector3(0.08 - hover_sway, 0.0, -0.04), blend_k)
 		_set_bone_rot("LowerLeg.L", Vector3(0.28, 0.0, 0.0), blend_k)
 		_set_bone_rot("LowerLeg.R", Vector3(0.16, 0.0, 0.0), blend_k)
 		return
 
-	# 3-Phasen-Schwung-Offsets (Ausholen -> diagonaler Hieb -> Rueckfuehrung)
+	# Unabhaengige 3-Phasen-Schwung-Offsets fuer rechte & linke Hand
 	var sw_chest_y := 0.0
 	var sw_spine_y := 0.0
-	var sw_arm_x := 0.0
-	var sw_arm_y := 0.0
-	var sw_arm_z := 0.0
-	var sw_fore_x := 0.0
-	var sw_hand_x := 0.0
-	var sw_left_x := 0.0
+	var sw_r_arm_x := 0.0
+	var sw_r_arm_y := 0.0
+	var sw_r_arm_z := 0.0
+	var sw_r_fore_x := 0.0
+	var sw_r_hand_x := 0.0
+	var sw_l_arm_x := 0.0
+	var sw_l_arm_y := 0.0
+	var sw_l_arm_z := 0.0
+	var sw_l_fore_x := 0.0
+	var sw_l_hand_x := 0.0
 	if _swing_timer > 0.0:
-		var t := 1.0 - (_swing_timer / _swing_duration)
-		if t < 0.20:
-			var u := smoothstep(0.0, 1.0, t / 0.20)
-			sw_spine_y = -0.14 * u
-			sw_chest_y = -0.24 * u
-			sw_arm_x = -1.05 * u
-			sw_arm_y = -0.26 * u
-			sw_arm_z = -0.35 * u
-			sw_fore_x = -0.55 * u
-			sw_hand_x = 0.22 * u
-			sw_left_x = 0.18 * u
-		elif t < 0.55:
-			var u := smoothstep(0.0, 1.0, (t - 0.20) / 0.35)
-			sw_spine_y = lerpf(-0.14, 0.20, u)
-			sw_chest_y = lerpf(-0.24, 0.34, u)
-			sw_arm_x = lerpf(-1.05, 0.18, u)
-			sw_arm_y = lerpf(-0.26, 0.32, u)
-			sw_arm_z = lerpf(-0.35, -0.08, u)
-			sw_fore_x = lerpf(-0.55, 0.10, u)
-			sw_hand_x = lerpf(0.22, -0.42, u)
-			sw_left_x = lerpf(0.18, -0.22, u)
-		else:
-			var u := smoothstep(0.0, 1.0, (t - 0.55) / 0.45)
-			sw_spine_y = lerpf(0.20, 0.0, u)
-			sw_chest_y = lerpf(0.34, 0.0, u)
-			sw_arm_x = lerpf(0.18, 0.0, u)
-			sw_arm_y = lerpf(0.32, 0.0, u)
-			sw_arm_z = lerpf(-0.08, 0.0, u)
-			sw_fore_x = lerpf(0.10, 0.0, u)
-			sw_hand_x = lerpf(-0.42, 0.0, u)
-			sw_left_x = lerpf(-0.22, 0.0, u)
+		var sr := _eval_swing_curve(_swing_timer)
+		sw_spine_y += float(sr["spine_y"])
+		sw_chest_y += float(sr["chest_y"])
+		sw_r_arm_x += float(sr["arm_x"])
+		sw_r_arm_y += float(sr["arm_y"])
+		sw_r_arm_z += float(sr["arm_z"])
+		sw_r_fore_x += float(sr["fore_x"])
+		sw_r_hand_x += float(sr["hand_x"])
+		if _swing_timer_left <= 0.0:
+			sw_l_arm_x += float(sr["off_x"])
+	if _swing_timer_left > 0.0:
+		var sl := _eval_swing_curve(_swing_timer_left)
+		sw_spine_y -= float(sl["spine_y"])
+		sw_chest_y -= float(sl["chest_y"])
+		sw_l_arm_x += float(sl["arm_x"])
+		sw_l_arm_y -= float(sl["arm_y"])
+		sw_l_arm_z -= float(sl["arm_z"])
+		sw_l_fore_x += float(sl["fore_x"])
+		sw_l_hand_x += float(sl["hand_x"])
+		if _swing_timer <= 0.0:
+			sw_r_arm_x += float(sl["off_x"])
 
 	if not is_grounded:
 		current_motion_state = "air"
 		_set_bone_pos_offset("Hips", Vector3(0.0, 0.02, 0.0))
 		_set_bone_rot("Spine", Vector3(0.05, sw_spine_y, 0.0), blend_k)
 		_set_bone_rot("Chest", Vector3(0.04, sw_chest_y, 0.0), blend_k)
-		_set_bone_rot("UpperArm.L", Vector3(-0.18 + sw_left_x, 0.0, -(arm_drop - 0.38)), blend_k)
-		if _has_equipped_tool:
-			_set_bone_rot("UpperArm.R", Vector3(-0.52 + sw_arm_x, sw_arm_y, (arm_drop - 0.24) + sw_arm_z), blend_k)
-			_set_bone_rot("LowerArm.R", Vector3(-0.82 + sw_fore_x, 0.0, -0.06), blend_k)
-			_set_bone_rot("Hand.R", Vector3(sw_hand_x, 0.0, 0.0), blend_k)
+		if _left_is_torch:
+			_set_bone_rot("UpperArm.L", Vector3(-0.68 + sw_l_arm_x, 0.10 + sw_l_arm_y, -(arm_drop - 0.24) + sw_l_arm_z), blend_k)
+			_set_bone_rot("LowerArm.L", Vector3(-0.72 + sw_l_fore_x, 0.0, -0.06), blend_k)
+			_set_bone_rot("Hand.L", Vector3(0.08 + sw_l_hand_x, 0.0, 0.0), blend_k)
+		elif _has_left_tool:
+			_set_bone_rot("UpperArm.L", Vector3(-0.52 + sw_l_arm_x, 0.08 + sw_l_arm_y, -(arm_drop - 0.24) + sw_l_arm_z), blend_k)
+			_set_bone_rot("LowerArm.L", Vector3(-0.82 + sw_l_fore_x, 0.0, -0.06), blend_k)
+			_set_bone_rot("Hand.L", Vector3(sw_l_hand_x, 0.0, 0.0), blend_k)
 		else:
-			_set_bone_rot("UpperArm.R", Vector3(-0.18 + sw_arm_x, sw_arm_y, (arm_drop - 0.38) + sw_arm_z), blend_k)
-			_set_bone_rot("LowerArm.R", Vector3(-0.35 + sw_fore_x, 0.0, -0.06), blend_k)
-			_set_bone_rot("Hand.R", Vector3(sw_hand_x, 0.0, 0.0), blend_k)
-		_set_bone_rot("LowerArm.L", Vector3(-0.35, 0.0, 0.06), blend_k)
+			_set_bone_rot("UpperArm.L", Vector3(-0.18 + sw_l_arm_x, sw_l_arm_y, -(arm_drop - 0.38) + sw_l_arm_z), blend_k)
+			_set_bone_rot("LowerArm.L", Vector3(-0.35 + sw_l_fore_x, 0.0, 0.06), blend_k)
+			_set_bone_rot("Hand.L", Vector3(sw_l_hand_x, 0.0, 0.0), blend_k)
+		if _right_is_torch:
+			_set_bone_rot("UpperArm.R", Vector3(-0.68 + sw_r_arm_x, -0.10 + sw_r_arm_y, (arm_drop - 0.24) + sw_r_arm_z), blend_k)
+			_set_bone_rot("LowerArm.R", Vector3(-0.72 + sw_r_fore_x, 0.0, 0.06), blend_k)
+			_set_bone_rot("Hand.R", Vector3(0.08 + sw_r_hand_x, 0.0, 0.0), blend_k)
+		elif _has_equipped_tool:
+			_set_bone_rot("UpperArm.R", Vector3(-0.52 + sw_r_arm_x, sw_r_arm_y, (arm_drop - 0.24) + sw_r_arm_z), blend_k)
+			_set_bone_rot("LowerArm.R", Vector3(-0.82 + sw_r_fore_x, 0.0, -0.06), blend_k)
+			_set_bone_rot("Hand.R", Vector3(sw_r_hand_x, 0.0, 0.0), blend_k)
+		else:
+			_set_bone_rot("UpperArm.R", Vector3(-0.18 + sw_r_arm_x, sw_r_arm_y, (arm_drop - 0.38) + sw_r_arm_z), blend_k)
+			_set_bone_rot("LowerArm.R", Vector3(-0.35 + sw_r_fore_x, 0.0, -0.06), blend_k)
+			_set_bone_rot("Hand.R", Vector3(sw_r_hand_x, 0.0, 0.0), blend_k)
 		_set_bone_rot("UpperLeg.L", Vector3(-0.34, 0.0, 0.03), blend_k)
 		_set_bone_rot("UpperLeg.R", Vector3(0.22, 0.0, -0.03), blend_k)
 		_set_bone_rot("LowerLeg.L", Vector3(0.58, 0.0, 0.0), blend_k)
@@ -331,24 +386,39 @@ func _apply_relaxed_pose(
 	else:
 		current_motion_state = "idle"
 
-	# Idle / Walk / Sprint — bei ausgeruestetem Werkzeug/Waffe natuerliche Kampf-/Tragehaltung
+	# Idle / Walk / Sprint — unabhaengige Fackel-/Werkzeug-/Waffen-Tragehaltung links & rechts
 	_set_bone_pos_offset("Hips", Vector3(0.0, bob + breath * 0.12, 0.0))
 	_set_bone_rot("Spine", Vector3(0.03 * move_blend + breath * 0.4, -swing * 0.10 + sw_spine_y, 0.0), blend_k)
 	_set_bone_rot("Chest", Vector3(0.02 + breath * 0.5, swing * 0.12 + sw_chest_y, 0.0), blend_k)
 	_set_bone_rot("Head", Vector3(clampf(-look_pitch * 0.30, -0.35, 0.35) - breath * 0.2, 0.0, 0.0), blend_k)
 
-	_set_bone_rot("UpperArm.L", Vector3(-swing * 0.65 - 0.06 + sw_left_x, 0.0, -(arm_drop + breath * 0.35)), blend_k)
-	_set_bone_rot("LowerArm.L", Vector3(-0.20 - maxf(0.0, -swing) * 0.35, 0.0, -0.08), blend_k)
-
-	if _has_equipped_tool:
-		var r_bob := swing * 0.22
-		_set_bone_rot("UpperArm.R", Vector3(-0.48 + r_bob + sw_arm_x, -0.08 + sw_arm_y, (arm_drop - 0.18 + breath * 0.25) + sw_arm_z), blend_k)
-		_set_bone_rot("LowerArm.R", Vector3(-0.88 - maxf(0.0, swing) * 0.14 + sw_fore_x, 0.0, 0.06), blend_k)
-		_set_bone_rot("Hand.R", Vector3(0.08 + sw_hand_x, 0.0, 0.0), blend_k)
+	var l_bob := -swing * 0.22
+	if _left_is_torch:
+		_set_bone_rot("UpperArm.L", Vector3(-0.68 + l_bob + sw_l_arm_x, 0.10 + sw_l_arm_y, -(arm_drop - 0.24 + breath * 0.25) + sw_l_arm_z), blend_k)
+		_set_bone_rot("LowerArm.L", Vector3(-0.72 + sw_l_fore_x, 0.0, -0.06), blend_k)
+		_set_bone_rot("Hand.L", Vector3(0.08 + sw_l_hand_x, 0.0, 0.0), blend_k)
+	elif _has_left_tool:
+		_set_bone_rot("UpperArm.L", Vector3(-0.48 + l_bob + sw_l_arm_x, 0.08 + sw_l_arm_y, -(arm_drop - 0.18 + breath * 0.25) + sw_l_arm_z), blend_k)
+		_set_bone_rot("LowerArm.L", Vector3(-0.88 - maxf(0.0, -swing) * 0.14 + sw_l_fore_x, 0.0, -0.06), blend_k)
+		_set_bone_rot("Hand.L", Vector3(0.08 + sw_l_hand_x, 0.0, 0.0), blend_k)
 	else:
-		_set_bone_rot("UpperArm.R", Vector3(swing * 0.65 - 0.06 + sw_arm_x, sw_arm_y, (arm_drop + breath * 0.35) + sw_arm_z), blend_k)
-		_set_bone_rot("LowerArm.R", Vector3(-0.20 - maxf(0.0, swing) * 0.35 + sw_fore_x, 0.0, 0.08), blend_k)
-		_set_bone_rot("Hand.R", Vector3(sw_hand_x, 0.0, 0.0), blend_k)
+		_set_bone_rot("UpperArm.L", Vector3(-swing * 0.65 - 0.06 + sw_l_arm_x, sw_l_arm_y, -(arm_drop + breath * 0.35) + sw_l_arm_z), blend_k)
+		_set_bone_rot("LowerArm.L", Vector3(-0.20 - maxf(0.0, -swing) * 0.35 + sw_l_fore_x, 0.0, -0.08), blend_k)
+		_set_bone_rot("Hand.L", Vector3(sw_l_hand_x, 0.0, 0.0), blend_k)
+
+	var r_bob := swing * 0.22
+	if _right_is_torch:
+		_set_bone_rot("UpperArm.R", Vector3(-0.68 + r_bob + sw_r_arm_x, -0.10 + sw_r_arm_y, (arm_drop - 0.24 + breath * 0.25) + sw_r_arm_z), blend_k)
+		_set_bone_rot("LowerArm.R", Vector3(-0.72 + sw_r_fore_x, 0.0, 0.06), blend_k)
+		_set_bone_rot("Hand.R", Vector3(0.08 + sw_r_hand_x, 0.0, 0.0), blend_k)
+	elif _has_equipped_tool:
+		_set_bone_rot("UpperArm.R", Vector3(-0.48 + r_bob + sw_r_arm_x, -0.08 + sw_r_arm_y, (arm_drop - 0.18 + breath * 0.25) + sw_r_arm_z), blend_k)
+		_set_bone_rot("LowerArm.R", Vector3(-0.88 - maxf(0.0, swing) * 0.14 + sw_r_fore_x, 0.0, 0.06), blend_k)
+		_set_bone_rot("Hand.R", Vector3(0.08 + sw_r_hand_x, 0.0, 0.0), blend_k)
+	else:
+		_set_bone_rot("UpperArm.R", Vector3(swing * 0.65 - 0.06 + sw_r_arm_x, sw_r_arm_y, (arm_drop + breath * 0.35) + sw_r_arm_z), blend_k)
+		_set_bone_rot("LowerArm.R", Vector3(-0.20 - maxf(0.0, swing) * 0.35 + sw_r_fore_x, 0.0, 0.08), blend_k)
+		_set_bone_rot("Hand.R", Vector3(sw_r_hand_x, 0.0, 0.0), blend_k)
 
 	var leg_l_bend := maxf(0.0, -swing) * 0.80 + 0.03
 	var leg_r_bend := maxf(0.0, swing) * 0.80 + 0.03
@@ -358,3 +428,28 @@ func _apply_relaxed_pose(
 	_set_bone_rot("LowerLeg.R", Vector3(leg_r_bend, 0.0, 0.0), blend_k)
 	_set_bone_rot("Foot.L", Vector3(-leg_l_bend * 0.30, 0.0, 0.0), blend_k)
 	_set_bone_rot("Foot.R", Vector3(-leg_r_bend * 0.30, 0.0, 0.0), blend_k)
+
+
+func _eval_swing_curve(timer: float) -> Dictionary:
+	var t := 1.0 - (timer / _swing_duration)
+	if t < 0.20:
+		var u := smoothstep(0.0, 1.0, t / 0.20)
+		return {
+			"spine_y": -0.14 * u, "chest_y": -0.24 * u,
+			"arm_x": -1.05 * u, "arm_y": -0.26 * u, "arm_z": -0.35 * u,
+			"fore_x": -0.55 * u, "hand_x": 0.22 * u, "off_x": 0.18 * u,
+		}
+	elif t < 0.55:
+		var u := smoothstep(0.0, 1.0, (t - 0.20) / 0.35)
+		return {
+			"spine_y": lerpf(-0.14, 0.20, u), "chest_y": lerpf(-0.24, 0.34, u),
+			"arm_x": lerpf(-1.05, 0.18, u), "arm_y": lerpf(-0.26, 0.32, u), "arm_z": lerpf(-0.35, -0.08, u),
+			"fore_x": lerpf(-0.55, 0.10, u), "hand_x": lerpf(0.22, -0.42, u), "off_x": lerpf(0.18, -0.22, u),
+		}
+	else:
+		var u := smoothstep(0.0, 1.0, (t - 0.55) / 0.45)
+		return {
+			"spine_y": lerpf(0.20, 0.0, u), "chest_y": lerpf(0.34, 0.0, u),
+			"arm_x": lerpf(0.18, 0.0, u), "arm_y": lerpf(0.32, 0.0, u), "arm_z": lerpf(-0.08, 0.0, u),
+			"fore_x": lerpf(0.10, 0.0, u), "hand_x": lerpf(-0.42, 0.0, u), "off_x": lerpf(-0.22, 0.0, u),
+		}

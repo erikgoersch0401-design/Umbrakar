@@ -1,26 +1,49 @@
 class_name PlayerInventory
 extends RefCounted
 
-## Persistentes Survival-Inventar (8 Hotbar-Slots + 24 Rucksack-Slots) fuer Phase 4.0.
+## Persistentes Survival-Inventar (8 Hotbar-Slots + 24 Rucksack-Slots + Linke-Hand-Slot) fuer Phase 4.2.
 
 signal inventory_changed
 
 const HOTBAR_SIZE := 8
 const BACKPACK_SIZE := 24
 const TOTAL_SLOTS := HOTBAR_SIZE + BACKPACK_SIZE
+const LEFT_HAND_SLOT := TOTAL_SLOTS
 
 var _slots: Array[Dictionary] = []
+var _left_hand: Dictionary = {}
 
 
 func _init() -> void:
 	_slots.resize(TOTAL_SLOTS)
 	for i in TOTAL_SLOTS:
 		_slots[i] = {}
+	_left_hand = {}
+
+
+func _is_valid_slot(idx: int) -> bool:
+	return (idx >= 0 and idx < TOTAL_SLOTS) or idx == LEFT_HAND_SLOT
+
+
+func _get_slot_raw(idx: int) -> Dictionary:
+	if idx == LEFT_HAND_SLOT:
+		return _left_hand
+	if idx < 0 or idx >= TOTAL_SLOTS:
+		return {}
+	return _slots[idx]
+
+
+func _set_slot_raw(idx: int, val: Dictionary) -> void:
+	if idx == LEFT_HAND_SLOT:
+		_left_hand = val
+	elif idx >= 0 and idx < TOTAL_SLOTS:
+		_slots[idx] = val
 
 
 func clear_all() -> void:
 	for i in TOTAL_SLOTS:
 		_slots[i] = {}
+	_left_hand = {}
 	inventory_changed.emit()
 
 
@@ -30,60 +53,85 @@ func setup_starter_loadout() -> void:
 	_slots[1] = {"id": "steinspitzhacke", "count": 1}
 	_slots[2] = {"id": "steinschaufel", "count": 1}
 	_slots[3] = {"id": "steinschwert", "count": 1}
-	_slots[4] = {"id": "fackel", "count": 2}
+	_slots[4] = {"id": "fackel", "count": 1}
 	_slots[5] = {"id": "beeren", "count": 4}
 	_slots[6] = {"id": "heilverband", "count": 1}
 	_slots[7] = {}
 	_slots[8] = {"id": "holz", "count": 4}
 	_slots[9] = {"id": "stein", "count": 4}
 	_slots[10] = {"id": "fasern", "count": 4}
+	_left_hand = {"id": "fackel", "count": 1}
 	inventory_changed.emit()
 
 
 func get_slot(idx: int) -> Dictionary:
-	if idx < 0 or idx >= TOTAL_SLOTS:
+	if not _is_valid_slot(idx):
 		return {}
-	return _slots[idx].duplicate()
+	return _get_slot_raw(idx).duplicate()
 
 
 func get_slot_item_id(idx: int) -> String:
-	if idx < 0 or idx >= TOTAL_SLOTS:
+	if not _is_valid_slot(idx):
 		return ""
-	return str(_slots[idx].get("id", ""))
+	return str(_get_slot_raw(idx).get("id", ""))
 
 
 func get_slot_count(idx: int) -> int:
-	if idx < 0 or idx >= TOTAL_SLOTS:
+	if not _is_valid_slot(idx):
 		return 0
-	return int(_slots[idx].get("count", 0))
+	return int(_get_slot_raw(idx).get("count", 0))
+
+
+func get_left_hand() -> Dictionary:
+	return _left_hand.duplicate()
+
+
+func get_left_hand_item_id() -> String:
+	return str(_left_hand.get("id", ""))
+
+
+func get_left_hand_count() -> int:
+	return int(_left_hand.get("count", 0))
+
+
+func set_left_hand(item_id: String, count: int = 1) -> void:
+	set_slot(LEFT_HAND_SLOT, item_id, count)
+
+
+func swap_with_left_hand(slot_idx: int) -> bool:
+	return swap_slots(slot_idx, LEFT_HAND_SLOT)
+
+
+func consume_left_hand() -> Dictionary:
+	return consume_slot(LEFT_HAND_SLOT)
 
 
 func set_slot(idx: int, item_id: String, count: int) -> void:
-	if idx < 0 or idx >= TOTAL_SLOTS:
+	if not _is_valid_slot(idx):
 		return
 	if item_id.is_empty() or count <= 0 or not ItemCatalog.has_item(item_id):
-		_slots[idx] = {}
+		_set_slot_raw(idx, {})
 	else:
-		_slots[idx] = {"id": item_id, "count": mini(count, ItemCatalog.get_max_stack(item_id))}
+		_set_slot_raw(idx, {"id": item_id, "count": mini(count, ItemCatalog.get_max_stack(item_id))})
 	inventory_changed.emit()
 
 
 func swap_slots(idx_a: int, idx_b: int) -> bool:
-	if idx_a < 0 or idx_a >= TOTAL_SLOTS or idx_b < 0 or idx_b >= TOTAL_SLOTS or idx_a == idx_b:
+	if not _is_valid_slot(idx_a) or not _is_valid_slot(idx_b) or idx_a == idx_b:
 		return false
-	var a := _slots[idx_a]
-	var b := _slots[idx_b]
+	var a := _get_slot_raw(idx_a)
+	var b := _get_slot_raw(idx_b)
 	if not a.is_empty() and not b.is_empty() and str(a["id"]) == str(b["id"]):
 		var item_id := str(a["id"])
 		var max_s := ItemCatalog.get_max_stack(item_id)
 		var total := int(a["count"]) + int(b["count"])
 		var put_b := mini(max_s, total)
 		var rem := total - put_b
-		_slots[idx_b] = {"id": item_id, "count": put_b}
-		_slots[idx_a] = {"id": item_id, "count": rem} if rem > 0 else {}
+		_set_slot_raw(idx_b, {"id": item_id, "count": put_b})
+		_set_slot_raw(idx_a, {"id": item_id, "count": rem} if rem > 0 else {})
 	else:
-		_slots[idx_a] = b
-		_slots[idx_b] = a
+		_set_slot_raw(idx_a, b)
+		_set_slot_raw(idx_b, a)
 	inventory_changed.emit()
 	return true
 
@@ -103,7 +151,7 @@ func add_item(item_id: String, qty: int = 1) -> int:
 				var take := mini(rem, max_s - cur)
 				_slots[i]["count"] = cur + take
 				rem -= take
-	# Dann freie Slots belegen (Hotbar zuerst nur wenn Werkzeug/Heilung, sonst Rucksack bevorzugt? Einfacher: erste freie)
+	# Dann freie Slots belegen (Hotbar/Rucksack)
 	for i in TOTAL_SLOTS:
 		if rem <= 0:
 			break
@@ -122,6 +170,8 @@ func count_item(item_id: String) -> int:
 	for s in _slots:
 		if str(s.get("id", "")) == item_id:
 			total += int(s.get("count", 0))
+	if str(_left_hand.get("id", "")) == item_id:
+		total += int(_left_hand.get("count", 0))
 	return total
 
 
@@ -146,20 +196,30 @@ func remove_item(item_id: String, qty: int = 1) -> bool:
 			else:
 				_slots[i]["count"] = cur - rem
 				rem = 0
+	if rem > 0 and str(_left_hand.get("id", "")) == item_id:
+		var cur_l := int(_left_hand.get("count", 0))
+		if cur_l <= rem:
+			_left_hand = {}
+		else:
+			_left_hand["count"] = cur_l - rem
 	inventory_changed.emit()
 	return true
 
 
 func remove_from_slot(idx: int, qty: int = 1) -> bool:
-	if idx < 0 or idx >= TOTAL_SLOTS or qty <= 0 or _slots[idx].is_empty():
+	if not _is_valid_slot(idx) or qty <= 0:
 		return false
-	var cur := int(_slots[idx].get("count", 0))
+	var slot_ref := _get_slot_raw(idx)
+	if slot_ref.is_empty():
+		return false
+	var cur := int(slot_ref.get("count", 0))
 	if cur < qty:
 		return false
 	if cur == qty:
-		_slots[idx] = {}
+		_set_slot_raw(idx, {})
 	else:
-		_slots[idx]["count"] = cur - qty
+		slot_ref["count"] = cur - qty
+		_set_slot_raw(idx, slot_ref)
 	inventory_changed.emit()
 	return true
 
@@ -196,9 +256,12 @@ func craft(recipe_id: String) -> Dictionary:
 
 
 func consume_slot(idx: int) -> Dictionary:
-	if idx < 0 or idx >= TOTAL_SLOTS or _slots[idx].is_empty():
+	if not _is_valid_slot(idx):
 		return {"ok": false}
-	var item_id := str(_slots[idx].get("id", ""))
+	var slot_ref := _get_slot_raw(idx)
+	if slot_ref.is_empty():
+		return {"ok": false}
+	var item_id := str(slot_ref.get("id", ""))
 	if not ItemCatalog.is_consumable(item_id):
 		return {"ok": false}
 	var heal_amt := ItemCatalog.get_heal_amount(item_id)
@@ -213,6 +276,11 @@ func serialize() -> Array:
 			out.append(null)
 		else:
 			out.append({"id": str(s["id"]), "count": int(s["count"])})
+	# Element 32 (LEFT_HAND_SLOT): rueckwaertskompatible Erweiterung fuer Linke Hand
+	if _left_hand.is_empty():
+		out.append(null)
+	else:
+		out.append({"id": str(_left_hand["id"]), "count": int(_left_hand["count"])})
 	return out
 
 
@@ -231,6 +299,16 @@ func deserialize(data: Variant) -> bool:
 				_slots[i] = {}
 		else:
 			_slots[i] = {}
+	if arr.size() > LEFT_HAND_SLOT and typeof(arr[LEFT_HAND_SLOT]) == TYPE_DICTIONARY:
+		var lh: Dictionary = arr[LEFT_HAND_SLOT]
+		var l_id := str(lh.get("id", ""))
+		var l_cnt := int(lh.get("count", 0))
+		if ItemCatalog.has_item(l_id) and l_cnt > 0:
+			_left_hand = {"id": l_id, "count": mini(l_cnt, ItemCatalog.get_max_stack(l_id))}
+		else:
+			_left_hand = {}
+	else:
+		_left_hand = {}
 	inventory_changed.emit()
 	return true
 
@@ -242,6 +320,9 @@ func get_summary_text() -> String:
 		if not s.is_empty():
 			var iid := str(s["id"])
 			totals[iid] = int(totals.get(iid, 0)) + int(s["count"])
+	if not _left_hand.is_empty():
+		var li := str(_left_hand["id"])
+		totals[li] = int(totals.get(li, 0)) + int(_left_hand["count"])
 	for iid in totals.keys():
 		parts.append("%s ×%d" % [ItemCatalog.get_item_name(str(iid)), int(totals[iid])])
 	if parts.is_empty():

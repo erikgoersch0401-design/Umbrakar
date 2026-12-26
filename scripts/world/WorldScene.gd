@@ -281,7 +281,11 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	player.difficulty = diff_str
 	world_hud.set_difficulty_label(diff_str)
 	if not state.is_empty() and state.has("inventory") and inventory.deserialize(state.get("inventory")):
-		pass
+		var saved_inv: Variant = state.get("inventory")
+		if typeof(saved_inv) == TYPE_ARRAY and (saved_inv as Array).size() <= PlayerInventory.LEFT_HAND_SLOT and state.has("left_hand"):
+			var lh_raw: Variant = state.get("left_hand", {})
+			if typeof(lh_raw) == TYPE_DICTIONARY and not (lh_raw as Dictionary).is_empty():
+				inventory.set_left_hand(str(lh_raw.get("id", "")), int(lh_raw.get("count", 0)))
 	else:
 		inventory.setup_starter_loadout()
 	var saved_hp := float(state.get("player_hp", PlayerController.MAX_HP)) if not state.is_empty() else PlayerController.MAX_HP
@@ -424,6 +428,7 @@ func save_current_world() -> bool:
 		"difficulty": player.difficulty,
 		"player_hp": player.current_hp,
 		"inventory": inventory.serialize() if inventory != null else [],
+		"left_hand": inventory.get_left_hand() if inventory != null else {},
 		"player_position": [pos.x, pos.y, pos.z],
 		"player_yaw": player.get_yaw(),
 		"player_pitch": player.get_pitch(),

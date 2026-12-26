@@ -12,6 +12,8 @@ signal craft_requested(recipe_id: String)
 var _inventory: PlayerInventory = null
 var _selected_slot: int = -1
 var _slot_buttons: Array[Button] = []
+var _left_hand_btn: Button = null
+var _left_hand_action_btn: Button = null
 var _info_label: Label = null
 var _consume_btn: Button = null
 var _recipe_list: VBoxContainer = null
@@ -81,7 +83,7 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(960, 560)
+	card.custom_minimum_size = Vector2(960, 620)
 	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.043, 0.071, 0.102, 0.96), Color(0.79, 0.62, 0.33, 0.92), 2))
 	center.add_child(card)
 
@@ -118,14 +120,29 @@ func _build_ui() -> void:
 	cols.add_theme_constant_override("separation", 18)
 	root_vb.add_child(cols)
 
-	# Linke Spalte: Hotbar (1..8) + Rucksack (24) + Detailbox
+	# Linke Spalte: Linke Hand + Hotbar (1..8) + Rucksack (24) + Detailbox
 	var left_vb := VBoxContainer.new()
 	left_vb.custom_minimum_size = Vector2(540, 0)
 	left_vb.add_theme_constant_override("separation", 8)
 	cols.add_child(left_vb)
 
+	var hands_row := HBoxContainer.new()
+	hands_row.add_theme_constant_override("separation", 12)
+	left_vb.add_child(hands_row)
+
+	_left_hand_btn = _make_slot_button(PlayerInventory.LEFT_HAND_SLOT, "L")
+	hands_row.add_child(_left_hand_btn)
+
+	var lh_desc := Label.new()
+	lh_desc.text = "Linke Hand [L]\nF = mit aktiver Hotbar tauschen · Alt+1–8 = direkt ausrüsten\nWerkzeug, Waffe, Fackel & Heilmittel wirken in beiden Händen gleich."
+	lh_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lh_desc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lh_desc.add_theme_font_size_override("font_size", 11)
+	lh_desc.add_theme_color_override("font_color", Color("#E8C988"))
+	hands_row.add_child(lh_desc)
+
 	var hb_lbl := Label.new()
-	hb_lbl.text = "Hotbar (Tasten 1–8 · Klick zum Auswählen & Tauschen)"
+	hb_lbl.text = "Hotbar / Rechte Hand (Tasten 1–8 · Klick zum Auswählen & Tauschen)"
 	hb_lbl.add_theme_font_size_override("font_size", 12)
 	hb_lbl.add_theme_color_override("font_color", Color("#C9A96E"))
 	left_vb.add_child(hb_lbl)
@@ -181,6 +198,19 @@ func _build_ui() -> void:
 	_info_label.add_theme_font_size_override("font_size", 12)
 	_info_label.add_theme_color_override("font_color", Color("#E4EEF5"))
 	info_hb.add_child(_info_label)
+
+	_left_hand_action_btn = Button.new()
+	_left_hand_action_btn.text = "In linke Hand"
+	_left_hand_action_btn.custom_minimum_size = Vector2(118, 36)
+	_left_hand_action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_left_hand_action_btn.visible = false
+	_left_hand_action_btn.pressed.connect(func():
+		if _inventory != null and _selected_slot >= 0 and _selected_slot < PlayerInventory.TOTAL_SLOTS:
+			_inventory.swap_with_left_hand(_selected_slot)
+			_selected_slot = -1
+			refresh()
+	)
+	info_hb.add_child(_left_hand_action_btn)
 
 	_consume_btn = Button.new()
 	_consume_btn.text = "Benutzen / Essen"
@@ -299,25 +329,54 @@ func refresh() -> void:
 		else:
 			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.28, 0.36, 0.44, 0.85), 1))
 
+	if _left_hand_btn != null:
+		var lh_slot := _inventory.get_left_hand()
+		var lh_icon := _left_hand_btn.get_node_or_null("Icon") as TextureRect
+		var lh_qty := _left_hand_btn.get_node_or_null("Qty") as Label
+		if lh_slot.is_empty():
+			if lh_icon != null: lh_icon.texture = null
+			if lh_qty != null: lh_qty.text = ""
+			_left_hand_btn.tooltip_text = "Linke Hand (leer)"
+		else:
+			var l_id := str(lh_slot["id"])
+			var l_cnt := int(lh_slot["count"])
+			if lh_icon != null: lh_icon.texture = ItemCatalog.get_icon_texture(l_id)
+			if lh_qty != null: lh_qty.text = str(l_cnt) if l_cnt > 1 else ""
+			_left_hand_btn.tooltip_text = "Linke Hand: %s (×%d)" % [ItemCatalog.get_item_name(l_id), l_cnt]
+		if _selected_slot == PlayerInventory.LEFT_HAND_SLOT:
+			_left_hand_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.16, 0.22, 0.12, 0.98), Color(0.98, 0.82, 0.42, 1.0), 2))
+		elif not lh_slot.is_empty():
+			_left_hand_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.145, 0.125, 0.075, 0.95), Color(0.85, 0.67, 0.35, 0.95), 2))
+		else:
+			_left_hand_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.55, 0.45, 0.28, 0.82), 1))
+
 	if _info_label != null and _consume_btn != null:
 		if _selected_slot >= 0:
 			var sl := _inventory.get_slot(_selected_slot)
+			var is_left_sel := (_selected_slot == PlayerInventory.LEFT_HAND_SLOT)
 			if not sl.is_empty():
 				var iid := str(sl["id"])
 				var info := ItemCatalog.get_item(iid)
 				var extra := ""
-				if ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool(iid):
+				if ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool_item(iid):
 					extra = " · Schaden: %.1f" % ItemCatalog.get_attack_damage(iid)
 				elif ItemCatalog.is_consumable(iid):
 					extra = " · Heilt +%.1f LP" % ItemCatalog.get_heal_amount(iid)
-				_info_label.text = "%s (×%d)%s\n%s" % [ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
+				var prefix := "[Linke Hand] " if is_left_sel else ""
+				_info_label.text = "%s%s (×%d)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
 				_consume_btn.visible = ItemCatalog.is_consumable(iid)
+				if _left_hand_action_btn != null:
+					_left_hand_action_btn.visible = not is_left_sel
 			else:
-				_info_label.text = "Leerer Platz — klicke einen belegten Platz, um ihn hierher zu verschieben."
+				_info_label.text = "Leere linke Hand — klicke einen Platz, um ihn hier auszurüsten." if is_left_sel else "Leerer Platz — klicke einen belegten Platz, um ihn hierher zu verschieben."
 				_consume_btn.visible = false
+				if _left_hand_action_btn != null:
+					_left_hand_action_btn.visible = false
 		else:
-			_info_label.text = "Klicke einen Platz, um Details zu sehen oder zwei Plätze zu tauschen."
+			_info_label.text = "Klicke einen Platz, um Details zu sehen, ihn in die linke Hand zu legen oder zwei Plätze zu tauschen."
 			_consume_btn.visible = false
+			if _left_hand_action_btn != null:
+				_left_hand_action_btn.visible = false
 
 	_rebuild_recipes()
 

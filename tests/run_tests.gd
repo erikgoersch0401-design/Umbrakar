@@ -53,6 +53,7 @@ func _run_all() -> void:
 	await _test_singleplayer_start_e2e()
 	await _test_v040_phase4_fauna_elements_survival()
 	await _test_v041_performance_optimizations()
+	await _test_v042_dual_hands()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2301,7 +2302,7 @@ func _test_v041_performance_optimizations() -> void:
 	p_dummy.queue_free()
 
 	# 6) Version check & v0.41.1 (kein 12-Chunks-Hinweis, ruhiger Aufbau, Fauna-Pause waehrend Preload)
-	_assert(GameConfig.BUILD_VERSION == "v0.41.1", "v0.41.1: GameConfig BUILD_VERSION ist v0.41.1")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.41.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	_assert(ChunkManager.FAR_CHUNK_COMMIT_INTERVAL >= 0.03 and ChunkManager.NEAR_URGENT_RADIUS >= 4, "v0.41.1: ChunkManager nutzt ruhiges Distant-Commit-Pacing")
 	var ws_ui := (load("res://scenes/world/WorldScene.tscn") as PackedScene).instantiate()
 	root.add_child(ws_ui)
@@ -2318,6 +2319,143 @@ func _test_v041_performance_optimizations() -> void:
 	cm.shutdown()
 	cm.queue_free()
 	_remove_dir_recursive(ProjectSettings.globalize_path(ds_dir))
+
+
+func _test_v042_dual_hands() -> void:
+	print("-- Test v0.42.0: Symmetrisches Rechte-Hand- & Linke-Hand-System (Dual-Wield) --")
+	_assert(GameConfig.BUILD_VERSION == "v0.42.0", "v0.42.0: GameConfig BUILD_VERSION ist v0.42.0")
+
+	# 1) Alle 3 gespiegelten Linke-Hand-GLBs existieren & instanziieren sauber
+	var lh_paths := [
+		EquippedToolRig.FP_ARM_GRIP_LEFT_PATH,
+		EquippedToolRig.FP_ARM_OPEN_LEFT_PATH,
+		EquippedToolRig.TP_FIST_WRAP_LEFT_PATH,
+	]
+	var lh_ok := 0
+	for p_str in lh_paths:
+		if ResourceLoader.exists(p_str):
+			var ps := load(p_str) as PackedScene
+			if ps != null:
+				var inst := ps.instantiate()
+				if inst != null:
+					lh_ok += 1
+					inst.free()
+	_assert(lh_ok == 3, "v0.42.0: Alle 3 Linke-Hand-GLBs existieren & instanziieren (ok=%d/3)" % lh_ok)
+
+	# 2) EquippedToolRig: 1st-Person & 3rd-Person links, Basis-Determinante > 0.99, Fackellicht
+	var l_fp := EquippedToolRig.new()
+	root.add_child(l_fp)
+	l_fp.configure(true, true)
+	l_fp.set_equipped_item("fackel")
+	_assert(l_fp.has_gripping_hand() and l_fp.has_tool_model() and l_fp.has_torch_light() and l_fp.visible, "v0.42.0: 1st-Person linker Rig traegt Fackel mit Griffhand & Licht")
+	l_fp.set_equipped_item("beeren")
+	_assert(l_fp.has_gripping_hand() and (not l_fp.has_tool_model()) and l_fp.visible, "v0.42.0: 1st-Person linker Rig zeigt offene Hand fuer Verbrauchsgut")
+	l_fp.set_equipped_item("")
+	_assert((not l_fp.visible) and (not l_fp.should_be_visible_in_fp()), "v0.42.0: Leere linke Hand in 1st-Person wird sauber ausgeblendet")
+	l_fp.queue_free()
+
+	var l_tp := EquippedToolRig.new()
+	root.add_child(l_tp)
+	l_tp.configure(false, true)
+	_assert(l_tp._base_basis.determinant() > 0.99, "v0.42.0: 3rd-Person Hand.L-Basis ist rechtshaendig (det=%.3f)" % l_tp._base_basis.determinant())
+	l_tp.set_equipped_item("fackel")
+	_assert(l_tp.has_gripping_hand() and l_tp.has_torch_light(), "v0.42.0: 3rd-Person linker Rig traegt Fackel mit Faust & Licht")
+	l_tp.queue_free()
+
+	# 3) PlayerAvatar: Hand.R + Hand.L Attachments, unabhaengiger linker Schwung, Sichtbarkeit
+	var av := PlayerAvatar.new()
+	root.add_child(av)
+	av.set_first_person_hidden(false)
+	av.set_equipped_items("steinspitzhacke", "fackel")
+	_assert(av._hand_attach != null and av._hand_attach_left != null, "v0.42.0: PlayerAvatar bindet Hand.R und Hand.L gleichzeitig")
+	_assert(av._has_equipped_tool and av._has_left_tool and av._left_is_torch and (not av._right_is_torch), "v0.42.0: PlayerAvatar erkennt Werkzeug rechts & Fackel links")
+	_assert(av._tool_rig.visible and av._tool_rig_left.visible, "v0.42.0: Beide 3rd-Person-Rigs sind gleichzeitig sichtbar")
+	av.trigger_swing("left")
+	_assert(av._swing_timer_left > 0.0 and av._swing_timer == 0.0, "v0.42.0: trigger_swing('left') animiert nur den linken Arm")
+	av.set_first_person_hidden(true)
+	_assert((not av._tool_rig.visible) and (not av._tool_rig_left.visible), "v0.42.0: 1st-Person blendet beide 3rd-Person-Rigs aus (kein Doppel-Fackellicht)")
+	av.queue_free()
+
+	# 4) PlayerInventory: Starter-Loadout, Tausch, Stapel-Zaehlen, Verbrauch, Serialize/Deserialize & Rueckwaertskompatibilitaet
+	var inv := PlayerInventory.new()
+	inv.setup_starter_loadout()
+	_assert(inv.get_left_hand_item_id() == "fackel" and inv.count_item("fackel") == 2, "v0.42.0: Starter-Loadout startet mit Fackel links & insgesamt 2 Fackeln")
+	_assert(inv.swap_with_left_hand(1) and inv.get_left_hand_item_id() == "steinspitzhacke" and inv.get_slot_item_id(1) == "fackel", "v0.42.0: swap_with_left_hand tauscht Slot 1 & linke Hand")
+	var ser := inv.serialize()
+	_assert(ser.size() == PlayerInventory.TOTAL_SLOTS + 1, "v0.42.0: serialize() speichert 33 Eintraege (inkl. LEFT_HAND_SLOT)")
+	var inv2 := PlayerInventory.new()
+	_assert(inv2.deserialize(ser) and inv2.get_left_hand_item_id() == "steinspitzhacke" and inv2.get_slot_item_id(1) == "fackel", "v0.42.0: deserialize() stellt linke Hand verlustfrei wieder her")
+	var legacy_ser := ser.slice(0, PlayerInventory.TOTAL_SLOTS)
+	var inv_legacy := PlayerInventory.new()
+	_assert(inv_legacy.deserialize(legacy_ser) and inv_legacy.get_left_hand_item_id().is_empty(), "v0.42.0: Alte 32-Slot-Saves laden sauber mit leerer linker Hand")
+
+	# 5) Symmetrie-Tests in PlayerController ("egal in welcher Hand")
+	var p := PlayerController.new()
+	root.add_child(p)
+	p.bind_inventory(inv)
+	p.set_hotbar_slot(1) # R = fackel, L = steinspitzhacke
+	_assert(p.has_torch_equipped() and p.can_dig_earth_any_hand(), "v0.42.0 Fall A: Spitzhacke links + Fackel rechts -> Licht & Graben aktiv")
+	var act_mine_a := p.resolve_hand_for_action("mine")
+	var act_dig_a := p.resolve_hand_for_action("dig")
+	_assert(str(act_mine_a["hand"]) == "left" and str(act_mine_a["item_id"]) == "steinspitzhacke", "v0.42.0 Fall A: Abbau nutzt linke Spitzhacke")
+	_assert(str(act_dig_a["hand"]) == "left" and bool(act_dig_a["can_perform"]), "v0.42.0 Fall A: Graben nutzt linke Spitzhacke")
+
+	# Fall B: Fackel links, Schaufel rechts
+	inv.set_left_hand("fackel", 1)
+	p.set_hotbar_slot(2) # R = steinschaufel
+	var act_dig_b := p.resolve_hand_for_action("dig")
+	_assert(p.has_torch_equipped() and p.can_dig_earth_any_hand() and str(act_dig_b["hand"]) == "right" and str(act_dig_b["item_id"]) == "steinschaufel", "v0.42.0 Fall B: Schaufel rechts + Fackel links -> Graben nutzt rechte Schaufel")
+
+	# Fall C: Schwert links, Fackel rechts
+	inv.set_left_hand("steinschwert", 1)
+	p.set_hotbar_slot(1) # R = fackel (wurde vorher dorthin getauscht)
+	var act_c := p.resolve_hand_for_action("combat")
+	_assert(str(act_c["hand"]) == "left" and str(act_c["item_id"]) == "steinschwert", "v0.42.0 Fall C: Schwert links + Fackel rechts -> Kampf nutzt linkes Schwert")
+
+	# Fall D: Axt links, Fackel rechts
+	inv.set_left_hand("steinaxt", 1)
+	var act_ch := p.resolve_hand_for_action("chop")
+	_assert(str(act_ch["hand"]) == "left" and str(act_ch["item_id"]) == "steinaxt", "v0.42.0 Fall D: Axt links + Fackel rechts -> Faellen nutzt linke Axt")
+
+	# Fall E: swap_hands() tauscht sauber hin und zurueck
+	_assert(p.swap_hands() and p.get_left_equipped_item_id() == "fackel" and p.get_right_equipped_item_id() == "steinaxt", "v0.42.0 Fall E: swap_hands() tauscht Axt & Fackel")
+	_assert(p.swap_hands() and p.get_left_equipped_item_id() == "steinaxt" and p.get_right_equipped_item_id() == "fackel", "v0.42.0 Fall E: Zweites swap_hands() tauscht zurueck")
+
+	# Fall F: Verbrauchsgut (Beeren) in linker Hand funktioniert per RMB (_try_secondary_action)
+	inv.set_left_hand("beeren", 2)
+	p.set_hotbar_slot(0) # R = steinaxt (kein Verbrauchsgut)
+	p.set_health_direct(6.0)
+	p._try_secondary_action()
+	_assert(absf(p.current_hp - 7.0) < 0.01 and inv.get_left_hand_count() == 1, "v0.42.0 Fall F: RMB heilt mit Beeren aus der linken Hand (+1.0 LP, Rest=1)")
+
+	# Fall G: Luftschlag (swing) waehlt linkes Werkzeug wenn rechte Hand leer (prueft ItemCatalog.is_tool_item)
+	inv.set_left_hand("steinspitzhacke", 1)
+	p.set_hotbar_slot(7) # leerer Slot
+	var act_sw := p.resolve_hand_for_action("swing")
+	_assert(str(act_sw["hand"]) == "left" and str(act_sw["item_id"]) == "steinspitzhacke", "v0.42.0 Fall G: Luftschlag waehlt linkes Werkzeug bei leerer rechter Hand")
+	p.queue_free()
+
+	# 6) WorldHUD: LeftHandPanel sichtbar, HotbarRow weiter exakt 8 Slots, Doppelhand-Label
+	var hud := (load("res://scenes/world/WorldHUD.tscn") as PackedScene).instantiate()
+	root.add_child(hud)
+	hud.bind_inventory(inv)
+	await process_frame
+	var lh_panel := hud.find_child("LeftHandPanel", true, false) as Control
+	var hb_row := hud.find_child("HotbarRow", true, false) as Control
+	_assert(lh_panel != null and lh_panel.visible, "v0.42.0: WorldHUD zeigt LeftHandPanel")
+	_assert(hb_row != null and hb_row.get_child_count() == PlayerInventory.HOTBAR_SIZE, "v0.42.0: HotbarRow behaelt exakt 8 Slots")
+	_assert(hud._equipped_name_label != null and hud._equipped_name_label.text.contains("L:") and hud._equipped_name_label.text.contains("R:"), "v0.42.0: WorldHUD zeigt beide Haende ('%s')" % (hud._equipped_name_label.text if hud._equipped_name_label != null else ""))
+	hud.queue_free()
+
+	# 7) InventoryPanel instanziiert sauber mit Linke-Hand-Button & Auswahl eines Werkzeugs (kein is_tool Fehler)
+	var inv_ui := InventoryPanel.new()
+	root.add_child(inv_ui)
+	inv_ui.bind_inventory(inv)
+	await process_frame
+	inv_ui._on_slot_clicked(2) # Steinschaufel auswaehlen -> prueft ItemCatalog.is_tool_item()
+	_assert(inv_ui._left_hand_btn != null and inv_ui._left_hand_action_btn != null and inv_ui._left_hand_action_btn.visible, "v0.42.0: InventoryPanel hat Linke-Hand-Slot & sichtbaren 'In linke Hand'-Button bei Werkzeugauswahl")
+	_assert(inv_ui._info_label != null and inv_ui._info_label.text.contains("Steinschaufel"), "v0.42.0: InventoryPanel zeigt Werkzeug-Details fehlerfrei ('%s')" % (inv_ui._info_label.text.replace("\n", " ") if inv_ui._info_label != null else ""))
+	inv_ui.queue_free()
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

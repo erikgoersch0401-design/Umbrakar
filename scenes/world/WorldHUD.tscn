@@ -106,7 +106,7 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.95, 0.85, 0.65, 1)
 theme_override_font_sizes/font_size = 12
-text = "Umbrakar: Hollow  ·  v0.41.1"
+text = "Umbrakar: Hollow  ·  v0.42.0"
 horizontal_alignment = 1
 
 [node name="CrosshairH" type="ColorRect" parent="."]
@@ -184,14 +184,30 @@ mouse_filter = 2
 theme_override_constants/separation = 5
 alignment = 2
 
-[node name="HotbarPanel" type="PanelContainer" parent="BottomVBox"]
+[node name="HandsBarRow" type="HBoxContainer" parent="BottomVBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="LeftHandPanel" type="PanelContainer" parent="BottomVBox/HandsBarRow"]
+unique_name_in_owner = true
+visible = true
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_hotbar")
+
+[node name="HotbarPanel" type="PanelContainer" parent="BottomVBox/HandsBarRow"]
+unique_name_in_owner = true
 visible = true
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_hotbar")
 
-[node name="HotbarRow" type="HBoxContainer" parent="BottomVBox/HotbarPanel"]
+[node name="HotbarRow" type="HBoxContainer" parent="BottomVBox/HandsBarRow/HotbarPanel"]
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
@@ -208,5 +224,5 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.84, 0.89, 0.94, 1)
 theme_override_font_sizes/font_size = 11
-text = "WASD · 1–8 Werkzeug · LMB Aktion · RMB Nutzen · I Inventar · E · V Kamera · F1 · F2 · ESC"
+text = "WASD · 1–8 Rechte Hand · F Hände tauschen · Alt+1–8 Linke Hand · LMB · RMB · I Inventar · V Kamera · F1 · F2 · ESC"
 horizontal_alignment = 1
