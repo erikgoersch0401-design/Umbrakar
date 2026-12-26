@@ -37,17 +37,22 @@ const TREE_HITS := {
 	"stump":            {"hand": 6,  "stein": 4,  "eisen": 3},
 	"fallen_log":       {"hand": 5,  "stein": 3,  "eisen": 2},
 	"root_cluster":     {"hand": 5,  "stein": 3,  "eisen": 2},
+	"fire_tree":        {"hand": 10, "stein": 7,  "eisen": 5},
+	"fire_mushroom":    {"hand": 7,  "stein": 5,  "eisen": 3},
 }
 
 const ROCK_ORE_HITS := {
-	"rock":     {"hand": 8,  "stein": 5,  "eisen": 3},
-	"kohle":    {"hand": 7,  "stein": 5,  "eisen": 3},
-	"kupfer":   {"hand": 9,  "stein": 6,  "eisen": 4},
-	"eisen":    {"hand": 11, "stein": 7,  "eisen": 5},
-	"silber":   {"hand": 12, "stein": 8,  "eisen": 6},
-	"gold":     {"hand": 13, "stein": 9,  "eisen": 6},
-	"kristall": {"hand": 14, "stein": 10, "eisen": 7},
-	"umbrakit": {"hand": 20, "stein": 14, "eisen": 10},
+	"rock":           {"hand": 8,  "stein": 5,  "eisen": 3},
+	"futuro_pylon":   {"hand": 12, "stein": 8,  "eisen": 5},
+	"vorgorth_bone":  {"hand": 10, "stein": 7,  "eisen": 4},
+	"ash_mound":      {"hand": 4,  "stein": 3,  "eisen": 2},
+	"kohle":          {"hand": 7,  "stein": 5,  "eisen": 3},
+	"kupfer":         {"hand": 9,  "stein": 6,  "eisen": 4},
+	"eisen":          {"hand": 11, "stein": 7,  "eisen": 5},
+	"silber":         {"hand": 12, "stein": 8,  "eisen": 6},
+	"gold":           {"hand": 13, "stein": 9,  "eisen": 6},
+	"kristall":       {"hand": 14, "stein": 10, "eisen": 7},
+	"umbrakit":       {"hand": 20, "stein": 14, "eisen": 10},
 }
 
 

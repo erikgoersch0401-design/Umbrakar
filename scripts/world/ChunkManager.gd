@@ -98,7 +98,7 @@ func _exit_tree() -> void:
 	shutdown()
 
 
-func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false) -> void:
+func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false, existing_generator: TerrainGenerator = null) -> void:
 	shutdown()
 	_shutting_down = false
 	_access_tick = 1
@@ -106,7 +106,7 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	HollowMaterials.ensure_initialized()
 	UndergroundLayerSystem.ensure_loaded()
 	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
-	generator = TerrainGenerator.new(seed_str)
+	generator = existing_generator if existing_generator != null else TerrainGenerator.new(seed_str)
 	delta_storage = p_delta_storage
 	override_render_distance = custom_radius
 	var ss := get_node_or_null("/root/SettingsStore")
@@ -265,6 +265,7 @@ func _process(delta: float) -> void:
 				c_shape_node.shape = d_shape
 				c_rec["has_collision"] = true
 				c_rec["col_dirty"] = false
+				_attach_tree_colliders_if_missing(c_coord)
 				built_collision_this_frame = true
 
 	# Frame-Budget gegen Input-Freeze: waehrend Gameplay nie Kollision + Mesh-Upload im selben Frame stapeln,
@@ -635,12 +636,13 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			props_root.add_child(ub_body)
 
 	# 3D-POIs fuer alle 6 Unterwelt-Ebenen (Schaechte, Hoehlenteich-Akzente, Kristallregen, Hollow-Orte)
+	var poi_records: Array[Dictionary] = []
 	var ug_regs: Array = mesh_data.get("underground_regions", [])
 	if not ug_regs.is_empty():
 		var typed_regs: Array[Dictionary] = []
 		for r in ug_regs:
 			typed_regs.append(r as Dictionary)
-		UndergroundPoiBuilderRef.populate_chunk_underground_pois(props_root, coord.x, coord.y, typed_regs)
+		poi_records = UndergroundPoiBuilderRef.populate_chunk_underground_pois(props_root, coord.x, coord.y, typed_regs, delta_storage)
 
 	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
 	node.visible = is_vis
@@ -668,6 +670,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"rock_mmis": rock_mmis,
 		"legacy_rock_mmis": legacy_rock_mmis,
 		"crystal_mmi": crystal_mmi,
+		"tree_collider_positions": t_cols,
 		"tree_collider_shapes": tree_collider_shapes,
 		"tree_records": t_recs,
 		"bush_records": mesh_data.get("bush_records", []),
@@ -676,6 +679,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"crystal_records": mesh_data.get("crystal_records", []),
 		"ore_records": ore_records,
 		"treasure_records": treasure_records,
+		"poi_records": poi_records,
 		"unbreakable_positions": unbreakable_positions
 	}
 	_upgrade_queued_set.erase(coord)
@@ -1140,6 +1144,7 @@ func _update_collision_bubble(center: Vector2i) -> void:
 					col_shape.shape = shape
 					rec["has_collision"] = true
 					rec["col_dirty"] = false
+					_attach_tree_colliders_if_missing(coord)
 				else:
 					rec["col_dirty"] = true
 					if not (coord in _pending_collision_queue):
@@ -1154,6 +1159,43 @@ func _update_collision_bubble(center: Vector2i) -> void:
 			col_shape.shape = null
 			rec["has_collision"] = false
 			rec["col_dirty"] = false
+
+
+func _attach_tree_colliders_if_missing(coord: Vector2i) -> void:
+	if not _chunks.has(coord):
+		return
+	var rec: Dictionary = _chunks[coord]
+	var existing: Array = rec.get("tree_collider_shapes", [])
+	if not existing.is_empty():
+		return
+	var t_cols: Array = rec.get("tree_collider_positions", [])
+	var props_root: Node3D = rec.get("props_root", null)
+	if t_cols.is_empty() or props_root == null or not is_instance_valid(props_root):
+		return
+	if props_root.get_node_or_null("TreeColliders") != null:
+		return
+	var tree_body := StaticBody3D.new()
+	tree_body.name = "TreeColliders"
+	tree_body.set_meta("tree_colliders", true)
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.28
+	cyl.height = 4.2
+	var chopped_idx: Dictionary = {}
+	for tr_var in (rec.get("tree_records", []) as Array):
+		var tr_d: Dictionary = tr_var
+		if bool(tr_d.get("chopped", false)):
+			chopped_idx[int(tr_d.get("collider_idx", -1))] = true
+	var shapes: Array[CollisionShape3D] = []
+	for i in t_cols.size():
+		var cs := CollisionShape3D.new()
+		cs.shape = cyl
+		cs.position = t_cols[i]
+		if chopped_idx.has(i):
+			cs.disabled = true
+		tree_body.add_child(cs)
+		shapes.append(cs)
+	props_root.add_child(tree_body)
+	rec["tree_collider_shapes"] = shapes
 
 
 func _remesh_loaded_chunk(coord: Vector2i, need_col: bool) -> void:
@@ -1205,6 +1247,7 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 				cs.shape = shape
 				rec["has_collision"] = true
 				rec["col_dirty"] = false
+				_attach_tree_colliders_if_missing(coord)
 			else:
 				_remesh_loaded_chunk(coord, true)
 
@@ -1275,16 +1318,14 @@ func try_chop_tree_at(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
 	}
 
 
-## Mehrstufiges Faellen: KEIN Baum faellt nach 1 Treffer! Persistiert Kerben & Fortschritt in DeltaStorage.
-func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: float = 3.2) -> Dictionary:
-	var hit := _find_nearest_tree_record(world_pos, max_dist)
-	if hit.is_empty():
+## Mehrstufiges Faellen einer spezifischen Baum-Instanz (inkl. Stumpf, Totholz, Wurzel, Futuro-Pylon).
+func hit_tree_record(coord: Vector2i, r: Dictionary, tool_tier: String = "stein") -> Dictionary:
+	var chunk_rec: Dictionary = _chunks.get(coord, {})
+	if chunk_rec.is_empty() or r.is_empty():
 		return {"ok": false, "hit": false, "felled": false}
-	var chunk_rec: Dictionary = hit["chunk_rec"]
-	var r: Dictionary = hit["record"]
 	var sp := str(r["species"])
 	var obj_key := str(r.get("obj_key", DeltaStorage.object_key(r["world_pos"])))
-	var max_hits: int = HarvestDurabilityCatalogRef.get_tree_hits(sp, tool_tier)
+	var max_hits: int = HarvestDurabilityCatalogRef.get_rock_hits("futuro_pylon", tool_tier) if sp == "futuro_pylon" else HarvestDurabilityCatalogRef.get_tree_hits(sp, tool_tier)
 	var cur_hits := (delta_storage.get_tree_damage(obj_key) if delta_storage != null else int(r.get("hits", 0))) + 1
 	r["hits"] = cur_hits
 	var label := str(HollowFoliage.TREE_LABELS.get(sp, sp))
@@ -1336,6 +1377,23 @@ func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: floa
 	}
 
 
+## Mehrstufiges Faellen: KEIN Baum faellt nach 1 Treffer! Persistiert Kerben & Fortschritt in DeltaStorage.
+func hit_tree_at(world_pos: Vector3, tool_tier: String = "stein", max_dist: float = 3.2) -> Dictionary:
+	var hit := _find_nearest_tree_record(world_pos, max_dist)
+	if hit.is_empty():
+		return {"ok": false, "hit": false, "felled": false}
+	var chunk_rec: Dictionary = hit["chunk_rec"]
+	var r: Dictionary = hit["record"]
+	var wp: Vector3 = r["world_pos"]
+	var coord := world_to_chunk(wp)
+	if not _chunks.has(coord):
+		for k in _chunks.keys():
+			if _chunks[k] == chunk_rec:
+				coord = k
+				break
+	return hit_tree_record(coord, r, tool_tier)
+
+
 ## Mehrstufiger Fels-/Erzabbau mit Rissstufen 1..3 und Persistenz in DeltaStorage.
 func hit_rock_at(obj_key: String, kind_id: String = "rock", tool_tier: String = "stein") -> Dictionary:
 	var max_hits: int = HarvestDurabilityCatalogRef.get_rock_hits(kind_id, tool_tier)
@@ -1375,9 +1433,31 @@ static func _ray_point_hit_dist(ray_origin: Vector3, ray_dir: Vector3, point: Ve
 	return -1.0
 
 
-## Trennung Erde/Boden vs. einzelne abbaubare Elemente:
-## Sucht entlang des Zielstrahls gezielt nach Erzen, Kristallen, Schaetzen, Steinen,
-## Bueschen, Blumen, Pilzen, Treibholz oder Baeumen (OHNE Erdreich anzutasten).
+static func _ray_segment_hit_dist(ray_origin: Vector3, ray_dir: Vector3, seg_a: Vector3, seg_b: Vector3, hit_radius: float, max_dist: float) -> float:
+	var v := seg_b - seg_a
+	var w0 := ray_origin - seg_a
+	var a := ray_dir.dot(ray_dir)
+	var b := ray_dir.dot(v)
+	var c := v.dot(v)
+	var d := ray_dir.dot(w0)
+	var e := v.dot(w0)
+	var denom := a * c - b * b
+	var s := 0.0
+	if denom >= 0.00001:
+		s = clampf((a * e - b * d) / denom, 0.0, 1.0)
+	var t := clampf((b * s - d) / maxf(a, 0.00001), 0.0, max_dist)
+	if c >= 0.00001:
+		s = clampf((b * t + e) / c, 0.0, 1.0)
+	var p_ray := ray_origin + ray_dir * t
+	var p_seg := seg_a + v * s
+	if p_ray.distance_squared_to(p_seg) <= hit_radius * hit_radius:
+		return t
+	return -1.0
+
+
+## Trennung Erde/Boden vs. einzelne abbaubare Elemente (alle 8 Kategorien, ohne Dorfgebaeude):
+## Erze, Kristalle, Schaetze, Unterwelt-POIs, Steine/Felsen, Buesche/Setzlinge,
+## Baeume/Stuempfe/Totholz/Wurzeln/Futuro-Pylone sowie Bodenpflanzen inkl. Schilf.
 func pick_element_along_ray(ray_origin: Vector3, ray_dir: Vector3, max_dist: float, terrain_dist: float) -> Dictionary:
 	var rdir := ray_dir.normalized() if ray_dir.length_squared() > 0.0001 else Vector3.FORWARD
 	var limit := minf(max_dist, terrain_dist + 0.65)
@@ -1428,46 +1508,113 @@ func pick_element_along_ray(ray_origin: Vector3, ray_dir: Vector3, max_dist: flo
 						best_score = score_t
 						best = {"found": true, "element_type": "treasure", "label": str(tr["label"]), "kind": str(tr["treasure_id"]), "obj_key": str(tr["obj_key"]), "world_pos": wp_t, "chunk_coord": coord, "record": tr}
 
-			# 4) Einzelne Steine / Felsen (nur wenn oberhalb oder nahe am Terrain)
+			# 4) Unterwelt-POIs (Teich-/Kammerkristalle, Schacht-Geroell, Feuerbaeume, Feuerpilze, Aschehuegel, Vorgorth-Rippen)
+			for pr in (chunk_rec.get("poi_records", []) as Array):
+				if bool(pr.get("broken", false)):
+					continue
+				var wp_p: Vector3 = pr["world_pos"]
+				var ph := maxf(0.8, float(pr.get("height", 1.8)))
+				var prad := maxf(0.60, float(pr.get("radius", 0.85)))
+				var dp := _ray_segment_hit_dist(ray_origin, rdir, wp_p, wp_p + Vector3(0.0, ph, 0.0), prad, limit + 0.35)
+				if dp >= 0.0:
+					var score_p := dp + 0.22
+					if score_p < best_score:
+						best_score = score_p
+						best = {"found": true, "element_type": "poi", "label": str(pr["label"]), "kind": str(pr["kind"]), "harvest_type": str(pr.get("harvest_type", "rock")), "obj_key": str(pr["obj_key"]), "world_pos": wp_p, "chunk_coord": coord, "record": pr}
+
+			# 5) Einzelne Steine / Felsen (vertikales Kapselsegment gegen hohe Felsen)
 			for rk in (chunk_rec.get("rock_records", []) as Array):
 				if bool(rk.get("broken", false)):
 					continue
 				var wp_r: Vector3 = rk["world_pos"]
 				var rad_r := maxf(0.58, float(rk.get("radius", 0.75)))
-				var dr := _ray_point_hit_dist(ray_origin, rdir, wp_r + Vector3(0.0, 0.22, 0.0), rad_r, limit + 0.2)
+				var rh := maxf(0.65, float(rk.get("height", 1.1)))
+				var dr := _ray_segment_hit_dist(ray_origin, rdir, wp_r, wp_r + Vector3(0.0, rh * 0.75, 0.0), rad_r, limit + 0.2)
 				if dr >= 0.0:
 					var score_r := dr + 0.35
 					if score_r < best_score:
 						best_score = score_r
 						best = {"found": true, "element_type": "rock", "label": str(rk["name"]), "kind": str(rk.get("shape_key", "rock")), "obj_key": str(rk["obj_key"]), "world_pos": wp_r, "chunk_coord": coord, "record": rk}
 
-			# 5) Buesche, Setzlinge & Strand-Kristallsaeulen
+			# 6) Buesche, Setzlinge & Strand-Kristallsaeulen
 			for br in (chunk_rec.get("bush_records", []) as Array):
 				if bool(br.get("picked", false)):
 					continue
 				var wp_b: Vector3 = br["world_pos"]
-				var db := _ray_point_hit_dist(ray_origin, rdir, wp_b + Vector3(0.0, 0.45, 0.0), 0.72, limit + 0.2)
+				var b_kind := str(br["kind"])
+				var bh := 2.4 if b_kind == "crystal_spire_shore" else 1.25
+				var db := _ray_segment_hit_dist(ray_origin, rdir, wp_b, wp_b + Vector3(0.0, bh, 0.0), 0.72, limit + 0.25)
 				if db >= 0.0:
-					var b_kind := str(br["kind"])
 					var etype := "crystal" if b_kind == "crystal_spire_shore" else "bush"
 					var score_b := db + (0.25 if etype == "crystal" else 0.65)
 					if score_b < best_score:
 						best_score = score_b
 						best = {"found": true, "element_type": etype, "label": str(br["label"]), "kind": b_kind, "obj_key": str(br["obj_key"]), "world_pos": wp_b, "chunk_coord": coord, "record": br}
 
-			# 6) Boden-Elemente (Blumen, Pilze, Treibholz, Schilf, Farn, Glas-Lotus, Asche, Gras)
+			# 7) Stehende Baeume, Stuempfe, Totholz, Wurzeln & Futuro-Pylone (Kapselsegment!)
+			for trk in (chunk_rec.get("tree_records", []) as Array):
+				if bool(trk.get("chopped", false)):
+					continue
+				var wp_tr: Vector3 = trk["world_pos"]
+				var sp_tr := str(trk.get("species", "spruce"))
+				var th := maxf(1.25, float(trk.get("height", 4.2)))
+				var t_rad := 0.52 if (sp_tr == "stump" or sp_tr == "fallen_log" or sp_tr == "root_cluster") else 0.65
+				var dtr := _ray_segment_hit_dist(ray_origin, rdir, wp_tr + Vector3(0.0, 0.45, 0.0), wp_tr + Vector3(0.0, 0.55 + th, 0.0), t_rad, limit + 0.35)
+				if dtr >= 0.0:
+					var score_tr := dtr + 0.42
+					if score_tr < best_score:
+						best_score = score_tr
+						best = {"found": true, "element_type": "tree", "label": str(HollowFoliage.TREE_LABELS.get(sp_tr, sp_tr)), "kind": sp_tr, "obj_key": str(trk["obj_key"]), "world_pos": wp_tr, "chunk_coord": coord, "record": trk}
+
+			# 8) Boden-Elemente (Blumen, Pilze, Treibholz, Schilf, Farn, Glas-Lotus, Asche, Gras)
 			for gr in (chunk_rec.get("ground_records", []) as Array):
 				if bool(gr.get("picked", false)):
 					continue
 				var wp_g: Vector3 = gr["world_pos"]
-				var dg := _ray_point_hit_dist(ray_origin, rdir, wp_g + Vector3(0.0, 0.20, 0.0), 0.56, limit + 0.25)
+				var g_kind := str(gr["kind"])
+				var dg := -1.0
+				if g_kind == "reeds":
+					dg = _ray_segment_hit_dist(ray_origin, rdir, wp_g, wp_g + Vector3(0.0, 1.35, 0.0), 0.55, limit + 0.25)
+				else:
+					dg = _ray_point_hit_dist(ray_origin, rdir, wp_g + Vector3(0.0, 0.20, 0.0), 0.56, limit + 0.25)
 				if dg >= 0.0:
 					var prio := float(gr.get("priority", 5))
 					var score_g := dg + 0.8 + prio * 0.14
 					if score_g < best_score:
 						best_score = score_g
-						best = {"found": true, "element_type": "ground", "label": str(gr["label"]), "kind": str(gr["kind"]), "obj_key": str(gr["obj_key"]), "world_pos": wp_g, "chunk_coord": coord, "record": gr}
+						best = {"found": true, "element_type": "ground", "label": str(gr["label"]), "kind": g_kind, "obj_key": str(gr["obj_key"]), "world_pos": wp_g, "chunk_coord": coord, "record": gr}
 	return best
+
+
+func hit_poi_element(coord: Vector2i, record: Dictionary, tool_tier: String = "stein") -> Dictionary:
+	var obj_key := str(record.get("obj_key", ""))
+	var kind := str(record.get("kind", "rock"))
+	var htype := str(record.get("harvest_type", "rock"))
+	var max_hits := HarvestDurabilityCatalogRef.get_tree_hits(kind, tool_tier) if htype == "tree" else HarvestDurabilityCatalogRef.get_rock_hits(kind, tool_tier)
+	var cur_hits := (delta_storage.get_rock_damage(obj_key) if delta_storage != null else int(record.get("hits", 0))) + 1
+	record["hits"] = cur_hits
+	var stage := HarvestDurabilityCatalogRef.get_crack_stage(cur_hits, max_hits)
+	if cur_hits < max_hits:
+		if delta_storage != null:
+			delta_storage.set_rock_damage(obj_key, cur_hits)
+		return {
+			"ok": true, "broken": false, "hits": cur_hits, "max_hits": max_hits,
+			"crack_stage": stage, "label": str(record.get("label", kind)), "drops": []
+		}
+	record["broken"] = true
+	if delta_storage != null:
+		delta_storage.mark_rock_broken(obj_key)
+	for mn in (record.get("mesh_nodes", []) as Array):
+		if mn != null and is_instance_valid(mn):
+			(mn as Node).queue_free()
+	var col_n = record.get("col_node", null)
+	if col_n != null and is_instance_valid(col_n):
+		(col_n as Node).queue_free()
+	return {
+		"ok": true, "broken": true, "hits": cur_hits, "max_hits": max_hits,
+		"crack_stage": 3, "label": str(record.get("label", kind)), "drops": record.get("drops", []),
+		"chunk_coord": coord
+	}
 
 
 func _hide_mmi_instance(mmi: MultiMeshInstance3D, idx: int) -> void:

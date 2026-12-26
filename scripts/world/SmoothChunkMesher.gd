@@ -150,18 +150,19 @@ static func build_smooth_chunk(
 				if species != "bush" and species != "sapling":
 					var col_idx := tree_colliders.size()
 					tree_colliders.append(Vector3(fx, sy + 1.8, fz))
-					if species != "futuro_pylon":
-						tree_records.append({
-							"obj_key": obj_key,
-							"local_pos": Vector3(fx, sy - 0.55, fz),
-							"world_pos": Vector3(fwx, sy - 0.55, fwz),
-							"species": species,
-							"scale": Vector3(sc_xz, sc_y, sc_xz),
-							"yaw": yaw,
-							"species_idx": (trees_by_species[species] as Array).size() - 1,
-							"collider_idx": col_idx,
-							"chopped": false
-						})
+					var rec_h := 1.25 if (species == "stump" or species == "fallen_log" or species == "root_cluster") else ((3.8 * sc_y) if species == "futuro_pylon" else (4.8 * sc_y))
+					tree_records.append({
+						"obj_key": obj_key,
+						"local_pos": Vector3(fx, sy - 0.55, fz),
+						"world_pos": Vector3(fwx, sy - 0.55, fwz),
+						"species": species,
+						"scale": Vector3(sc_xz, sc_y, sc_xz),
+						"height": rec_h,
+						"yaw": yaw,
+						"species_idx": (trees_by_species[species] as Array).size() - 1,
+						"collider_idx": col_idx,
+						"chopped": false
+					})
 				else:
 					bush_records.append({
 						"obj_key": obj_key,
@@ -260,7 +261,7 @@ static func build_smooth_chunk(
 							gp_kind = "glass_lotus"; gp_sc = 0.85 + float(r_hash % 48) * 0.016; gp_y_off = -0.18
 					elif biome == TerrainGenerator.BIOME_ASH_FOREST:
 						if (r_hash % 6) == 0:
-							gp_kind = "dead_rose" if (r_hash % 6 == 0) else "ash_mound"; gp_sc = 0.82 + float(r_hash % 48) * 0.016; gp_y_off = -0.22
+							gp_kind = "dead_rose" if ((r_hash / 6) % 2 == 0) else "ash_mound"; gp_sc = 0.82 + float(r_hash % 48) * 0.016; gp_y_off = -0.22
 					elif biome == TerrainGenerator.BIOME_FUTURO:
 						if (r_hash % 13) == 0:
 							gp_kind = "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"; gp_sc = 0.78 + float(r_hash % 30) * 0.014; gp_y_off = -0.22
@@ -356,6 +357,7 @@ static func build_smooth_chunk(
 									"inst_idx": (rocks_by_type[sub_rt] as Array).size() - 1,
 									"name": str(HollowRocks.ROCK_LABELS.get(sub_rt, "Höhlenstein")),
 									"radius": 0.90,
+									"height": 1.1,
 									"legacy": true,
 									"broken": false
 								})
@@ -841,6 +843,7 @@ static func _append_instanced_rock(
 			"inst_idx": arr.size() - 1,
 			"name": str(rk["name"]),
 			"radius": clampf(maxf(sc_xyz.x, sc_xyz.z) * rsc * 0.85, 0.55, 1.65),
+			"height": clampf(sc_xyz.y * rsc * 1.4, 0.65, 3.2),
 			"legacy": false,
 			"broken": false
 		})

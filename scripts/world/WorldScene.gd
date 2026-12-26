@@ -320,8 +320,17 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 
 	spawn_pos = _ensure_safe_spawn_position(spawn_pos, temp_gen, delta_storage)
 
+	var old_ws := get_node_or_null("WorldStructures")
+	if old_ws != null:
+		remove_child(old_ws)
+		old_ws.queue_free()
+	var ws_node := WorldStructures.new()
+	ws_node.name = "WorldStructures"
+	add_child(ws_node)
+	ws_node.populate(temp_gen, spawn_pos)
+
 	var interactive_async := (DisplayServer.get_name() != "headless")
-	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async)
+	chunk_manager.initialize_world(world_seed, delta_storage, spawn_pos, custom_render_radius, interactive_async, temp_gen)
 	HollowMaterials.update_biome_maps(chunk_manager.generator, spawn_pos, true)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.shutdown()
@@ -331,14 +340,6 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_distant_terrain.name = "DistantTerrain"
 	add_child(_distant_terrain)
 	_distant_terrain.setup(chunk_manager.generator, spawn_pos, DisplayServer.get_name() == "headless")
-	var old_ws := get_node_or_null("WorldStructures")
-	if old_ws != null:
-		remove_child(old_ws)
-		old_ws.queue_free()
-	var ws_node := WorldStructures.new()
-	ws_node.name = "WorldStructures"
-	add_child(ws_node)
-	ws_node.populate(chunk_manager.generator, spawn_pos)
 
 	var diff_str := str(world_data.get("difficulty", "Normal"))
 	player.difficulty = diff_str
@@ -625,6 +626,10 @@ func _handle_interact_key() -> bool:
 	if bool(b_int.get("handled", false)):
 		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
 		return true
+	var d_int := ws_l.try_interact_building_door(player.global_position, 3.6)
+	if bool(d_int.get("handled", false)):
+		world_hud.show_status_toast(str(d_int.get("message", "")), 2.0)
+		return true
 	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 	if boat != null:
 		if boat.toggle_board(player):
@@ -653,22 +658,30 @@ func _step_structures_and_interactions(delta: float) -> void:
 			else:
 				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator)
 	if world_hud != null and not _is_paused and not _console_open and not _inventory_open:
+		var interact_key_lbl := "E"
+		var ss_i := get_node_or_null("/root/SettingsStore")
+		if ss_i != null and ss_i.has_method("get_keybinding"):
+			interact_key_lbl = SettingsStore.key_to_label(int(ss_i.get_keybinding("interact")))
 		if _active_boat != null and is_instance_valid(_active_boat):
-			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [E] Aussteigen")
+			world_hud.set_interaction_prompt("Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl)
 		else:
 			var swp := ws_l.get_active_bunker_switch_pos()
 			var vp := ws_l.get_vault_door_pos()
 			if swp != Vector3.ZERO and player.global_position.distance_to(swp) <= 3.6:
-				world_hud.set_interaction_prompt("[E] Sicherheitssystem %s" % ("deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"))
+				world_hud.set_interaction_prompt("[%s] Sicherheitssystem %s" % [interact_key_lbl, "deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"])
 			elif vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
 				if ws_l.is_active_bunker_locked():
-					world_hud.set_interaction_prompt("[E] Tresortür (verschlossen · Stromschalter rechts)")
+					world_hud.set_interaction_prompt("[%s] Tresortür (verschlossen · Stromschalter rechts)" % interact_key_lbl)
 				else:
-					world_hud.set_interaction_prompt("[E] Tresortür %s" % ("schließen" if ws_l.is_vault_open() else "öffnen"))
+					world_hud.set_interaction_prompt("[%s] Tresortür %s" % [interact_key_lbl, "schließen" if ws_l.is_vault_open() else "öffnen"])
 			else:
-				var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
-				if near_boat != null:
-					world_hud.set_interaction_prompt("[E] Fischerboot fahren")
+				var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
+				if near_door != null:
+					world_hud.set_interaction_prompt("[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"])
+				else:
+					var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+					if near_boat != null:
+						world_hud.set_interaction_prompt("[%s] Fischerboot fahren" % interact_key_lbl)
 
 
 func _notification(what: int) -> void:
@@ -1272,16 +1285,33 @@ func _close_console() -> void:
 func _on_tree_chopped(tree_info: Dictionary, fall_dir: Vector3) -> void:
 	if fallen_trees_root == null:
 		return
+	var sp := str(tree_info.get("species", ""))
+	if sp == "stump" or sp == "fallen_log" or sp == "root_cluster" or sp == "futuro_pylon":
+		return
 	var stump_mi := MeshInstance3D.new()
 	stump_mi.mesh = HollowFoliage.get_tree_mesh("stump")
 	stump_mi.position = tree_info["world_pos"]
 	stump_mi.rotation.y = float(tree_info["yaw"])
 	var sc: Vector3 = tree_info["scale"]
 	stump_mi.scale = Vector3(sc.x, maxf(0.8, sc.y * 0.9), sc.z)
+	var s_body := StaticBody3D.new()
+	s_body.name = "StumpCollider"
+	s_body.collision_layer = 1
+	s_body.set_meta("harvestable_stump", true)
+	s_body.set_meta("stump_hits", 0)
+	s_body.set_meta("stump_node", stump_mi)
+	var s_cs := CollisionShape3D.new()
+	var s_cyl := CylinderShape3D.new()
+	s_cyl.radius = 0.38
+	s_cyl.height = 1.05
+	s_cs.shape = s_cyl
+	s_cs.position = Vector3(0.0, 0.55, 0.0)
+	s_body.add_child(s_cs)
+	stump_mi.add_child(s_body)
 	fallen_trees_root.add_child(stump_mi)
 	var ft := FallenTree.new()
 	fallen_trees_root.add_child(ft)
-	ft.setup(str(tree_info["species"]), tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir, false, chunk_manager.generator)
+	ft.setup(sp, tree_info["world_pos"], tree_info["scale"], float(tree_info["yaw"]), fall_dir, false, chunk_manager.generator)
 
 
 func _log_con(msg: String) -> String:

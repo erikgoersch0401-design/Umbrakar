@@ -1,8 +1,10 @@
 class_name StructureCatalog
 extends RefCounted
 
-## Zentraler Katalog fuer alle 12 Gebaeude- & Struktur-GLBs (v0.27.0).
+## Zentraler Katalog fuer alle 12 Gebaeude- & Struktur-GLBs (v0.47.0).
 ## Quelle: Umbrakar/3D-Assets/06_Strukturen_Minen_Tresor & 07_Dorf_Haeuser.
+## Ergaenzt exakte Tuer-Konfiguration, sauberes Ausschneiden von Tuer-Kollisionsdreiecken,
+## flache Schwellen-Rampen und interaktive E-Tueren (BuildingDoor) sowie village_structure-Metadaten.
 
 const CATALOG := {
 	"haus_kirche_zwei_boegen": {
@@ -14,6 +16,7 @@ const CATALOG := {
 		"light_color": Color(0.28, 0.72, 1.0),
 		"light_energy": 2.4,
 		"light_range": 10.5,
+		"door": {"x": 0.0, "z": 3.74, "w": 1.88, "h": 2.60, "floor_y": 0.52, "ramp_top_z": 5.62, "ramp_run": 1.85, "double_leaf": true, "open_angle": -96.0, "label": "Kirchentür"},
 	},
 	"haus_marktstand": {
 		"path": "res://assets/models/buildings/haus_marktstand.glb",
@@ -30,6 +33,7 @@ const CATALOG := {
 		"light_color": Color(1.0, 0.48, 0.14),
 		"light_energy": 2.8,
 		"light_range": 9.0,
+		"door": {"x": -0.82, "z": 2.38, "w": 1.16, "h": 2.10, "floor_y": 0.31, "ramp_top_z": 2.68, "ramp_run": 1.45, "double_leaf": false, "open_angle": 98.0, "label": "Schmiedetür"},
 	},
 	"haus_bauer": {
 		"path": "res://assets/models/buildings/haus_bauer.glb",
@@ -40,6 +44,7 @@ const CATALOG := {
 		"light_color": Color(1.0, 0.76, 0.38),
 		"light_energy": 1.6,
 		"light_range": 7.5,
+		"door": {"x": 0.0, "z": 2.38, "w": 1.22, "h": 2.00, "floor_y": 0.36, "ramp_top_z": 3.38, "ramp_run": 1.55, "double_leaf": false, "open_angle": 98.0, "label": "Haustür"},
 	},
 	"haus_zauberer": {
 		"path": "res://assets/models/buildings/haus_zauberer.glb",
@@ -50,16 +55,19 @@ const CATALOG := {
 		"light_color": Color(0.32, 0.76, 1.0),
 		"light_energy": 2.2,
 		"light_range": 12.0,
+		"door": {"x": 0.0, "z": 2.48, "w": 1.10, "h": 2.15, "floor_y": 0.30, "ramp_top_z": 2.78, "ramp_run": 1.45, "double_leaf": false, "open_angle": 98.0, "label": "Turmtür"},
 	},
 	"iglu_begehbar": {
 		"path": "res://assets/models/structures/iglu_begehbar.glb",
 		"label": "Begehbares Iglu",
 		"category": "cold_shelter",
-		"size": Vector3(5.90, 3.25, 7.30),
+		"size": Vector3(7.20, 3.97, 8.91),
+		"scale": 1.22,
 		"light_pos": Vector3(0.0, 1.1, 0.0),
 		"light_color": Color(1.0, 0.54, 0.18),
 		"light_energy": 2.2,
 		"light_range": 7.0,
+		"door": {"x": 0.0, "z": 3.98, "w": 0.94, "h": 1.78, "floor_y": 0.03, "double_leaf": false, "open_angle": 98.0, "label": "Iglu-Tür"},
 	},
 	"schacht_eingang": {
 		"path": "res://assets/models/structures/schacht_eingang.glb",
@@ -108,7 +116,7 @@ const VAULT_HINGE_OFFSET := Vector3(-0.82, -0.19, 0.0) # Exakte Scharnierachse l
 const CLEAR_ZONE_CELL_SIZE := 64.0
 
 static var _packed_cache: Dictionary = {}
-static var _trimesh_shape_cache: Dictionary = {} # Mesh RID -> ConcavePolygonShape3D
+static var _trimesh_shape_cache: Dictionary = {} # key -> ConcavePolygonShape3D
 static var clear_zones: Array[Vector3] = [] # (world_x, world_z, radius_m)
 static var _clear_zone_grid: Dictionary = {} # Vector2i -> Array[Vector3]
 
@@ -164,7 +172,7 @@ static func has_asset(id: String) -> bool:
 	return ResourceLoader.exists(str(info["path"]))
 
 
-static func instantiate_structure(id: String, add_collision: bool = true) -> Node3D:
+static func instantiate_structure(id: String, add_collision: bool = true, style: Dictionary = {}) -> Node3D:
 	var info := get_info(id)
 	if info.is_empty():
 		return null
@@ -180,7 +188,16 @@ static func instantiate_structure(id: String, add_collision: bool = true) -> Nod
 	if inst == null:
 		return null
 	inst.name = id
-	_configure_structure_meshes(inst, add_collision)
+	var sc_f := float(info.get("scale", 1.0))
+	if not is_equal_approx(sc_f, 1.0):
+		inst.scale = Vector3.ONE * sc_f
+	var label := str(info.get("label", id))
+	var door_cfg: Dictionary = info.get("door", {})
+	_configure_structure_meshes(inst, add_collision, id, label, door_cfg)
+
+	if add_collision and not door_cfg.is_empty():
+		_attach_door_and_threshold(inst, label, door_cfg, style)
+
 	if info.has("light_pos"):
 		var pl := OmniLight3D.new()
 		pl.name = "InteriorLight"
@@ -196,7 +213,135 @@ static func instantiate_structure(id: String, add_collision: bool = true) -> Nod
 	return inst
 
 
-static func _configure_structure_meshes(node: Node, add_collision: bool) -> void:
+static func _build_filtered_door_trimesh(mesh: Mesh, door_cfg: Dictionary) -> ConcavePolygonShape3D:
+	var raw_faces := mesh.get_faces()
+	if raw_faces.is_empty():
+		return null
+	var dx := float(door_cfg.get("x", 0.0))
+	var dz := float(door_cfg.get("z", 2.4))
+	var half_w := float(door_cfg.get("w", 1.2)) * 0.5 + 0.04
+	var floor_y := float(door_cfg.get("floor_y", 0.3))
+	var door_h := float(door_cfg.get("h", 2.1))
+	var x_lo := dx - half_w
+	var x_hi := dx + half_w
+	var y_lo := floor_y + 0.05
+	var y_hi := floor_y + door_h + 0.12
+	var z_lo := dz - 0.70
+	var z_hi := dz + 0.90
+
+	var kept := PackedVector3Array()
+	for i in range(0, raw_faces.size(), 3):
+		var a := raw_faces[i]
+		var b := raw_faces[i + 1]
+		var c := raw_faces[i + 2]
+		var cen := (a + b + c) / 3.0
+		var cen_in := (cen.x >= x_lo and cen.x <= x_hi and cen.y >= y_lo and cen.y <= y_hi and cen.z >= z_lo and cen.z <= z_hi)
+		var all_in := (
+			a.x >= x_lo and a.x <= x_hi and a.y >= y_lo and a.y <= y_hi and a.z >= z_lo and a.z <= z_hi
+			and b.x >= x_lo and b.x <= x_hi and b.y >= y_lo and b.y <= y_hi and b.z >= z_lo and b.z <= z_hi
+			and c.x >= x_lo and c.x <= x_hi and c.y >= y_lo and c.y <= y_hi and c.z >= z_lo and c.z <= z_hi
+		)
+		var t_xmin := minf(a.x, minf(b.x, c.x))
+		var t_xmax := maxf(a.x, maxf(b.x, c.x))
+		var t_ymin := minf(a.y, minf(b.y, c.y))
+		var t_ymax := maxf(a.y, maxf(b.y, c.y))
+		var t_zmin := minf(a.z, minf(b.z, c.z))
+		var t_zmax := maxf(a.z, maxf(b.z, c.z))
+		var spans_door := (
+			t_xmin < dx - half_w * 0.6 and t_xmax > dx + half_w * 0.6
+			and t_ymin >= floor_y + 0.05 and t_ymax <= floor_y + door_h - 0.04
+			and t_zmax >= dz - 0.35 and t_zmin <= dz + 0.35
+		)
+		if cen_in or all_in or spans_door:
+			continue
+		kept.append(a)
+		kept.append(b)
+		kept.append(c)
+
+	if kept.is_empty():
+		return null
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(kept)
+	return shape
+
+
+static func _attach_door_and_threshold(inst: Node3D, building_label: String, door_cfg: Dictionary, style: Dictionary) -> void:
+	var dx := float(door_cfg.get("x", 0.0))
+	var dz := float(door_cfg.get("z", 2.4))
+	var dw := float(door_cfg.get("w", 1.2))
+	var dh := float(door_cfg.get("h", 2.1))
+	var floor_y := float(door_cfg.get("floor_y", 0.3))
+	var dbl := bool(door_cfg.get("double_leaf", false))
+	var o_ang := float(door_cfg.get("open_angle", 98.0))
+	var d_label := str(door_cfg.get("label", "Tür"))
+
+	var bridge_front_z := float(door_cfg.get("ramp_top_z", dz + 0.28))
+	var bridge_back_z := dz - 0.65
+	var bridge_depth := maxf(0.92, bridge_front_z - bridge_back_z)
+	var bridge_mid_z := (bridge_front_z + bridge_back_z) * 0.5
+
+	# Flache Schwellen-Bruecke fuer nahtlosen Uebergang ohne Kanten-Spalt bis zur Rampen-Oberkante
+	var bridge_sb := StaticBody3D.new()
+	bridge_sb.name = "DoorThresholdBridge"
+	bridge_sb.collision_layer = 1
+	bridge_sb.set_meta("village_structure", true)
+	bridge_sb.set_meta("structure_label", building_label)
+	var b_cs := CollisionShape3D.new()
+	var b_box := BoxShape3D.new()
+	b_box.size = Vector3(dw + 0.22, 0.12, bridge_depth)
+	b_cs.shape = b_box
+	bridge_sb.position = Vector3(dx, floor_y - 0.06, bridge_mid_z)
+	bridge_sb.add_child(b_cs)
+	inst.add_child(bridge_sb)
+
+	# Sanfte begehbare Rampe aussen buendig ab bridge_front_z (kein Springen/Haengenbleiben an Stufen!)
+	if floor_y > 0.12:
+		var ramp_run := float(door_cfg.get("ramp_run", maxf(1.50, floor_y * 3.0)))
+		var rise := floor_y + 0.06
+		var slope_len := sqrt(ramp_run * ramp_run + rise * rise)
+		var tilt := atan2(rise, ramp_run) # +X rotation: -Z steigt auf +Y an!
+		var thick := 0.16
+		var top_mid := Vector3(dx, (floor_y - 0.06) * 0.5, bridge_front_z + ramp_run * 0.5)
+		var center_pos := top_mid - Vector3(0.0, cos(tilt), sin(tilt)) * (thick * 0.5)
+
+		var ramp_mat := StandardMaterial3D.new()
+		ramp_mat.albedo_color = style.get("foundation_color", Color(0.32, 0.30, 0.28))
+		ramp_mat.roughness = 0.94
+
+		var ramp_mi := MeshInstance3D.new()
+		ramp_mi.name = "EntryRampMesh"
+		var rm := BoxMesh.new()
+		rm.size = Vector3(dw + 0.24, thick, slope_len)
+		ramp_mi.mesh = rm
+		ramp_mi.material_override = ramp_mat
+		ramp_mi.position = center_pos
+		ramp_mi.rotation.x = tilt
+		inst.add_child(ramp_mi)
+
+		var ramp_sb := StaticBody3D.new()
+		ramp_sb.name = "EntryRampCollider"
+		ramp_sb.collision_layer = 1
+		ramp_sb.position = center_pos
+		ramp_sb.rotation.x = tilt
+		ramp_sb.set_meta("village_structure", true)
+		ramp_sb.set_meta("structure_label", building_label)
+		var r_cs := CollisionShape3D.new()
+		var r_box := BoxShape3D.new()
+		r_box.size = rm.size
+		r_cs.shape = r_box
+		ramp_sb.add_child(r_cs)
+		inst.add_child(ramp_sb)
+
+	# Interaktive E-Tuer einsetzen
+	var door := BuildingDoor.new()
+	door.name = "BuildingDoor"
+	door.position = Vector3(dx, floor_y, dz)
+	door.setup(d_label, dw, dh, dbl, o_ang, style)
+	inst.add_child(door)
+	inst.set_meta("building_door", door)
+
+
+static func _configure_structure_meshes(node: Node, add_collision: bool, struct_id: String, struct_label: String, door_cfg: Dictionary) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -204,21 +349,27 @@ static func _configure_structure_meshes(node: Node, add_collision: bool) -> void
 			mi.visibility_range_end_margin = 40.0
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			if add_collision:
-				var m_key := mi.mesh.get_rid()
+				var has_door := not door_cfg.is_empty()
+				var m_key := ("%d_%s" % [mi.mesh.get_rid().get_id(), struct_id]) if has_door else str(mi.mesh.get_rid().get_id())
 				var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
 				if shape == null:
-					shape = mi.mesh.create_trimesh_shape()
+					if has_door:
+						shape = _build_filtered_door_trimesh(mi.mesh, door_cfg)
+					else:
+						shape = mi.mesh.create_trimesh_shape()
 					if shape != null:
 						_trimesh_shape_cache[m_key] = shape
 				if shape != null:
 					var sb := StaticBody3D.new()
 					sb.name = "CachedCollider"
+					sb.set_meta("village_structure", true)
+					sb.set_meta("structure_label", struct_label)
 					var cs := CollisionShape3D.new()
 					cs.shape = shape
 					sb.add_child(cs)
 					mi.add_child(sb)
 	for ch in node.get_children():
-		_configure_structure_meshes(ch, add_collision)
+		_configure_structure_meshes(ch, add_collision, struct_id, struct_label, door_cfg)
 
 
 ## Prueft, ob eine Grundflaeche (footprint_x x footprint_z) ueber Meeresspiegel und ausreichend eben ist.
@@ -251,7 +402,7 @@ static func evaluate_site_placement(
 	var above_sea := min_y >= float(TerrainGenerator.SEA_LEVEL) + 1.5
 	return {
 		"valid": above_sea and slope_diff <= max_slope_diff,
-		"base_y": min_y + 0.08 if slope_diff > 1.2 else avg_y - 0.12,
+		"base_y": avg_y - 0.04 if slope_diff <= 1.35 else (min_y + 0.06),
 		"min_y": min_y,
 		"max_y": max_y,
 		"slope_diff": slope_diff,

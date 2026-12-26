@@ -8,14 +8,20 @@ extends Node3D
 ## 4) Minenschacht NUR in Fels-Eingaengen (inkl. sauber ausgerichteter 90°-Schienenkurve)
 ## 5) Unterirdischer Bunker NUR in den Hoehlen-Ebenen (Fels/Tiefenfels) mit E-Tresortuer & Innenraum
 
+const PIER_MIN_DECK_Y := float(TerrainGenerator.SEA_LEVEL) + TideCycle.AMPLITUDE + 0.85
+
 var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" -> Vector3
 var village_centers: Array[Vector2] = []
 var village_count: int = 0
 var villages_by_cell: Dictionary = {} # "cx,cz" -> int
 var village_tier_counts: Dictionary = {0: 0, 1: 0, 2: 0}
 var village_metadata: Dictionary = {} # landmark_key -> {biome, size_tier, size_name, max_villages, cell_key}
+var village_buildings_meta: Array[Dictionary] = []
+var fisher_piers_meta: Array[Dictionary] = []
+var building_doors: Array[BuildingDoor] = []
 var fisher_hut_count: int = 0
 var boats: Array[FishingBoat] = []
+var _avoid_spawn_pos: Vector3 = Vector3.INF
 
 var _vault_door_node: Node3D = null
 var _vault_door_world_pos: Vector3 = Vector3.ZERO
@@ -47,10 +53,14 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	villages_by_cell.clear()
 	village_tier_counts = {0: 0, 1: 0, 2: 0}
 	village_metadata.clear()
+	village_buildings_meta.clear()
+	fisher_piers_meta.clear()
+	building_doors.clear()
 	boats.clear()
 	_cullable_groups.clear()
 	village_count = 0
 	fisher_hut_count = 0
+	_avoid_spawn_pos = spawn_pos
 	_vault_door_node = null
 	_vault_is_open = false
 	_vault_angle_deg = 0.0
@@ -64,6 +74,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	StructureCatalog.clear_all_zones()
 	if generator == null:
 		return
+	generator.clear_terrain_pads()
 
 	_ensure_shared_mats()
 	_place_all_biome_villages(generator, spawn_pos)
@@ -94,8 +105,11 @@ func update_visibility(player_pos: Vector3) -> void:
 				gn.visible = vis
 
 
-static func _add_box_collider(mi: MeshInstance3D, sz: Vector3) -> void:
+static func _add_box_collider(mi: MeshInstance3D, sz: Vector3, is_struct: bool = true, label: String = "Dorfstruktur") -> void:
 	var sb := StaticBody3D.new()
+	if is_struct:
+		sb.set_meta("village_structure", true)
+		sb.set_meta("structure_label", label)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = sz
@@ -204,6 +218,31 @@ func try_interact_underground_bunker(player_pos: Vector3) -> Dictionary:
 	return {"handled": false}
 
 
+func find_nearest_building_door(world_pos: Vector3, max_dist: float = 3.6) -> BuildingDoor:
+	var best: BuildingDoor = null
+	var best_d := max_dist
+	for d in building_doors:
+		if d != null and is_instance_valid(d):
+			var dist := d.get_interact_world_pos().distance_to(world_pos)
+			if dist <= best_d:
+				best_d = dist
+				best = d
+	return best
+
+
+func try_interact_building_door(world_pos: Vector3, max_dist: float = 3.6) -> Dictionary:
+	var door := find_nearest_building_door(world_pos, max_dist)
+	if door == null:
+		return {"handled": false}
+	var opened := door.toggle()
+	return {
+		"handled": true,
+		"opened": opened,
+		"label": door.door_label,
+		"message": "%s %s." % [door.door_label, "geöffnet" if opened else "geschlossen"],
+	}
+
+
 func step_animations(delta: float) -> void:
 	if _vault_door_node != null:
 		_vault_angle_deg = move_toward(_vault_angle_deg, _vault_target_angle_deg, 78.0 * delta)
@@ -211,6 +250,9 @@ func step_animations(delta: float) -> void:
 	if _active_bunker_alarm and _active_bunker_beacon_light != null and is_instance_valid(_active_bunker_beacon_light):
 		_alarm_blink_accum += delta * 6.0
 		_active_bunker_beacon_light.light_energy = 1.2 + 2.8 * (0.5 + 0.5 * sin(_alarm_blink_accum))
+	for d in building_doors:
+		if d != null and is_instance_valid(d):
+			d.step_animation(delta)
 
 
 func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat:
@@ -305,8 +347,9 @@ func _add_foundation_plinth(parent: Node3D, wx: float, base_y: float, wz: float,
 
 func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, yaw_deg: float, base_y: float, plinth_depth: float, plinth_mat: Material, style: Dictionary = {}) -> Node3D:
 	var info := StructureCatalog.get_info(id)
-	var sz: Vector3 = info.get("size", Vector3(6.0, 4.0, 6.0))
-	var node := StructureCatalog.instantiate_structure(id, true)
+	var sc := float(info.get("scale", 1.0))
+	var sz: Vector3 = info.get("size", Vector3(6.0, 4.0, 6.0)) * sc
+	var node := StructureCatalog.instantiate_structure(id, true, style)
 	if node == null:
 		return null
 	node.position = Vector3(wx, base_y, wz)
@@ -314,10 +357,234 @@ func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, 
 	if not style.is_empty():
 		VillageBiomeStyles.apply_tint_recursive(node, style)
 	parent.add_child(node)
+	var door_v: Variant = node.get_meta("building_door") if node.has_meta("building_door") else null
+	if door_v is BuildingDoor:
+		building_doors.append(door_v as BuildingDoor)
 	if plinth_depth > 0.0 and plinth_mat != null:
 		_add_foundation_plinth(parent, wx, base_y, wz, sz.x * 0.94, sz.z * 0.94, plinth_depth, yaw_deg, plinth_mat, "Fundament_" + id)
-	StructureCatalog.register_clear_zone(wx, wz, maxf(sz.x, sz.z) * 0.65 + 1.2)
+	StructureCatalog.register_clear_zone(wx, wz, maxf(sz.x, sz.z) * 0.65 + 1.8)
 	return node
+
+
+func _eval_oriented_footprint(generator: TerrainGenerator, wx: float, wz: float, half_x: float, half_z: float, yaw_deg: float, center_y: float = NAN) -> Dictionary:
+	var yr := deg_to_rad(yaw_deg)
+	var cy := cos(yr)
+	var sy := sin(yr)
+	var c_y := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) if is_nan(center_y) else center_y
+	var min_y := c_y
+	var max_y := c_y
+	var sum_y := c_y
+	for lz_s in [-1.0, 1.0]:
+		var lz: float = lz_s * half_z
+		for lx_s in [-1.0, 1.0]:
+			var lx: float = lx_s * half_x
+			var px := wx + lx * cy + lz * sy
+			var pz := wz - lx * sy + lz * cy
+			var h := float(generator.get_column_info(int(floor(px)), int(floor(pz)))["surface_y_f"])
+			min_y = minf(min_y, h)
+			max_y = maxf(max_y, h)
+			sum_y += h
+	return {
+		"min_y": min_y,
+		"max_y": max_y,
+		"avg_y": sum_y * 0.2,
+		"slope_diff": max_y - min_y,
+	}
+
+
+func _pick_best_apron_yaw(generator: TerrainGenerator, wx: float, wz: float, base_y: float, yaw_to_vc: float, sz_z: float) -> float:
+	var chosen_yaw := yaw_to_vc
+	var best_apron_diff := 999.0
+	for y_off in [0.0, 90.0, -90.0, 180.0]:
+		var try_yaw: float = yaw_to_vc + float(y_off)
+		var tr := deg_to_rad(try_yaw)
+		var ax := wx + sin(tr) * (sz_z * 0.5 + 3.2)
+		var az := wz + cos(tr) * (sz_z * 0.5 + 3.2)
+		var ah := float(generator.get_column_info(int(floor(ax)), int(floor(az)))["surface_y_f"])
+		if ah < float(TerrainGenerator.SEA_LEVEL) + 1.0:
+			continue
+		var ad := absf(ah - base_y)
+		if y_off == 0.0 and ad <= 1.1:
+			return try_yaw
+		if ad < best_apron_diff:
+			best_apron_diff = ad
+			chosen_yaw = try_yaw
+	return chosen_yaw
+
+
+func _find_flat_building_site(
+	generator: TerrainGenerator,
+	vc: Vector3,
+	b_id: String,
+	placed_sites: Array[Dictionary],
+	biome_id: int,
+	seed_salt: int
+) -> Dictionary:
+	var info := StructureCatalog.get_info(b_id)
+	var sc := float(info.get("scale", 1.0))
+	var sz: Vector3 = info.get("size", Vector3(6.0, 4.0, 6.0)) * sc
+	var r_this := maxf(sz.x, sz.z) * 0.5
+	var fp_hx := sz.x * 0.5 + 1.2
+	var fp_hz := sz.z * 0.5 + 1.2
+	var base_ang := float(posmod(WorldSeed.hash_2d(int(floor(vc.x)), int(floor(vc.z)), generator.world_seed.master_hash ^ seed_salt), 360)) * (PI / 180.0)
+	var sea_min := float(TerrainGenerator.SEA_LEVEL) + 2.2
+
+	var best := {
+		"found": false,
+		"wx": vc.x + cos(base_ang) * 20.0,
+		"wz": vc.z + sin(base_ang) * 20.0,
+		"base_y": vc.y,
+		"yaw_deg": rad_to_deg(atan2(-cos(base_ang), -sin(base_ang))),
+		"slope_diff": 999.0,
+		"score": 999999.0,
+		"r": r_this,
+		"sz": sz,
+	}
+
+	for pass_idx in 3:
+		var max_r := 54.0 if pass_idx == 0 else (78.0 if pass_idx == 1 else 110.0)
+		var step_r := 8.0
+		var max_slope := 1.25 if pass_idx == 0 else (2.40 if pass_idx == 1 else 10.0)
+		var require_same_biome := (pass_idx == 0)
+		var min_y_req := sea_min if pass_idx < 2 else (float(TerrainGenerator.SEA_LEVEL) + 1.0)
+		var r := 12.0
+		while r <= max_r:
+			for i in 12:
+				var ang := base_ang + float(i) * (TAU / 12.0)
+				var wx := vc.x + cos(ang) * r
+				var wz := vc.z + sin(ang) * r
+				if _avoid_spawn_pos != Vector3.INF:
+					var sp_d := Vector2(wx - _avoid_spawn_pos.x, wz - _avoid_spawn_pos.z).length()
+					if sp_d < r_this + 8.0:
+						continue
+				var sep_ok := true
+				for ps in placed_sites:
+					var d_p := Vector2(wx - float(ps["wx"]), wz - float(ps["wz"])).length()
+					if d_p < r_this + float(ps["r"]) + 9.0:
+						sep_ok = false
+						break
+				if not sep_ok:
+					continue
+				var col := generator.get_column_info(int(floor(wx)), int(floor(wz)))
+				var c_bid := int(col["biome"])
+				var c_y := float(col["surface_y_f"])
+				if c_bid == TerrainGenerator.BIOME_OCEAN or c_y < min_y_req:
+					continue
+				var same_biome := (c_bid == biome_id)
+				if require_same_biome and not same_biome:
+					continue
+				var yaw_to_vc := rad_to_deg(atan2(vc.x - wx, vc.z - wz))
+				var ev := _eval_oriented_footprint(generator, wx, wz, fp_hx, fp_hz, yaw_to_vc, c_y)
+				var min_y := float(ev["min_y"])
+				var slope := float(ev["slope_diff"])
+				if min_y < min_y_req or slope > max_slope:
+					continue
+				var score := slope * 12.0 + absf(r - 24.0) * 0.25 + (0.0 if same_biome else 6.0)
+				if score < float(best["score"]):
+					var base_y := float(ev["avg_y"]) - 0.04
+					best = {
+						"found": true,
+						"wx": wx,
+						"wz": wz,
+						"base_y": base_y,
+						"yaw_deg": yaw_to_vc,
+						"slope_diff": slope,
+						"score": score,
+						"r": r_this,
+						"sz": sz,
+					}
+					if pass_idx == 0 and same_biome and slope <= 0.85 and r <= 42.0:
+						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+						return best
+					if pass_idx == 1 and slope <= 1.65:
+						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+						return best
+					if pass_idx == 2:
+						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+						return best
+			r += step_r
+		if bool(best["found"]):
+			best["yaw_deg"] = _pick_best_apron_yaw(generator, float(best["wx"]), float(best["wz"]), float(best["base_y"]), float(best["yaw_deg"]), sz.z)
+			return best
+	best["base_y"] = float(generator.get_column_info(int(floor(float(best["wx"]))), int(floor(float(best["wz"]))))["surface_y_f"]) - 0.04
+	return best
+
+
+func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary) -> float:
+	var wy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) - 0.04
+	generator.register_terrain_pad(wx, wz, 2.2, 2.2, 0.0, wy, 4.0, 0.0, false)
+	StructureCatalog.register_clear_zone(wx, wz, 5.5)
+
+	var well := Node3D.new()
+	well.name = "Dorfbrunnen"
+	well.position = Vector3(wx, wy, wz)
+
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = style.get("foundation_color", Color(0.32, 0.31, 0.29))
+	stone_mat.roughness = 0.96
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = style.get("hut_wood", Color(0.36, 0.25, 0.16))
+	wood_mat.roughness = 0.92
+	var roof_mat := StandardMaterial3D.new()
+	roof_mat.albedo_color = style.get("hut_roof", Color(0.24, 0.29, 0.36))
+	roof_mat.roughness = 0.86
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.14, 0.36, 0.48)
+	water_mat.roughness = 0.18
+
+	var rim := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.15
+	cm.bottom_radius = 1.24
+	cm.height = 0.95
+	cm.radial_segments = 12
+	rim.mesh = cm
+	rim.material_override = stone_mat
+	rim.position = Vector3(0.0, 0.42, 0.0)
+	_add_box_collider(rim, Vector3(2.2, 0.95, 2.2), true, "Dorfbrunnen")
+	well.add_child(rim)
+
+	var water := MeshInstance3D.new()
+	var wm := CylinderMesh.new()
+	wm.top_radius = 0.86
+	wm.bottom_radius = 0.86
+	wm.height = 0.08
+	wm.radial_segments = 12
+	water.mesh = wm
+	water.material_override = water_mat
+	water.position = Vector3(0.0, 0.88, 0.0)
+	well.add_child(water)
+
+	for px in [-0.95, 0.95]:
+		var post := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.16, 1.95, 0.16)
+		post.mesh = pm
+		post.material_override = wood_mat
+		post.position = Vector3(px, 1.50, 0.0)
+		well.add_child(post)
+
+	var roof := MeshInstance3D.new()
+	var rm := PrismMesh.new()
+	rm.size = Vector3(2.65, 0.92, 2.05)
+	roof.mesh = rm
+	roof.material_override = roof_mat
+	roof.position = Vector3(0.0, 2.86, 0.0)
+	well.add_child(roof)
+
+	var lantern := OmniLight3D.new()
+	lantern.position = Vector3(0.0, 2.15, 0.0)
+	lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+	lantern.light_energy = 2.0
+	lantern.omni_range = 11.0
+	lantern.shadow_enabled = false
+	lantern.distance_fade_enabled = true
+	lantern.distance_fade_begin = 42.0
+	lantern.distance_fade_length = 14.0
+	well.add_child(lantern)
+
+	parent.add_child(well)
+	return wy
 
 
 func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, is_starter: bool, village_idx_in_biome: int = 1, cell_info: Dictionary = {}) -> String:
@@ -326,36 +593,47 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	var v_root := Node3D.new()
 	v_root.name = "Village_Starter" if is_starter else ("Village_%s_%d" % [key.capitalize(), village_idx_in_biome])
 	add_child(v_root)
-	_register_cullable(v_root, vc.x, vc.z, 440.0)
+	_register_cullable(v_root, vc.x, vc.z, 460.0)
 
-	var plaza_mat := StandardMaterial3D.new()
-	plaza_mat.albedo_color = style.get("plaza_color", Color(0.35, 0.32, 0.27))
-	plaza_mat.roughness = 0.95
-	var found_mat := StandardMaterial3D.new()
-	found_mat.albedo_color = style.get("foundation_color", Color(0.29, 0.28, 0.26))
-	found_mat.roughness = 0.96
+	# Natuerlicher Dorfbrunnen auf gewachsenem Boden statt Kasten-Podest!
+	var well_y := _build_village_well(v_root, generator, vc.x, vc.z, style)
 
-	var plaza_y := _sample_dense_max_y(generator, vc.x, vc.z, 15.0, 14.0, 4.0) + 0.08
-	StructureCatalog.register_clear_zone(vc.x, vc.z, 21.0)
-	_add_foundation_plinth(v_root, vc.x, plaza_y - 0.04, vc.z + 0.5, 26.0, 23.0, 11.0, 0.0, plaza_mat, "Dorfplatz_Terrasse")
-
+	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
+	var building_ids: Array[String] = []
 	if biome_id == TerrainGenerator.BIOME_FROST_TUNDRA and not is_starter:
-		# Kaelte-Dorf: Iglu-Ensemble + Marktstand + Turm-Wacht
-		_place_grounded_building(v_root, "iglu_begehbar", vc.x, vc.z - 5.5, 0.0, plaza_y, 6.0, found_mat, style)
-		_place_grounded_building(v_root, "iglu_begehbar", vc.x - 8.5, vc.z + 2.5, 75.0, plaza_y, 6.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_marktstand", vc.x + 5.0, vc.z + 4.5, -35.0, plaza_y, 3.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_zauberer", vc.x + 9.0, vc.z - 5.5, -135.0, plaza_y + 0.25, 9.0, found_mat, style)
+		building_ids = ["iglu_begehbar", "iglu_begehbar", "haus_marktstand", "haus_zauberer"]
 	else:
-		_place_grounded_building(v_root, "haus_kirche_zwei_boegen", vc.x, vc.z - 6.0, 0.0, plaza_y, 9.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_marktstand", vc.x + 4.5, vc.z + 5.0, -25.0, plaza_y, 3.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_schmied", vc.x - 9.0, vc.z + 3.5, 90.0, plaza_y, 9.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_bauer", vc.x + 9.5, vc.z + 1.5, -90.0, plaza_y, 9.0, found_mat, style)
-		_place_grounded_building(v_root, "haus_zauberer", vc.x - 9.5, vc.z - 7.0, 135.0, plaza_y + 0.35, 10.0, found_mat, style)
+		building_ids = ["haus_kirche_zwei_boegen", "haus_marktstand", "haus_schmied", "haus_bauer", "haus_zauberer"]
+
+	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4}]
+	var salt := 0x101
+	for b_id in building_ids:
+		var site := _find_flat_building_site(generator, vc, b_id, placed_sites, biome_id, salt)
+		salt += 0x137
+		var wx := float(site["wx"])
+		var wz := float(site["wz"])
+		var base_y := float(site["base_y"])
+		var yaw_deg := float(site["yaw_deg"])
+		var sz: Vector3 = site.get("sz", Vector3(6.0, 4.0, 6.0))
+		var r_this := float(site.get("r", maxf(sz.x, sz.z) * 0.5))
+
+		# Sanfte Gelaende-Anpassung (Pad) ohne Podest oder Kasten!
+		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 0.9, sz.z * 0.5 + 0.9, yaw_deg, base_y, 5.5, 2.8, false)
+		var b_node := _place_grounded_building(v_root, b_id, wx, wz, yaw_deg, base_y, 0.0, null, style)
+		placed_sites.append({"wx": wx, "wz": wz, "r": r_this})
+		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
+		village_buildings_meta.append({
+			"village_key": lm_key,
+			"id": b_id,
+			"pos": Vector3(wx, base_y, wz),
+			"yaw_deg": yaw_deg,
+			"slope_diff": float(site.get("slope_diff", 0.0)),
+			"has_door": has_door,
+		})
 
 	village_centers.append(Vector2(vc.x, vc.z))
 	village_count += 1
-	var lm := Vector3(vc.x, plaza_y + 1.8, vc.z + 11.5)
-	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
+	var lm := Vector3(vc.x, well_y + 1.8, vc.z + 5.0)
 	if is_starter:
 		landmarks["dorf"] = lm
 	landmarks[lm_key] = lm
@@ -373,10 +651,10 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		"cell_key": cell_key,
 	}
 
-	# Automatische Fischerhuette, wenn ein Bach, See oder Meer in der Naehe ist!
-	var water_spot := _find_nearby_water_bank(generator, vc.x, vc.z, 76.0)
+	# Automatische Fischerhuette + Steg, wenn ein echtes Gewaesser in der Naehe ist!
+	var water_spot := _find_waterfront_pier_site(generator, vc.x, vc.z, 24.0, 104.0, 12.0, 14.0)
 	if bool(water_spot.get("found", false)):
-		_build_fisherman_hut(v_root, generator, water_spot["land_pos"], water_spot["yaw_deg"], style)
+		_build_fisherman_hut_and_pier(v_root, generator, water_spot["land_pos"], water_spot["water_dir"], style, 12.0, false)
 	return lm_key
 
 
@@ -424,7 +702,7 @@ func _place_extra_villages_in_cell(generator: TerrainGenerator, cell: Dictionary
 		if int(col["biome"]) != bid:
 			continue
 		var sy := float(col["surface_y"])
-		if sy < float(TerrainGenerator.SEA_LEVEL) + 1.5:
+		if sy < float(TerrainGenerator.SEA_LEVEL) + 2.2:
 			continue
 		_build_village_at(generator, bid, Vector3(pt.x, sy, pt.y), false, placed + 1, cell)
 		placed += 1
@@ -436,10 +714,10 @@ func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) 
 	var start_cell := generator.get_macro_cell_by_grid(0, 0)
 	var start_bid := int(start_cell["biome"])
 	var start_max_v := int(start_cell["max_villages"])
-	var starter_site := _find_flat_spot(generator, spawn_pos, 50.0, 340.0, 18.0, 30.0, 28.0, 0.0, start_bid)
+	var starter_site := _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0, 0.0, start_bid)
 	var starter_pos: Vector3 = starter_site["pos"]
 	if not bool(starter_site.get("valid", false)):
-		starter_site = _find_flat_spot(generator, spawn_pos, 50.0, 340.0, 18.0, 30.0, 28.0)
+		starter_site = _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0)
 		starter_pos = starter_site["pos"]
 	_build_village_at(generator, start_bid, starter_pos, true, 1, start_cell)
 	if start_max_v > 1:
@@ -470,177 +748,285 @@ func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) 
 		_place_extra_villages_in_cell(generator, cell, 0, max_v)
 
 
-func _find_nearby_water_bank(generator: TerrainGenerator, cx: float, cz: float, max_r: float) -> Dictionary:
-	var r := 22.0
+func _find_waterfront_pier_site(
+	generator: TerrainGenerator,
+	origin_x: float,
+	origin_z: float,
+	min_r: float,
+	max_r: float,
+	pier_len: float = 14.0,
+	step_r: float = 10.0
+) -> Dictionary:
+	var best := {"found": false, "score": 999999.0}
+	var sea := float(TerrainGenerator.SEA_LEVEL)
+	var max_d := 3.4 + pier_len
+	var r := min_r
 	while r <= max_r:
-		for i in 16:
-			var ang := float(i) * (TAU / 16.0)
-			var wx := cx + cos(ang) * r
-			var wz := cz + sin(ang) * r
-			var sy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
-			if sy < float(TerrainGenerator.SEA_LEVEL) - 0.5:
-				# Gehe einen Schritt Richtung Land, um trockenes Ufer fuer die Fischerhuette zu finden
-				var lx := cx + cos(ang) * (r - 6.0)
-				var lz := cz + sin(ang) * (r - 6.0)
-				var lsy := float(generator.get_column_info(int(floor(lx)), int(floor(lz)))["surface_y"])
-				if lsy >= float(TerrainGenerator.SEA_LEVEL) + 0.5:
-					var yaw := rad_to_deg(atan2(wx - lx, wz - lz))
-					return {"found": true, "water_pos": Vector3(wx, float(TerrainGenerator.SEA_LEVEL), wz), "land_pos": Vector3(lx, lsy, lz), "yaw_deg": yaw}
-		r += 8.0
-	return {"found": false}
+		var ang_cnt := 1 if r <= 0.01 else 12
+		for i in ang_cnt:
+			var ang := float(i) * (TAU / float(ang_cnt))
+			var wx := origin_x + cos(ang) * r
+			var wz := origin_z + sin(ang) * r
+			var lsy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"])
+			if lsy < sea + 0.35 or lsy > sea + 4.8:
+				continue
+			for h_idx in 8:
+				var h_ang := float(h_idx) * (TAU / 8.0)
+				var wd := Vector3(cos(h_ang), 0.0, sin(h_ang))
+				# Schneller Vorab-Check: Spitze muss tief unter Wasser sein (verwirft ~98 % Binnenland sofort!)
+				var tip_p := Vector3(wx, 0.0, wz) + wd * max_d
+				var tip_y := float(generator.get_column_info(int(floor(tip_p.x)), int(floor(tip_p.z)))["surface_y_f"])
+				if tip_y > sea - 1.4:
+					continue
+				var side := Vector3(-wd.z, 0.0, wd.x)
+				var pier_y := maxf(PIER_MIN_DECK_Y, lsy + 0.08)
+
+				# 1) Huetten-Grundflaeche muss trocken und relativ eben sein
+				var hut_ok := true
+				var h_min := 9999.0
+				var h_max := -9999.0
+				for fwd_off in [-2.6, 0.0, 2.0]:
+					for lat_off in [-2.3, 0.0, 2.3]:
+						var hp := Vector3(wx, 0.0, wz) + wd * float(fwd_off) + side * float(lat_off)
+						var h_y := float(generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["surface_y_f"])
+						if h_y < sea + 0.25:
+							hut_ok = false
+							break
+						h_min = minf(h_min, h_y)
+						h_max = maxf(h_max, h_y)
+					if not hut_ok:
+						break
+				if not hut_ok or (h_max - h_min) > 2.2:
+					continue
+
+				# 2) Gesamter Steg-Korridor (Breite ±1.2 m) darf nicht vom Boden geschnitten werden
+				#    und muss ab ~7.5 m bis zur Spitze komplett im offenen Wasser liegen!
+				var pier_ok := true
+				var d := 3.4
+				while d <= max_d + 0.01:
+					for lat_off in [-1.2, 0.0, 1.2]:
+						var pp := Vector3(wx, 0.0, wz) + wd * d + side * float(lat_off)
+						var py := float(generator.get_column_info(int(floor(pp.x)), int(floor(pp.z)))["surface_y_f"])
+						if py > pier_y - 0.35:
+							pier_ok = false
+							break
+						if d >= 7.5 and py > sea - 0.45:
+							pier_ok = false
+							break
+						if d >= max_d - 1.5 and lat_off == 0.0:
+							tip_y = minf(tip_y, py)
+					if not pier_ok:
+						break
+					d += 2.0
+				if not pier_ok or tip_y > sea - 1.4:
+					continue
+
+				var score := (h_max - h_min) * 5.0 + maxf(0.0, pier_y - PIER_MIN_DECK_Y) * 2.5 + r * 0.015 + (tip_y - (sea - 4.0)) * 0.4
+				if score < float(best["score"]):
+					best = {
+						"found": true,
+						"land_pos": Vector3(wx, lsy, wz),
+						"water_dir": wd,
+						"yaw_deg": rad_to_deg(atan2(wd.x, wd.z)),
+						"pier_y": pier_y,
+						"tip_seabed_y": tip_y,
+						"score": score,
+					}
+					if (h_max - h_min) <= 1.4 and tip_y <= sea - 1.6 and pier_y <= PIER_MIN_DECK_Y + 0.90:
+						return best
+		r += step_r
+	return best
 
 
-func _build_fisherman_hut(parent: Node3D, generator: TerrainGenerator, land_pos: Vector3, yaw_deg: float, style: Dictionary) -> Node3D:
+func _add_local_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector3, mat: Material, with_col: bool = true, label: String = "Fischerhütte") -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	if with_col:
+		_add_box_collider(mi, sz, true, label)
+	parent.add_child(mi)
+	return mi
+
+
+func _build_fisherman_hut_and_pier(
+	parent: Node3D,
+	generator: TerrainGenerator,
+	land_pos: Vector3,
+	water_dir: Vector3,
+	style: Dictionary,
+	pier_len: float = 14.0,
+	with_boat: bool = false
+) -> Node3D:
+	var wd := Vector3(water_dir.x, 0.0, water_dir.z)
+	if wd.length() < 0.01:
+		wd = Vector3(0.0, 0.0, 1.0)
+	wd = wd.normalized()
+	var yaw_deg := rad_to_deg(atan2(wd.x, wd.z))
+	var side_vec := Vector3(-wd.z, 0.0, wd.x)
+
+	var land_y := float(generator.get_column_info(int(floor(land_pos.x)), int(floor(land_pos.z)))["surface_y_f"])
+	# Sanftes Pad nur unter der Landseite, Meeresboden bleibt unangetastet!
+	var pad_target := minf(land_y, PIER_MIN_DECK_Y + 1.2)
+	generator.register_terrain_pad(land_pos.x, land_pos.z, 3.0, 2.8, yaw_deg, pad_target, 3.8, 0.0, true)
+
+	# Boden/Steg liegen IMMER oberhalb der maximalen Flut (66.0 + 0.20 Wellenmesh -> >= 66.85 m)
+	var pier_y := maxf(PIER_MIN_DECK_Y, land_y + 0.08)
+
 	var hut := Node3D.new()
 	hut.name = "Fischerhuette"
-	var base_y := float(generator.get_column_info(int(floor(land_pos.x)), int(floor(land_pos.z)))["surface_y"]) - 0.08
-	hut.position = Vector3(land_pos.x, base_y, land_pos.z)
+	hut.position = Vector3(land_pos.x, pier_y, land_pos.z)
 	hut.rotation_degrees.y = yaw_deg
 
 	var wood_mat := StandardMaterial3D.new()
 	wood_mat.albedo_color = style.get("hut_wood", Color(0.38, 0.27, 0.17))
 	wood_mat.roughness = 0.92
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = style.get("hut_wood", Color(0.38, 0.27, 0.17)).lightened(0.08)
+	wall_mat.roughness = 0.90
 	var roof_mat := StandardMaterial3D.new()
 	roof_mat.albedo_color = style.get("hut_roof", Color(0.18, 0.30, 0.40))
 	roof_mat.roughness = 0.85
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = style.get("foundation_color", Color(0.30, 0.29, 0.27))
-	stone_mat.roughness = 0.96
-
-	# Sockel / Stegfundament
-	var plinth := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(4.8, 3.2, 5.6)
-	plinth.mesh = pm
-	plinth.material_override = stone_mat
-	plinth.position = Vector3(0.0, -1.5, 0.0)
-	_add_box_collider(plinth, pm.size)
-	hut.add_child(plinth)
-
-	# Holzhuette
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(4.2, 2.7, 3.8)
-	body.mesh = bm
-	body.material_override = wood_mat
-	body.position = Vector3(0.0, 1.35, -0.5)
-	_add_box_collider(body, bm.size)
-	hut.add_child(body)
-
-	# Satteldach
-	var roof := MeshInstance3D.new()
-	var rm := PrismMesh.new()
-	rm.size = Vector3(4.8, 1.65, 4.4)
-	roof.mesh = rm
-	roof.material_override = roof_mat
-	roof.position = Vector3(0.0, 3.45, -0.5)
-	hut.add_child(roof)
-
-	# Tuerrahmen & Laterne Richtung Wasser (+Z)
-	var door := MeshInstance3D.new()
-	var dm := BoxMesh.new()
-	dm.size = Vector3(1.05, 1.95, 0.14)
-	door.mesh = dm
-	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color(0.20, 0.14, 0.09)
-	door.material_override = dmat
-	door.position = Vector3(0.0, 0.98, 1.42)
-	hut.add_child(door)
-
-	var lantern := OmniLight3D.new()
-	lantern.position = Vector3(0.95, 2.05, 1.75)
-	lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
-	lantern.light_energy = 2.0
-	lantern.omni_range = 8.5
-	lantern.shadow_enabled = false
-	lantern.distance_fade_enabled = true
-	lantern.distance_fade_begin = 38.0
-	lantern.distance_fade_length = 12.0
-	hut.add_child(lantern)
-
-	# Kisten auf der Veranda
-	for cx_o in [-1.35, 1.35]:
-		var crate := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(0.65, 0.55, 0.65)
-		crate.mesh = cm
-		crate.material_override = wood_mat
-		crate.position = Vector3(cx_o, 0.35, 2.05)
-		hut.add_child(crate)
-
-	parent.add_child(hut)
-	StructureCatalog.register_clear_zone(land_pos.x, land_pos.z, 5.5)
-	fisher_hut_count += 1
-	return hut
-
-
-func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# Suche echten Kuestenpunkt am Meer-Biom (oder Naturstrand direkt am Wasser)
-	var ocean_res := generator.find_nearest_biome(spawn_pos.x, spawn_pos.z, TerrainGenerator.BIOME_OCEAN, 12000)
-	var target_origin := spawn_pos
-	if bool(ocean_res.get("found", false)):
-		target_origin = ocean_res["pos"]
-
-	# Finde trockene Uferkante mit offenem Wasser direkt davor
-	var coast := _find_coastal_pier_site(generator, target_origin)
-	if not bool(coast.get("found", false)):
-		# Fallback: suche naechstes Wasser vom Spawn
-		coast = _find_nearby_water_bank(generator, spawn_pos.x, spawn_pos.z, 320.0)
-	if not bool(coast.get("found", false)):
-		return
-
-	var land_p: Vector3 = coast["land_pos"]
-	var water_dir: Vector3 = coast.get("water_dir", Vector3(0, 0, 1))
-	water_dir.y = 0.0
-	if water_dir.length() < 0.01:
-		water_dir = Vector3(0, 0, 1)
-	water_dir = water_dir.normalized()
-	var yaw_deg := rad_to_deg(atan2(water_dir.x, water_dir.z))
-
-	var harbor_root := Node3D.new()
-	harbor_root.name = "Ocean_Harbor"
-	add_child(harbor_root)
-	_register_cullable(harbor_root, land_p.x, land_p.z, 440.0)
-
-	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
-	_build_fisherman_hut(harbor_root, generator, land_p, yaw_deg, style)
-
-	# Holzsteg hinaus aufs offene Meer (16 m lang, Pfaehle bis Meeresgrund!)
-	var pier_y := float(TerrainGenerator.SEA_LEVEL) + 0.72
-	var pier_start := land_p + water_dir * 2.8
-	pier_start.y = pier_y
-	var pier_len := 16.0
-	var pier_mid := pier_start + water_dir * (pier_len * 0.5)
-
-	var deck_mat := StandardMaterial3D.new()
-	deck_mat.albedo_color = Color(0.38, 0.28, 0.19)
-	deck_mat.roughness = 0.92
 	var pile_mat := StandardMaterial3D.new()
 	pile_mat.albedo_color = Color(0.24, 0.18, 0.12)
 	pile_mat.roughness = 0.96
+
+	# Begehbarer Boden & Veranda (+Z = Wasserseite), oben exakt auf y = 0.0
+	_add_local_box(hut, "HutFloor", Vector3(4.6, 0.22, 4.2), Vector3(0.0, -0.11, -0.4), wood_mat, true, "Fischerhütte")
+	_add_local_box(hut, "VerandaDeck", Vector3(4.6, 0.22, 1.8), Vector3(0.0, -0.11, 2.5), wood_mat, true, "Fischerhütte")
+
+	# Schlanke Eckpfosten statt massivem Steinkasten
+	for sx in [-2.05, 2.05]:
+		for sz in [-2.25, 1.50, 3.15]:
+			var stilt := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.14
+			sm.bottom_radius = 0.17
+			sm.height = 6.5
+			stilt.mesh = sm
+			stilt.material_override = pile_mat
+			stilt.position = Vector3(sx, -3.35, sz)
+			hut.add_child(stilt)
+
+	# Hohler begehbarer Innenraum (4 duenne Waende, Fronttuer 1.40 x 2.25 m offen!)
+	_add_local_box(hut, "WallBack", Vector3(4.6, 2.65, 0.22), Vector3(0.0, 1.325, -2.39), wall_mat, true, "Fischerhütte")
+	_add_local_box(hut, "WallLeft", Vector3(0.22, 2.65, 4.2), Vector3(-2.19, 1.325, -0.4), wall_mat, true, "Fischerhütte")
+	_add_local_box(hut, "WallRight", Vector3(0.22, 2.65, 4.2), Vector3(2.19, 1.325, -0.4), wall_mat, true, "Fischerhütte")
+	_add_local_box(hut, "WallFrontL", Vector3(1.60, 2.65, 0.22), Vector3(-1.50, 1.325, 1.59), wall_mat, true, "Fischerhütte")
+	_add_local_box(hut, "WallFrontR", Vector3(1.60, 2.65, 0.22), Vector3(1.50, 1.325, 1.59), wall_mat, true, "Fischerhütte")
+	_add_local_box(hut, "WallFrontLintel", Vector3(1.44, 0.40, 0.22), Vector3(0.0, 2.45, 1.59), wall_mat, true, "Fischerhütte")
+
+	# Satteldach (frei ueber dem Innenraum)
+	var roof := MeshInstance3D.new()
+	roof.name = "HutRoof"
+	var rm := PrismMesh.new()
+	rm.size = Vector3(5.2, 1.65, 4.8)
+	roof.mesh = rm
+	roof.material_override = roof_mat
+	roof.position = Vector3(0.0, 3.475, -0.4)
+	hut.add_child(roof)
+
+	# Innenraum-Einrichtung seitlich (Durchgang & Mitte komplett frei!)
+	_add_local_box(hut, "HutTable", Vector3(1.25, 0.78, 0.72), Vector3(-1.35, 0.39, -1.78), wood_mat, true, "Fischerhütte")
+	_add_local_box(hut, "HutCrateIn", Vector3(0.70, 0.60, 0.70), Vector3(1.55, 0.30, -1.78), wood_mat, true, "Fischerhütte")
+	_add_local_box(hut, "VerandaCrate", Vector3(0.65, 0.55, 0.65), Vector3(1.75, 0.275, 2.75), wood_mat, true, "Fischerhütte")
+
+	# Interaktive E-Tuer Richtung Steg (+Z)
+	var door := BuildingDoor.new()
+	door.name = "BuildingDoor"
+	door.position = Vector3(0.0, 0.0, 1.59)
+	door.setup("Fischerhütten-Tür", 1.38, 2.22, false, 98.0, style)
+	hut.add_child(door)
+	hut.set_meta("building_door", door)
+	building_doors.append(door)
+
+	# Seitliche Holzrampe auf der trockeneren/hoeheren Landseite (exakte Godot-Achse local +X = (wd.z, 0, -wd.x)!)
+	var right_vec := Vector3(wd.z, 0.0, -wd.x)
+	var probe_z := 2.4
+	var p_left_w := land_pos - right_vec * 4.6 + wd * probe_z
+	var p_right_w := land_pos + right_vec * 4.6 + wd * probe_z
+	var g_left := float(generator.get_column_info(int(floor(p_left_w.x)), int(floor(p_left_w.z)))["surface_y_f"])
+	var g_right := float(generator.get_column_info(int(floor(p_right_w.x)), int(floor(p_right_w.z)))["surface_y_f"])
+	var sx_sign := -1.0 if g_left >= g_right else 1.0
+	var side_g_y := maxf(g_left, g_right)
+	var drop := pier_y - side_g_y
+	if drop > 0.14:
+		var run := clampf(drop * 2.2, 1.8, 3.6)
+		var end_drop := drop + 0.28
+		var slope_l := sqrt(run * run + end_drop * end_drop)
+		var tilt_z := -sx_sign * atan2(end_drop, run) # -X: +tilt (+X hoeher), +X: -tilt (-X hoeher)
+		var thick := 0.16
+		var top_mid := Vector3(sx_sign * (2.30 + run * 0.5), -end_drop * 0.5, probe_z)
+		var c_pos := top_mid - Vector3(-sin(tilt_z), cos(tilt_z), 0.0) * (thick * 0.5)
+		var ramp_mi := MeshInstance3D.new()
+		ramp_mi.name = "LandAccessRamp"
+		var rbm := BoxMesh.new()
+		rbm.size = Vector3(slope_l, thick, 1.45)
+		ramp_mi.mesh = rbm
+		ramp_mi.material_override = wood_mat
+		ramp_mi.position = c_pos
+		ramp_mi.rotation.z = tilt_z
+		_add_box_collider(ramp_mi, rbm.size, true, "Fischerhütte")
+		hut.add_child(ramp_mi)
+
+	var in_lantern := OmniLight3D.new()
+	in_lantern.position = Vector3(0.0, 2.25, -0.4)
+	in_lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+	in_lantern.light_energy = 2.0
+	in_lantern.omni_range = 8.0
+	in_lantern.shadow_enabled = false
+	in_lantern.distance_fade_enabled = true
+	in_lantern.distance_fade_begin = 38.0
+	in_lantern.distance_fade_length = 12.0
+	hut.add_child(in_lantern)
+
+	var porch_lantern := OmniLight3D.new()
+	porch_lantern.position = Vector3(1.15, 2.05, 1.95)
+	porch_lantern.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+	porch_lantern.light_energy = 2.0
+	porch_lantern.omni_range = 9.0
+	porch_lantern.shadow_enabled = false
+	porch_lantern.distance_fade_enabled = true
+	porch_lantern.distance_fade_begin = 38.0
+	porch_lantern.distance_fade_length = 12.0
+	hut.add_child(porch_lantern)
+
+	parent.add_child(hut)
+	StructureCatalog.register_clear_zone(land_pos.x, land_pos.z, 6.0)
+	fisher_hut_count += 1
+
+	# Holzsteg buendig ab Verandakante (+Z = water_dir), Pfaehle tief im Wasser!
+	var pier_start := Vector3(land_pos.x, pier_y, land_pos.z) + wd * 3.4
+	var pier_end := pier_start + wd * pier_len
+	var pier_mid := pier_start + wd * (pier_len * 0.5)
+	var tip_seabed_y := float(generator.get_column_info(int(floor(pier_end.x)), int(floor(pier_end.z)))["surface_y_f"])
 
 	var pier_node := Node3D.new()
 	pier_node.name = "Holzsteg"
 	pier_node.position = Vector3(pier_mid.x, pier_y, pier_mid.z)
 	pier_node.rotation_degrees.y = yaw_deg
-	var deck := MeshInstance3D.new()
-	var dm := BoxMesh.new()
-	dm.size = Vector3(2.8, 0.22, pier_len)
-	deck.mesh = dm
-	deck.material_override = deck_mat
-	_add_box_collider(deck, dm.size)
-	pier_node.add_child(deck)
 
-	for pz in [-6.5, -2.5, 1.5, 5.5, 7.6]:
+	var deck := _add_local_box(pier_node, "StegDeck", Vector3(2.8, 0.22, pier_len), Vector3(0.0, -0.11, 0.0), wood_mat, true, "Holzsteg")
+	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+	var pile_z_start := -pier_len * 0.5 + 0.9
+	var pile_z_end := pier_len * 0.5 - 0.55
+	var pile_pairs := maxi(3, int(round((pile_z_end - pile_z_start) / 3.6)) + 1)
+	for pi_idx in pile_pairs:
+		var t_p := float(pi_idx) / float(maxi(1, pile_pairs - 1))
+		var z_off := lerpf(pile_z_start, pile_z_end, t_p)
 		for px in [-1.15, 1.15]:
 			var pile := MeshInstance3D.new()
 			var pm := CylinderMesh.new()
 			pm.top_radius = 0.14
 			pm.bottom_radius = 0.17
-			pm.height = 10.5
+			pm.height = 14.0
 			pile.mesh = pm
 			pile.material_override = pile_mat
-			pile.position = Vector3(px, -4.6, pz)
+			pile.position = Vector3(px, -7.0, z_off)
 			pier_node.add_child(pile)
 
 	var pier_light := OmniLight3D.new()
@@ -654,50 +1040,66 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	pier_light.distance_fade_length = 12.0
 	pier_node.add_child(pier_light)
 
-	harbor_root.add_child(pier_node)
+	parent.add_child(pier_node)
+	StructureCatalog.register_clear_zone(pier_mid.x, pier_mid.z, pier_len * 0.55)
 
-	# Benutzbares Fischerboot direkt neben dem Stegende
-	var side_vec := Vector3(-water_dir.z, 0.0, water_dir.x)
-	var boat_pos := pier_start + water_dir * (pier_len - 1.5) + side_vec * 2.55
-	boat_pos.y = float(TerrainGenerator.SEA_LEVEL) + 0.14
-	var boat := FishingBoat.new()
-	boat.name = "Fischerboot_1"
-	boat.position = boat_pos
-	boat.rotation_degrees.y = yaw_deg
-	var exit_p := pier_start + water_dir * (pier_len - 2.0)
-	exit_p.y = pier_y + 1.2
-	boat.set_pier_exit_pos(exit_p)
-	harbor_root.add_child(boat)
-	boats.append(boat)
+	fisher_piers_meta.append({
+		"hut_pos": Vector3(land_pos.x, pier_y, land_pos.z),
+		"water_dir": wd,
+		"yaw_deg": yaw_deg,
+		"pier_y": pier_y,
+		"pier_start": pier_start,
+		"pier_end": pier_end,
+		"pier_len": pier_len,
+		"tip_seabed_y": tip_seabed_y,
+		"is_harbor": with_boat,
+	})
 
-	var lm := pier_start + water_dir * (pier_len - 3.0)
-	lm.y = pier_y + 1.6
-	landmarks["hafen"] = lm
-	landmarks["steg"] = lm
-	landmarks["boot"] = lm
+	if with_boat:
+		var boat_pos := pier_start + wd * (pier_len - 1.5) + side_vec * 2.55
+		boat_pos.y = float(TerrainGenerator.SEA_LEVEL) + 0.14
+		var boat := FishingBoat.new()
+		boat.name = "Fischerboot_1"
+		boat.position = boat_pos
+		boat.rotation_degrees.y = yaw_deg
+		var exit_p := pier_start + wd * (pier_len - 2.0)
+		exit_p.y = pier_y + 1.2
+		boat.set_pier_exit_pos(exit_p)
+		parent.add_child(boat)
+		boats.append(boat)
+
+		var lm := pier_start + wd * (pier_len - 3.0)
+		lm.y = pier_y + 1.6
+		landmarks["hafen"] = lm
+		landmarks["steg"] = lm
+		landmarks["boot"] = lm
+
+	return hut
 
 
-func _find_coastal_pier_site(generator: TerrainGenerator, origin: Vector3) -> Dictionary:
-	for step_r_v in [0.0, 48.0, 96.0, 160.0, 240.0, 340.0, 460.0, 620.0]:
-		var step_r: float = float(step_r_v)
-		var count: int = 1 if step_r == 0.0 else 24
-		for i in count:
-			var ang: float = float(i) * (TAU / float(count))
-			var wx: float = origin.x + cos(ang) * step_r
-			var wz: float = origin.z + sin(ang) * step_r
-			var sy: float = float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
-			if sy < float(TerrainGenerator.SEA_LEVEL) + 0.4 or sy > float(TerrainGenerator.SEA_LEVEL) + 6.5:
-				continue
-			# Pruefe 4 Richtungen auf tiefes offenes Wasser (mind. 12 m hinaus)
-			for d_v in [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
-				var d: Vector3 = d_v
-				var p1: Vector3 = Vector3(wx, 0.0, wz) + d * 6.0
-				var p2: Vector3 = Vector3(wx, 0.0, wz) + d * 18.0
-				var y1: float = float(generator.get_column_info(int(floor(p1.x)), int(floor(p1.z)))["surface_y"])
-				var y2: float = float(generator.get_column_info(int(floor(p2.x)), int(floor(p2.z)))["surface_y"])
-				if y1 < float(TerrainGenerator.SEA_LEVEL) - 1.0 and y2 < float(TerrainGenerator.SEA_LEVEL) - 2.0:
-					return {"found": true, "land_pos": Vector3(wx, sy, wz), "water_dir": d}
-	return {"found": false}
+func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
+	# Suche echten Kuestenpunkt am Meer-Biom (oder naechstes tiefes Gewaesser)
+	var ocean_res := generator.find_nearest_biome(spawn_pos.x, spawn_pos.z, TerrainGenerator.BIOME_OCEAN, 12000)
+	var target_origin := spawn_pos
+	if bool(ocean_res.get("found", false)):
+		target_origin = ocean_res["pos"]
+
+	var coast := _find_waterfront_pier_site(generator, target_origin.x, target_origin.z, 0.0, 480.0, 16.0, 24.0)
+	if not bool(coast.get("found", false)):
+		coast = _find_waterfront_pier_site(generator, spawn_pos.x, spawn_pos.z, 0.0, 420.0, 16.0, 16.0)
+	if not bool(coast.get("found", false)):
+		return
+
+	var land_p: Vector3 = coast["land_pos"]
+	var water_dir: Vector3 = coast["water_dir"]
+
+	var harbor_root := Node3D.new()
+	harbor_root.name = "Ocean_Harbor"
+	add_child(harbor_root)
+	_register_cullable(harbor_root, land_p.x, land_p.z, 460.0)
+
+	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
+	_build_fisherman_hut_and_pier(harbor_root, generator, land_p, water_dir, style, 16.0, true)
 
 
 func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
@@ -713,7 +1115,7 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 			var ang := float(i) * (TAU / 24.0)
 			var wx := spawn_pos.x + cos(ang) * r
 			var wz := spawn_pos.z + sin(ang) * r
-			if not _is_far_from_villages(wx, wz, 65.0):
+			if not _is_far_from_villages(wx, wz, 80.0):
 				continue
 			var col := generator.get_column_info(int(floor(wx)), int(floor(wz)))
 			var sy := float(col["surface_y"])
@@ -749,7 +1151,7 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 		r += 32.0
 
 	if not found_rock:
-		var fb := _find_flat_spot(generator, spawn_pos, 120.0, 420.0, 24.0, 12.0, 16.0, 65.0)
+		var fb := _find_flat_spot(generator, spawn_pos, 120.0, 420.0, 24.0, 12.0, 16.0, 80.0)
 		best_pos = fb["pos"]
 		best_yaw = 0.0
 	_mine_is_rock_face = found_rock
@@ -968,15 +1370,15 @@ func _place_cold_igloo(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 		res = generator.find_nearest_biome(spawn_pos.x, spawn_pos.z, TerrainGenerator.BIOME_MOUNTAIN, 12000)
 	if not bool(res.get("found", false)):
 		return
-	var ip: Vector3 = res["pos"]
-	var base_y := float(generator.get_column_info(int(floor(ip.x)), int(floor(ip.z)))["surface_y"]) - 0.12
+	var raw_ip: Vector3 = res["pos"]
+	var flat_site := _find_flat_spot(generator, raw_ip, 0.0, 48.0, 8.0, 11.0, 13.0)
+	var ip: Vector3 = flat_site["pos"]
+	var base_y := float(generator.get_column_info(int(floor(ip.x)), int(floor(ip.z)))["surface_y_f"]) - 0.04
 	var ig_root := Node3D.new()
 	ig_root.name = "Cold_Igloo"
 	add_child(ig_root)
 	_register_cullable(ig_root, ip.x, ip.z, 440.0)
 	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_FROST_TUNDRA)
-	var found_mat := StandardMaterial3D.new()
-	found_mat.albedo_color = style.get("foundation_color", Color(0.42, 0.48, 0.55))
-	found_mat.roughness = 0.96
-	_place_grounded_building(ig_root, "iglu_begehbar", ip.x, ip.z, 0.0, base_y, 3.0, found_mat, style)
-	landmarks["iglu"] = Vector3(ip.x, base_y + 1.8, ip.z + 6.5)
+	generator.register_terrain_pad(ip.x, ip.z, 5.2, 6.2, 0.0, base_y, 5.0, 2.6, false)
+	_place_grounded_building(ig_root, "iglu_begehbar", ip.x, ip.z, 0.0, base_y, 0.0, null, style)
+	landmarks["iglu"] = Vector3(ip.x, base_y + 1.8, ip.z + 7.2)

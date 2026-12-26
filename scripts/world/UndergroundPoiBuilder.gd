@@ -73,9 +73,41 @@ static func _add_cyl_col(parent: Node3D, pos: Vector3, radius: float, height: fl
 	return sb
 
 
-static func populate_chunk_underground_pois(props_root: Node3D, cx: int, cz: int, chunk_regions: Array[Dictionary]) -> void:
+static func _add_poi_record(
+	poi_records: Array[Dictionary],
+	world_pos: Vector3,
+	radius: float,
+	height: float,
+	kind: String,
+	harvest_type: String,
+	label: String,
+	drops: Array,
+	mesh_nodes: Array,
+	col_node: Node = null
+) -> void:
+	poi_records.append({
+		"obj_key": DeltaStorage.object_key(world_pos),
+		"world_pos": world_pos,
+		"radius": radius,
+		"height": height,
+		"kind": kind,
+		"harvest_type": harvest_type,
+		"label": label,
+		"drops": drops,
+		"mesh_nodes": mesh_nodes,
+		"col_node": col_node,
+		"broken": false,
+	})
+
+
+static func _is_poi_broken(delta_storage: DeltaStorage, world_pos: Vector3) -> bool:
+	return delta_storage != null and delta_storage.is_rock_broken(DeltaStorage.object_key(world_pos))
+
+
+static func populate_chunk_underground_pois(props_root: Node3D, cx: int, cz: int, chunk_regions: Array[Dictionary], delta_storage: DeltaStorage = null) -> Array[Dictionary]:
+	var poi_records: Array[Dictionary] = []
 	if props_root == null or chunk_regions.is_empty():
-		return
+		return poi_records
 	var base_x := float(cx * TerrainGenerator.CHUNK_SIZE)
 	var base_z := float(cz * TerrainGenerator.CHUNK_SIZE)
 	for reg in chunk_regions:
@@ -91,22 +123,23 @@ static func populate_chunk_underground_pois(props_root: Node3D, cx: int, cz: int
 		var local_c := Vector3(c.x - base_x, c.y, c.z - base_z)
 		match kind:
 			"shaft":
-				_build_shaft_poi(props_root, local_c, reg)
+				_build_shaft_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 			"cave_water_pool":
-				_build_pool_accent_lights(props_root, local_c, reg)
+				_build_pool_accent_lights(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 			"kristall_chamber":
-				_build_kristall_chamber_poi(props_root, local_c, base_x, base_z, reg)
+				_build_kristall_chamber_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 			"hollow_poi":
 				var pk := str(reg.get("poi_kind", ""))
 				if pk == "lava_graben":
-					_build_lava_graben_poi(props_root, local_c, reg)
+					_build_lava_graben_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 				elif pk == "hollow_feuer_wald":
-					_build_hollow_feuer_wald_poi(props_root, local_c, reg)
+					_build_hollow_feuer_wald_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 				elif pk == "feuerpilze_plattform":
-					_build_feuerpilze_poi(props_root, local_c, reg)
+					_build_feuerpilze_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
+	return poi_records
 
 
-static func _build_pool_accent_lights(parent: Node3D, local_c: Vector3, reg: Dictionary) -> void:
+static func _build_pool_accent_lights(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var py := float(reg.get("pool_y", local_c.y))
 	var root := Node3D.new()
 	root.name = "CavePoolAccents"
@@ -124,15 +157,20 @@ static func _build_pool_accent_lights(parent: Node3D, local_c: Vector3, reg: Dic
 	for ang_i in 4:
 		var ang := float(ang_i) * (TAU / 4.0) + 0.45
 		var r_off := float(reg.get("rx", 10.0)) * 0.78
+		var lp := Vector3(cos(ang) * r_off, 0.75, sin(ang) * r_off)
+		var wp := Vector3(base_x + local_c.x + lp.x, py + lp.y - 0.75, base_z + local_c.z + lp.z)
+		if _is_poi_broken(delta_storage, wp):
+			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = cone
 		mi.material_override = rock_m
-		mi.position = Vector3(cos(ang) * r_off, 0.75, sin(ang) * r_off)
+		mi.position = lp
 		mi.rotation_degrees = Vector3(8.0 * sin(ang), float(ang_i) * 42.0, 12.0 * cos(ang))
 		root.add_child(mi)
+		_add_poi_record(poi_records, wp, 0.72, 1.65, "kristall", "crystal", "Teich-Kristall", [{"id": "kristall", "count": 2}], [mi])
 
 
-static func _build_shaft_poi(parent: Node3D, local_c: Vector3, reg: Dictionary) -> void:
+static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var sk := str(reg.get("shaft_kind", "schacht_mine"))
 	var min_y := float(reg.get("min_y", 18.0))
 	var max_y := float(reg.get("max_y", 46.5))
@@ -201,19 +239,24 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, reg: Dictionary) 
 		var b_mesh := BoxMesh.new()
 		b_mesh.size = Vector3(1.8, 1.1, 1.5)
 		for bi in 3:
+			var d_pos := Vector3(-1.4 + float(bi) * 1.3, min_y + 0.6 + float(bi % 2) * 0.4, 0.8 - float(bi) * 0.6)
+			var d_wp := Vector3(base_x + local_c.x + d_pos.x, d_pos.y - 0.55, base_z + local_c.z + d_pos.z)
+			if _is_poi_broken(delta_storage, d_wp):
+				continue
 			var dm := MeshInstance3D.new()
 			dm.mesh = b_mesh
 			dm.material_override = deb_m
-			dm.position = Vector3(-1.4 + float(bi) * 1.3, min_y + 0.6 + float(bi % 2) * 0.4, 0.8 - float(bi) * 0.6)
+			dm.position = d_pos
 			dm.rotation_degrees = Vector3(12.0 * float(bi), 28.0 * float(bi), -9.0 * float(bi))
 			root.add_child(dm)
-			_add_box_col(root, dm.position, b_mesh.size)
+			var d_col := _add_box_col(root, dm.position, b_mesh.size)
+			_add_poi_record(poi_records, d_wp, 1.05, 1.25, "rock", "rock", "Schacht-Geröll", [{"id": "stein", "count": 2}, {"id": "feuerstein", "count": 1}], [dm], d_col)
 
 	_add_fade_light(root, Vector3(0.0, max_y - 2.5, 0.0), Color(1.0, 0.74, 0.42), 2.4, 16.0)
 	_add_fade_light(root, Vector3(0.0, min_y + 2.8, 0.0), Color(1.0, 0.68, 0.36), 2.2, 16.0)
 
 
-static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary) -> void:
+static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", local_c.y - 4.4))
 	var ceil_y := float(reg.get("ceil_y", local_c.y + 6.8))
 	var rx := float(reg.get("rx", 22.0))
@@ -233,7 +276,7 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 	var ice_mat := _get_mat("kr_ice", Color(0.68, 0.90, 0.98), 0.12, 0.05, Color(0.24, 0.64, 0.82), 0.45, 0.86)
 	var puddle_mat := _get_mat("kr_puddle", Color(0.22, 0.90, 1.0), 0.08, 0.05, Color(0.22, 0.88, 1.0), 0.95, 0.88)
 
-	# 1) Kristall-Saeulen & Decken-Stalaktiten
+	# 1) Kristall-Saeulen & Decken-Stalaktiten (abbaubar!)
 	var spire := CylinderMesh.new()
 	spire.top_radius = 0.08
 	spire.bottom_radius = 0.68
@@ -243,20 +286,26 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 		var px := cos(ang) * rx * 0.64
 		var pz := sin(ang) * rz * 0.62
 		var m_use := cyan_mat if (i % 2 == 0) else viol_mat
-		var mi := MeshInstance3D.new()
-		mi.mesh = spire
-		mi.material_override = m_use
-		mi.position = Vector3(px, floor_y + 1.8, pz)
-		mi.rotation_degrees = Vector3(sin(ang) * 14.0, float(i) * 35.0, cos(ang) * 16.0)
-		root.add_child(mi)
+		var g_wp := Vector3(base_x + local_c.x + px, floor_y, base_z + local_c.z + pz)
+		if not _is_poi_broken(delta_storage, g_wp):
+			var mi := MeshInstance3D.new()
+			mi.mesh = spire
+			mi.material_override = m_use
+			mi.position = Vector3(px, floor_y + 1.8, pz)
+			mi.rotation_degrees = Vector3(sin(ang) * 14.0, float(i) * 35.0, cos(ang) * 16.0)
+			root.add_child(mi)
+			_add_poi_record(poi_records, g_wp, 0.90, 3.8, "kristall", "crystal", "Kristall-Säule", [{"id": "kristall", "count": 2}], [mi])
 		# Gegenstueck an der Decke
-		var hang := MeshInstance3D.new()
-		hang.mesh = spire
-		hang.material_override = m_use
-		hang.scale = Vector3(0.75, 0.72, 0.75)
-		hang.position = Vector3(px * 0.78, ceil_y - 1.6, pz * 0.78)
-		hang.rotation_degrees = Vector3(180.0 + cos(ang) * 10.0, float(i) * 51.0, sin(ang) * 10.0)
-		root.add_child(hang)
+		var c_wp := Vector3(base_x + local_c.x + px * 0.78, ceil_y - 3.2, base_z + local_c.z + pz * 0.78)
+		if not _is_poi_broken(delta_storage, c_wp):
+			var hang := MeshInstance3D.new()
+			hang.mesh = spire
+			hang.material_override = m_use
+			hang.scale = Vector3(0.75, 0.72, 0.75)
+			hang.position = Vector3(px * 0.78, ceil_y - 1.6, pz * 0.78)
+			hang.rotation_degrees = Vector3(180.0 + cos(ang) * 10.0, float(i) * 51.0, sin(ang) * 10.0)
+			root.add_child(hang)
+			_add_poi_record(poi_records, c_wp, 0.75, 3.0, "kristall", "crystal", "Kristall-Stalaktit", [{"id": "kristall", "count": 2}], [hang])
 
 	# 2) Begehbare gefrorene Eisflaeche in der Kammer
 	var ice_local := Vector3(ic_w.x - base_x - local_c.x, floor_y + 0.06, ic_w.z - base_z - local_c.z)
@@ -312,7 +361,7 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 	_add_fade_light(root, Vector3(ice_local.x, floor_y + 2.4, ice_local.z), Color(0.62, 0.92, 1.0), 2.2, 18.0)
 
 
-static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, reg: Dictionary) -> void:
+static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", -38.0))
 	var rx := float(reg.get("rx", 24.0))
 	var tr_hw := float(reg.get("trench_half_w", 3.2))
@@ -366,16 +415,16 @@ static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, reg: Dictio
 	embers.emitting = true
 	root.add_child(embers)
 
-	# Vorgorth-Spur: riesige verbrannte Rippenboegen am Rand des Lava-Grabens
-	_build_vorgorth_ribs(root, Vector3(-11.0, floor_y, -7.2), bone_mat)
-	_build_vorgorth_ribs(root, Vector3(10.5, floor_y, 7.2), bone_mat)
+	# Vorgorth-Spur: riesige verbrannte Rippenboegen am Rand des Lava-Grabens (abbaubar!)
+	_build_vorgorth_ribs(root, Vector3(-11.0, floor_y, -7.2), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
+	_build_vorgorth_ribs(root, Vector3(10.5, floor_y, 7.2), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
 
 	_add_fade_light(root, Vector3(-8.0, floor_y + 3.2, 0.0), Color(1.0, 0.44, 0.12), 4.2, 26.0)
 	_add_fade_light(root, Vector3(8.0, floor_y + 3.2, 0.0), Color(1.0, 0.38, 0.10), 4.2, 26.0)
 	_add_fade_light(root, Vector3(0.0, floor_y + 4.8, 6.5), Color(1.0, 0.58, 0.26), 2.4, 20.0)
 
 
-static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: Dictionary) -> void:
+static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", -39.0))
 	var ceil_y := float(reg.get("ceil_y", -23.0))
 	var root := Node3D.new()
@@ -415,7 +464,7 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: 
 	tendril_mesh.bottom_radius = 0.04
 	tendril_mesh.height = 2.8
 
-	# 7 Baeume haengen KOPFUEBER von der Decke herab (Wurzeln oben, mehrteilige gluehende Kronen & Glutranken unten!)
+	# 7 Baeume haengen KOPFUEBER von der Decke herab (abbaubar!)
 	var offsets := [
 		Vector2(0.0, 0.0), Vector2(-7.5, -5.0), Vector2(7.8, -4.5),
 		Vector2(-8.2, 5.2), Vector2(8.0, 4.8), Vector2(-2.2, -9.5), Vector2(2.8, 9.2)
@@ -424,11 +473,18 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: 
 		var off: Vector2 = offsets[i]
 		var tree_len := 6.2 + float(i % 3) * 0.95
 		var top_y := ceil_y - 0.8
+		var crown_y := top_y - tree_len - 0.25
+		var ft_wp := Vector3(base_x + local_c.x + off.x, crown_y - 1.5, base_z + local_c.z + off.y)
+		if _is_poi_broken(delta_storage, ft_wp):
+			continue
+		var t_meshes: Array = []
+
 		var fl := MeshInstance3D.new()
 		fl.mesh = root_flare
 		fl.material_override = bark_m
 		fl.position = Vector3(off.x, top_y - 0.6, off.y)
 		root.add_child(fl)
+		t_meshes.append(fl)
 
 		var tr := MeshInstance3D.new()
 		tr.mesh = trunk_mesh
@@ -437,14 +493,15 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: 
 		tr.position = Vector3(off.x, top_y - tree_len * 0.5, off.y)
 		tr.rotation_degrees = Vector3(float((i % 3) - 1) * 4.0, float(i) * 47.0, float((i % 2) * 2 - 1) * 3.5)
 		root.add_child(tr)
+		t_meshes.append(tr)
 
-		var crown_y := top_y - tree_len - 0.25
 		var core := MeshInstance3D.new()
 		core.mesh = core_mesh
 		core.material_override = core_m
 		core.scale = Vector3(1.0 + float(i % 2) * 0.16, 1.0, 1.0 + float((i + 1) % 2) * 0.14)
 		core.position = Vector3(off.x, crown_y, off.y)
 		root.add_child(core)
+		t_meshes.append(core)
 
 		for ci in 4:
 			var c_ang := float(ci) * (TAU / 4.0) + float(i) * 0.52
@@ -455,6 +512,7 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: 
 			cn.position = Vector3(off.x + cos(c_ang) * 1.15, crown_y - 0.55 - float(ci % 2) * 0.3, off.y + sin(c_ang) * 1.15)
 			cn.rotation_degrees = Vector3(sin(c_ang) * 18.0, float(ci * 37 + i * 23), -cos(c_ang) * 18.0)
 			root.add_child(cn)
+			t_meshes.append(cn)
 
 		for ti in 3:
 			var t_ang := float(ti) * (TAU / 3.0) + float(i) * 0.78
@@ -465,27 +523,39 @@ static func _build_hollow_feuer_wald_poi(parent: Node3D, local_c: Vector3, reg: 
 			td.scale = Vector3(0.75 + float(ti % 2) * 0.28, t_len / 2.8, 0.75 + float(ti % 2) * 0.28)
 			td.position = Vector3(off.x + cos(t_ang) * 0.82, crown_y - 1.5 - t_len * 0.5, off.y + sin(t_ang) * 0.82)
 			root.add_child(td)
+			t_meshes.append(td)
 
-	# Verbrannte graue Aschehuegel am Boden
+		_add_poi_record(
+			poi_records, ft_wp, 1.85, tree_len + 2.8, "fire_tree", "tree", "Hollow-Feuerbaum",
+			[{"id": "holz", "count": 2}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}],
+			t_meshes
+		)
+
+	# Verbrannte graue Aschehuegel am Boden (abbaubar!)
 	var ash_mesh := CylinderMesh.new()
 	ash_mesh.top_radius = 1.6
 	ash_mesh.bottom_radius = 2.8
 	ash_mesh.height = 0.55
 	for ai in 5:
 		var ang := float(ai) * (TAU / 5.0)
+		var ap := Vector3(cos(ang) * 9.0, floor_y + 0.25, sin(ang) * 8.2)
+		var a_wp := Vector3(base_x + local_c.x + ap.x, floor_y, base_z + local_c.z + ap.z)
+		if _is_poi_broken(delta_storage, a_wp):
+			continue
 		var am := MeshInstance3D.new()
 		am.mesh = ash_mesh
 		am.material_override = ash_m
-		am.position = Vector3(cos(ang) * 9.0, floor_y + 0.25, sin(ang) * 8.2)
+		am.position = ap
 		root.add_child(am)
+		_add_poi_record(poi_records, a_wp, 2.2, 0.85, "ash_mound", "rock", "Aschehügel", [{"id": "asche", "count": 2}], [am])
 
-	_build_vorgorth_ribs(root, Vector3(12.5, floor_y, 0.0), bone_mat)
+	_build_vorgorth_ribs(root, Vector3(12.5, floor_y, 0.0), bone_mat, base_x + local_c.x, base_z + local_c.z, delta_storage, poi_records)
 	_add_fade_light(root, Vector3(0.0, ceil_y - 7.8, 0.0), Color(1.0, 0.42, 0.14), 3.8, 30.0)
 	_add_fade_light(root, Vector3(-7.0, floor_y + 4.5, 4.0), Color(1.0, 0.34, 0.10), 2.5, 22.0)
 	_add_fade_light(root, Vector3(7.0, floor_y + 4.5, -4.0), Color(1.0, 0.34, 0.10), 2.5, 22.0)
 
 
-static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, reg: Dictionary) -> void:
+static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", -42.0))
 	var root := Node3D.new()
 	root.name = "HollowFeuerpilze"
@@ -495,7 +565,7 @@ static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, reg: Diction
 	var stem_m := _get_mat("fp_stem", Color(0.56, 0.38, 0.28), 0.82, 0.0, Color(0.75, 0.28, 0.08), 0.32)
 	var cap_m := _get_mat("fp_cap", Color(0.96, 0.38, 0.10), 0.48, 0.0, Color(1.0, 0.42, 0.08), 2.05)
 
-	# 5 seltene begehbare Riesen-Feuerpilz-Plattformen (mit echtem Collider & sanftem Bounce!)
+	# 5 seltene begehbare Riesen-Feuerpilz-Plattformen (abbaubar inkl. Bounce-Collider!)
 	var specs := [
 		{"pos": Vector3(-5.0, 0.0, 1.5), "h": 2.8, "r": 2.7},
 		{"pos": Vector3(0.2, 0.0, -1.8), "h": 4.4, "r": 3.1},
@@ -507,6 +577,9 @@ static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, reg: Diction
 		var p: Vector3 = sp["pos"]
 		var h: float = float(sp["h"])
 		var r: float = float(sp["r"])
+		var fp_wp := Vector3(base_x + local_c.x + p.x, floor_y, base_z + local_c.z + p.z)
+		if _is_poi_broken(delta_storage, fp_wp):
+			continue
 		var sm := CylinderMesh.new()
 		sm.top_radius = r * 0.24
 		sm.bottom_radius = r * 0.34
@@ -526,26 +599,40 @@ static func _build_feuerpilze_poi(parent: Node3D, local_c: Vector3, reg: Diction
 		c_mi.material_override = cap_m
 		c_mi.position = Vector3(p.x, floor_y + h + 0.15, p.z)
 		root.add_child(c_mi)
-		_add_cyl_col(root, c_mi.position, r * 0.96, 0.72, "fire_mushroom_bounce", true)
+		var b_col := _add_cyl_col(root, c_mi.position, r * 0.96, 0.72, "fire_mushroom_bounce", true)
+		_add_poi_record(
+			poi_records, fp_wp, r * 0.65, h + 0.55, "fire_mushroom", "tree", "Riesen-Feuerpilz",
+			[{"id": "pilz", "count": 3}, {"id": "asche", "count": 1}],
+			[s_mi, c_mi], b_col
+		)
 
 	_add_fade_light(root, Vector3(0.0, floor_y + 7.5, 0.0), Color(1.0, 0.50, 0.16), 3.8, 28.0)
 	_add_fade_light(root, Vector3(-5.0, floor_y + 4.8, 3.0), Color(1.0, 0.42, 0.12), 2.2, 18.0)
 
 
-static func _build_vorgorth_ribs(parent: Node3D, base_pos: Vector3, mat: Material) -> void:
+static func _build_vorgorth_ribs(parent: Node3D, base_pos: Vector3, mat: Material, origin_wx: float, origin_wz: float, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var rib_m := BoxMesh.new()
 	rib_m.size = Vector3(0.45, 3.4, 0.42)
 	for ri in 4:
 		var z_off := float(ri) * 1.45 - 2.1
-		var rib_l := MeshInstance3D.new()
-		rib_l.mesh = rib_m
-		rib_l.material_override = mat
-		rib_l.position = base_pos + Vector3(-1.3, 1.4, z_off)
-		rib_l.rotation_degrees = Vector3(0.0, 0.0, -24.0)
-		parent.add_child(rib_l)
-		var rib_r := MeshInstance3D.new()
-		rib_r.mesh = rib_m
-		rib_r.material_override = mat
-		rib_r.position = base_pos + Vector3(1.3, 1.4, z_off)
-		rib_r.rotation_degrees = Vector3(0.0, 0.0, 24.0)
-		parent.add_child(rib_r)
+		var lp_l := base_pos + Vector3(-1.3, 1.4, z_off)
+		var wp_l := Vector3(origin_wx + base_pos.x - 1.3, base_pos.y, origin_wz + base_pos.z + z_off)
+		if not _is_poi_broken(delta_storage, wp_l):
+			var rib_l := MeshInstance3D.new()
+			rib_l.mesh = rib_m
+			rib_l.material_override = mat
+			rib_l.position = lp_l
+			rib_l.rotation_degrees = Vector3(0.0, 0.0, -24.0)
+			parent.add_child(rib_l)
+			_add_poi_record(poi_records, wp_l, 0.72, 3.1, "vorgorth_bone", "rock", "Vorgorth-Rippe", [{"id": "knochen", "count": 2}], [rib_l])
+
+		var lp_r := base_pos + Vector3(1.3, 1.4, z_off)
+		var wp_r := Vector3(origin_wx + base_pos.x + 1.3, base_pos.y, origin_wz + base_pos.z + z_off)
+		if not _is_poi_broken(delta_storage, wp_r):
+			var rib_r := MeshInstance3D.new()
+			rib_r.mesh = rib_m
+			rib_r.material_override = mat
+			rib_r.position = lp_r
+			rib_r.rotation_degrees = Vector3(0.0, 0.0, 24.0)
+			parent.add_child(rib_r)
+			_add_poi_record(poi_records, wp_r, 0.72, 3.1, "vorgorth_bone", "rock", "Vorgorth-Rippe", [{"id": "knochen", "count": 2}], [rib_r])

@@ -1145,21 +1145,36 @@ func _update_target_ray() -> void:
 	elif collider is Object and (collider as Object).has_meta("unbreakable_block"):
 		target_lbl = "Unzerstörbarer Block · Nur ein Superboss kann ihn brechen"
 		_set_ring_color(Color(0.62, 0.34, 0.96, 0.90))
-	# 4) Stehender Baumstamm
+	# 3b) Frisch gefaellter Baumstumpf (abbaubar!)
+	elif collider is Object and (collider as Object).has_meta("harvestable_stump"):
+		target_lbl = "[Stumpf] Baumstumpf · LMB Abbauen"
+		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+	# 4) Geschuetzte Dorfstruktur / Gebaeude / Steg / Tuer
+	elif collider is Object and (collider as Object).has_meta("village_structure"):
+		var slbl := str((collider as Object).get_meta("structure_label", "Gebäude"))
+		target_lbl = "%s · Geschützt (Gebäude)" % slbl
+		_set_ring_color(Color(0.88, 0.72, 0.35, 0.75))
+	# 5) Stehender Baumstamm
 	elif collider is Object and (collider as Object).has_meta("tree_colliders"):
 		var tinfo := chunk_manager.get_nearest_tree_info(hp, 2.4)
 		if bool(tinfo.get("ok", false)):
 			var sp := str(tinfo["species"])
-			target_lbl = "[Baum] %s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+			if sp == "futuro_pylon":
+				target_lbl = "[Pylon] %s · LMB Abbauen" % str(HollowFoliage.TREE_LABELS.get(sp, "Futuro-Pylon"))
+				_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
+			else:
+				target_lbl = "[Baum] %s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+				_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 		else:
 			target_lbl = "[Baum] Baumstamm · LMB Fällen"
-		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+			_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 	else:
-		# 5) Individuelles Element (Erz, Kristall, Schatz, Stein, Busch, Blume, Pilz, Treibholz)
+		# 6) Individuelles Element (Erz, Kristall, Schatz, POI, Stein, Busch, Baum/Stumpf/Pylon, Blume, Pilz, Treibholz, Schilf)
 		var elem := chunk_manager.pick_element_along_ray(origin, ray_dir, REACH_DISTANCE, terrain_dist)
 		if bool(elem.get("found", false)):
 			_current_element = elem
 			var etype := str(elem["element_type"])
+			var ekind := str(elem.get("kind", ""))
 			match etype:
 				"ore":
 					target_lbl = "[Erz] %s · LMB Abbauen" % str(elem["label"])
@@ -1170,12 +1185,25 @@ func _update_target_ray() -> void:
 				"treasure":
 					target_lbl = "[Schatz] %s · LMB Aufheben" % str(elem["label"])
 					_set_ring_color(Color(1.0, 0.82, 0.25, 0.92))
+				"poi":
+					target_lbl = "[Objekt] %s · LMB Abbauen" % str(elem["label"])
+					_set_ring_color(Color(0.98, 0.62, 0.24, 0.88))
 				"rock":
 					target_lbl = "[Fels] %s · LMB Abbauen" % str(elem["label"])
 					_set_ring_color(Color(0.92, 0.72, 0.36, 0.85))
 				"bush":
 					target_lbl = "[Busch] %s · LMB Ernten" % str(elem["label"])
 					_set_ring_color(Color(0.42, 0.86, 0.48, 0.85))
+				"tree":
+					if ekind == "futuro_pylon":
+						target_lbl = "[Pylon] %s · LMB Abbauen" % str(elem["label"])
+						_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
+					elif ekind == "stump" or ekind == "fallen_log" or ekind == "root_cluster":
+						target_lbl = "[Holz] %s · LMB Abbauen" % str(elem["label"])
+						_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+					else:
+						target_lbl = "[Baum] %s · LMB Fällen" % str(elem["label"])
+						_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 				_:
 					target_lbl = "[Pflanze] %s · LMB Pflücken" % str(elem["label"])
 					_set_ring_color(Color(0.42, 0.92, 0.62, 0.85))
@@ -1375,6 +1403,33 @@ func _try_primary_action() -> void:
 		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
 		return
 
+	# 2b) Dorfgebaeude / Strukturen sind geschuetzt (kein Loch hinter Waenden graben!)
+	if collider is Object and (collider as Object).has_meta("village_structure"):
+		status_message.emit("Gebäude sind geschützt und können nicht abgebaut werden.")
+		return
+
+	# 2c) Frisch gefaellter Baumstumpf (mehrstufig abbaubar!)
+	if collider is Object and (collider as Object).has_meta("harvestable_stump"):
+		var s_col := collider as Object
+		var ch_st := resolve_hand_for_action("chop")
+		var st_tier := str(ch_st["tier"]) if str(ch_st["tool_cat"]) == "axe" else "hand"
+		var max_st := HarvestDurabilityCatalog.get_tree_hits("stump", st_tier)
+		var cur_st := int(s_col.get_meta("stump_hits", 0)) + 1
+		s_col.set_meta("stump_hits", cur_st)
+		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_st["item_id"]))
+		trigger_swing_visuals(str(ch_st["hand"]))
+		_spawn_dust_at(hp + hn * 0.12)
+		var hud_st := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+		if hud_st != null and hud_st.has_method("show_harvest_progress"):
+			hud_st.show_harvest_progress("Baumstumpf", cur_st, max_st, "Kerbe")
+		if cur_st >= max_st:
+			var sn = s_col.get_meta("stump_node", null)
+			if sn != null and is_instance_valid(sn):
+				(sn as Node).queue_free()
+			_grant_drops([{"id": "holz", "count": 2}])
+		_update_target_ray()
+		return
+
 	# 3) Liegender gefaellter Stamm
 	if collider is Object and (collider as Object).has_meta("fallen_tree"):
 		var ft = (collider as Object).get_meta("fallen_tree")
@@ -1419,6 +1474,48 @@ func _try_primary_action() -> void:
 				hud_e.show_harvest_progress(str(o_res["label"]), int(o_res["hits"]), int(o_res["max_hits"]), "Abbau")
 			if bool(o_res.get("broken", false)):
 				_grant_drops(o_res.get("drops", []))
+		elif etype == "poi":
+			var h_type := str(_current_element.get("harvest_type", "rock"))
+			var poi_act := resolve_hand_for_action("chop" if h_type == "tree" else "mine")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(poi_act["item_id"]))
+			trigger_swing_visuals(str(poi_act["hand"]))
+			var want_cat := "axe" if h_type == "tree" else "pickaxe"
+			var poi_tier := str(poi_act["tier"]) if str(poi_act["tool_cat"]) == want_cat else "hand"
+			var poi_res := chunk_manager.hit_poi_element(cc, rec, poi_tier)
+			if hud_e != null and hud_e.has_method("show_harvest_progress"):
+				hud_e.show_harvest_progress(str(poi_res["label"]), int(poi_res["hits"]), int(poi_res["max_hits"]), "Abbau")
+			if bool(poi_res.get("broken", false)):
+				_grant_drops(poi_res.get("drops", []))
+		elif etype == "tree":
+			var t_sp := str(_current_element.get("kind", ""))
+			var is_pylon := (t_sp == "futuro_pylon")
+			var t_act := resolve_hand_for_action("mine" if is_pylon else "chop")
+			var want_tcat := "pickaxe" if is_pylon else "axe"
+			var t_tier := str(t_act["tier"]) if str(t_act["tool_cat"]) == want_tcat else "hand"
+			var tr_res := chunk_manager.hit_tree_record(cc, rec, t_tier)
+			if bool(tr_res.get("hit", false)):
+				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(t_act["item_id"]))
+				trigger_swing_visuals(str(t_act["hand"]))
+				if hud_e != null and hud_e.has_method("show_harvest_progress"):
+					hud_e.show_harvest_progress(str(tr_res["label"]), int(tr_res["hits"]), int(tr_res["max_hits"]), "Abbau" if is_pylon else "Kerbe")
+				if bool(tr_res.get("felled", false)):
+					var fall_dir_e := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
+					fall_dir_e.y = 0.0
+					if fall_dir_e.length_squared() < 0.001:
+						fall_dir_e = Vector3.FORWARD
+					tree_chopped.emit(tr_res, fall_dir_e.normalized())
+					var te_drops: Array = [{"id": "holz", "count": 3}]
+					if is_pylon:
+						te_drops = [{"id": "eisen", "count": 2}, {"id": "kristall", "count": 1}]
+					elif t_sp == "stump" or t_sp == "fallen_log" or t_sp == "root_cluster":
+						te_drops = [{"id": "holz", "count": 2}]
+					elif t_sp == "glass_tree":
+						te_drops = [{"id": "glas_splitter", "count": 3}, {"id": "kristall", "count": 1}]
+					elif t_sp == "charred_tree" or t_sp == "burned_tree":
+						te_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
+					elif absi(str(tr_res.get("obj_key", "")).hash()) % 2 == 0:
+						te_drops.append({"id": "harz", "count": 1})
+					_grant_drops(te_drops)
 		else:
 			var p_act := resolve_hand_for_action("pick")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(p_act["item_id"]))
@@ -1431,14 +1528,16 @@ func _try_primary_action() -> void:
 		_update_target_ray()
 		return
 
-	# 5) Stehenden Baum faellen
+	# 5) Stehenden Baum faellen (Collider-Fallback)
 	if bool(_current_hit.get("hit", false)):
 		var hit_tree_col := (collider is Object and (collider as Object).has_meta("tree_colliders"))
 		var tree_radius := 2.8 if hit_tree_col else 2.2
 		var tinfo := chunk_manager.get_nearest_tree_info(hp, tree_radius) if chunk_manager != null else {}
 		if hit_tree_col or bool(tinfo.get("ok", false)):
-			var ch_act := resolve_hand_for_action("chop")
-			var tree_tier := str(ch_act["tier"]) if str(ch_act["tool_cat"]) == "axe" else "hand"
+			var fb_sp := str(tinfo.get("species", ""))
+			var fb_pylon := (fb_sp == "futuro_pylon")
+			var ch_act := resolve_hand_for_action("mine" if fb_pylon else "chop")
+			var tree_tier := str(ch_act["tier"]) if str(ch_act["tool_cat"]) == ("pickaxe" if fb_pylon else "axe") else "hand"
 			var hit_res := chunk_manager.hit_tree_at(hp, tree_tier, tree_radius)
 			if bool(hit_res.get("hit", false)):
 				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_act["item_id"]))
@@ -1446,7 +1545,7 @@ func _try_primary_action() -> void:
 				_spawn_dust_at(hp + hn * 0.12)
 				var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 				if hud_node != null and hud_node.has_method("show_harvest_progress"):
-					hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Kerbe")
+					hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Abbau" if fb_pylon else "Kerbe")
 				if bool(hit_res.get("felled", false)):
 					var fall_dir := -_camera.global_transform.basis.z if _camera != null else Vector3.FORWARD
 					fall_dir.y = 0.0
@@ -1454,9 +1553,14 @@ func _try_primary_action() -> void:
 						fall_dir = Vector3.FORWARD
 					tree_chopped.emit(hit_res, fall_dir.normalized())
 					var t_drops: Array = [{"id": "holz", "count": 3}]
-					if str(hit_res.get("species", "")) == "glass_tree":
+					var h_sp := str(hit_res.get("species", ""))
+					if h_sp == "futuro_pylon":
+						t_drops = [{"id": "eisen", "count": 2}, {"id": "kristall", "count": 1}]
+					elif h_sp == "stump" or h_sp == "fallen_log" or h_sp == "root_cluster":
+						t_drops = [{"id": "holz", "count": 2}]
+					elif h_sp == "glass_tree":
 						t_drops = [{"id": "glas_splitter", "count": 3}, {"id": "kristall", "count": 1}]
-					elif str(hit_res.get("species", "")) == "charred_tree" or str(hit_res.get("species", "")) == "burned_tree":
+					elif h_sp == "charred_tree" or h_sp == "burned_tree":
 						t_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
 					elif absi(str(hit_res.get("obj_key", "")).hash()) % 2 == 0:
 						t_drops.append({"id": "harz", "count": 1})

@@ -125,6 +125,100 @@ var _showcase_cavities: Array[Dictionary] = []
 var _abandoned_bunker_slot: Vector3 = Vector3.ZERO
 var _active_bunker_slot: Vector3 = Vector3.ZERO
 
+const TERRAIN_PAD_CELL := 32.0
+var _terrain_pads: Array[Dictionary] = []
+var _terrain_pad_grid: Dictionary = {}
+var _has_terrain_pads: bool = false
+
+
+func clear_terrain_pads() -> void:
+	_terrain_pads.clear()
+	_terrain_pad_grid.clear()
+	_has_terrain_pads = false
+
+
+func register_terrain_pad(
+	wx: float,
+	wz: float,
+	half_x: float,
+	half_z: float,
+	yaw_deg: float,
+	target_y: float,
+	blend_margin: float = 5.5,
+	front_extra_z: float = 2.8,
+	land_only: bool = false
+) -> void:
+	var yr := deg_to_rad(yaw_deg)
+	var pad := {
+		"wx": wx,
+		"wz": wz,
+		"half_x": maxf(0.5, half_x),
+		"half_z": maxf(0.5, half_z),
+		"front_extra_z": maxf(0.0, front_extra_z),
+		"cos_y": cos(yr),
+		"sin_y": sin(yr),
+		"target_y": target_y,
+		"blend_margin": maxf(0.5, blend_margin),
+		"land_only": land_only,
+	}
+	_terrain_pads.append(pad)
+	_has_terrain_pads = true
+	var max_z: float = maxf(float(pad["half_z"]), float(pad["half_z"]) + float(pad["front_extra_z"]))
+	var p_hx: float = float(pad["half_x"])
+	var outer_r: float = sqrt(p_hx * p_hx + max_z * max_z) + float(pad["blend_margin"])
+	var min_cx := int(floor((wx - outer_r) / TERRAIN_PAD_CELL))
+	var max_cx := int(floor((wx + outer_r) / TERRAIN_PAD_CELL))
+	var min_cz := int(floor((wz - outer_r) / TERRAIN_PAD_CELL))
+	var max_cz := int(floor((wz + outer_r) / TERRAIN_PAD_CELL))
+	for cz in range(min_cz, max_cz + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var key := Vector2i(cx, cz)
+			if not _terrain_pad_grid.has(key):
+				_terrain_pad_grid[key] = []
+			(_terrain_pad_grid[key] as Array).append(pad)
+
+
+func _apply_terrain_pads(wx: float, wz: float, h_float: float) -> float:
+	var key := Vector2i(int(floor(wx / TERRAIN_PAD_CELL)), int(floor(wz / TERRAIN_PAD_CELL)))
+	if not _terrain_pad_grid.has(key):
+		return h_float
+	var w_sum := 0.0
+	var y_sum := 0.0
+	var w_max := 0.0
+	var pads: Array = _terrain_pad_grid[key]
+	for p_var in pads:
+		var pad: Dictionary = p_var
+		var dx := wx - float(pad["wx"])
+		var dz := wz - float(pad["wz"])
+		var cy := float(pad["cos_y"])
+		var sy := float(pad["sin_y"])
+		var lx := dx * cy - dz * sy
+		var lz := dx * sy + dz * cy
+		var hx := float(pad["half_x"])
+		var hz := float(pad["half_z"])
+		var z_max := hz + float(pad["front_extra_z"])
+		var ex := maxf(0.0, absf(lx) - hx)
+		var ez := maxf(0.0, maxf(-hz - lz, lz - z_max))
+		var dist := sqrt(ex * ex + ez * ez)
+		var margin := float(pad["blend_margin"])
+		if dist >= margin:
+			continue
+		var t := clampf(1.0 - dist / margin, 0.0, 1.0)
+		var w := t * t * (3.0 - 2.0 * t)
+		if bool(pad["land_only"]):
+			var land_fade := clampf((h_float - (float(SEA_LEVEL) - 0.15)) / 0.85, 0.0, 1.0)
+			var shore_cut := clampf((hz + 1.2 - lz) / 1.8, 0.0, 1.0)
+			w *= land_fade * shore_cut
+		if w <= 0.0001:
+			continue
+		w_sum += w
+		y_sum += float(pad["target_y"]) * w
+		w_max = maxf(w_max, w)
+	if w_sum <= 0.0001:
+		return h_float
+	var avg_target := y_sum / w_sum
+	return lerpf(h_float, avg_target, clampf(w_max, 0.0, 1.0))
+
 
 static func get_biome_name(biome_id: int) -> String:
 	match biome_id:
@@ -1097,6 +1191,9 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		var s_t := 1.0 - absf(shore_d) / 4.2
 		var s_smooth := s_t * s_t * (3.0 - 2.0 * s_t)
 		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.68, s_smooth * 0.48)
+
+	if _has_terrain_pads:
+		h_float = _apply_terrain_pads(float(wx), float(wz), h_float)
 
 	var surface_y_f := clampf(h_float, 24.0, 240.0)
 	var surface_y := clampi(int(round(surface_y_f)), 24, 240)

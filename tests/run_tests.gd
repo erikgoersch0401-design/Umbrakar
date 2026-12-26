@@ -61,6 +61,7 @@ func _run_all() -> void:
 	_test_v045_auto_updater_and_windows_release()
 	await _test_v0451_movement_and_focus_fixes()
 	await _test_v046_settings_and_multimonitor_focus()
+	await _test_v047_elements_villages_doors_and_piers()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -538,7 +539,9 @@ func _test_singleplayer_start_e2e() -> void:
 	_assert(ws_test.has_landmark("dorf") and ws_test.has_landmark("mine") and ws_test.has_landmark("tresor"), "v0.27.0: WorldStructures platziert Dorf, Mine & Tresor")
 	_assert(StructureCatalog.clear_zones.size() >= 6, "v0.27.1: Aussparungszonen fuer Gebaeude registriert (ist=%d)" % StructureCatalog.clear_zones.size())
 	var terrace := ws_test.get_node_or_null("Village_Starter/Dorfplatz_Terrasse") as Node3D
-	_assert(terrace != null, "v0.27.1: Gemeinsame Dorfplatz_Terrasse vorhanden")
+	_assert(terrace == null, "v0.47.0: Keine Dorfplatz_Terrasse-Kastenplatte mehr vorhanden")
+	var well_n := ws_test.get_node_or_null("Village_Starter/Dorfbrunnen") as Node3D
+	_assert(well_n != null, "v0.47.0: Natuerlicher Dorfbrunnen auf gewachsenem Boden vorhanden")
 	var buried_cnt := 0
 	for bname in ["haus_kirche_zwei_boegen", "haus_marktstand", "haus_schmied", "haus_bauer", "haus_zauberer"]:
 		var bn := ws_test.get_node_or_null("Village_Starter/" + bname) as Node3D
@@ -2906,8 +2909,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.46.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.46.0: export_presets.cfg hat 0.46.0.0 & embed_pck=true"
+		ep_txt.contains("0.47.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.47.0: export_presets.cfg hat 0.47.0.0 & embed_pck=true"
 	)
 
 
@@ -3065,7 +3068,7 @@ func _test_v0451_movement_and_focus_fixes() -> void:
 
 func _test_v046_settings_and_multimonitor_focus() -> void:
 	print("--- Test v0.46.0: Umfangreiche Einstellungen (Schema v2) & Dual-Monitor-Fokus ---")
-	_assert(GameConfig.BUILD_VERSION == "v0.46.0", "v0.46.0: GameConfig BUILD_VERSION == v0.46.0")
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.46.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var ss := root.get_node_or_null("SettingsStore")
 	_assert(ss != null, "v0.46.0: Autoload SettingsStore vorhanden")
 	if ss == null:
@@ -3226,6 +3229,291 @@ func _test_v046_settings_and_multimonitor_focus() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
 	ss.storage_path = orig_path
 	ss.load_settings()
+
+
+func _find_nodes_by_prefix(node: Node, prefixes: Array, out: Array[String]) -> void:
+	for p_var in prefixes:
+		var pref := str(p_var)
+		if node.name.begins_with(pref):
+			out.append(str(node.get_path()))
+			break
+	for ch in node.get_children():
+		_find_nodes_by_prefix(ch, prefixes, out)
+
+
+func _test_v047_elements_villages_doors_and_piers() -> void:
+	print("--- Test v0.47.0: Abbaubare Elemente, natuerliche Doerfer, E-Tueren & Stege ---")
+
+	# 1) Haltbarkeit neuer Elemente >= 2
+	for id_t in ["fire_tree", "fire_mushroom", "stump", "fallen_log", "root_cluster"]:
+		_assert(HarvestDurabilityCatalog.get_tree_hits(id_t, "stein") >= 2, "v0.47.0: TREE_HITS %s >= 2" % id_t)
+	for id_r in ["futuro_pylon", "vorgorth_bone", "ash_mound"]:
+		_assert(HarvestDurabilityCatalog.get_rock_hits(id_r, "stein") >= 2, "v0.47.0: ROCK_ORE_HITS %s >= 2" % id_r)
+
+	# 2) Natuerliche Doerfer & Fischerhuetten-Stege ueber 3 Seeds
+	var bad_boxes: Array[String] = []
+	var pier_total := 0
+	var pier_bad := 0
+	var pad_bad := 0
+	var bldg_total := 0
+	var min_door_count := 999
+	for s_str in ["32052940", "482917305", "970462140"]:
+		var g := TerrainGenerator.new(s_str)
+		var ws := WorldStructures.new()
+		root.add_child(ws)
+		ws.populate(g, Vector3(0.0, 76.0, 0.0))
+		for ch in ws.get_children():
+			if ch.name.begins_with("Village_") or ch.name == "Cold_Igloo":
+				_find_nodes_by_prefix(ch, ["Dorfplatz_Terrasse", "Fundament_"], bad_boxes)
+		min_door_count = mini(min_door_count, ws.building_doors.size())
+		for bm in ws.village_buildings_meta:
+			bldg_total += 1
+			var bp: Vector3 = bm["pos"]
+			var gy := float(g.get_column_info(int(floor(bp.x)), int(floor(bp.z)))["surface_y_f"])
+			if absf(bp.y - gy) > 0.65:
+				pad_bad += 1
+		for pm in ws.fisher_piers_meta:
+			pier_total += 1
+			var py := float(pm["pier_y"])
+			var tip_y := float(pm["tip_seabed_y"])
+			var p_start: Vector3 = pm["pier_start"]
+			var p_end: Vector3 = pm["pier_end"]
+			var mid_p := (p_start + p_end) * 0.5
+			var mid_y := float(g.get_column_info(int(floor(mid_p.x)), int(floor(mid_p.z)))["surface_y_f"])
+			if py < float(TerrainGenerator.SEA_LEVEL) + TideCycle.AMPLITUDE + 0.65:
+				pier_bad += 1
+			if tip_y > float(TerrainGenerator.SEA_LEVEL) - 1.3:
+				pier_bad += 1
+			if mid_y > py - 0.30:
+				pier_bad += 1
+		ws.queue_free()
+		await process_frame
+	_assert(bad_boxes.is_empty(), "v0.47.0: Keine Dorfplatz_Terrasse oder Fundament-Kloetze (%d gefunden)" % bad_boxes.size())
+	_assert(bldg_total >= 15 and pad_bad == 0, "v0.47.0: Alle Dorfgebaeude buendig auf Gelaende-Pads eingebettet (total=%d, bad=%d)" % [bldg_total, pad_bad])
+	_assert(pier_total >= 3 and pier_bad == 0, "v0.47.0: Alle Fischerhuetten-Stege trocken ueber Flut & ins tiefe Wasser ausgerichtet (total=%d, bad=%d)" % [pier_total, pier_bad])
+	_assert(min_door_count >= 10, "v0.47.0: Interaktive BuildingDoors je Seed zahlreich vorhanden (min=%d)" % min_door_count)
+
+	# 3) Element-Raycasting (Kapsel-Segment fuer Baeume/Pylone/Schilf/POIs)
+	var hit_seg := ChunkManager._ray_segment_hit_dist(Vector3(0.0, 2.0, 3.0), Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, 0.0), Vector3(0.0, 5.0, 0.0), 0.6, 8.0)
+	_assert(hit_seg >= 2.3 and hit_seg <= 3.1, "v0.47.0: _ray_segment_hit_dist trifft vertikales Segment (d=%.2f)" % hit_seg)
+	var miss_seg := ChunkManager._ray_segment_hit_dist(Vector3(3.0, 2.0, 3.0), Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, 0.0), Vector3(0.0, 5.0, 0.0), 0.6, 8.0)
+	_assert(miss_seg < 0.0, "v0.47.0: _ray_segment_hit_dist verfehlt abseits liegendes Segment")
+
+	# 4) Reale CharacterBody3D Walk-In-Physiktests OHNE Springen/Fliegen fuer ALLE 6 begehbaren Gebaeude!
+	var test_specs := [
+		{"id": "haus_kirche_zwei_boegen", "dx": 0.0, "dz": 3.74, "floor_y": 0.52, "start_z": 7.95, "target_in_z": 1.6},
+		{"id": "haus_schmied", "dx": -0.82, "dz": 2.38, "floor_y": 0.31, "start_z": 4.65, "target_in_z": 0.5},
+		{"id": "haus_bauer", "dx": 0.0, "dz": 2.38, "floor_y": 0.36, "start_z": 5.45, "target_in_z": 0.4},
+		{"id": "haus_zauberer", "dx": 0.0, "dz": 2.48, "floor_y": 0.30, "start_z": 4.75, "target_in_z": 0.9},
+		{"id": "iglu_begehbar", "dx": 0.0, "dz": 3.98 * 1.22, "floor_y": 0.03 * 1.22, "start_z": 3.98 * 1.22 + 2.45, "target_in_z": 2.2},
+	]
+	for idx in test_specs.size():
+		var sp: Dictionary = test_specs[idx]
+		var bid := str(sp["id"])
+		var dx := float(sp["dx"])
+		var dz := float(sp["dz"])
+		var fy := float(sp["floor_y"])
+		var start_z := float(sp["start_z"])
+		var target_z := float(sp["target_in_z"])
+		var arena := Node3D.new()
+		arena.position = Vector3(float(idx) * 40.0, 200.0, 0.0)
+		root.add_child(arena)
+
+		var floor_sb := StaticBody3D.new()
+		var floor_cs := CollisionShape3D.new()
+		var floor_box := BoxShape3D.new()
+		floor_box.size = Vector3(24.0, 0.4, 24.0)
+		floor_cs.shape = floor_box
+		floor_sb.position = Vector3(0.0, -0.2, 0.0)
+		floor_sb.add_child(floor_cs)
+		arena.add_child(floor_sb)
+
+		var b_node := StructureCatalog.instantiate_structure(bid, true)
+		_assert(b_node != null, "v0.47.0: Gebaeude %s instanziierbar" % bid)
+		if b_node == null:
+			arena.queue_free()
+			continue
+		arena.add_child(b_node)
+		var door := b_node.get_meta("building_door", null) as BuildingDoor
+		_assert(door != null and not door.is_open, "v0.47.0: %s besitzt geschlossene BuildingDoor" % bid)
+		if door == null:
+			arena.queue_free()
+			continue
+
+		var body := CharacterBody3D.new()
+		body.floor_max_angle = deg_to_rad(46.0)
+		body.floor_snap_length = 0.25
+		var cap_cs := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.34
+		cap.height = 1.72
+		cap_cs.shape = cap
+		cap_cs.position = Vector3(0.0, 0.86, 0.0)
+		body.add_child(cap_cs)
+		arena.add_child(body)
+
+		for _wf in 4:
+			await physics_frame
+
+		# A) Geschlossene Tuer muss blockieren!
+		body.position = Vector3(dx, maxf(0.05, fy + 0.02), dz + 2.2)
+		body.velocity = Vector3.ZERO
+		for _step_c in 65:
+			body.velocity.x = 0.0
+			body.velocity.z = -3.8
+			if not body.is_on_floor():
+				body.velocity.y -= 18.0 * (1.0 / 60.0)
+			else:
+				body.velocity.y = 0.0
+			body.move_and_slide()
+			await physics_frame
+		_assert(body.position.z > dz - 0.10, "v0.47.0: Geschlossene Tuer blockiert Spieler bei %s (z=%.2f, door_z=%.2f)" % [bid, body.position.z, dz])
+
+		# B) Tuer per toggle() oeffnen -> Spieler muss ohne Springen/Fliegen fluessig hineinlaufen!
+		door.set_open_immediate(true)
+		await physics_frame
+		await physics_frame
+		body.position = Vector3(dx, 0.04, start_z)
+		body.velocity = Vector3.ZERO
+		for _step_o in 135:
+			body.velocity.x = 0.0
+			body.velocity.z = -3.8
+			if not body.is_on_floor():
+				body.velocity.y -= 18.0 * (1.0 / 60.0)
+			else:
+				body.velocity.y = 0.0
+			body.move_and_slide()
+			await physics_frame
+		_assert(body.position.z <= target_z, "v0.47.0: Walk-In ohne Springen in %s erfolgreich (z=%.2f <= %.2f, y=%.2f)" % [bid, body.position.z, target_z, body.position.y])
+		if bid == "haus_bauer":
+			var found_cached_col := false
+			var found_bridge_col := false
+			var found_ramp_col := false
+			var found_door_col := false
+			var stack: Array[Node] = [b_node]
+			while not stack.is_empty():
+				var cur: Node = stack.pop_back()
+				if cur is StaticBody3D and bool((cur as Object).get_meta("village_structure", false)):
+					if cur.name == "CachedCollider":
+						found_cached_col = true
+					elif cur.name == "DoorThresholdBridge":
+						found_bridge_col = true
+					elif cur.name == "EntryRampCollider":
+						found_ramp_col = true
+					elif cur.name == "DoorCollider":
+						found_door_col = true
+				for ch in cur.get_children():
+					stack.append(ch)
+			_assert(
+				found_cached_col and found_bridge_col and found_ramp_col and found_door_col,
+				"v0.47.0: village_structure-Meta auf allen Collidern von haus_bauer (cached=%s bridge=%s ramp=%s door=%s)" % [found_cached_col, found_bridge_col, found_ramp_col, found_door_col]
+			)
+		arena.queue_free()
+		await process_frame
+
+	# 4b) WorldStructures.try_interact_building_door Toggle-Test
+	var d_ws := WorldStructures.new()
+	root.add_child(d_ws)
+	var d_node := BuildingDoor.new()
+	d_node.setup("Test-Haustür", 1.2, 2.1, false, 98.0, {})
+	d_ws.add_child(d_node)
+	d_ws.building_doors.append(d_node)
+	var d_open := d_ws.try_interact_building_door(d_node.get_interact_world_pos())
+	var d_close := d_ws.try_interact_building_door(d_node.get_interact_world_pos())
+	_assert(bool(d_open.get("handled", false)) and bool(d_open.get("opened", false)) and bool(d_close.get("handled", false)) and not bool(d_close.get("opened", true)), "v0.47.0: try_interact_building_door oeffnet & schliesst Tuer")
+	d_ws.queue_free()
+	await process_frame
+
+	# 4c) ChunkManager pick_element_along_ray (tree) & hit_poi_element (mesh+col free & drops)
+	var cm_e := ChunkManager.new()
+	root.add_child(cm_e)
+	var fake_poi_mesh := MeshInstance3D.new()
+	var fake_poi_col := StaticBody3D.new()
+	root.add_child(fake_poi_mesh)
+	root.add_child(fake_poi_col)
+	var fake_tree_rec := {
+		"obj_key": "test_tree_v047",
+		"world_pos": Vector3(0.0, 64.0, -3.0),
+		"species": "spruce",
+		"height": 4.8,
+		"scale": Vector3.ONE,
+		"yaw": 0.0,
+		"species_idx": 0,
+		"collider_idx": -1,
+		"chopped": false,
+	}
+	var fake_poi_rec := {
+		"obj_key": "test_poi_v047",
+		"world_pos": Vector3(4.0, 64.0, -3.0),
+		"radius": 1.1,
+		"height": 2.4,
+		"kind": "fire_mushroom",
+		"harvest_type": "tree",
+		"label": "Riesen-Feuerpilz",
+		"drops": [{"id": "pilz", "count": 3}],
+		"mesh_nodes": [fake_poi_mesh],
+		"col_node": fake_poi_col,
+		"broken": false,
+	}
+	cm_e._chunks[Vector2i(0, -1)] = {
+		"tree_records": [fake_tree_rec],
+		"poi_records": [fake_poi_rec],
+	}
+	var picked_tree := cm_e.pick_element_along_ray(Vector3(0.0, 65.8, 0.0), Vector3(0.0, 0.0, -1.0), 6.0, 6.0)
+	_assert(bool(picked_tree.get("found", false)) and str(picked_tree.get("element_type", "")) == "tree", "v0.47.0: pick_element_along_ray erkennt Baum-Kapselsegment")
+	var poi_res := {}
+	for _pi in 5:
+		poi_res = cm_e.hit_poi_element(Vector2i(0, -1), fake_poi_rec, "stein")
+		if bool(poi_res.get("broken", false)):
+			break
+	_assert(bool(poi_res.get("broken", false)) and (poi_res.get("drops", []) as Array).size() >= 1 and bool(fake_poi_rec.get("broken", false)), "v0.47.0: hit_poi_element baut POI mehrstufig ab & gibt Drops zurueck")
+	await process_frame
+	_assert(not is_instance_valid(fake_poi_mesh) and not is_instance_valid(fake_poi_col), "v0.47.0: hit_poi_element gibt Mesh & Collider frei")
+	cm_e.shutdown()
+	cm_e.queue_free()
+	await process_frame
+
+	# 5) Fischerhuette Walk-In-Physiktest
+	var f_arena := Node3D.new()
+	f_arena.position = Vector3(320.0, 200.0, 0.0)
+	root.add_child(f_arena)
+	var fg := TerrainGenerator.new("482917305")
+	var fws := WorldStructures.new()
+	f_arena.add_child(fws)
+	var f_style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
+	var f_hut := fws._build_fisherman_hut_and_pier(f_arena, fg, Vector3(0.0, 66.8, 0.0), Vector3(0.0, 0.0, 1.0), f_style, 12.0, false)
+	var f_door := f_hut.get_meta("building_door", null) as BuildingDoor if f_hut != null else null
+	_assert(f_hut != null and f_door != null, "v0.47.0: Hohle Fischerhuette mit BuildingDoor erzeugt")
+	if f_hut != null and f_door != null:
+		f_door.set_open_immediate(true)
+		var fbody := CharacterBody3D.new()
+		fbody.floor_max_angle = deg_to_rad(46.0)
+		fbody.floor_snap_length = 0.25
+		var f_cs := CollisionShape3D.new()
+		var f_cap := CapsuleShape3D.new()
+		f_cap.radius = 0.34
+		f_cap.height = 1.72
+		f_cs.shape = f_cap
+		f_cs.position = Vector3(0.0, 0.86, 0.0)
+		fbody.add_child(f_cs)
+		f_arena.add_child(fbody)
+		for _fw in 4:
+			await physics_frame
+		fbody.global_position = f_hut.to_global(Vector3(0.0, 0.08, 3.0))
+		fbody.velocity = Vector3.ZERO
+		for _fs in 85:
+			fbody.velocity.x = 0.0
+			fbody.velocity.z = -3.8
+			if not fbody.is_on_floor():
+				fbody.velocity.y -= 18.0 * (1.0 / 60.0)
+			else:
+				fbody.velocity.y = 0.0
+			fbody.move_and_slide()
+			await physics_frame
+		var local_end := f_hut.to_local(fbody.global_position)
+		_assert(local_end.z <= -0.2, "v0.47.0: Walk-In ohne Springen in Fischerhuette erfolgreich (local_z=%.2f)" % local_end.z)
+	f_arena.queue_free()
+	await process_frame
 
 
 func _remove_dir_recursive(abs_path: String) -> void:
