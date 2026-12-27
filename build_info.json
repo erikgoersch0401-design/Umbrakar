@@ -1,6 +1,6 @@
 {
-	"version": "v0.52.1",
-	"phase": "Phase 5.2 · Lastenaufzug bündig an Schiene, Seil/Führung, Hebel-Animation & interaktive Leiter",
+	"version": "v0.52.2",
+	"phase": "Phase 5.2 · Aufzug-Schienen, Volltiefgang bis Sohle (Y=18,5) & ausgerichtete Untergrund-Schienen",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

@@ -678,6 +678,19 @@ func _build_showcase_cavities() -> void:
 		"diggable_rim": true,
 		"showcase": true,
 	})
+	_showcase_cavities.append({
+		"id": "shaft_bottom_rail_gallery",
+		"kind": "tunnel",
+		"layer_id": "tiefenfels",
+		"p0": Vector3(roundf(sh_wx) + 2.4, 19.6, roundf(sh_wz)),
+		"p1": Vector3(roundf(sh_wx) + 19.6, 19.6, roundf(sh_wz)),
+		"radius": 2.95,
+		"min_y": 18.0, "max_y": 23.4,
+		"floor_y": 18.42,
+		"flat_floor": true,
+		"diggable_rim": true,
+		"showcase": true,
+	})
 
 	# Oberboden-Zugang 3: Bunkertuer + Treppengang in den verlassenen 4-Raum-Fels-Bunker (trocken, >= 12 m von Schachtkopf!)
 	var be_pt: Vector2 = dry_search.call(Vector2(sh_wx, sh_wz), 12.0, Vector2(16.0, 22.0))
@@ -1287,12 +1300,29 @@ func _eval_single_cavity_sdf(reg: Dictionary, wx: float, wy: float, wz: float, s
 		var dx := wx - cp.x
 		var dy := (wy - cp.y) * 1.15
 		var dz := wz - cp.z
+		if bool(reg.get("flat_floor", false)):
+			var f_y := float(reg.get("floor_y", min_y))
+			var horiz := sqrt(dx * dx + dz * dz)
+			if horiz > rad + 2.5:
+				return 999.0
+			var hr := clampf(horiz / maxf(1.0, rad), 0.0, 1.0)
+			var ceil_y := f_y + rad * 1.45 - (hr * hr) * (rad * 0.45)
+			var wall_n := _cave_noise.get_noise_3d(wx * 0.85, wy * 0.85, wz * 0.85) * 0.18
+			return maxf(maxf(horiz - rad + wall_n, wy - ceil_y + wall_n), f_y - wy)
 		var dist := sqrt(dx * dx + dy * dy + dz * dz)
 		if dist > rad + 2.5:
 			return 999.0
 		return dist - rad + _cave_noise.get_noise_3d(wx * 1.2, wy * 1.2, wz * 1.2) * 0.45
 	if kind == "shaft":
 		var sc: Vector3 = reg["center"]
+		if bool(reg.get("surface_entry", false)):
+			var bx := absf(wx - sc.x) - 3.22
+			var bz := absf(wz - sc.z) - 3.22
+			if bx > 2.5 or bz > 2.5:
+				return 999.0
+			var box_sd := maxf(bx, bz) + _cave_noise.get_noise_3d(wx * 0.9, wy * 0.7, wz * 0.9) * 0.12
+			var y_fade_s := maxf(min_y - wy, wy - max_y)
+			return maxf(box_sd, y_fade_s)
 		var sr := float(reg.get("radius", 3.6))
 		var dxz := Vector2(wx - sc.x, wz - sc.z).length()
 		if dxz > sr + 2.5:

@@ -866,7 +866,7 @@ func _handle_interact_key() -> bool:
 	if not near_shaft.is_empty() or not near_ladder.is_empty():
 		var d_shaft := INF
 		if not near_shaft.is_empty():
-			d_shaft = (near_shaft.get("winch_pos", Vector3.ZERO) as Vector3).distance_to(player.global_position)
+			d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, player.global_position)
 		var d_lad := INF
 		if not near_ladder.is_empty():
 			var lx := float(near_ladder.get("rung_x", 0.0))
@@ -957,7 +957,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 								if not near_shaft.is_empty() or not near_ladder.is_empty():
 									var d_shaft := INF
 									if not near_shaft.is_empty():
-										d_shaft = (near_shaft.get("winch_pos", Vector3.ZERO) as Vector3).distance_to(player.global_position)
+										d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, player.global_position)
 									var d_lad := INF
 									if not near_ladder.is_empty():
 										var lx := float(near_ladder.get("rung_x", 0.0))

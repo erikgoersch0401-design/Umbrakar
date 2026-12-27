@@ -189,22 +189,23 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 	var post_m := BoxMesh.new()
 	post_m.size = Vector3(0.34, eff_max_y - min_y, 0.34)
 
-	for sx in [-sr * 0.65, sr * 0.65]:
-		var p_mi := MeshInstance3D.new()
-		p_mi.mesh = post_m
-		p_mi.material_override = wood_m
-		p_mi.position = Vector3(sx, (min_y + eff_max_y) * 0.5, -sr * 0.55)
-		root.add_child(p_mi)
+	if not is_surface_entry:
+		for sx in [-sr * 0.65, sr * 0.65]:
+			var p_mi := MeshInstance3D.new()
+			p_mi.mesh = post_m
+			p_mi.material_override = wood_m
+			p_mi.position = Vector3(sx, (min_y + eff_max_y) * 0.5, -sr * 0.55)
+			root.add_child(p_mi)
 
-	var y_step := 4.0
-	var cur_y := min_y + 2.0
-	while cur_y < eff_max_y - 0.5:
-		var hb := MeshInstance3D.new()
-		hb.mesh = beam_h
-		hb.material_override = wood_m
-		hb.position = Vector3(0.0, cur_y, -sr * 0.55)
-		root.add_child(hb)
-		cur_y += y_step
+		var y_step := 4.0
+		var cur_y := min_y + 2.0
+		while cur_y < eff_max_y - 0.5:
+			var hb := MeshInstance3D.new()
+			hb.mesh = beam_h
+			hb.material_override = wood_m
+			hb.position = Vector3(0.0, cur_y, -sr * 0.55)
+			root.add_child(hb)
+			cur_y += y_step
 
 	# Vertikale Leiter an Schachtwand (nur fuer reine Untergrund-Schaechte; Surface_Schachtkopf besitzt eine eigene interaktive Leiter!)
 	if not is_surface_entry:
@@ -228,7 +229,7 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 			_add_box_col(root, rg.position + Vector3(0.0, 0.0, 0.18), Vector3(1.1, 0.18, 0.45))
 			ry += 1.05
 
-	if sk == "schacht_mine":
+	if sk == "schacht_mine" and not is_surface_entry:
 		var track_m := BoxMesh.new()
 		track_m.size = Vector3(0.12, 0.12, sr * 1.8)
 		for tx in [-0.55, 0.55]:

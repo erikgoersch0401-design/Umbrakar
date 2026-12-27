@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.52.1"
-const BUILD_PHASE := "Phase 5.2 · Lastenaufzug bündig an Schiene, Seil/Führung, Hebel-Animation & interaktive Leiter"
+const BUILD_VERSION := "v0.52.2"
+const BUILD_PHASE := "Phase 5.2 · Aufzug-Schienen, Volltiefgang bis Sohle (Y=18,5) & ausgerichtete Untergrund-Schienen"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

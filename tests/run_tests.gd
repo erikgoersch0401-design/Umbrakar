@@ -69,6 +69,7 @@ func _run_all() -> void:
 	await _test_v051_villages_residents_and_smart_harbor()
 	await _test_v052_video_feedback_fixes()
 	await _test_v0521_shaft_lift_lever_and_ladder()
+	await _test_v0522_lift_rails_full_depth_and_bottom_tracks()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4034,7 +4035,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.52.1", "v0.52.1: GameConfig BUILD_VERSION == v0.52.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.52.2", "v0.52.2: GameConfig BUILD_VERSION == v0.52.2 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4042,12 +4043,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.52.1", "v0.52.1: build_info.json version == v0.52.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.52.2", "v0.52.2: build_info.json version == v0.52.2 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.52.1.0\""), "v0.52.1: export_presets.cfg hat 0.52.1.0")
+	_assert(ep_txt.contains("application/file_version=\"0.52.2.0\""), "v0.52.2: export_presets.cfg hat 0.52.2.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4750,6 +4751,106 @@ func _test_v0521_shaft_lift_lever_and_ladder() -> void:
 			var dismounted := (not pl.is_on_ladder()) and (not pl.is_climbing) and pl.current_hp == 10.0 and safe_top_exit and avatar_reset
 			_assert(mounted and dismounted, "v0.52.1: Leiter mount/dismount sauber oben ohne Fallschaden & Avatar-Reset (mounted=%s, safe_top=%s, yaw_reset=%s, hp=%.1f)" % [str(mounted), str(safe_top_exit), str(avatar_reset), pl.current_hp])
 			pl.queue_free()
+	ws.queue_free()
+	await process_frame
+
+
+func _test_v0522_lift_rails_full_depth_and_bottom_tracks() -> void:
+	print("--- Test v0.52.2: Aufzug-Schienen, Volltiefgang bis Sohle (Y=18.50) & ausgerichtete Untergrund-Schienen ---")
+	var gen := TerrainGenerator.new("885222120")
+	var sp := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, sp, false)
+	var sh_n := ws.get_node_or_null("Surface_Schachtkopf") as Node3D
+	_assert(sh_n != null and not ws.shaft_lifts.is_empty(), "v0.52.2: Surface_Schachtkopf & shaft_lifts vorhanden")
+	if sh_n != null and not ws.shaft_lifts.is_empty():
+		var sh_p := sh_n.position
+		var s_ent: Dictionary = ws.shaft_lifts[0]
+		var cage := sh_n.get_node_or_null("ShaftCage") as Node3D
+		var cage_rail := cage.get_node_or_null("CageMineRail") as Node3D if cage != null else null
+		_assert(cage_rail != null, "v0.52.2: ShaftCage besitzt echte schiene_gerade (CageMineRail)")
+		if cage_rail != null:
+			var cr_front_x := cage.position.x + cage_rail.position.x + 1.0 * cage_rail.scale.z
+			var cr_back_x := cage.position.x + cage_rail.position.x - 1.0 * cage_rail.scale.z
+			_assert(absf(cr_front_x - 3.05) < 0.01 and absf(cr_back_x - 0.97) < 0.01 and absf(cage_rail.position.y) < 0.001 and absf(cage_rail.position.z) < 0.001 and absf(cage_rail.rotation_degrees.y - 90.0) < 0.1, "v0.52.2: CageMineRail exakt buendig (x=[%.2f, %.2f], y=%.3f, z=%.3f, rot=%.1f)" % [cr_back_x, cr_front_x, cage_rail.position.y, cage_rail.position.z, cage_rail.rotation_degrees.y])
+
+		var exp_bot_ly := 18.5 - sh_p.y
+		_assert(absf(float(s_ent["bottom_y"]) - exp_bot_ly) < 0.02, "v0.52.2: Aufzug-Unterkante reicht bis Sohle Y=18.50 (bottom_y=%.2f vs exp=%.2f)" % [float(s_ent["bottom_y"]), exp_bot_ly])
+
+		var bot_rails := sh_n.get_node_or_null("ShaftBottomRails") as Node3D
+		_assert(bot_rails != null, "v0.52.2: ShaftBottomRails vorhanden")
+		if bot_rails != null:
+			var br_cnt := 0
+			for bi in 7:
+				var br := bot_rails.get_node_or_null("BottomRail_%d" % bi) as Node3D
+				if br != null:
+					br_cnt += 1
+			var br0 := bot_rails.get_node_or_null("BottomRail_0") as Node3D
+			var bbuf := bot_rails.get_node_or_null("BottomRailBuffer") as Node3D
+			_assert(br_cnt == 7 and bbuf != null, "v0.52.2: 7 untere Minenschienen + Prellbock vorhanden (cnt=%d, buf=%s)" % [br_cnt, str(bbuf != null)])
+			_assert(br0 != null and absf(br0.position.x - 4.05) < 0.01 and absf(br0.position.y - exp_bot_ly) < 0.02 and absf(br0.position.z) < 0.001 and absf(br0.rotation_degrees.y - 90.0) < 0.1, "v0.52.2: BottomRail_0 exakt auf CageMineRail ausgerichtet (pos=%s)" % (str(br0.position) if br0 != null else "null"))
+
+		var b_winch := sh_n.get_node_or_null("ShaftBottomWinchControl") as Node3D
+		var b_lp := b_winch.get_node_or_null("LeverPivot") as Node3D if b_winch != null else null
+		var t_lp := s_ent.get("lever_pivot", null) as Node3D
+		_assert(b_winch != null and b_lp != null, "v0.52.2: ShaftBottomWinchControl & LeverPivot vorhanden")
+		var b_winch_wp := sh_p + Vector3(4.38, exp_bot_ly + 0.9, 2.10)
+		var b_cage_wp := sh_p + Vector3(1.92, exp_bot_ly, 0.0)
+		_assert(not ws.find_nearest_shaft_interact(b_winch_wp, 2.0).is_empty(), "v0.52.2: Unterer Hebel bedient den Aufzug")
+		_assert(ws.find_nearest_shaft_interact(b_cage_wp, 2.0).is_empty(), "v0.52.2: Unterer Korb startet den Aufzug NICHT")
+
+		ws.interact_shaft(s_ent)
+		for _step in 240:
+			ws.step_shaft_lifts(0.1)
+		_assert(cage != null and absf(cage.position.y - exp_bot_ly) < 0.02, "v0.52.2: Aufzug faehrt komplett bis Sohle Y=18.50 (cage_y=%.2f, target=%.2f)" % [cage.position.y if cage != null else 0.0, exp_bot_ly])
+		_assert(t_lp != null and b_lp != null and absf(t_lp.rotation_degrees.z - (-112.0)) < 1.0 and absf(b_lp.rotation_degrees.z - (-112.0)) < 1.0, "v0.52.2: Oberer & unterer Hebel synchron auf -112 deg (top=%.1f, bot=%.1f)" % [t_lp.rotation_degrees.z if t_lp != null else 0.0, b_lp.rotation_degrees.z if b_lp != null else 0.0])
+
+		# Dichtepruefung: ganzer vertikaler Schachtweg (Korb-Mitte, Korb-Ecke, Front-Leiter) frei (< 0.0)
+		var blocked_shaft := 0
+		var y_probe := 19.5
+		while y_probe <= sh_p.y - 1.0:
+			for off_v in [Vector2(1.92, 0.0), Vector2(2.98, 1.05), Vector2(2.52, 2.10)]:
+				var off2: Vector2 = off_v
+				if gen.sample_density(sh_p.x + off2.x, y_probe, sh_p.z + off2.y) >= 0.0:
+					blocked_shaft += 1
+			y_probe += 4.0
+		_assert(blocked_shaft == 0, "v0.52.2: Gesamter vertikaler Schachtweg frei von Fels-Clipping (blocked=%d)" % blocked_shaft)
+
+		# Dichtepruefung: ganzer unterer Schienen-Stollen frei bei Y=19.5 & fester Boden unter Y=18.2 (bei gx=4.0 liegt ShaftBottomLanding ueber der Tunnelmuendung von shaft_to_tiefenfels_pool)
+		var blocked_gal := 0
+		var soft_floor := 0
+		var gx := 4.0
+		while gx <= 17.0:
+			if gen.sample_density(sh_p.x + gx, 19.5, sh_p.z) >= 0.0:
+				blocked_gal += 1
+			if gx >= 5.5 and gen.sample_density(sh_p.x + gx, 18.2, sh_p.z) <= 0.0:
+				soft_floor += 1
+			gx += 1.5
+		var bot_landing := sh_n.get_node_or_null("ShaftBottomLanding")
+		var landing_solid := (bot_landing != null and bot_landing.get_child_count() > 0)
+		_assert(blocked_gal == 0 and soft_floor == 0 and landing_solid, "v0.52.2: Unterer Schienen-Stollen offen & tragender Boden (blocked=%d, soft_floor=%d, landing_solid=%s)" % [blocked_gal, soft_floor, str(landing_solid)])
+
+		# UndergroundPoiBuilder erzeugt auf surface_entry-Schacht KEINE alten Z-Schienenbalken
+		var poi_host := Node3D.new()
+		root.add_child(poi_host)
+		var sh_reg: Dictionary = {}
+		for r in gen._showcase_cavities:
+			if str(r.get("id", "")) == "shaft_showcase_mine":
+				sh_reg = r
+				break
+		var poi_recs: Array[Dictionary] = []
+		UndergroundPoiBuilder._build_shaft_poi(poi_host, Vector3.ZERO, sh_p.x, sh_p.z, sh_reg, null, poi_recs)
+		var has_legacy_track := false
+		var s_root := poi_host.get_node_or_null("Shaft_schacht_mine")
+		if s_root != null:
+			for ch in s_root.get_children():
+				if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
+					var bsz := ((ch as MeshInstance3D).mesh as BoxMesh).size
+					if absf(bsz.x - 0.12) < 0.01 and absf(bsz.y - 0.12) < 0.01 and bsz.z > 2.0:
+						has_legacy_track = true
+		_assert(not sh_reg.is_empty() and not has_legacy_track, "v0.52.2: UndergroundPoiBuilder baut keine alten quergestellten Z-Gleise im surface_entry-Schacht")
+		poi_host.queue_free()
 	ws.queue_free()
 	await process_frame
 
