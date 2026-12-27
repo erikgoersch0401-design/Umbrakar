@@ -366,6 +366,8 @@ static func build_smooth_chunk(
 						var sz_off := sin(sat_a) * sat_d
 						var sat_wx := fwx + sx_off
 						var sat_wz := fwz + sz_off
+						if StructureCatalog.is_inside_clear_zone(sat_wx, sat_wz):
+							continue
 						var sat_sy := generator.get_surface_height_smooth(sat_wx, sat_wz)
 						if delta_storage != null:
 							sat_sy = clampf(sat_sy + delta_storage.get_height_delta(int(floor(sat_wx)), int(floor(sat_wz))), 12.0, 244.0)
@@ -403,7 +405,16 @@ static func build_smooth_chunk(
 						_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, cs_base_y - c_sink, fz), 0.78, cs_slope, crk_key, rock_records, Vector3(fwx, cs_base_y, fwz))
 
 			# Leuchtende blaue Hollow-Kristalle (Fels/Kristalltiefe) & Feuerhoehlen-Felsen/Lichter (nur wenn Regionen existieren!)
-			if eff_underground and (not chunk_regions.is_empty() or near_hollow_ent) and lx % 5 == 2 and lz % 5 == 2:
+			var in_bunker_vol := false
+			if eff_underground and not chunk_regions.is_empty():
+				for reg_bv in chunk_regions:
+					if str(reg_bv.get("kind", "")) == "bunker_box":
+						var bmin_v: Vector3 = reg_bv["box_min"]
+						var bmax_v: Vector3 = reg_bv["box_max"]
+						if fwx >= bmin_v.x - 1.5 and fwx <= bmax_v.x + 1.5 and fwz >= bmin_v.z - 1.5 and fwz <= bmax_v.z + 1.5:
+							in_bunker_vol = true
+							break
+			if eff_underground and not in_bunker_vol and (not chunk_regions.is_empty() or near_hollow_ent) and lx % 5 == 2 and lz % 5 == 2:
 				var ch := WorldSeed.hash_2d(wx - 7, wz + 19, generator.world_seed.master_hash)
 				if (ch % 3) == 0:
 					for cy_test in [36.0, 42.0, 48.0]:

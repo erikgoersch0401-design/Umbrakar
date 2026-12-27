@@ -774,32 +774,32 @@ func _build_showcase_cavities() -> void:
 	var be_wz := be_pt.y
 	var be_sy := float(get_column_info(int(round(be_wx)), int(round(be_wz)))["surface_y"])
 	_surface_bunker_entry_pos = Vector3(roundf(be_wx), be_sy, roundf(be_wz))
-	# Rechteckiger Treppenschacht strikt INNERHALB der Beton-Aussenwaende von Surface_Bunkertuer (kein offenes Erdloch aussen!)
+	# Rechteckiger Treppenschacht strikt INNERHALB der Beton-Aussenwaende von Surface_Bunkertuer (0.75 m hinter Innenwand, 0.15-0.20 m innerhalb Aussenwand -> kein Fels innen, kein Erdloch aussen!)
 	_showcase_cavities.append({
 		"id": "bunker_surface_stair",
 		"kind": "bunker_box",
 		"bunker_kind": "bunker_stairwell",
 		"layer_id": "erdschicht",
-		"center": Vector3(roundf(be_wx), (be_sy + 43.0) * 0.5, roundf(be_wz) - 0.35),
-		"box_min": Vector3(roundf(be_wx) - 2.82, 42.5, roundf(be_wz) - 2.95),
-		"box_max": Vector3(roundf(be_wx) + 2.82, be_sy + 2.6, roundf(be_wz) + 1.92),
-		"rx": 2.6, "ry": maxf(6.0, (be_sy - 42.5) * 0.5), "rz": 2.3,
-		"min_y": 42.5, "max_y": be_sy + 2.8,
+		"center": Vector3(roundf(be_wx), (be_sy + 43.0) * 0.5, roundf(be_wz) - 0.05),
+		"box_min": Vector3(roundf(be_wx) - 4.15, 42.2, roundf(be_wz) - 3.60),
+		"box_max": Vector3(roundf(be_wx) + 4.15, be_sy + 3.2, roundf(be_wz) + 3.45),
+		"rx": 4.2, "ry": maxf(6.0, (be_sy - 42.2) * 0.5), "rz": 3.6,
+		"min_y": 42.2, "max_y": be_sy + 3.4,
 		"floor_y": 43.0,
 		"surface_entry": true,
 		"diggable_rim": false,
 		"showcase": true,
 	})
 	# Flacher unterer Ausgangsstollen hinter der Treppenwende (-Z) -> Verlassener Bunker (Vorderwand Z=+4.8)
-	var be_exit_p0 := Vector3(roundf(be_wx), 44.5, roundf(be_wz) - 2.4)
-	var be_exit_p1 := Vector3(roundf(be_wx), 44.5, roundf(be_wz) - 7.8)
+	var be_exit_p0 := Vector3(roundf(be_wx) - 0.6, 44.5, roundf(be_wz) - 3.1)
+	var be_exit_p1 := Vector3(roundf(be_wx) - 0.4, 44.5, roundf(be_wz) - 8.2)
 	_showcase_cavities.append({
 		"id": "bunker_stair_bottom_exit",
 		"kind": "tunnel",
 		"layer_id": "fels",
 		"p0": be_exit_p0,
 		"p1": be_exit_p1,
-		"radius": 2.5,
+		"radius": 2.65,
 		"min_y": 42.2, "max_y": 47.8,
 		"floor_y": 43.0,
 		"flat_floor": true,

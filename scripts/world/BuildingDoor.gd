@@ -7,6 +7,8 @@ extends Node3D
 ## Beim Oeffnen werden alle Tuer-Collider sofort deaktiviert, damit der Spieler
 ## niemals im Tuerschwenkbereich haengen bleibt.
 
+signal state_changed(opened: bool)
+
 var door_label: String = "Tür"
 var is_open: bool = false
 var double_leaf: bool = false
@@ -231,6 +233,7 @@ func toggle() -> bool:
 	for cs in _col_shapes:
 		if cs != null and is_instance_valid(cs):
 			cs.disabled = is_open
+	state_changed.emit(is_open)
 	return is_open
 
 
@@ -242,6 +245,7 @@ func set_open_immediate(opened: bool) -> void:
 	for cs in _col_shapes:
 		if cs != null and is_instance_valid(cs):
 			cs.disabled = is_open
+	state_changed.emit(is_open)
 
 
 func step_animation(delta: float) -> void:

@@ -1913,7 +1913,7 @@ func execute_console_command(cmd_line: String) -> String:
 					label_e = "Minenschacht mit Förderaufzug (Zugang Fels -> Tiefenfels)"
 					ok_e = true
 				"bunkertuer", "bunkereingang":
-					dest_e = gen_e.get_surface_bunker_entry_pos() + Vector3(0.0, 1.5, 4.5)
+					dest_e = gen_e.get_surface_bunker_entry_pos() + Vector3(0.0, 1.5, 5.5)
 					label_e = "Oberboden · Bunkertür (Zugang verlassener Fels-Bunker)"
 					ok_e = true
 				"fels", "faust":

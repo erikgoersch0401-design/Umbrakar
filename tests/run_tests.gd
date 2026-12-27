@@ -78,6 +78,7 @@ func _run_all() -> void:
 	await _test_v054_guards_bunker_dwarves_and_freebuild()
 	await _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work()
 	await _test_v0542_trading_sleep_beds_well_and_wizards()
+	await _test_v0544_oberbunker_upgrades()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4043,7 +4044,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.3", "v0.54.3: GameConfig BUILD_VERSION == v0.54.3 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.4", "v0.54.4: GameConfig BUILD_VERSION == v0.54.4 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4051,12 +4052,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.3", "v0.54.3: build_info.json version == v0.54.3 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.4", "v0.54.4: build_info.json version == v0.54.4 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.3.0\""), "v0.54.3: export_presets.cfg hat 0.54.3.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.4.0\""), "v0.54.4: export_presets.cfg hat 0.54.4.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -6382,5 +6383,149 @@ func _test_v0542_trading_sleep_beds_well_and_wizards() -> void:
 	ws_w.free()
 
 
+func _test_v0544_oberbunker_upgrades() -> void:
+	print("--- Test v0.54.4: Oberbunker breiter, breitere Zwischenetagen, kein Tuer-/Boden-Flattern, tuergesteuertes Innenlicht, Treppe abbaubar & Felsen aussen ---")
+	var bk_seed := "v0523_prob_0"
+	for i in 120:
+		var cand := "v0523_prob_%d" % i
+		if TerrainGenerator.should_spawn_starter_surface_bunker(cand):
+			bk_seed = cand
+			break
+	var gen := TerrainGenerator.new(bk_seed)
+	var sp := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, sp, false)
+	var be := ws.get_node_or_null("Surface_Bunkertuer") as Node3D
+	_assert(be != null, "v0.54.4: Surface_Bunkertuer vorhanden (seed=%s)" % bk_seed)
+	if be == null:
+		ws.free()
+		return
+	var sw := be.get_node_or_null("BunkerStairwell") as Node3D
+	var b_door := be.get_node_or_null("SurfaceBunkerDoor") as BuildingDoor
+	_assert(sw != null and b_door != null, "v0.54.4: BunkerStairwell & SurfaceBunkerDoor vorhanden")
 
+	# 1) Keine Z-Fighting-Ueberlappungen an Boden, Schwelle, Vorplatz, Tuer, Rahmen & Pad
+	var ap := be.get_node_or_null("EntryApronPad") as MeshInstance3D
+	var th := be.get_node_or_null("EntryThreshold") as MeshInstance3D
+	var fl := sw.get_node_or_null("EntryInteriorFloor") as MeshInstance3D if sw != null else null
+	var sf_l := be.get_node_or_null("SteelFrameL") as MeshInstance3D
+	var sf_t := be.get_node_or_null("SteelFrameTop") as MeshInstance3D
+	var pad_ok := false
+	for p in gen._terrain_pads:
+		if absf(float(p.get("wx", -9999.0)) - be.position.x) < 0.2 and absf(float(p.get("wz", -9999.0)) - be.position.z) < 0.2:
+			pad_ok = float(p.get("target_y", 9999.0)) <= be.position.y - 0.10
+			break
+	var z_no_overlap := false
+	if ap != null and th != null and fl != null and sf_l != null and sf_t != null and b_door != null:
+		var fl_z_hi := fl.position.z + (fl.mesh as BoxMesh).size.z * 0.5
+		var th_z_lo := th.position.z - (th.mesh as BoxMesh).size.z * 0.5
+		var th_z_hi := th.position.z + (th.mesh as BoxMesh).size.z * 0.5
+		var ap_z_lo := ap.position.z - (ap.mesh as BoxMesh).size.z * 0.5
+		var ap_y_hi := ap.position.y + (ap.mesh as BoxMesh).size.y * 0.5
+		var sf_l_top := sf_l.position.y + (sf_l.mesh as BoxMesh).size.y * 0.5
+		var sf_t_bot := sf_t.position.y - (sf_t.mesh as BoxMesh).size.y * 0.5
+		z_no_overlap = (
+			fl_z_hi <= th_z_lo + 0.005
+			and th_z_hi <= ap_z_lo + 0.005
+			and ap_y_hi <= -0.015
+			and b_door.position.y >= 0.01
+			and sf_l_top <= sf_t_bot + 0.005
+		)
+	_assert(pad_ok and z_no_overlap, "v0.54.4: Boden, Schwelle, Vorplatz, Stahlrahmen & Tuer ohne Ueberlappung (pad_ok=%s, no_overlap=%s)" % [str(pad_ok), str(z_no_overlap)])
 
+	# 2) Innenlicht strikt tuergesteuert (geschlossen AUS -> offen AN -> geschlossen AUS); Aussenlampe weiter nachtgesteuert
+	ws.update_day_night_lights(14.0 / 24.0)
+	var ls_init := ws.get_surface_bunker_interior_lamp_states()
+	var init_all_off := ls_init.size() >= 3
+	for li in ls_init:
+		if bool(li["light_visible"]) or float(li["light_energy"]) > 0.0 or bool(li["emission_enabled"]):
+			init_all_off = false
+	var ext_day_off := true
+	for nl in ws.get_night_only_lamp_states():
+		if str(nl["name"]) == "SurfaceBunkerDoorLamp" and bool(nl["light_visible"]):
+			ext_day_off = false
+	_assert(init_all_off and ext_day_off, "v0.54.4: Bei geschlossener Bunkertuer sind alle %d Innenlampen AUS (Aussenlampe tagsueber AUS)" % ls_init.size())
+	if b_door != null:
+		b_door.set_open_immediate(true)
+		var ls_open := ws.get_surface_bunker_interior_lamp_states()
+		var open_all_on := ls_open.size() >= 3
+		for li in ls_open:
+			if not bool(li["light_visible"]) or float(li["light_energy"]) <= 1.0 or not bool(li["emission_enabled"]):
+				open_all_on = false
+		b_door.set_open_immediate(false)
+		var ls_reclose := ws.get_surface_bunker_interior_lamp_states()
+		var reclose_all_off := ls_reclose.size() >= 3
+		for li in ls_reclose:
+			if bool(li["light_visible"]) or float(li["light_energy"]) > 0.0 or bool(li["emission_enabled"]):
+				reclose_all_off = false
+		_assert(open_all_on and reclose_all_off, "v0.54.4: Innenlicht schaltet beim Oeffnen AN und beim Schliessen wieder AUS (open=%s, reclose=%s)" % [str(open_all_on), str(reclose_all_off)])
+
+	# 3) Breiterer Bunker & breitere Zwischenetagen
+	var wl := be.get_node_or_null("EntryWallL_Front") as MeshInstance3D
+	var wr := be.get_node_or_null("EntryWallR_Front") as MeshInstance3D
+	var inner_w := 0.0
+	if wl != null and wr != null:
+		inner_w = (wr.position.x - (wr.mesh as BoxMesh).size.x * 0.5) - (wl.position.x + (wl.mesh as BoxMesh).size.x * 0.5)
+	var land0 := sw.get_node_or_null("StairLanding_0") as MeshInstance3D if sw != null else null
+	var land_w := (land0.mesh as BoxMesh).size.x if land0 != null else 0.0
+	var land_d := (land0.mesh as BoxMesh).size.z if land0 != null else 0.0
+	var r0_sb := sw.get_node_or_null("StairFlight_0/StairRampCollider_0") as StaticBody3D if sw != null else null
+	var lane_w := 0.0
+	if r0_sb != null:
+		for ch_r in r0_sb.get_children():
+			if ch_r is CollisionShape3D and (ch_r as CollisionShape3D).shape is BoxShape3D:
+				lane_w = ((ch_r as CollisionShape3D).shape as BoxShape3D).size.x
+				break
+	_assert(inner_w >= 6.6 and land_w >= 6.5 and land_d >= 1.65 and lane_w >= 2.9, "v0.54.4: Bunker & Zwischenetagen deutlich breiter (inner_w=%.2fm, land=%.2fx%.2fm, lane=%.2fm)" % [inner_w, land_w, land_d, lane_w])
+
+	# 4) Kein Felsen/Terrain-Vertex/Prop im Bunker-Innenraum + Clear-Zone 12 m
+	var cz_ok := StructureCatalog.is_inside_clear_zone(be.position.x + 11.2, be.position.z)
+	var corners_open := true
+	for cx_o in [-3.30, 3.30]:
+		for cz_o in [-2.75, 2.85]:
+			for cy_o in [be.position.y - 2.0, (be.position.y + 43.0) * 0.5, 44.5]:
+				if gen.sample_density(be.position.x + float(cx_o), float(cy_o), be.position.z + float(cz_o)) >= 0.0:
+					corners_open = false
+	var c0 := ChunkManager.world_to_chunk(be.position + Vector3(-4.0, 0.0, -3.5))
+	var c1 := ChunkManager.world_to_chunk(be.position + Vector3(4.0, 0.0, 3.5))
+	var inside_verts := 0
+	var inside_props := 0
+	for cz_i in range(c0.y, c1.y + 1):
+		for cx_i in range(c0.x, c1.x + 1):
+			var c_data := SmoothChunkMesher.build_smooth_chunk(cx_i, cz_i, gen, null, false, true)
+			var s_arr: Array = c_data.get("solid_arrays", [])
+			if s_arr.size() > Mesh.ARRAY_VERTEX and s_arr[Mesh.ARRAY_VERTEX] is PackedVector3Array:
+				var verts: PackedVector3Array = s_arr[Mesh.ARRAY_VERTEX]
+				var base_x := float(cx_i * ChunkManager.CHUNK_SIZE)
+				var base_z := float(cz_i * ChunkManager.CHUNK_SIZE)
+				for v in verts:
+					var wx := base_x + v.x
+					var wz := base_z + v.z
+					if wx >= be.position.x - 3.35 and wx <= be.position.x + 3.35 and wz >= be.position.z - 2.80 and wz <= be.position.z + 2.90 and v.y >= 43.2 and v.y <= be.position.y + 2.8:
+						inside_verts += 1
+			for rec_key in ["rock_records", "crystal_records", "ore_nodes"]:
+				for rec in c_data.get(rec_key, []):
+					var wp: Vector3 = rec.get("world_pos", Vector3.ZERO) as Vector3
+					if wp.x >= be.position.x - 3.45 and wp.x <= be.position.x + 3.45 and wp.z >= be.position.z - 2.90 and wp.z <= be.position.z + 3.00 and wp.y >= 42.5 and wp.y <= be.position.y + 3.5:
+						inside_props += 1
+	_assert(cz_ok and corners_open and inside_verts == 0 and inside_props == 0, "v0.54.4: Kein Felsen/Mesh/Prop im Oberbunker (cz12=%s, corners_open=%s, verts=%d, props=%d)" % [str(cz_ok), str(corners_open), inside_verts, inside_props])
+
+	# 5) Treppe als eigenes Abbauelement (Drop-Position korrekt am Treppenlauf, Rest bleibt stehen)
+	var f0 := sw.get_node_or_null("StairFlight_0") as Node3D if sw != null else null
+	var f1 := sw.get_node_or_null("StairFlight_1") as Node3D if sw != null else null
+	var core0 := sw.get_node_or_null("StairCore_0") as Node3D if sw != null else null
+	var wall_l0 := sw.get_node_or_null("StairWallL_0") as Node3D if sw != null else null
+	_assert(f0 != null and f0.has_meta("modular_part") and f0.position.y < -0.5, "v0.54.4: StairFlight_0 ist eigenes zentriertes Abbauelement (pos=%s)" % str(f0.position if f0 != null else Vector3.ZERO))
+	if f0 != null:
+		var exp_drop := f0.global_position + Vector3(0.0, 0.9, 0.0)
+		var dmg := ModularBuildingSystem.damage_module_part(f0, 99)
+		var drops: Array = dmg.get("drops", [])
+		var drop_p: Vector3 = dmg.get("drop_pos", Vector3.ZERO) as Vector3
+		var ok_drop: bool = bool(dmg.get("broken", false)) and drops.size() == 1 and str(drops[0]["id"]) == "stein" and drop_p.distance_to(exp_drop) <= 1.5
+		_assert(ok_drop and is_instance_valid(land0) and is_instance_valid(f1) and is_instance_valid(fl) and is_instance_valid(core0) and is_instance_valid(wall_l0), "v0.54.4: Abbau von StairFlight_0 droppt stein am Treppenlauf und laesst Restbunker stehen (drop_dist=%.2fm)" % drop_p.distance_to(exp_drop))
+
+	# 6) HUD-Erkennung auf erweitertem Oberbunker-Radius
+	_assert(ws.get_nearby_structure_name(be.position + Vector3(0.0, 1.5, 8.8)) == "Oberbunker", "v0.54.4: HUD erkennt Oberbunker im erweiterten Radius (8.8m)")
+
+	ws.free()
