@@ -806,6 +806,10 @@ func _force_dismount_boat() -> void:
 func _handle_interact_key() -> bool:
 	if player == null:
 		return false
+	if player.is_on_ladder():
+		player.dismount_ladder(false)
+		world_hud.show_status_toast("Von der Schachtleiter gelöst.", 1.8)
+		return true
 	if build_ghost != null:
 		var bg_res := build_ghost.advance_nearest_site(player.global_position, inventory, player.fly_mode)
 		if bool(bg_res.get("handled", false)):
@@ -857,12 +861,27 @@ func _handle_interact_key() -> bool:
 		if not c_msg.is_empty():
 			world_hud.show_status_toast(c_msg, 3.4)
 		return true
-	var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 3.8)
-	if not near_shaft.is_empty():
-		var s_msg := ws_l.interact_shaft(near_shaft, player)
-		if not s_msg.is_empty():
-			world_hud.show_status_toast(s_msg, 2.8)
-		return true
+	var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
+	var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
+	if not near_shaft.is_empty() or not near_ladder.is_empty():
+		var d_shaft := INF
+		if not near_shaft.is_empty():
+			d_shaft = (near_shaft.get("winch_pos", Vector3.ZERO) as Vector3).distance_to(player.global_position)
+		var d_lad := INF
+		if not near_ladder.is_empty():
+			var lx := float(near_ladder.get("rung_x", 0.0))
+			var lz := float(near_ladder.get("climb_z", 0.0))
+			var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
+			d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
+		if d_shaft <= d_lad and not near_shaft.is_empty():
+			var s_msg := ws_l.interact_shaft(near_shaft, player)
+			if not s_msg.is_empty():
+				world_hud.show_status_toast(s_msg, 2.8)
+			return true
+		elif not near_ladder.is_empty():
+			player.mount_ladder(near_ladder)
+			world_hud.show_status_toast("Schachtleiter aktiv · W/Leertaste hoch · S/Strg runter · E lösen", 2.8)
+			return true
 	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 	if boat != null:
 		if boat.toggle_board(player):
@@ -900,6 +919,8 @@ func _step_structures_and_interactions(delta: float) -> void:
 		var prompt_str := ""
 		if _active_boat != null and is_instance_valid(_active_boat):
 			prompt_str = "Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl
+		elif player.is_on_ladder():
+			prompt_str = "Schachtleiter  ·  W/Leertaste Hoch  ·  S/Strg Runter  ·  [%s] Lösen" % interact_key_lbl
 		else:
 			var swp := ws_l.get_active_bunker_switch_pos()
 			var vp := ws_l.get_vault_door_pos()
@@ -931,9 +952,22 @@ func _step_structures_and_interactions(delta: float) -> void:
 							if not near_chest.is_empty():
 								prompt_str = "[%s] Dorf-Vorratstruhe öffnen" % interact_key_lbl
 							else:
-								var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 3.8)
-								if not near_shaft.is_empty():
-									prompt_str = "[%s] Förderkorb %s" % [interact_key_lbl, "hochziehen" if bool(near_shaft.get("at_bottom", false)) else "absenken"]
+								var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
+								var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
+								if not near_shaft.is_empty() or not near_ladder.is_empty():
+									var d_shaft := INF
+									if not near_shaft.is_empty():
+										d_shaft = (near_shaft.get("winch_pos", Vector3.ZERO) as Vector3).distance_to(player.global_position)
+									var d_lad := INF
+									if not near_ladder.is_empty():
+										var lx := float(near_ladder.get("rung_x", 0.0))
+										var lz := float(near_ladder.get("climb_z", 0.0))
+										var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
+										d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
+									if d_shaft <= d_lad and not near_shaft.is_empty():
+										prompt_str = "[%s] Aufzug-Hebel %s" % [interact_key_lbl, "hochziehen (Korb hoch)" if bool(near_shaft.get("at_bottom", false)) else "runterziehen (Korb ab)"]
+									elif not near_ladder.is_empty():
+										prompt_str = "[%s] Schachtleiter benutzen" % interact_key_lbl
 								else:
 									var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 									if near_boat != null:

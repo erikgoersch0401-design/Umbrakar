@@ -28,6 +28,7 @@ var fisher_hut_count: int = 0
 var has_starter_village: bool = false
 var village_loot_chests: Array[Dictionary] = []
 var shaft_lifts: Array[Dictionary] = []
+var shaft_ladders: Array[Dictionary] = []
 var boats: Array[FishingBoat] = []
 var _avoid_spawn_pos: Vector3 = Vector3.INF
 var _prop_scene_cache: Dictionary = {}
@@ -88,6 +89,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	building_doors.clear()
 	village_loot_chests.clear()
 	shaft_lifts.clear()
+	shaft_ladders.clear()
 	boats.clear()
 	_cullable_groups.clear()
 	village_count = 0
@@ -387,7 +389,30 @@ func open_village_chest(entry: Dictionary, inventory: Variant) -> String:
 	return "Dorf-Vorratstruhe geplündert: " + ", ".join(granted_parts)
 
 
-func find_nearest_shaft_interact(world_pos: Vector3, max_dist: float = 3.8) -> Dictionary:
+static func _add_cable_segment(parent: Node3D, node_name: String, p_a: Vector3, p_b: Vector3, radius: float, mat: Material) -> MeshInstance3D:
+	var diff := p_b - p_a
+	var length := diff.length()
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = maxf(0.05, length)
+	cm.radial_segments = 10
+	mi.mesh = cm
+	mi.material_override = mat
+	mi.position = (p_a + p_b) * 0.5
+	if length > 0.0001:
+		var y_axis := diff / length
+		var ref := Vector3.FORWARD if absf(y_axis.dot(Vector3.FORWARD)) < 0.92 else Vector3.RIGHT
+		var x_axis := ref.cross(y_axis).normalized()
+		var z_axis := x_axis.cross(y_axis).normalized()
+		mi.basis = Basis(x_axis, y_axis, z_axis).orthonormalized()
+	parent.add_child(mi)
+	return mi
+
+
+func find_nearest_shaft_interact(world_pos: Vector3, max_dist: float = 2.0) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := max_dist
 	for s in shaft_lifts:
@@ -399,13 +424,24 @@ func find_nearest_shaft_interact(world_pos: Vector3, max_dist: float = 3.8) -> D
 		if d_w <= best_d:
 			best_d = d_w
 			best = s
-		var cage := s.get("cage", null) as Node3D
-		if cage != null and is_instance_valid(cage):
-			var cage_wp: Vector3 = cage.global_position if cage.is_inside_tree() else (root.position + cage.position)
-			var d_c := cage_wp.distance_to(world_pos)
-			if d_c <= best_d:
-				best_d = d_c
-				best = s
+	return best
+
+
+func find_nearest_shaft_ladder(world_pos: Vector3, max_dist: float = 2.3) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for l in shaft_ladders:
+		var root := l.get("root", null) as Node3D
+		if root == null or not is_instance_valid(root):
+			continue
+		var rx := float(l.get("rung_x", 0.0))
+		var cz := float(l.get("climb_z", 0.0))
+		var min_y := float(l.get("min_y", 0.0))
+		var max_y := float(l.get("max_y", 0.0))
+		var d := Vector3(rx, clampf(world_pos.y, min_y, max_y + 0.3), cz).distance_to(world_pos)
+		if d <= best_d:
+			best_d = d
+			best = l
 	return best
 
 
@@ -415,12 +451,21 @@ func interact_shaft(entry: Dictionary, _player: Node3D = null) -> String:
 	var go_down := not bool(entry.get("at_bottom", false))
 	entry["at_bottom"] = go_down
 	entry["target_local_y"] = float(entry["bottom_y"]) if go_down else float(entry["top_y"])
+	entry["lever_target_deg"] = -112.0 if go_down else -28.0
 	entry["moving"] = true
-	return "Schacht-Förderkorb fährt %s..." % ("nach unten in den Fels" if go_down else "nach oben zum Schachtkopf")
+	return "Aufzug-Hebel gezogen — Lastenaufzug fährt nach unten..." if go_down else "Aufzug-Hebel hochgezogen — Lastenaufzug fährt nach oben..."
 
 
 func step_shaft_lifts(delta: float, player: Node3D = null) -> void:
 	for s in shaft_lifts:
+		var lever_pivot := s.get("lever_pivot", null) as Node3D
+		var cur_deg := float(s.get("lever_angle_deg", -28.0))
+		var tgt_deg := float(s.get("lever_target_deg", cur_deg))
+		if absf(cur_deg - tgt_deg) > 0.05:
+			var next_deg := move_toward(cur_deg, tgt_deg, 180.0 * delta)
+			s["lever_angle_deg"] = next_deg
+			if lever_pivot != null and is_instance_valid(lever_pivot):
+				lever_pivot.rotation_degrees.z = next_deg
 		var cage := s.get("cage", null) as Node3D
 		if cage == null or not is_instance_valid(cage):
 			continue
@@ -436,20 +481,24 @@ func step_shaft_lifts(delta: float, player: Node3D = null) -> void:
 		cage.position.y = next_y
 		var cable := s.get("cable", null) as MeshInstance3D
 		if cable != null and is_instance_valid(cable):
-			var top_anchor := 5.15
-			var cage_hook := next_y + 2.55
-			var c_len := maxf(0.4, top_anchor - cage_hook)
+			var top_anchor := 4.95
+			var cage_hook := next_y + 2.66
+			var c_len := maxf(0.25, top_anchor - cage_hook)
 			var cbm := cable.mesh as CylinderMesh
 			if cbm != null:
 				cbm.height = c_len
-			cable.position.y = (top_anchor + cage_hook) * 0.5
+			cable.position = Vector3(1.92, (top_anchor + cage_hook) * 0.5, 0.0)
+		var wheel_ang := float(s.get("wheel_angle", 0.0)) + dy * 1.15
+		s["wheel_angle"] = wheel_ang
 		var wheel := s.get("wheel", null) as Node3D
 		if wheel != null and is_instance_valid(wheel):
-			s["wheel_angle"] = float(s.get("wheel_angle", 0.0)) + dy * 1.15
-			wheel.basis = Basis(Vector3.BACK, float(s["wheel_angle"])) * Basis(Vector3.RIGHT, PI * 0.5)
+			wheel.basis = Basis(Vector3.BACK, wheel_ang) * Basis(Vector3.RIGHT, PI * 0.5)
+		var drum := s.get("drum", null) as Node3D
+		if drum != null and is_instance_valid(drum):
+			drum.basis = Basis(Vector3.BACK, wheel_ang * 2.2) * Basis(Vector3.RIGHT, PI * 0.5)
 		if player != null and is_instance_valid(player) and cage.is_inside_tree() and player.is_inside_tree():
 			var local_p := cage.to_local(player.global_position)
-			if absf(local_p.x) <= 1.38 and absf(local_p.z) <= 1.38 and local_p.y >= -0.35 and local_p.y <= 2.3:
+			if absf(local_p.x) <= 1.32 and absf(local_p.z) <= 1.32 and local_p.y >= -0.35 and local_p.y <= 2.3:
 				player.global_position.y += dy
 
 
@@ -2833,8 +2882,11 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		var iron_m := _bunker_rust_mat
 		var steel_m := _bunker_metal_mat
 
-		# Sanfte Gelaende-Anpassung rund um den Schachtkopf und die Gleise (kein abstehender Holz-Kasten!)
-		generator.register_terrain_pad(sh_p.x + 3.2, sh_p.z, 7.6, 5.4, 0.0, sh_p.y, 9.0, 0.0, false)
+		var shaft_floor_local_y := clampf(18.5 - sh_p.y, -85.0, -14.0)
+		var lift_bottom_local_y := clampf(41.0 - sh_p.y, -55.0, -10.5)
+
+		# Sanfte Gelaende-Anpassung rund um den Schachtkopf, Hebel und die Gleise (kein abstehender Holz-Kasten!)
+		generator.register_terrain_pad(sh_p.x + 3.6, sh_p.z, 8.2, 5.4, 0.0, sh_p.y, 9.0, 0.0, false)
 
 		var sh_root := Node3D.new()
 		sh_root.name = "Surface_Schachtkopf"
@@ -2843,156 +2895,237 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		_register_cullable(sh_root, sh_p.x, sh_p.z, 420.0)
 		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 10.5)
 
-		# Massiver PBR-Mauerkragen auf 3 Seiten (tief verankert -2.2 m gegen Hang-Spalte!), +X bleibt Einstieg
+		# Massiver PBR-Mauerkragen auf 3 Seiten (tief verankert -2.15 m gegen Hang-Spalte!), +X bleibt Einstieg
 		_add_bunker_box(sh_root, "CollarN", Vector3(7.6, 3.2, 0.85), Vector3(0.0, -0.55, -3.55), stone_m)
 		_add_bunker_box(sh_root, "CollarS", Vector3(7.6, 3.2, 0.85), Vector3(0.0, -0.55, 3.55), stone_m)
 		_add_bunker_box(sh_root, "CollarW", Vector3(0.85, 3.2, 6.6), Vector3(-3.55, -0.55, 0.0), stone_m)
-		# Abdeckplatten / Steinrand oben auf dem Mauerkragen
-		_add_bunker_box(sh_root, "CollarCapN", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, -3.55), stone_m, false)
-		_add_bunker_box(sh_root, "CollarCapS", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, 3.55), stone_m, false)
-		_add_bunker_box(sh_root, "CollarCapW", Vector3(1.05, 0.22, 6.8), Vector3(-3.55, 1.12, 0.0), stone_m, false)
+		# Abdeckplatten / Steinrand oben auf dem Mauerkragen (buendig auf CollarN/S/W Oberkante y=1.05)
+		_add_bunker_box(sh_root, "CollarCapN", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.16, -3.55), stone_m, false)
+		_add_bunker_box(sh_root, "CollarCapS", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.16, 3.55), stone_m, false)
+		_add_bunker_box(sh_root, "CollarCapW", Vector3(1.05, 0.22, 6.8), Vector3(-3.55, 1.16, 0.0), stone_m, false)
 
-		# Offenes Eichen-Foerderportal (ohne blockierende Felsbrocken aus schacht_eingang.glb -> freier Blick auf Korb, Leiter & Winde!)
+		# Offenes Eichen-Foerderportal (ohne blockierende Felsbrocken -> freier Blick auf Korb, Leiter & Winde!)
 		var gate := Node3D.new()
 		gate.name = "ShaftOpenPortal"
 		sh_root.add_child(gate)
-		for gz_v in [-2.65, 2.65]:
+		for gz_v in [-2.85, 2.85]:
 			var gz := float(gz_v)
-			_add_bunker_box(gate, "ShaftGatePost", Vector3(0.34, 3.6, 0.34), Vector3(3.35, 1.75, gz), timber_m, true)
-			var g_brace := _add_bunker_box(gate, "ShaftGateBrace", Vector3(0.22, 1.15, 0.22), Vector3(3.35, 2.95, gz * 0.80), timber_m, false)
+			_add_bunker_box(gate, "ShaftGatePost", Vector3(0.34, 3.74, 0.34), Vector3(3.35, 1.72, gz), timber_m, true)
+			var g_brace := _add_bunker_box(gate, "ShaftGateBrace", Vector3(0.22, 1.25, 0.22), Vector3(3.35, 2.95, gz * 0.82), timber_m, false)
 			g_brace.rotation_degrees.x = 42.0 * (-1.0 if gz > 0.0 else 1.0)
-		_add_bunker_box(gate, "ShaftGateLintel", Vector3(0.38, 0.36, 6.2), Vector3(3.35, 3.55, 0.0), timber_m, false)
-		_add_bunker_box(gate, "ShaftGateTrim", Vector3(0.46, 0.14, 6.4), Vector3(3.35, 3.78, 0.0), iron_m, false)
-		_add_bunker_box(gate, "ShaftSill", Vector3(0.55, 0.14, 6.0), Vector3(3.55, 0.0, 0.0), stone_m, false)
-		# Zwei echte Minenschienen + Prellbock buendig auf natuerlichem Boden (+X)
-		for ti in 2:
+		_add_bunker_box(gate, "ShaftGateLintel", Vector3(0.38, 0.36, 6.70), Vector3(3.35, 3.55, 0.0), timber_m, false)
+		_add_bunker_box(gate, "ShaftGateTrim", Vector3(0.46, 0.14, 6.90), Vector3(3.35, 3.78, 0.0), iron_m, false)
+		# Massive Steinschwelle: Innenkante x=3.05 schliesst buendig an Aufzugs-Vorderkante, Oberkante y=0.0
+		_add_bunker_box(gate, "ShaftSill", Vector3(1.10, 0.50, 6.60), Vector3(3.60, -0.25, 0.0), stone_m, true)
+
+		# Drei echte Minenschienen + Prellbock buendig ab Innenkante x=3.05 (+X)
+		for ti in 3:
 			var rail := StructureCatalog.instantiate_structure("schiene_gerade", true)
 			if rail != null:
-				rail.position = Vector3(6.2 + float(ti) * 2.0, 0.02, 0.0)
+				rail.position = Vector3(4.05 + float(ti) * 2.0, 0.0, 0.0)
 				rail.rotation_degrees.y = 90.0
 				sh_root.add_child(rail)
 		var buf := StructureCatalog.instantiate_structure("schiene_prellbock", true)
 		if buf != null:
-			buf.position = Vector3(9.45, 0.02, 0.0)
+			buf.position = Vector3(9.80, 0.0, 0.0)
 			buf.rotation_degrees.y = 90.0
 			sh_root.add_child(buf)
 
-		# Feste Schachtleiter an der inneren Nordwand (ohne blockierenden Collider -> frei steigbar)
-		var ladder := Node3D.new()
-		ladder.name = "ShaftLadder"
-		sh_root.add_child(ladder)
-		for lx_v in [2.35, 2.95]:
-			_add_bunker_box(ladder, "LadderRail", Vector3(0.09, 11.4, 0.09), Vector3(float(lx_v), -5.3, -2.85), timber_m, false)
-		var rung_y := 0.25
-		while rung_y >= -10.8:
-			_add_bunker_box(ladder, "LadderRung", Vector3(0.66, 0.06, 0.06), Vector3(2.65, rung_y, -2.80), plank_m, false)
-			rung_y -= 0.42
-
-		# Interaktive Seilwinde / Hebel-Steuerung am offenen Schachtrand (+X)
-		var winch := Node3D.new()
-		winch.name = "ShaftWinchControl"
-		winch.position = Vector3(4.55, 0.0, 2.15)
-		sh_root.add_child(winch)
-		_add_bunker_box(winch, "WinchBase", Vector3(0.68, 0.14, 0.68), Vector3(0.0, 0.07, 0.0), stone_m, true)
-		_add_bunker_box(winch, "WinchPost", Vector3(0.24, 1.12, 0.24), Vector3(0.0, 0.62, 0.0), timber_m, true)
-		var w_drum := MeshInstance3D.new()
-		w_drum.name = "WinchDrum"
-		var wdm := CylinderMesh.new()
-		wdm.top_radius = 0.20
-		wdm.bottom_radius = 0.20
-		wdm.height = 0.46
-		wdm.radial_segments = 12
-		w_drum.mesh = wdm
-		w_drum.material_override = iron_m
-		w_drum.rotation_degrees.x = 90.0
-		w_drum.position = Vector3(0.0, 1.05, 0.0)
-		winch.add_child(w_drum)
-		var lever := _add_bunker_box(winch, "WinchLever", Vector3(0.07, 0.56, 0.07), Vector3(0.16, 1.24, 0.0), _bunker_brass_mat, false)
-		lever.rotation_degrees.z = -24.0
-		_add_bunker_box(winch, "WinchGrip", Vector3(0.20, 0.07, 0.07), Vector3(0.31, 1.48, 0.0), timber_m, false)
-
-		# Stabiler A-Rahmen-Holz-Foerderturm fest auf CollarN/CollarS verankert mit Satteldach & Eisen-Seilscheibe
+		# Stabiler A-Rahmen-Holz-Foerderturm zentriert ueber dem Aufzug (x=1.92), fest auf CollarCapN/S verankert
 		for sz_v in [-3.48, 3.48]:
 			var sz := float(sz_v)
-			var leg_l := _add_bunker_box(sh_root, "ALegL", Vector3(0.32, 6.6, 0.32), Vector3(-1.35, 3.15, sz), timber_m, false)
-			leg_l.rotation_degrees.z = -18.0
-			var leg_r := _add_bunker_box(sh_root, "ALegR", Vector3(0.32, 6.6, 0.32), Vector3(1.35, 3.15, sz), timber_m, false)
-			leg_r.rotation_degrees.z = 18.0
-			_add_bunker_box(sh_root, "ACross", Vector3(3.9, 0.24, 0.24), Vector3(0.0, 3.4, sz), timber_m, false)
-			_add_bunker_box(sh_root, "ATopBeam", Vector3(2.4, 0.28, 0.28), Vector3(0.0, 6.15, sz), timber_m, false)
-		_add_bunker_box(sh_root, "AxleBeam", Vector3(0.30, 0.30, 7.6), Vector3(0.0, 6.15, 0.0), steel_m, false)
-		_add_pitched_roof(sh_root, Vector3(0.0, 6.30, 0.0), 3.6, 7.9, 1.15, roof_m, timber_m, timber_m, "ShaftRoof")
+			var leg_l := _add_bunker_box(sh_root, "ALegL", Vector3(0.30, 5.15, 0.30), Vector3(1.07, 3.685, sz), timber_m, false)
+			leg_l.rotation_degrees.z = -12.6
+			var leg_r := _add_bunker_box(sh_root, "ALegR", Vector3(0.30, 5.15, 0.30), Vector3(2.77, 3.685, sz), timber_m, false)
+			leg_r.rotation_degrees.z = 12.6
+			_add_bunker_box(sh_root, "ACross", Vector3(2.75, 0.24, 0.26), Vector3(1.92, 3.55, sz), timber_m, false)
+			_add_bunker_box(sh_root, "ATopBeam", Vector3(1.65, 0.28, 0.32), Vector3(1.92, 6.15, sz), timber_m, false)
+		_add_bunker_box(sh_root, "AxleBeam", Vector3(0.32, 0.32, 7.60), Vector3(1.92, 6.15, 0.0), steel_m, false)
+		_add_pitched_roof(sh_root, Vector3(1.92, 6.29, 0.0), 3.2, 7.9, 1.05, roof_m, timber_m, timber_m, "ShaftRoof")
 
-		# Eisen-Seilscheibe mit Nabe & teleskopierbarem Stahlseil zum Foerderkorb
+		# Stahl-Haengetraeger (PulleyBracketN/S) zwischen AxleBeam & Seilscheiben-Achse (kein Schweben!)
+		_add_bunker_box(sh_root, "PulleyBracketN", Vector3(0.26, 1.48, 0.14), Vector3(1.92, 5.48, -0.32), steel_m, false)
+		_add_bunker_box(sh_root, "PulleyBracketS", Vector3(0.26, 1.48, 0.14), Vector3(1.92, 5.48, 0.32), steel_m, false)
 		var wheel := MeshInstance3D.new()
 		wheel.name = "PulleyWheel"
 		var wm := CylinderMesh.new()
-		wm.top_radius = 1.15
-		wm.bottom_radius = 1.15
+		wm.top_radius = 0.90
+		wm.bottom_radius = 0.90
 		wm.height = 0.22
 		wm.radial_segments = 16
 		wheel.mesh = wm
 		wheel.material_override = iron_m
 		wheel.rotation_degrees.x = 90.0
-		wheel.position = Vector3(0.0, 5.15, 0.0)
+		wheel.position = Vector3(1.92, 4.95, 0.0)
 		sh_root.add_child(wheel)
 		var hub := MeshInstance3D.new()
+		hub.name = "PulleyHub"
 		var hm := CylinderMesh.new()
-		hm.top_radius = 0.24
-		hm.bottom_radius = 0.24
-		hm.height = 0.50
+		hm.top_radius = 0.22
+		hm.bottom_radius = 0.22
+		hm.height = 0.86
 		hub.mesh = hm
 		hub.material_override = _bunker_brass_mat
 		hub.rotation_degrees.x = 90.0
-		hub.position = Vector3(0.0, 5.15, 0.0)
+		hub.position = Vector3(1.92, 4.95, 0.0)
 		sh_root.add_child(hub)
 
-		# Begehbarer Foerderkorb (Aufzugsplattform am Stahlseil, +X bleibt offen zum Betreten)
+		# Feste vertikale Stahl-Fuehrungsschienen im Schacht bis zur Sohle + Querstreben zum Kragen/A-Rahmen
+		var guide_h := 6.15 - shaft_floor_local_y
+		var guide_cy := (6.15 + shaft_floor_local_y) * 0.5
+		_add_bunker_box(sh_root, "ShaftGuideRailN", Vector3(0.18, guide_h, 0.18), Vector3(1.92, guide_cy, -1.22), steel_m, false)
+		_add_bunker_box(sh_root, "ShaftGuideRailS", Vector3(0.18, guide_h, 0.18), Vector3(1.92, guide_cy, 1.22), steel_m, false)
+		for by_v in [-1.65, 3.55]:
+			var by := float(by_v)
+			_add_bunker_box(sh_root, "GuideBraceN", Vector3(0.20, 0.22, 2.38), Vector3(1.92, by, -2.38), timber_m, false)
+			_add_bunker_box(sh_root, "GuideBraceS", Vector3(0.20, 0.22, 2.38), Vector3(1.92, by, 2.38), timber_m, false)
+
+		# Begehbarer Lastenaufzug buendig an der Schienenkante (x=1.92 -> Lippe exakt bei x=3.05!)
 		var cage := Node3D.new()
 		cage.name = "ShaftCage"
-		cage.position = Vector3(0.0, 0.10, 0.0)
+		cage.position = Vector3(1.92, 0.0, 0.0)
 		sh_root.add_child(cage)
-		_add_bunker_box(cage, "CageFloor", Vector3(2.2, 0.14, 2.2), Vector3(0.0, -0.07, 0.0), plank_m, true)
-		_add_bunker_box(cage, "CageFrameRim", Vector3(2.3, 0.08, 2.3), Vector3(0.0, -0.10, 0.0), iron_m, false)
+		_add_bunker_box(cage, "CageFloor", Vector3(2.20, 0.16, 2.20), Vector3(0.0, -0.08, 0.0), plank_m, true)
+		_add_bunker_box(cage, "CageFrameRim", Vector3(2.28, 0.12, 2.28), Vector3(0.0, -0.10, 0.0), iron_m, false)
+		_add_bunker_box(cage, "CageFrontLip", Vector3(0.08, 0.05, 2.16), Vector3(1.09, -0.025, 0.0), steel_m, false)
+		_add_bunker_box(cage, "CageDeckRailN", Vector3(2.16, 0.04, 0.07), Vector3(0.0, 0.02, -0.52), steel_m, false)
+		_add_bunker_box(cage, "CageDeckRailS", Vector3(2.16, 0.04, 0.07), Vector3(0.0, 0.02, 0.52), steel_m, false)
 		for cx_v in [-1.04, 1.04]:
 			for cz_v in [-1.04, 1.04]:
-				_add_bunker_box(cage, "CagePost", Vector3(0.09, 2.50, 0.09), Vector3(float(cx_v), 1.25, float(cz_v)), iron_m, false)
-		_add_bunker_box(cage, "CageYokeX", Vector3(2.22, 0.10, 0.12), Vector3(0.0, 2.50, 0.0), steel_m, false)
-		_add_bunker_box(cage, "CageYokeZ", Vector3(0.12, 0.10, 2.22), Vector3(0.0, 2.50, 0.0), steel_m, false)
-		_add_bunker_box(cage, "CageHook", Vector3(0.18, 0.18, 0.18), Vector3(0.0, 2.58, 0.0), _bunker_brass_mat, false)
+				_add_bunker_box(cage, "CagePost", Vector3(0.10, 2.66, 0.10), Vector3(float(cx_v), 1.25, float(cz_v)), iron_m, false)
 		for ry_v in [0.45, 0.95]:
 			_add_bunker_box(cage, "CageRailW", Vector3(0.06, 0.06, 2.12), Vector3(-1.04, float(ry_v), 0.0), iron_m, false)
 			_add_bunker_box(cage, "CageRailN", Vector3(2.12, 0.06, 0.06), Vector3(0.0, float(ry_v), -1.04), iron_m, false)
 			_add_bunker_box(cage, "CageRailS", Vector3(2.12, 0.06, 0.06), Vector3(0.0, float(ry_v), 1.04), iron_m, false)
+		_add_bunker_box(cage, "CageTopW", Vector3(0.09, 0.09, 2.18), Vector3(-1.04, 2.53, 0.0), iron_m, false)
+		_add_bunker_box(cage, "CageTopE", Vector3(0.09, 0.09, 2.18), Vector3(1.04, 2.53, 0.0), iron_m, false)
+		_add_bunker_box(cage, "CageTopN", Vector3(2.18, 0.09, 0.09), Vector3(0.0, 2.53, -1.04), iron_m, false)
+		_add_bunker_box(cage, "CageTopS", Vector3(2.18, 0.09, 0.09), Vector3(0.0, 2.53, 1.04), iron_m, false)
+		_add_bunker_box(cage, "CageYokeX", Vector3(2.22, 0.12, 0.14), Vector3(0.0, 2.53, 0.0), steel_m, false)
+		_add_bunker_box(cage, "CageYokeZ", Vector3(0.14, 0.12, 2.22), Vector3(0.0, 2.53, 0.0), steel_m, false)
+		_add_bunker_box(cage, "CageHook", Vector3(0.24, 0.24, 0.24), Vector3(0.0, 2.66, 0.0), _bunker_brass_mat, false)
+		for sy_v in [1.30, 2.42]:
+			for sz_v in [-1.17, 1.17]:
+				_add_bunker_box(cage, "CageGuideShoe", Vector3(0.24, 0.16, 0.18), Vector3(0.0, float(sy_v), float(sz_v)), steel_m, false)
 
+		# Feste untere Haltestelle im Fels-Stollen-Niveau
+		_add_bunker_box(sh_root, "ShaftBottomLanding", Vector3(1.30, 0.36, 3.20), Vector3(3.60, lift_bottom_local_y - 0.18, 0.0), stone_m, true)
+
+		# Kräftiges Tragseil exakt zwischen PulleyWheel (4.95) und CageHook (2.66)
 		var cable := MeshInstance3D.new()
 		cable.name = "ShaftCable"
 		var cbm := CylinderMesh.new()
-		cbm.top_radius = 0.032
-		cbm.bottom_radius = 0.032
-		cbm.height = 2.50
+		cbm.top_radius = 0.055
+		cbm.bottom_radius = 0.055
+		cbm.height = 2.29
+		cbm.radial_segments = 10
 		cable.mesh = cbm
 		cable.material_override = steel_m
-		cable.position = Vector3(0.0, 3.90, 0.0)
+		cable.position = Vector3(1.92, 3.805, 0.0)
 		sh_root.add_child(cable)
+
+		# Einzige Aufzug-Steuerung: animierte Seilwinde mit schwenkbarem Hebel vorn (x=4.38, z=2.10)
+		var winch := Node3D.new()
+		winch.name = "ShaftWinchControl"
+		winch.position = Vector3(4.38, 0.0, 2.10)
+		sh_root.add_child(winch)
+		_add_bunker_box(winch, "WinchBase", Vector3(0.76, 0.36, 0.76), Vector3(0.0, -0.02, 0.0), stone_m, true)
+		_add_bunker_box(winch, "WinchPost", Vector3(0.26, 0.96, 0.26), Vector3(0.0, 0.64, 0.0), timber_m, true)
+		_add_bunker_box(winch, "WinchCross", Vector3(0.30, 0.14, 0.56), Vector3(0.0, 0.86, 0.0), iron_m, false)
+		_add_bunker_box(winch, "WinchCheekN", Vector3(0.34, 0.44, 0.07), Vector3(0.0, 0.98, -0.23), iron_m, false)
+		_add_bunker_box(winch, "WinchCheekS", Vector3(0.34, 0.44, 0.07), Vector3(0.0, 0.98, 0.23), iron_m, false)
+		var w_drum := MeshInstance3D.new()
+		w_drum.name = "WinchDrum"
+		var wdm := CylinderMesh.new()
+		wdm.top_radius = 0.20
+		wdm.bottom_radius = 0.20
+		wdm.height = 0.44
+		wdm.radial_segments = 14
+		w_drum.mesh = wdm
+		w_drum.material_override = iron_m
+		w_drum.rotation_degrees.x = 90.0
+		w_drum.position = Vector3(0.0, 1.05, 0.0)
+		winch.add_child(w_drum)
+		var lever_pivot := Node3D.new()
+		lever_pivot.name = "LeverPivot"
+		lever_pivot.position = Vector3(0.0, 1.05, 0.0)
+		lever_pivot.rotation_degrees.z = -28.0
+		winch.add_child(lever_pivot)
+		_add_bunker_box(lever_pivot, "WinchLeverCollar", Vector3(0.20, 0.20, 0.10), Vector3(0.0, 0.0, 0.29), steel_m, false)
+		_add_bunker_box(lever_pivot, "WinchLever", Vector3(0.07, 0.72, 0.07), Vector3(0.0, 0.36, 0.31), _bunker_brass_mat, false)
+		_add_bunker_box(lever_pivot, "WinchGrip", Vector3(0.09, 0.09, 0.26), Vector3(0.0, 0.72, 0.42), timber_m, false)
+
+		# Umlenkrolle am Portalsturz + straffes Zugseil von der Seilscheibe ueber Umlenkrolle zur Windentrommel
+		_add_bunker_box(sh_root, "GuideSheaveBracket", Vector3(0.36, 0.28, 0.16), Vector3(3.49, 3.47, 1.72), steel_m, false)
+		var sheave := MeshInstance3D.new()
+		sheave.name = "GuideSheave"
+		var shm := CylinderMesh.new()
+		shm.top_radius = 0.22
+		shm.bottom_radius = 0.22
+		shm.height = 0.10
+		shm.radial_segments = 14
+		sheave.mesh = shm
+		sheave.material_override = iron_m
+		sheave.rotation_degrees.x = 90.0
+		sheave.position = Vector3(3.62, 3.36, 1.72)
+		sh_root.add_child(sheave)
+		_add_cable_segment(sh_root, "WinchCableA", Vector3(2.48, 5.65, 0.0), Vector3(3.62, 3.38, 1.72), 0.04, steel_m)
+		_add_cable_segment(sh_root, "WinchCableB", Vector3(3.62, 3.36, 1.72), Vector3(4.24, 1.18, 2.10), 0.04, steel_m)
 
 		shaft_lifts.append({
 			"root": sh_root,
 			"cage": cage,
 			"cable": cable,
 			"wheel": wheel,
+			"drum": w_drum,
+			"lever_pivot": lever_pivot,
+			"lever_angle_deg": -28.0,
+			"lever_target_deg": -28.0,
 			"wheel_angle": 0.0,
-			"winch_pos": sh_p + Vector3(4.55, 0.9, 2.15),
-			"top_y": 0.10,
-			"bottom_y": -10.5,
-			"cage_local_y": 0.10,
-			"target_local_y": 0.10,
+			"winch_pos": sh_p + Vector3(4.38, 0.9, 2.10),
+			"top_y": 0.0,
+			"bottom_y": lift_bottom_local_y,
+			"cage_local_y": 0.0,
+			"target_local_y": 0.0,
 			"at_bottom": false,
 			"moving": false,
 		})
 
-		# Geschmiedete Laterne am Schachtportal
-		_add_lantern_fixture(sh_root, Vector3(3.9, 3.25, 2.35), Color(1.0, 0.78, 0.40), 2.4, 15.0)
+		# Interaktive Front-Schachtleiter direkt hinter dem Hebel (x=2.96, z=2.10, per [E] besteigbar!)
+		var ladder := Node3D.new()
+		ladder.name = "ShaftLadder"
+		sh_root.add_child(ladder)
+		var lad_min_y := shaft_floor_local_y
+		var lad_top_y := 0.90
+		var lad_h := lad_top_y - lad_min_y
+		var lad_cy := (lad_top_y + lad_min_y) * 0.5
+		for lz_v in [1.78, 2.42]:
+			var lz := float(lz_v)
+			_add_bunker_box(ladder, "LadderRail", Vector3(0.09, lad_h, 0.09), Vector3(2.96, lad_cy, lz), timber_m, false)
+			_add_bunker_box(ladder, "LadderHookBar", Vector3(0.36, 0.08, 0.08), Vector3(3.12, 0.06, lz), steel_m, false)
+			_add_bunker_box(ladder, "LadderHookClamp", Vector3(0.08, 0.12, 0.08), Vector3(3.28, 0.02, lz), steel_m, false)
+			var sy_off := -0.35
+			while sy_off >= lad_min_y + 0.5:
+				_add_bunker_box(ladder, "LadderStandoff", Vector3(0.75, 0.08, 0.08), Vector3(3.33, sy_off, lz), steel_m, false)
+				sy_off -= 2.4
+		var rung_y := 0.06
+		while rung_y >= lad_min_y + 0.30:
+			_add_bunker_box(ladder, "LadderRung", Vector3(0.06, 0.06, 0.68), Vector3(2.96, rung_y, 2.10), plank_m, false)
+			rung_y -= 0.38
+		shaft_ladders.append({
+			"root": sh_root,
+			"rung_x": sh_p.x + 2.96,
+			"climb_x": sh_p.x + 2.52,
+			"climb_z": sh_p.z + 2.10,
+			"min_y": sh_p.y + lad_min_y,
+			"max_y": sh_p.y,
+			"exit_top_pos": sh_p + Vector3(3.50, 0.08, 2.10),
+			"exit_bottom_pos": sh_p + Vector3(2.20, lad_min_y + 0.10, 2.10),
+		})
+
+		# Geschmiedete Laterne mit Haltestange direkt unter dem Portalsturz
+		_add_bunker_box(sh_root, "LanternHangerRod", Vector3(0.05, 0.30, 0.05), Vector3(3.35, 3.38, 2.25), iron_m, false)
+		_add_lantern_fixture(sh_root, Vector3(3.35, 3.16, 2.25), Color(1.0, 0.78, 0.40), 2.4, 15.0)
 		landmarks["schachtkopf"] = sh_p + Vector3(7.0, 1.8, 0.0)
 
 	# 2) Oberboden-Bunkertuer: massiv in den Hang eingebettetes Stahlbeton-Bunkerportal!

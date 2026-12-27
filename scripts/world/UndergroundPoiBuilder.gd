@@ -182,21 +182,23 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 
 	var wood_m := _get_mat("shaft_wood", Color(0.36, 0.24, 0.14), 0.92)
 	var metal_m := _get_mat("shaft_iron", Color(0.32, 0.34, 0.38), 0.42, 0.78)
+	var is_surface_entry := bool(reg.get("surface_entry", false))
+	var eff_max_y := (max_y - 3.6) if (is_surface_entry and (max_y - 3.6) > min_y + 1.0) else max_y
 	var beam_h := BoxMesh.new()
 	beam_h.size = Vector3(sr * 1.9, 0.32, 0.32)
 	var post_m := BoxMesh.new()
-	post_m.size = Vector3(0.34, max_y - min_y, 0.34)
+	post_m.size = Vector3(0.34, eff_max_y - min_y, 0.34)
 
 	for sx in [-sr * 0.65, sr * 0.65]:
 		var p_mi := MeshInstance3D.new()
 		p_mi.mesh = post_m
 		p_mi.material_override = wood_m
-		p_mi.position = Vector3(sx, (min_y + max_y) * 0.5, -sr * 0.55)
+		p_mi.position = Vector3(sx, (min_y + eff_max_y) * 0.5, -sr * 0.55)
 		root.add_child(p_mi)
 
 	var y_step := 4.0
 	var cur_y := min_y + 2.0
-	while cur_y < max_y - 0.5:
+	while cur_y < eff_max_y - 0.5:
 		var hb := MeshInstance3D.new()
 		hb.mesh = beam_h
 		hb.material_override = wood_m
@@ -204,26 +206,27 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 		root.add_child(hb)
 		cur_y += y_step
 
-	# Vertikale Leiter an Schachtwand
-	var rail_m := BoxMesh.new()
-	rail_m.size = Vector3(0.12, max_y - min_y, 0.12)
-	for lx in [-0.42, 0.42]:
-		var rl := MeshInstance3D.new()
-		rl.mesh = rail_m
-		rl.material_override = wood_m
-		rl.position = Vector3(lx, (min_y + max_y) * 0.5, -sr * 0.72)
-		root.add_child(rl)
-	var rung_m := BoxMesh.new()
-	rung_m.size = Vector3(0.92, 0.08, 0.10)
-	var ry := min_y + 0.6
-	while ry < max_y - 0.4:
-		var rg := MeshInstance3D.new()
-		rg.mesh = rung_m
-		rg.material_override = wood_m
-		rg.position = Vector3(0.0, ry, -sr * 0.72)
-		root.add_child(rg)
-		_add_box_col(root, rg.position + Vector3(0.0, 0.0, 0.18), Vector3(1.1, 0.18, 0.45))
-		ry += 1.05
+	# Vertikale Leiter an Schachtwand (nur fuer reine Untergrund-Schaechte; Surface_Schachtkopf besitzt eine eigene interaktive Leiter!)
+	if not is_surface_entry:
+		var rail_m := BoxMesh.new()
+		rail_m.size = Vector3(0.12, max_y - min_y, 0.12)
+		for lx in [-0.42, 0.42]:
+			var rl := MeshInstance3D.new()
+			rl.mesh = rail_m
+			rl.material_override = wood_m
+			rl.position = Vector3(lx, (min_y + max_y) * 0.5, -sr * 0.72)
+			root.add_child(rl)
+		var rung_m := BoxMesh.new()
+		rung_m.size = Vector3(0.92, 0.08, 0.10)
+		var ry := min_y + 0.6
+		while ry < max_y - 0.4:
+			var rg := MeshInstance3D.new()
+			rg.mesh = rung_m
+			rg.material_override = wood_m
+			rg.position = Vector3(0.0, ry, -sr * 0.72)
+			root.add_child(rg)
+			_add_box_col(root, rg.position + Vector3(0.0, 0.0, 0.18), Vector3(1.1, 0.18, 0.45))
+			ry += 1.05
 
 	if sk == "schacht_mine":
 		var track_m := BoxMesh.new()

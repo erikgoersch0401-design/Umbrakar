@@ -68,6 +68,7 @@ func _run_all() -> void:
 	await _test_v0501_streaming_pause_and_prop_collision()
 	await _test_v051_villages_residents_and_smart_harbor()
 	await _test_v052_video_feedback_fixes()
+	await _test_v0521_shaft_lift_lever_and_ladder()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4033,7 +4034,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.52.0", "v0.52.0: GameConfig BUILD_VERSION == v0.52.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.52.1", "v0.52.1: GameConfig BUILD_VERSION == v0.52.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4041,12 +4042,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.52.0", "v0.52.0: build_info.json version == v0.52.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.52.1", "v0.52.1: build_info.json version == v0.52.1 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.52.0.0\""), "v0.52.0: export_presets.cfg hat 0.52.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.52.1.0\""), "v0.52.1: export_presets.cfg hat 0.52.1.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4673,5 +4674,84 @@ func _test_v052_video_feedback_fixes() -> void:
 	_assert(ash_m != null and ash_verts >= 60, "v0.52.0: ash_mound nutzt glatte unterteilte Kuppel (%d Vertices)" % ash_verts)
 
 	await process_frame
+
+
+func _test_v0521_shaft_lift_lever_and_ladder() -> void:
+	print("--- Test v0.52.1: Lastenaufzug buendig an Schiene, Halterungen/Seile, Hebel-Animation & interaktive Leiter ---")
+	var gen := TerrainGenerator.new("885222120")
+	var sp := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, sp, false)
+	var sh_n := ws.get_node_or_null("Surface_Schachtkopf") as Node3D
+	_assert(sh_n != null, "v0.52.1: Surface_Schachtkopf vorhanden")
+	if sh_n != null:
+		_assert(sh_n.get_node_or_null("ShaftApron") == null, "v0.52.1: Kein abstehender ShaftApron")
+		var cage := sh_n.get_node_or_null("ShaftCage") as Node3D
+		_assert(cage != null and cage.position.x >= 1.85, "v0.52.1: ShaftCage nach vorn an Schienenkante gesetzt (x=%.2f)" % (cage.position.x if cage != null else -99.0))
+		_assert(cage != null and cage.get_node_or_null("CageFrontLip") != null and cage.get_node_or_null("CageGuideShoe") != null, "v0.52.1: CageFrontLip & CageGuideShoe vorhanden")
+		var min_rail_x := 999.0
+		for ch in sh_n.get_children():
+			if ch is Node3D and str(ch.name).to_lower().contains("schiene"):
+				min_rail_x = minf(min_rail_x, (ch as Node3D).position.x)
+		_assert(min_rail_x <= 4.2, "v0.52.1: Erste Minenschiene schliesst buendig an Schwelle an (min_x=%.2f)" % min_rail_x)
+		var req_nodes := [
+			"PulleyBracketN", "PulleyBracketS", "ShaftGuideRailN", "ShaftGuideRailS",
+			"GuideSheaveBracket", "GuideSheave", "WinchCableA", "WinchCableB",
+			"ShaftBottomLanding", "LanternHangerRod", "ShaftLadder", "ShaftWinchControl"
+		]
+		var missing: Array[String] = []
+		for rn in req_nodes:
+			if sh_n.get_node_or_null(rn) == null:
+				missing.append(rn)
+		_assert(missing.is_empty(), "v0.52.1: Alle tragenden Elemente & Seile vorhanden (fehlend=%s)" % str(missing))
+		_assert(sh_n.get_node_or_null("ShaftWinchControl/LeverPivot/WinchLever") != null and sh_n.get_node_or_null("ShaftWinchControl/WinchDrum") != null, "v0.52.1: LeverPivot/WinchLever & WinchDrum vorhanden")
+		_assert(not ws.shaft_lifts.is_empty() and not ws.shaft_ladders.is_empty(), "v0.52.1: shaft_lifts & shaft_ladders registriert")
+		if not ws.shaft_lifts.is_empty():
+			var s_ent: Dictionary = ws.shaft_lifts[0]
+			var cage_wp: Vector3 = sh_n.position + (cage.position if cage != null else Vector3.ZERO)
+			var cage_corner_wp: Vector3 = sh_n.position + Vector3(2.8, 0.0, 0.9)
+			var winch_wp: Vector3 = s_ent["winch_pos"]
+			_assert(ws.find_nearest_shaft_interact(cage_wp, 2.0).is_empty(), "v0.52.1: Korb-Position startet den Aufzug NICHT mehr")
+			_assert(ws.find_nearest_shaft_interact(cage_corner_wp, 2.0).is_empty(), "v0.52.1: Korb-Ecke (2.8, 0.0, 0.9) startet den Aufzug NICHT mehr")
+			_assert(not ws.find_nearest_shaft_interact(winch_wp, 2.0).is_empty(), "v0.52.1: Nur der vordere Hebel bedient den Aufzug")
+			var lp := s_ent.get("lever_pivot", null) as Node3D
+			var drum := s_ent.get("drum", null) as Node3D
+			var start_deg := lp.rotation_degrees.z if lp != null else 0.0
+			var drum_b0 := drum.basis if drum != null else Basis.IDENTITY
+			var m_dn := ws.interact_shaft(s_ent)
+			for _i in 12:
+				ws.step_shaft_lifts(0.1)
+			var down_deg := lp.rotation_degrees.z if lp != null else 0.0
+			var y_dn := float(s_ent["cage_local_y"])
+			var drum_moved := (drum != null and not drum.basis.is_equal_approx(drum_b0))
+			_assert(not m_dn.is_empty() and absf(start_deg - (-28.0)) < 1.0 and down_deg < -100.0 and y_dn < -2.0 and drum_moved, "v0.52.1: Hebel animiert nach unten (-28->%.1f°), Korb senkt sich (%.2f m) & Trommel dreht=%s" % [down_deg, y_dn, str(drum_moved)])
+			var m_up := ws.interact_shaft(s_ent)
+			for _j in 12:
+				ws.step_shaft_lifts(0.1)
+			var up_deg := lp.rotation_degrees.z if lp != null else 0.0
+			_assert(not m_up.is_empty() and absf(up_deg - (-28.0)) < 1.0, "v0.52.1: Hebel animiert beim Hochfahren wieder hoch (%.1f°)" % up_deg)
+		if not ws.shaft_ladders.is_empty():
+			var l_ent: Dictionary = ws.shaft_ladders[0]
+			var lx := float(l_ent["rung_x"]) - sh_n.position.x
+			var lz := float(l_ent["climb_z"]) - sh_n.position.z
+			_assert(lx > 2.5 and lz > 1.5, "v0.52.1: Front-Leiter sitzt vorn hinter dem Hebel (local x=%.2f, z=%.2f)" % [lx, lz])
+			var probe := Vector3(float(l_ent["rung_x"]) - 0.3, float(l_ent["max_y"]), float(l_ent["climb_z"]))
+			_assert(not ws.find_nearest_shaft_ladder(probe, 2.3).is_empty(), "v0.52.1: find_nearest_shaft_ladder findet die Front-Leiter")
+			var pl := PlayerController.new()
+			root.add_child(pl)
+			pl.current_hp = 10.0
+			pl.global_position = Vector3(float(l_ent["climb_x"]), float(l_ent["max_y"]) - 0.2, float(l_ent["climb_z"]))
+			pl.mount_ladder(l_ent)
+			var mounted := pl.is_on_ladder() and pl.is_climbing
+			pl.dismount_ladder(false)
+			var avatar_reset := (pl._avatar == null or absf(pl._avatar.rotation.y) < 0.001)
+			var safe_top_exit := pl.global_position.x > float(l_ent["rung_x"])
+			var dismounted := (not pl.is_on_ladder()) and (not pl.is_climbing) and pl.current_hp == 10.0 and safe_top_exit and avatar_reset
+			_assert(mounted and dismounted, "v0.52.1: Leiter mount/dismount sauber oben ohne Fallschaden & Avatar-Reset (mounted=%s, safe_top=%s, yaw_reset=%s, hp=%.1f)" % [str(mounted), str(safe_top_exit), str(avatar_reset), pl.current_hp])
+			pl.queue_free()
+	ws.queue_free()
+	await process_frame
+
 
 

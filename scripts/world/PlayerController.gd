@@ -57,6 +57,7 @@ var _thin_ice_crack_timer: float = 0.0
 var _broken_ice_cells: Dictionary = {}
 var _ice_fx_nodes: Array[Node3D] = []
 var _ice_shake_amp: float = 0.0
+var _active_ladder: Dictionary = {}
 const JUMP_VELOCITY := 7.8
 const GRAVITY := 19.6
 const MOUSE_SENSITIVITY := 0.0024
@@ -240,7 +241,57 @@ func toggle_camera_mode() -> void:
 	set_third_person(not third_person)
 
 
+func is_on_ladder() -> bool:
+	return not _active_ladder.is_empty()
+
+
+func mount_ladder(ladder_info: Dictionary) -> void:
+	if ladder_info.is_empty():
+		return
+	_active_ladder = ladder_info.duplicate()
+	is_climbing = true
+	fly_mode = false
+	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
+	_was_airborne = false
+	_fall_peak_y = -9999.0
+	var min_ly := float(ladder_info.get("min_y", global_position.y))
+	var max_ly := float(ladder_info.get("max_y", global_position.y))
+	global_position.x = float(ladder_info.get("climb_x", global_position.x))
+	global_position.z = float(ladder_info.get("climb_z", global_position.z))
+	global_position.y = clampf(global_position.y, min_ly + 0.05, max_ly - 0.35)
+	var face_yaw := atan2(-(float(ladder_info.get("rung_x", global_position.x + 1.0)) - global_position.x), -(float(ladder_info.get("climb_z", global_position.z)) - global_position.z))
+	_yaw = face_yaw
+	rotation.y = face_yaw
+	if _avatar != null:
+		_avatar.rotation.y = 0.0
+
+
+func dismount_ladder(exit_top: bool = false) -> void:
+	if _active_ladder.is_empty():
+		return
+	var max_ly := float(_active_ladder.get("max_y", global_position.y))
+	if (exit_top or global_position.y >= max_ly - 1.2) and _active_ladder.has("exit_top_pos"):
+		global_position = _active_ladder["exit_top_pos"] as Vector3
+	elif not exit_top and _active_ladder.has("exit_bottom_pos"):
+		var min_ly := float(_active_ladder.get("min_y", global_position.y))
+		if global_position.y <= min_ly + 0.65:
+			global_position = _active_ladder["exit_bottom_pos"] as Vector3
+	_active_ladder.clear()
+	is_climbing = false
+	if _avatar != null:
+		_avatar.rotation.y = 0.0
+	velocity = Vector3.ZERO
+	_was_airborne = false
+	_fall_peak_y = -9999.0
+
+
 func set_fly_mode(enabled: bool) -> void:
+	if enabled and not _active_ladder.is_empty():
+		_active_ladder.clear()
+		is_climbing = false
+		if _avatar != null:
+			_avatar.rotation.y = 0.0
 	fly_mode = enabled
 	velocity = Vector3.ZERO
 	_fly_velocity = Vector3.ZERO
@@ -708,8 +759,8 @@ func _physics_process(delta: float) -> void:
 				apply_damage(1.5, "Lava")
 		else:
 			_lava_dmg_timer = 0.0
-		# Fallschaden verfolgen (nur ausserhalb Wasser/Flugmodus)
-		if not is_on_floor() and not is_in_open_water() and not is_on_ice:
+		# Fallschaden verfolgen (nur ausserhalb Wasser/Flugmodus/Leiter)
+		if not is_on_floor() and not is_in_open_water() and not is_on_ice and _active_ladder.is_empty():
 			if not _was_airborne:
 				_was_airborne = true
 				_fall_peak_y = global_position.y
@@ -750,6 +801,37 @@ func _physics_process(delta: float) -> void:
 		_target_fov = lerpf(_base_fov, minf(115.0, _base_fov + 8.0), spd_ratio)
 		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting, false)
 		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
+		if run_ray_now:
+			_target_ray_accum = 0.0
+			_target_ray_dirty = false
+			_update_target_ray()
+		return
+
+	if not _active_ladder.is_empty():
+		var climb_dir := 0.0
+		if fwd_p or jump_held:
+			climb_dir += 1.0
+		if back_p or _is_descend_pressed():
+			climb_dir -= 1.0
+		var climb_speed := 3.6
+		var min_ly := float(_active_ladder.get("min_y", global_position.y))
+		var max_ly := float(_active_ladder.get("max_y", global_position.y + 10.0))
+		global_position.x = float(_active_ladder.get("climb_x", global_position.x))
+		global_position.z = float(_active_ladder.get("climb_z", global_position.z))
+		global_position.y = clampf(global_position.y + climb_dir * climb_speed * delta, min_ly, max_ly + 0.05)
+		velocity = Vector3(0.0, climb_dir * climb_speed, 0.0)
+		is_climbing = true
+		_was_airborne = false
+		_fall_peak_y = -9999.0
+		if _avatar != null:
+			var face_yaw := atan2(-(float(_active_ladder.get("rung_x", global_position.x + 1.0)) - global_position.x), 0.0)
+			_avatar.rotation.y = wrapf(face_yaw - rotation.y, -PI, PI)
+		if climb_dir > 0.0 and global_position.y >= max_ly - 0.02:
+			dismount_ladder(true)
+		elif climb_dir < 0.0 and global_position.y <= min_ly + 0.05:
+			dismount_ladder(false)
+		_update_avatar_and_camera(delta, velocity, false, false, false, false)
+		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(Vector3.ZERO), false, climb_speed)
 		if run_ray_now:
 			_target_ray_accum = 0.0
 			_target_ray_dirty = false
