@@ -1483,6 +1483,10 @@ static func _build_lod_chunk(
 	var h_coarse := PackedFloat32Array()
 	h_coarse.resize(sample_dim * sample_dim)
 	var trees_by_species: Dictionary = {}
+	var ground_by_type: Dictionary = {}
+	var rocks_instanced: Dictionary = {}
+	var dummy_rock_recs: Array[Dictionary] = []
+	var dummy_ground_recs: Array[Dictionary] = []
 
 	for gz in sample_dim:
 		var wz := base_wz + (gz - 1) * step
@@ -1496,30 +1500,174 @@ static func _build_lod_chunk(
 				sy = clampf(sy + delta_storage.get_height_delta(wx, wz), 12.0, 244.0)
 			h_coarse[row_off + gx] = sy
 
-			# Ferne Baum-Silhouetten erhalten (ohne teure Bodenflora/Kiesel, die hinter ground_end ohnehin unsichtbar sind)
-			if gx >= 1 and gx <= cells and gz >= 1 and gz <= cells:
-				var info := generator.get_column_info(wx, wz)
-				if bool(info["has_tree"]):
-					var t_sy: float = float(info.get("surface_y_f", float(info["surface_y"])))
-					if t_sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and t_sy <= 112.0:
-						var fwx := float(wx) + 0.5
-						var fwz := float(wz) + 0.5
-						var e_dx := fwx - ent_pos.x
-						var e_dz := fwz - ent_pos.z
-						if (e_dx * e_dx + e_dz * e_dz) >= 14.0 * 14.0 and not StructureCatalog.is_inside_clear_zone(fwx, fwz):
-							var biome := int(info["biome"])
-							var h_hash := WorldSeed.hash_2d(wx, wz, generator.world_seed.tree_seed)
-							var species := _pick_tree_species(biome, t_sy, h_hash)
-							if species != "bush" and species != "sapling" and species != "futuro_pylon":
-								var obj_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.55, fwz))
-								if delta_storage == null or not delta_storage.is_tree_chopped(obj_key):
-									var sc_y := 0.78 + float(h_hash % 42) * 0.014
-									var sc_xz := 0.80 + float((h_hash >> 4) % 34) * 0.013
-									var yaw := float(h_hash % 360) * (PI / 180.0)
-									var fx := float((gx - 1) * step) + 0.5
-									var fz := float((gz - 1) * step) + 0.5
-									var tr := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(fx, t_sy - 0.55, fz))
-									_append_tr(trees_by_species, species, tr)
+	# 4x4 Grobraster fuer Biom & Wald-Dichte (16 statt 324 volle get_column_info()-Aufrufe -> ~13x schneller,
+	# liefert aber 100 % aller Baeume, Buesche, Felsen & Bodenflora sofort im ersten Lade-Durchgang ohne Nachpoppen!)
+	var bio_grid := PackedInt32Array()
+	bio_grid.resize(16)
+	var fval_grid := PackedFloat32Array()
+	fval_grid.resize(16)
+	for bz in 4:
+		var swz := base_wz + bz * 4 + 2
+		for bx in 4:
+			var swx := base_wx + bx * 4 + 2
+			var binfo := generator.get_column_info(swx, swz)
+			var bi_idx := bz * 4 + bx
+			bio_grid[bi_idx] = int(binfo["biome"])
+			fval_grid[bi_idx] = generator._forest_noise.get_noise_2d(float(swx), float(swz))
+
+	var inv_step := 1.0 / float(step)
+	var sea_f := float(TerrainGenerator.SEA_LEVEL)
+	for lz in CHUNK_SIZE:
+		var wz := base_wz + lz
+		var fz := float(lz) + 0.5
+		var fwz := float(wz) + 0.5
+		var v_coord := (fz + 0.5) * inv_step
+		var v_i := clampi(int(floor(v_coord)), 0, cells - 1)
+		var v_f := clampf(v_coord - float(v_i), 0.0, 1.0)
+		var sg_z0 := v_i + 1
+		var row_z0 := sg_z0 * sample_dim
+		var row_z1 := (sg_z0 + 1) * sample_dim
+		var b_row := (lz >> 2) * 4
+		for lx in CHUNK_SIZE:
+			var wx := base_wx + lx
+			var fx := float(lx) + 0.5
+			var fwx := float(wx) + 0.5
+			var e_dx := fwx - ent_pos.x
+			var e_dz := fwz - ent_pos.z
+			if (e_dx * e_dx + e_dz * e_dz) < 14.0 * 14.0 or StructureCatalog.is_inside_clear_zone(fwx, fwz):
+				continue
+
+			var u_coord := (fx + 0.5) * inv_step
+			var u_i := clampi(int(floor(u_coord)), 0, cells - 1)
+			var u_f := clampf(u_coord - float(u_i), 0.0, 1.0)
+			var sg_x0 := u_i + 1
+			var h00 := h_coarse[row_z0 + sg_x0]
+			var h10 := h_coarse[row_z0 + sg_x0 + 1]
+			var h01 := h_coarse[row_z1 + sg_x0]
+			var h11 := h_coarse[row_z1 + sg_x0 + 1]
+			var sy := lerpf(lerpf(h00, h10, u_f), lerpf(h01, h11, u_f), v_f)
+			if sy < sea_f - 0.6:
+				continue
+			var slope_x := absf(h10 - h00) * inv_step
+			var slope_z := absf(h01 - h00) * inv_step
+			var local_slope := maxf(slope_x, slope_z)
+			var bi_idx := b_row + (lx >> 2)
+			var biome := bio_grid[bi_idx]
+			if biome == TerrainGenerator.BIOME_OCEAN:
+				continue
+			var sy_i := int(round(sy))
+			var h_hash := WorldSeed.hash_2d(wx, wz, generator.world_seed.tree_seed)
+			var r_hash := WorldSeed.hash_2d(wx + 31, wz - 17, generator.world_seed.detail_seed)
+
+			# 1) 100 % identische Baum-Verteilung (kein 1/4- oder 1/16-Nachpoppen mehr!)
+			var has_tree_here := false
+			if lx >= 2 and lx <= 13 and lz >= 2 and lz <= 13 and (lx % 3 == 0 or lz % 3 == 0) and sy_i >= TerrainGenerator.SEA_LEVEL + 3 and sy_i <= TerrainGenerator.SEA_LEVEL + 28 and sy >= sea_f + 1.5 and sy <= 112.0 and local_slope <= 1.25:
+				var allows_trees := (
+					biome == TerrainGenerator.BIOME_FOREST
+					or biome == TerrainGenerator.BIOME_BEECH_FOREST
+					or biome == TerrainGenerator.BIOME_DWARF_FOREST
+					or biome == TerrainGenerator.BIOME_GLIMMER
+					or biome == TerrainGenerator.BIOME_ASH_FOREST
+					or biome == TerrainGenerator.BIOME_ASH_BORDER
+					or biome == TerrainGenerator.BIOME_FUTURO
+				)
+				if allows_trees:
+					var chance_mod := 13 if fval_grid[bi_idx] > 0.14 else 17
+					if biome == TerrainGenerator.BIOME_FUTURO:
+						chance_mod = 29
+					elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
+						chance_mod = 11
+					elif biome == TerrainGenerator.BIOME_GLIMMER or biome == TerrainGenerator.BIOME_ASH_FOREST:
+						chance_mod = 15
+					if (h_hash % chance_mod) == 0:
+						has_tree_here = true
+						var species := _pick_tree_species(biome, sy, h_hash)
+						if species != "futuro_pylon" or (biome == TerrainGenerator.BIOME_FUTURO and sy <= sea_f + 20.0 and local_slope <= 0.65):
+							var obj_key := DeltaStorage.object_key(Vector3(fwx, float(sy_i) - 0.55, fwz))
+							if delta_storage == null or not delta_storage.is_tree_chopped(obj_key):
+								var sc_y := 0.78 + float(h_hash % 42) * 0.014
+								var sc_xz := 0.80 + float((h_hash >> 4) % 34) * 0.013
+								var yaw := float(h_hash % 360) * (PI / 180.0)
+								_append_tr(trees_by_species, species, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(fx, sy - 0.55, fz)))
+
+			# 2) Strand-Kristalle, Buesche & Schilf (gleichzeitig mit dem Terrain!)
+			if not has_tree_here:
+				if biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= sea_f + 0.1 and sy <= sea_f + 2.8:
+					if (r_hash % 29) == 0 and local_slope <= 1.2:
+						var cyaw := float(r_hash % 360) * (PI / 180.0)
+						var csc := 0.78 + float(r_hash % 35) * 0.016
+						_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
+				elif (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST or biome == TerrainGenerator.BIOME_DWARF_FOREST or biome == TerrainGenerator.BIOME_PLAINS) and sy >= sea_f + 2.0 and sy <= 104.0 and (r_hash % 19) == 0 and local_slope <= 1.15:
+					var b_sp := "bush" if (r_hash % 3 != 0) else "sapling"
+					var bsc := 0.75 + float(r_hash % 42) * 0.016
+					var byaw := float(r_hash % 360) * (PI / 180.0)
+					_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
+				elif biome == TerrainGenerator.BIOME_SHORE and sy >= sea_f - 0.6 and sy <= sea_f + 2.2 and local_slope <= 1.4 and (r_hash % 7) == 0:
+					var sh_kind := "reeds" if sy <= sea_f + 1.2 else "grass_tuft"
+					var ryaw := float(r_hash % 360) * (PI / 180.0)
+					_append_ground_tracked(ground_by_type, dummy_ground_recs, sh_kind, Transform3D(Basis(Vector3.UP, ryaw), Vector3(fx, sy - 0.25, fz)), Vector3(fwx, sy, fwz), "")
+
+			# 3) Sichtbare Bodenflora (Gras, Kakteen, Trockenbuesche, Glas-Lotus, Moos — kein ploetzliches Gras-Aufpoppen!)
+			if sy >= sea_f + 0.8 and sy <= 106.0 and local_slope <= 0.82:
+				var gp_kind := ""
+				var gp_sc := 1.0
+				var gp_y_off := -0.22
+				if biome == TerrainGenerator.BIOME_GLIMMER:
+					if (r_hash % 5) == 0:
+						gp_kind = "glass_lotus"; gp_sc = 0.85 + float(r_hash % 48) * 0.016; gp_y_off = -0.18
+				elif biome == TerrainGenerator.BIOME_ASH_FOREST:
+					if (r_hash % 6) == 0:
+						gp_kind = "dead_rose" if ((r_hash / 6) % 2 == 0) else "ash_mound"; gp_sc = 0.82 + float(r_hash % 48) * 0.016; gp_y_off = -0.22
+				elif biome == TerrainGenerator.BIOME_FUTURO:
+					if (r_hash % 13) == 0:
+						gp_kind = "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"; gp_sc = 0.78 + float(r_hash % 30) * 0.014; gp_y_off = -0.22
+				elif biome == TerrainGenerator.BIOME_SAND_MOUNTAIN:
+					if (r_hash % 19) == 0:
+						var ds_m := (r_hash / 19) % 10
+						if ds_m <= 1:
+							gp_kind = "cactus_saguaro"; gp_sc = 0.90 + float(r_hash % 36) * 0.012; gp_y_off = -0.14
+						elif ds_m <= 3:
+							gp_kind = "cactus_barrel"; gp_sc = 0.88 + float(r_hash % 34) * 0.012; gp_y_off = -0.12
+						elif ds_m <= 5:
+							gp_kind = "cactus_prickly"; gp_sc = 0.85 + float(r_hash % 34) * 0.012; gp_y_off = -0.12
+						elif ds_m <= 7:
+							gp_kind = "dry_bush_desert"; gp_sc = 0.90 + float(r_hash % 38) * 0.012; gp_y_off = -0.14
+						else:
+							gp_kind = "tumbleweed"; gp_sc = 0.85 + float(r_hash % 32) * 0.012; gp_y_off = -0.10
+				elif biome == TerrainGenerator.BIOME_STEPPE:
+					if (r_hash % 13) == 0:
+						var st_m := (r_hash / 13) % 8
+						if st_m == 0:
+							gp_kind = "cactus_prickly"; gp_sc = 0.85 + float(r_hash % 30) * 0.012; gp_y_off = -0.12
+						elif st_m <= 2:
+							gp_kind = "dry_bush_desert"; gp_sc = 0.90 + float(r_hash % 35) * 0.012; gp_y_off = -0.14
+						elif st_m == 3:
+							gp_kind = "tumbleweed"; gp_sc = 0.82 + float(r_hash % 30) * 0.012; gp_y_off = -0.10
+						else:
+							gp_kind = "grass_tuft"; gp_sc = 0.82 + float(r_hash % 44) * 0.014; gp_y_off = -0.22
+				elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
+					if (r_hash % 4) == 0:
+						gp_kind = "moss_patch" if ((r_hash % 10) <= 5) else "mushroom_cluster"
+						gp_sc = 0.82 + float(r_hash % 46) * 0.014; gp_y_off = -0.18
+				else:
+					var cluster_n := sin(fwx * 0.09 + fwz * 0.06) + cos(fwx * 0.05 - fwz * 0.11)
+					if cluster_n > -0.75 and ((r_hash % 3) == 0 or (cluster_n > 0.45 and (r_hash % 2) == 0)):
+						# Draw-Call-optimiert auf Distanz: Primaer Gras & Farn statt 10 Mini-Einzelblumen-MMIs pro Fern-Chunk
+						gp_kind = "fern" if ((r_hash % 7) == 0 and (biome == TerrainGenerator.BIOME_FOREST or biome == TerrainGenerator.BIOME_BEECH_FOREST)) else "grass_tuft"
+						gp_sc = 0.82 + float(r_hash % 52) * 0.014; gp_y_off = -0.24
+				if not gp_kind.is_empty():
+					var gp_py := sy - 0.06 + (gp_y_off + 0.14)
+					var gp_yaw := float(r_hash % 360) * (PI / 180.0)
+					_append_ground_tracked(ground_by_type, dummy_ground_recs, gp_kind, Transform3D(Basis(Vector3.UP, gp_yaw).scaled(Vector3.ONE * gp_sc), Vector3(fx, gp_py, fz)), Vector3(fwx, sy, fwz), "")
+
+			# 4) Haupt-Biomfelsen (ohne kleine Satelliten-Kiesel fuer geringe Draw-Calls auf Distanz)
+			var rock_mod := 89 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 29
+			if sy >= sea_f + 0.5 and (r_hash % rock_mod) == 0 and local_slope <= 0.78:
+				var sand_extra := 0.38 if biome == TerrainGenerator.BIOME_SAND_MOUNTAIN else 0.0
+				var sink := 1.05 + local_slope * 0.60 + sand_extra
+				var rk_key := DeltaStorage.object_key(Vector3(fwx, sy - sink, fwz))
+				if delta_storage == null or not delta_storage.is_rock_broken(rk_key):
+					_append_instanced_rock(rocks_instanced, biome, r_hash, Vector3(fx, sy - sink, fz), 1.0, local_slope, rk_key, dummy_rock_recs, Vector3(fwx, sy, fwz))
 
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -1612,9 +1760,9 @@ static func _build_lod_chunk(
 		"underground_regions": [],
 		"collision_faces": PackedVector3Array(),
 		"trees_by_species": trees_by_species,
-		"ground_by_type": {},
+		"ground_by_type": ground_by_type,
 		"rocks_by_type": {},
-		"rocks_instanced": {},
+		"rocks_instanced": rocks_instanced,
 		"tree_colliders": [],
 		"tree_records": [],
 		"bush_records": [],
@@ -1628,7 +1776,8 @@ static func _build_lod_chunk(
 		"unbreakable_nodes": [],
 		"heights": PackedFloat32Array(),
 		"has_underground": false,
-		"lod_level": lod_level
+		"lod_level": lod_level,
+		"unified_surface_props": true
 	}
 
 

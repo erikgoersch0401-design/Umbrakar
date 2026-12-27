@@ -80,6 +80,7 @@ func _run_all() -> void:
 	await _test_v0542_trading_sleep_beds_well_and_wizards()
 	await _test_v0544_oberbunker_upgrades()
 	await _test_v0545_difficulty_system()
+	await _test_v055_unified_streaming_minimap_and_gamemode()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4048,7 +4049,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.5", "v0.54.5: GameConfig BUILD_VERSION == v0.54.5 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.55.0", "v0.55.0: GameConfig BUILD_VERSION == v0.55.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4056,12 +4057,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.5", "v0.54.5: build_info.json version == v0.54.5 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.55.0", "v0.55.0: build_info.json version == v0.55.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.5.0\""), "v0.54.5: export_presets.cfg hat 0.54.5.0")
+	_assert(ep_txt.contains("application/file_version=\"0.55.0.0\""), "v0.55.0: export_presets.cfg hat 0.55.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -6533,6 +6534,180 @@ func _test_v0544_oberbunker_upgrades() -> void:
 	_assert(ws.get_nearby_structure_name(be.position + Vector3(0.0, 1.5, 8.8)) == "Oberbunker", "v0.54.4: HUD erkennt Oberbunker im erweiterten Radius (8.8m)")
 
 	ws.free()
+
+
+func _test_v055_unified_streaming_minimap_and_gamemode() -> void:
+	print("--- Test v0.55.0: Einheitliches Oberflaechen-Streaming, Ebenen-Erkennung, F3-Topografie-Minimap & /spielmodus ---")
+
+	# 1) Paket 1: Einheitliches Oberflaechen-Laden (LOD 1 & LOD 2 liefern sofort Bäume + Bodenbewuchs + Felsen!)
+	var gen := TerrainGenerator.new("774411", "gemaessigt")
+	var forest_res := gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_FOREST, 2400)
+	var f_pos: Vector3 = forest_res.get("pos", gen.find_spawn_position())
+	var f_cc := ChunkManager.world_to_chunk(f_pos)
+	var lod1_unified := false
+	var lod1_props := 0
+	var lod2_unified := false
+	var lod2_props := 0
+	for dz in range(-2, 3):
+		for dx in range(-2, 3):
+			var cc := Vector2i(f_cc.x + dx, f_cc.y + dz)
+			var r1 := SmoothChunkMesher.build_smooth_chunk(cc.x, cc.y, gen, null, false, false, {}, 1)
+			if bool(r1.get("unified_surface_props", false)):
+				lod1_unified = true
+			var t1: Dictionary = r1.get("trees_by_species", {})
+			var g1: Dictionary = r1.get("ground_by_type", {})
+			var rk1: Dictionary = r1.get("rocks_instanced", {})
+			for arr in t1.values():
+				lod1_props += (arr as Array).size()
+			for arr in g1.values():
+				lod1_props += (arr as Array).size()
+			for arr in rk1.values():
+				lod1_props += (arr as Array).size()
+			var r2 := SmoothChunkMesher.build_smooth_chunk(cc.x, cc.y, gen, null, false, false, {}, 2)
+			if bool(r2.get("unified_surface_props", false)):
+				lod2_unified = true
+			var t2: Dictionary = r2.get("trees_by_species", {})
+			var g2: Dictionary = r2.get("ground_by_type", {})
+			var rk2: Dictionary = r2.get("rocks_instanced", {})
+			for arr in t2.values():
+				lod2_props += (arr as Array).size()
+			for arr in g2.values():
+				lod2_props += (arr as Array).size()
+			for arr in rk2.values():
+				lod2_props += (arr as Array).size()
+			if lod1_props >= 20 and lod2_props >= 20:
+				break
+		if lod1_props >= 20 and lod2_props >= 20:
+			break
+	_assert(lod1_unified and lod1_props >= 20, "v0.55.0: LOD 1 liefert alle Oberflaechen-Props synchron im ersten Durchgang (unified=%s, props=%d)" % [str(lod1_unified), lod1_props])
+	_assert(lod2_unified and lod2_props >= 20, "v0.55.0: LOD 2 liefert alle Oberflaechen-Props synchron ohne Nachpopp-Welle (unified=%s, props=%d)" % [str(lod2_unified), lod2_props])
+
+	# 1b) Ebenen-Erkennung (SURFACE_GROUND / SURFACE_OVERVIEW / UNDERGROUND) & Untergrund-Skip in Draufsicht
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	var ds := DeltaStorage.new("v055-stream", "user://tmp_v055_stream")
+	var sp := gen.find_spawn_position()
+	var sy := gen.get_surface_height_smooth(sp.x, sp.z)
+	cm.initialize_world("774411", ds, Vector3(sp.x, sy + 1.0, sp.z), 6, false, gen, "gemaessigt")
+	cm.update_player_position(Vector3(sp.x, sy + 1.0, sp.z), Vector3(0, 0, -1), false, 6.0)
+	_assert(cm.get_stream_layer_mode() == ChunkManager.StreamLayerMode.SURFACE_GROUND and cm.get_stream_layer_mode_name() == "Oberfläche", "v0.55.0: Boden-Ebene wird als SURFACE_GROUND erkannt (%s)" % cm.get_stream_layer_mode_name())
+
+	cm.update_player_position(Vector3(sp.x, sy + 24.0, sp.z), Vector3(0, 0, -1), true, 24.0)
+	var overview_ok := (cm.get_stream_layer_mode() == ChunkManager.StreamLayerMode.SURFACE_OVERVIEW and cm.get_stream_layer_mode_name().contains("Draufsicht"))
+	var far_cc := Vector2i(cm._last_player_chunk.x + 2, cm._last_player_chunk.y)
+	var safe_far := Vector2i(30, 30)
+	var ug_in_overview := cm._wants_underground(safe_far, safe_far)
+	var lod_overview_near := cm._desired_lod_level(Vector2i(cm._last_player_chunk.x + 3, cm._last_player_chunk.y), cm._last_player_chunk)
+	_assert(overview_ok and not ug_in_overview and lod_overview_near == 1, "v0.55.0: Draufsicht (SURFACE_OVERVIEW) ueberspringt unsichtbare Hoehlen & nutzt schnelles LOD 1 (mode=%s, ug=%s, lod=%d)" % [cm.get_stream_layer_mode_name(), str(ug_in_overview), lod_overview_near])
+
+	cm.update_player_position(Vector3(sp.x, float(TerrainGenerator.SEA_LEVEL) - 24.0, sp.z), Vector3(0, 0, -1), false, 6.0)
+	var ug_mode_ok := (cm.get_stream_layer_mode() == ChunkManager.StreamLayerMode.UNDERGROUND and cm.get_stream_layer_mode_name() == "Untergrund")
+	var ug_in_cave := cm._wants_underground(far_cc, cm._last_player_chunk)
+	_assert(ug_mode_ok and ug_in_cave, "v0.55.0: Untergrund-Ebene aktiviert volle 3D-Hoehlen (mode=%s, ug=%s)" % [cm.get_stream_layer_mode_name(), str(ug_in_cave)])
+	cm.shutdown()
+	cm.queue_free()
+	await process_frame
+	_remove_dir_recursive(ProjectSettings.globalize_path("user://tmp_v055_stream"))
+
+	# 2) Paket 2: F3-Topografie-Minimap (echte Biom-Farben + 96x96 hoehenschattierte ImageTexture + Lade-Ebene)
+	var col_sand := DebugOverlay.get_biome_map_color(TerrainGenerator.BIOME_SAND_MOUNTAIN, 76.0, 64.0)
+	var col_shore := DebugOverlay.get_biome_map_color(TerrainGenerator.BIOME_SHORE, 65.2, 64.0)
+	var col_forest := DebugOverlay.get_biome_map_color(TerrainGenerator.BIOME_FOREST, 72.0, 64.0)
+	var col_water := DebugOverlay.get_biome_map_color(TerrainGenerator.BIOME_PLAINS, 58.0, 64.0)
+	_assert(col_sand.r > col_sand.g and col_sand.r > 0.75 and col_shore.r > col_shore.g and col_forest.g > col_forest.r and col_water.b > col_water.r, "v0.55.0: Minimap-Farbpalette unterscheidet Sand/Strand (sandfarben), Wald (gruen) und Wasser (blau)")
+
+	var dbg_packed := ResourceLoader.load("res://scenes/world/DebugOverlay.tscn") as PackedScene
+	_assert(dbg_packed != null, "v0.55.0: DebugOverlay.tscn ladbar")
+	if dbg_packed != null:
+		var dbg := dbg_packed.instantiate() as DebugOverlay
+		root.add_child(dbg)
+		await process_frame
+		dbg.visible = true
+		var dummy_villages: Array[Vector3] = [Vector3(sp.x + 40.0, sy, sp.z - 30.0)]
+		dbg.update_state(gen, ChunkManager.world_to_chunk(sp), float(TerrainGenerator.SEA_LEVEL), "Ebbe", 120, 0, "Hoch", 16, sp, 1.0, "Klar", 0.4, dummy_villages, "Oberfläche (Draufsicht)")
+		await process_frame
+		var mtex := dbg.get_map_texture()
+		var tex_ok := (mtex != null and mtex.get_width() == DebugOverlay.MAP_TEX_RES and mtex.get_height() == DebugOverlay.MAP_TEX_RES)
+		var label_ok := (dbg.stats_label != null and dbg.stats_label.text.contains("Lade-Ebene: Oberfläche (Draufsicht)"))
+		_assert(tex_ok and label_ok, "v0.55.0: DebugOverlay erzeugt 96x96 Topografie-ImageTexture & zeigt Lade-Ebene (%s)" % [str(mtex.get_size() if mtex != null else Vector2.ZERO)])
+		dbg.queue_free()
+		await process_frame
+
+	# 3) Paket 3: F1-Konsole /list & /spielmodus (Survival / Kreativ / Spectator) inkl. unendlichem Inventar & Kreativ-Katalog
+	_assert(DevConsole.KNOWN_COMMANDS.has("/spielmodus") and DevConsole.KNOWN_COMMANDS.has("/gamemode"), "v0.55.0: DevConsole kennt /spielmodus und /gamemode")
+
+	var ws_packed := ResourceLoader.load("res://scenes/world/WorldScene.tscn") as PackedScene
+	_assert(ws_packed != null, "v0.55.0: WorldScene.tscn ladbar fuer Spielmodus-Test")
+	if ws_packed != null:
+		var ws := ws_packed.instantiate()
+		ws._initialized = true
+		root.add_child(ws)
+		await process_frame
+		var tmp_gm := "user://tmp_v055_gamemode"
+		ws.load_world({
+			"id": "v055-gamemode-test",
+			"name": "v055 Spielmodus Test",
+			"seed": "774411",
+			"difficulty": "Normal",
+			"temperature_zone": "gemaessigt"
+		}, tmp_gm, 4)
+		await process_frame
+		ws._finish_world_preload()
+		await process_frame
+
+		var pl: PlayerController = ws.player
+		var inv: PlayerInventory = ws.inventory
+		var inv_p: InventoryPanel = ws.inventory_panel
+
+		var list_res: String = str(ws.execute_console_command("/list"))
+		_assert(list_res.contains("/spielmodus"), "v0.55.0: /list fuehrt /spielmodus <survival|kreativ|spectator> auf")
+
+		var survival_berries_before: int = inv.count_item("beeren")
+		_assert(pl.game_mode == PlayerController.GameMode.SURVIVAL and not inv.infinite_mode, "v0.55.0: Welt startet im Survival-Modus ohne unendliches Inventar")
+
+		# Wechsel in Kreativ-Modus
+		var gm_cr: String = str(ws.execute_console_command("/spielmodus kreativ"))
+		await process_frame
+		var cr_ok: bool = (
+			gm_cr.contains("Kreativ")
+			and pl.is_creative_mode()
+			and pl.fly_mode
+			and inv.infinite_mode
+			and inv.count_item("holz") >= 999
+			and inv.count_item("umbrakit") >= 999
+			and pl.get_game_mode_badge() == "KREATIV"
+		)
+		var wood_before: int = inv.get_slot_count(8)
+		var rem_ok: bool = inv.remove_item("holz", 50)
+		var wood_after: int = inv.get_slot_count(8)
+		var craft_free: bool = inv.can_craft("eisenaxt")
+		inv_p.open_panel()
+		await process_frame
+		var catalog_ok: bool = (inv_p.get_creative_catalog_count() >= ItemCatalog.ITEMS.size())
+		inv_p.close_panel()
+		_assert(cr_ok and rem_ok and wood_after == wood_before and craft_free and catalog_ok, "v0.55.0: Kreativ-Modus bietet Fliegen, unendliche Items, verbrauchsfreies Bauen & vollen Kreativ-Katalog (%d Items)" % inv_p.get_creative_catalog_count())
+
+		# Wechsel in Spectator-Modus
+		var gm_sp: String = str(ws.execute_console_command("/spielmodus spectator"))
+		await process_frame
+		_assert(gm_sp.contains("Spectator") and pl.is_spectator_mode() and pl.fly_mode and not inv.infinite_mode and pl.get_game_mode_badge() == "SPECTATOR", "v0.55.0: Spectator-Modus aktiviert freien Flug ohne Kreativ-Inventar")
+
+		# Zurueck in Survival-Modus -> Survival-Inventar sauber wiederhergestellt!
+		var gm_su: String = str(ws.execute_console_command("/spielmodus survival"))
+		await process_frame
+		var survival_berries_after: int = inv.count_item("beeren")
+		_assert(gm_su.contains("Survival") and pl.game_mode == PlayerController.GameMode.SURVIVAL and not pl.fly_mode and not inv.infinite_mode and survival_berries_after == survival_berries_before, "v0.55.0: Rueckkehr in Survival stellt Inventar-Stand & Physik sauber wieder her (beeren %d == %d)" % [survival_berries_after, survival_berries_before])
+
+		# F2-Toggle bleibt 100% kompatibel (Survival <-> Spectator)
+		pl.toggle_fly_mode()
+		var f2_on: bool = (pl.is_spectator_mode() and pl.fly_mode)
+		pl.toggle_fly_mode()
+		var f2_off: bool = (pl.game_mode == PlayerController.GameMode.SURVIVAL and not pl.fly_mode)
+		_assert(f2_on and f2_off, "v0.55.0: F2-Toggle schaltet weiterhin sauber zwischen Survival und Spectator um")
+
+		ws.queue_free()
+		await process_frame
+		_remove_dir_recursive(ProjectSettings.globalize_path(tmp_gm))
 
 
 func _test_v0545_difficulty_system() -> void:

@@ -129,11 +129,11 @@ func set_world_header(world_name: String, world_seed: String) -> void:
 	world_title_label.text = "%s  ·  Seed: %s" % [world_name, world_seed]
 
 
-func update_meta(day_count: int, time_str: String, period_label: String, chunk_coord: Vector2i, player_y: int, preset: String, radius: int, biome_name: String = "", fly_active: bool = false) -> void:
+func update_meta(day_count: int, time_str: String, period_label: String, chunk_coord: Vector2i, player_y: int, preset: String, radius: int, biome_name: String = "", fly_active: bool = false, mode_badge: String = "") -> void:
 	var bio_part := (" · " + biome_name) if not biome_name.is_empty() else ""
-	var fly_part := " [FLUG]" if fly_active else ""
+	var mode_part := (" [%s]" % mode_badge) if not mode_badge.is_empty() else (" [FLUG]" if fly_active else "")
 	world_meta_label.text = "Tag %d · %s (%s)%s%s  ·  Chunk %d, %d · Y %d  ·  %s (%d)" % [
-		day_count, time_str, period_label, bio_part, fly_part, chunk_coord.x, chunk_coord.y, player_y, preset, radius
+		day_count, time_str, period_label, bio_part, mode_part, chunk_coord.x, chunk_coord.y, player_y, preset, radius
 	]
 
 
@@ -236,6 +236,7 @@ func set_active_slot(active_idx: int) -> void:
 
 
 func refresh_hotbar() -> void:
+	var is_inf := (_inventory != null and _inventory.infinite_mode)
 	for i in _slot_panels.size():
 		var icon := _slot_icons[i]
 		var qty := _slot_counts[i]
@@ -251,7 +252,7 @@ func refresh_hotbar() -> void:
 			var iid := str(slot["id"])
 			var cnt := int(slot["count"])
 			icon.texture = ItemCatalog.get_icon_texture(iid)
-			qty.text = str(cnt) if cnt > 1 else ""
+			qty.text = "∞" if is_inf else (str(cnt) if cnt > 1 else "")
 	if _left_slot_panel != null and _left_slot_icon != null and _left_slot_count != null:
 		var lh_slot: Dictionary = _inventory.get_left_hand() if _inventory != null else {}
 		var lh_box := StyleBoxFlat.new()

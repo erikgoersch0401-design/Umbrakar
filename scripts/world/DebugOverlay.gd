@@ -1,17 +1,28 @@
 class_name DebugOverlay
 extends PanelContainer
 
-## Read-only Debug-Overlay (F3) im blauen Umbrakar-Stil (Phase 3).
-## Zeigt 2D-Biom-/Chunk-Karte, Gigant-Berg-Sonder-Chunk, Pegel und Chunk-Zaehler.
+## Read-only Weltkarte & Diagnose-Overlay (F3) im blauen Umbrakar-Stil (v0.55.0).
+## Zeichnet eine echte, hoehenschattierte 2D-Topografie- & Biom-Karte aller 16 Biome
+## inkl. Kuestenlinie, Doerfern, Hollow-Eingang, Gigant-Berg und Live-Blickrichtungspfeil.
 ## Ausdruecklich KEIN Welteditor.
 
 const MAP_CHUNKS := 16
 const CELL_PX := 11.0
+const MAP_TEX_RES := 96
+const MAP_WORLD_SPAN_M := 384.0 # 192 m Radius rund um den Spieler (4.0 m pro Texturpixel)
 
 var _generator: TerrainGenerator = null
 var _center_chunk := Vector2i(0, 0)
+var _last_tex_pos := Vector2(999999.0, 999999.0)
+var _last_tex_water_y: float = -999.0
+var _player_pos := Vector3.ZERO
+var _player_yaw: float = 0.0
+var _water_level: float = float(TerrainGenerator.SEA_LEVEL)
 var _nearest_gigant: Dictionary = {}
+var _village_positions: Array[Vector3] = []
+var _stream_mode_label: String = "Oberfläche"
 var _map_canvas: Control = null
+var _map_tex: ImageTexture = null
 
 @onready var stats_label: Label = %DebugStatsLabel
 
@@ -26,8 +37,11 @@ func _ready() -> void:
 
 func toggle_overlay() -> void:
 	visible = not visible
-	if visible and _map_canvas != null:
-		_map_canvas.queue_redraw()
+	if visible:
+		if _generator != null and _map_tex == null:
+			_rebuild_map_texture()
+		if _map_canvas != null:
+			_map_canvas.queue_redraw()
 
 
 static func compass_dir_label(dx: float, dz: float) -> String:
@@ -36,6 +50,58 @@ static func compass_dir_label(dx: float, dz: float) -> String:
 	var dirs := ["N", "NO", "O", "SO", "S", "SW", "W", "NW"]
 	var idx := int(round(deg / 45.0)) % 8
 	return dirs[idx]
+
+
+static func get_biome_map_color(biome: int, sy: float, water_y: float = float(TerrainGenerator.SEA_LEVEL)) -> Color:
+	if sy < water_y - 0.15:
+		var depth_t := clampf((water_y - sy) / 14.0, 0.0, 1.0)
+		var shallow := Color(0.22, 0.62, 0.78)
+		var deep := Color(0.06, 0.25, 0.46)
+		var c_w := shallow.lerp(deep, depth_t)
+		if water_y - sy < 0.75:
+			c_w = c_w.lerp(Color(0.76, 0.90, 0.96), 0.36)
+		return c_w
+	match biome:
+		TerrainGenerator.BIOME_OCEAN:
+			return Color(0.09, 0.34, 0.56)
+		TerrainGenerator.BIOME_SHORE:
+			return Color(0.84, 0.75, 0.54)
+		TerrainGenerator.BIOME_CRYSTAL_SHORE:
+			return Color(0.91, 0.87, 0.76)
+		TerrainGenerator.BIOME_SAND_MOUNTAIN:
+			return Color(0.88, 0.75, 0.46)
+		TerrainGenerator.BIOME_STEPPE:
+			return Color(0.67, 0.60, 0.34)
+		TerrainGenerator.BIOME_PLAINS:
+			return Color(0.38, 0.60, 0.26)
+		TerrainGenerator.BIOME_ALPINE_MEADOW:
+			return Color(0.47, 0.66, 0.33)
+		TerrainGenerator.BIOME_BEECH_FOREST:
+			return Color(0.31, 0.53, 0.24)
+		TerrainGenerator.BIOME_FOREST:
+			return Color(0.18, 0.39, 0.21)
+		TerrainGenerator.BIOME_DWARF_FOREST:
+			return Color(0.22, 0.43, 0.27)
+		TerrainGenerator.BIOME_FROST_TUNDRA:
+			return Color(0.84, 0.91, 0.97)
+		TerrainGenerator.BIOME_MOUNTAIN:
+			return Color(0.86, 0.91, 0.96) if sy >= 112.0 else Color(0.45, 0.50, 0.56)
+		TerrainGenerator.BIOME_GIGANT:
+			return Color(0.93, 0.97, 1.0) if sy >= 145.0 else Color(0.54, 0.62, 0.70)
+		TerrainGenerator.BIOME_GLIMMER:
+			return Color(0.18, 0.78, 0.74)
+		TerrainGenerator.BIOME_FUTURO:
+			return Color(0.26, 0.44, 0.78)
+		TerrainGenerator.BIOME_ASH_FOREST:
+			return Color(0.25, 0.23, 0.26)
+		TerrainGenerator.BIOME_ASH_BORDER:
+			return Color(0.37, 0.34, 0.31)
+		_:
+			return Color(0.36, 0.56, 0.28)
+
+
+func get_map_texture() -> ImageTexture:
+	return _map_tex
 
 
 func update_state(
@@ -49,17 +115,31 @@ func update_state(
 	radius: int,
 	player_pos: Vector3 = Vector3.ZERO,
 	tide_speed: float = 1.0,
-	weather_name: String = "Klar"
+	weather_name: String = "Klar",
+	player_yaw: float = 0.0,
+	village_positions: Array[Vector3] = [],
+	stream_mode_label: String = "Oberfläche"
 ) -> void:
 	if generator == null:
 		return
-	var need_redraw := (_generator != generator or _center_chunk != player_chunk)
+	var gen_changed := (_generator != generator)
+	var chunk_changed := (_center_chunk != player_chunk)
 	_generator = generator
 	_center_chunk = player_chunk
-	if need_redraw:
+	_player_pos = player_pos
+	_player_yaw = player_yaw
+	_water_level = water_level
+	_village_positions = village_positions
+	_stream_mode_label = stream_mode_label
+	if gen_changed or chunk_changed:
 		_nearest_gigant = generator.gigant_mountain.find_nearest(player_chunk, 2)
-		if visible and _map_canvas != null:
-			_map_canvas.queue_redraw()
+
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	var moved_far := p2.distance_to(_last_tex_pos) >= 8.0 or absf(water_level - _last_tex_water_y) >= 0.35
+	if visible and (gen_changed or _map_tex == null or moved_far):
+		_rebuild_map_texture()
+	if visible and _map_canvas != null:
+		_map_canvas.queue_redraw()
 
 	var gigant_line := "keiner im Suchradius"
 	var peak_line := "-"
@@ -87,61 +167,154 @@ func update_state(
 	var b_name := TerrainGenerator.get_biome_name(int(p_info["biome"]))
 
 	stats_label.text = (
-		"Biom: %s (40 Gesteinsarten)\n" % b_name
+		"Biom: %s · Lade-Ebene: %s\n" % [b_name, _stream_mode_label]
 		+ "Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
 		+ "Hollow-Eingang: %s · ~%d m\n" % [hdir, hdist]
 		+ "Pegel: Y %.1f (%s, %.0fx) · Wetter: %s (F10)\n" % [water_level, tide_label, tide_speed, weather_name]
-		+ "FPS: %d · Draws: %d · Chunks: %d (%d) · %s" % [fps, dc, loaded_chunks, pending_chunks, preset]
+		+ "FPS: %d · Draws: %d · Chunks: %d (%d) · %s (R%d)" % [fps, dc, loaded_chunks, pending_chunks, preset, radius]
 	)
+
+
+func _rebuild_map_texture() -> void:
+	if _generator == null:
+		return
+	var res := MAP_TEX_RES
+	var step_m := MAP_WORLD_SPAN_M / float(res)
+	var half_m := MAP_WORLD_SPAN_M * 0.5
+	var origin_x := _player_pos.x - half_m
+	var origin_z := _player_pos.z - half_m
+
+	var heights := PackedFloat32Array()
+	heights.resize(res * res)
+	var biomes := PackedInt32Array()
+	biomes.resize(res * res)
+	for py in res:
+		var wz := origin_z + (float(py) + 0.5) * step_m
+		var wze := int(floor(wz))
+		var row := py * res
+		for px in res:
+			var wx := origin_x + (float(px) + 0.5) * step_m
+			var info := _generator.get_column_info(int(floor(wx)), wze)
+			heights[row + px] = float(info.get("surface_y_f", float(info["surface_y"])))
+			biomes[row + px] = int(info["biome"])
+
+	var img := Image.create(res, res, false, Image.FORMAT_RGB8)
+	var sun_dir := Vector3(-0.62, 0.72, -0.44).normalized()
+	for py in res:
+		var row := py * res
+		var py_u := maxi(0, py - 1) * res
+		var py_d := mini(res - 1, py + 1) * res
+		for px in res:
+			var h := heights[row + px]
+			var b := biomes[row + px]
+			var base_col := get_biome_map_color(b, h, _water_level)
+			if h >= _water_level - 0.15:
+				var h_l := heights[row + maxi(0, px - 1)]
+				var h_r := heights[row + mini(res - 1, px + 1)]
+				var h_u := heights[py_u + px]
+				var h_d := heights[py_d + px]
+				var nrm := Vector3((h_l - h_r) / (step_m * 1.4), 1.0, (h_u - h_d) / (step_m * 1.4)).normalized()
+				var ndl := clampf(nrm.dot(sun_dir), 0.35, 1.0)
+				var shade := lerpf(0.68, 1.18, (ndl - 0.35) / 0.65)
+				# Leichte Hoehen-Aufhellung fuer plastische Berge & Duenen
+				var elev_t := clampf((h - _water_level) / 70.0, 0.0, 1.0)
+				var col := Color(
+					clampf(base_col.r * shade + elev_t * 0.06, 0.0, 1.0),
+					clampf(base_col.g * shade + elev_t * 0.06, 0.0, 1.0),
+					clampf(base_col.b * shade + elev_t * 0.07, 0.0, 1.0)
+				)
+				# Feine Kuestenkante direkt am Wasser
+				if h < _water_level + 1.0:
+					col = col.lerp(Color(0.92, 0.87, 0.72), 0.22)
+				img.set_pixel(px, py, col)
+			else:
+				img.set_pixel(px, py, base_col)
+
+	if _map_tex == null:
+		_map_tex = ImageTexture.create_from_image(img)
+	else:
+		_map_tex.update(img)
+	_last_tex_pos = Vector2(_player_pos.x, _player_pos.z)
+	_last_tex_water_y = _water_level
+
+
+func _world_to_map_uv(world_xz: Vector2, map_size: Vector2) -> Vector2:
+	var half_m := MAP_WORLD_SPAN_M * 0.5
+	var rx := (world_xz.x - _last_tex_pos.x + half_m) / MAP_WORLD_SPAN_M
+	var rz := (world_xz.y - _last_tex_pos.y + half_m) / MAP_WORLD_SPAN_M
+	return Vector2(rx * map_size.x, rz * map_size.y)
 
 
 func _draw_biome_map() -> void:
 	if _generator == null or _map_canvas == null:
 		return
-	var half := MAP_CHUNKS / 2
-	var nearest_gc := Vector2i(999999, 999999)
+	var sz := _map_canvas.size
+	if sz.x < 4.0 or sz.y < 4.0:
+		sz = _map_canvas.custom_minimum_size
+	if _map_tex == null:
+		_rebuild_map_texture()
+	if _map_tex != null:
+		_map_canvas.draw_texture_rect(_map_tex, Rect2(Vector2.ZERO, sz), false)
+
+	# Dezentes Umbrakar-Blau-Koordinatenraster & Rahmen
+	var grid_col := Color(0.90, 0.96, 1.0, 0.12)
+	for gi in range(1, 4):
+		var gx := sz.x * float(gi) * 0.25
+		var gy := sz.y * float(gi) * 0.25
+		_map_canvas.draw_line(Vector2(gx, 0.0), Vector2(gx, sz.y), grid_col, 1.0)
+		_map_canvas.draw_line(Vector2(0.0, gy), Vector2(sz.x, gy), grid_col, 1.0)
+	_map_canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color("#2E86DE"), false, 2.0)
+
+	# Doerfer (goldene Rauten)
+	for vp in _village_positions:
+		var mp := _world_to_map_uv(Vector2(vp.x, vp.z), sz)
+		if mp.x >= 5.0 and mp.x <= sz.x - 5.0 and mp.y >= 5.0 and mp.y <= sz.y - 5.0:
+			var pts := PackedVector2Array([
+				mp + Vector2(0.0, -4.5), mp + Vector2(4.5, 0.0),
+				mp + Vector2(0.0, 4.5), mp + Vector2(-4.5, 0.0)
+			])
+			_map_canvas.draw_colored_polygon(pts, Color("#F5C156"))
+			_map_canvas.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color("#0B2545"), 1.2)
+
+	# Hollow-Eingang (leuchtender Cyan-Kreis)
+	var h_pos := _generator.get_hollow_entrance_pos()
+	var h_mp := _world_to_map_uv(Vector2(h_pos.x, h_pos.z), sz)
+	if h_mp.x >= 5.0 and h_mp.x <= sz.x - 5.0 and h_mp.y >= 5.0 and h_mp.y <= sz.y - 5.0:
+		_map_canvas.draw_circle(h_mp, 4.5, Color("#33C9FF"))
+		_map_canvas.draw_arc(h_mp, 4.5, 0.0, TAU, 14, Color("#0B2545"), 1.4)
+
+	# Gigant-Berg-Marker (Ice-Blue Gipfel-Dreieck)
 	if not _nearest_gigant.is_empty():
-		nearest_gc = _nearest_gigant["chunk"]
+		var gc: Vector2i = _nearest_gigant["chunk"]
+		var m_wx := float(_nearest_gigant.get("center_wx", float(gc.x * 16 + 8)))
+		var m_wz := float(_nearest_gigant.get("center_wz", float(gc.y * 16 + 8)))
+		var g_mp := _world_to_map_uv(Vector2(m_wx, m_wz), sz)
+		if g_mp.x >= 6.0 and g_mp.x <= sz.x - 6.0 and g_mp.y >= 6.0 and g_mp.y <= sz.y - 6.0:
+			var g_pts := PackedVector2Array([
+				g_mp + Vector2(0.0, -6.0), g_mp + Vector2(5.5, 4.5), g_mp + Vector2(-5.5, 4.5)
+			])
+			_map_canvas.draw_colored_polygon(g_pts, Color("#E6F4FF"))
+			_map_canvas.draw_polyline(PackedVector2Array([g_pts[0], g_pts[1], g_pts[2], g_pts[0]]), Color("#1D63B8"), 1.5)
 
-	for gz in MAP_CHUNKS:
-		for gx in MAP_CHUNKS:
-			var cx := _center_chunk.x - half + gx
-			var cz := _center_chunk.y - half + gz
-			var wx := cx * 16 + 8
-			var wz := cz * 16 + 8
-			var info := _generator.get_column_info(wx, wz)
-			var sy := int(info["surface_y"])
-			var biome := int(info["biome"])
-			var col := Color("#3D7234")
-			if biome == TerrainGenerator.BIOME_GIGANT:
-				col = Color("#DCE9F5") if sy >= 170 else Color("#7A8C9E")
-			elif sy < TerrainGenerator.SEA_LEVEL:
-				col = Color("#2476A8")
-			elif biome == TerrainGenerator.BIOME_CRYSTAL_SHORE:
-				col = Color("#F4EBD0")
-			elif biome == TerrainGenerator.BIOME_SHORE:
-				col = Color("#C4AF7C")
-			elif biome == TerrainGenerator.BIOME_GLIMMER:
-				col = Color("#2ED3C6")
-			elif biome == TerrainGenerator.BIOME_FUTURO:
-				col = Color("#4C6EF5")
-			elif biome == TerrainGenerator.BIOME_ASH_FOREST:
-				col = Color("#3C3A3D")
-			elif biome == TerrainGenerator.BIOME_BEECH_FOREST:
-				col = Color("#4F8A38")
-			elif biome == TerrainGenerator.BIOME_FOREST:
-				col = Color("#24572C")
-			elif biome == TerrainGenerator.BIOME_MOUNTAIN:
-				col = Color("#5E6B78")
+	# Spieler-Position & Blickrichtungs-Pfeil (dreht live mit Spieler-Yaw)
+	var pc_pos := _world_to_map_uv(Vector2(_player_pos.x, _player_pos.z), sz)
+	pc_pos.x = clampf(pc_pos.x, 8.0, sz.x - 8.0)
+	pc_pos.y = clampf(pc_pos.y, 8.0, sz.y - 8.0)
+	var fwd := Vector2(-sin(_player_yaw), -cos(_player_yaw))
+	var right := Vector2(-fwd.y, fwd.x)
+	var arrow_pts := PackedVector2Array([
+		pc_pos + fwd * 8.0,
+		pc_pos - fwd * 5.0 + right * 5.0,
+		pc_pos - fwd * 2.5,
+		pc_pos - fwd * 5.0 - right * 5.0,
+	])
+	_map_canvas.draw_colored_polygon(arrow_pts, Color("#FFFFFF"))
+	_map_canvas.draw_polyline(PackedVector2Array([arrow_pts[0], arrow_pts[1], arrow_pts[2], arrow_pts[3], arrow_pts[0]]), Color("#0B2545"), 1.5)
 
-			var rect := Rect2(float(gx) * CELL_PX, float(gz) * CELL_PX, CELL_PX, CELL_PX)
-			_map_canvas.draw_rect(rect, col, true)
-			_map_canvas.draw_rect(rect, Color(0.04, 0.14, 0.27, 0.26), false, 0.6)
-
-			if Vector2i(cx, cz) == nearest_gc:
-				_map_canvas.draw_rect(rect.grow(1.5), Color("#63C5EA"), false, 2.0)
-
-	# Spieler-Position im Zentrum markieren
-	var pc_pos := Vector2((float(half) + 0.5) * CELL_PX, (float(half) + 0.5) * CELL_PX)
-	_map_canvas.draw_circle(pc_pos, 4.5, Color("#FFFFFF"))
-	_map_canvas.draw_arc(pc_pos, 4.5, 0.0, TAU, 16, Color("#0B2545"), 1.6)
+	# Nord-Badge oben in der Mitte
+	var font := ThemeDB.fallback_font
+	if font != null:
+		var n_rect := Rect2(sz.x * 0.5 - 9.0, 3.0, 18.0, 14.0)
+		_map_canvas.draw_rect(n_rect, Color(0.043, 0.145, 0.271, 0.86), true)
+		_map_canvas.draw_rect(n_rect, Color("#2E86DE"), false, 1.0)
+		_map_canvas.draw_string(font, Vector2(sz.x * 0.5 - 4.0, 14.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#E6F4FF"))

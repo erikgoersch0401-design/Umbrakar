@@ -1418,9 +1418,15 @@ func _refresh_hud_meta() -> void:
 		preset_lbl,
 		chunk_manager.target_render_distance,
 		biome_lbl,
-		player.fly_mode
+		player.fly_mode,
+		player.get_game_mode_badge()
 	)
 	var w_lbl := weather_system.get_weather_summary() if weather_system != null else "Klar"
+	var v_positions: Array[Vector3] = []
+	var ws_m := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_m != null:
+		for pm in ws_m.village_plaza_meta:
+			v_positions.append(pm.get("center", Vector3.ZERO) as Vector3)
 	debug_overlay.update_state(
 		chunk_manager.generator,
 		c,
@@ -1432,7 +1438,10 @@ func _refresh_hud_meta() -> void:
 		chunk_manager.target_render_distance,
 		player.global_position,
 		tide_cycle.time_scale,
-		w_lbl
+		w_lbl,
+		player.rotation.y,
+		v_positions,
+		chunk_manager.get_stream_layer_mode_name()
 	)
 	if world_hud != null and chunk_manager != null:
 		var sp := chunk_manager.get_streaming_progress()
@@ -1883,6 +1892,7 @@ func execute_console_command(cmd_line: String) -> String:
 			var lines: Array[String] = [
 				"[b][color=#E6B86E]=== Umbrakar Befehlsliste (alle Befehle mit '/') ===[/color][/b]",
 				"[color=#7CD6FF]Allgemein:[/color]  /list · /clear · /speichern · /position · /seed · /status",
+				"[color=#7CD6FF]Spielmodus:[/color] /spielmodus <survival|kreativ|spectator> (oder /gamemode · F2 = Spectator)",
 				"[color=#7CD6FF]Bewegung:[/color]   /fliegen [an|aus] · /tempo <4..120> · /kamera · /befreien · /teleport <x> <y> <z>",
 				"[color=#7CD6FF]Umwelt:[/color]     /zeit <0..24|morgen|tag|mittag|nachmittag|abend|nacht|pause|weiter>",
 				"            /wetter <liste|name> · /gezeiten [normal|flut|ebbe] · /sichtweite [8..48]",
@@ -1892,6 +1902,35 @@ func execute_console_command(cmd_line: String) -> String:
 				"[color=#7CD6FF]Kataloge:[/color]   /baeume · /steine · /erze · /schaetze · /vorgrath"
 			]
 			return _log_con("\n".join(lines))
+		"spielmodus", "gamemode", "gm", "modus":
+			if parts.size() < 2:
+				return _log_con("Aktueller Spielmodus: %s · Nutzung: /spielmodus <survival|kreativ|spectator>" % player.get_game_mode_name())
+			var m_arg := _normalize_de(str(parts[1]))
+			if m_arg in ["kreativ", "creative", "1", "k", "c"]:
+				player.set_game_mode(PlayerController.GameMode.CREATIVE)
+				if world_hud != null:
+					world_hud.refresh_hotbar()
+				if inventory_panel != null and inventory_panel.visible:
+					inventory_panel.refresh()
+				_refresh_hud_meta()
+				return _log_con("Spielmodus: Kreativ (unendliche Items, Kreativ-Katalog in [I], freies Bauen & Fliegen).")
+			elif m_arg in ["spectator", "zuschauer", "2", "sp", "spec"]:
+				player.set_game_mode(PlayerController.GameMode.SPECTATOR)
+				if world_hud != null:
+					world_hud.refresh_hotbar()
+				if inventory_panel != null and inventory_panel.visible:
+					inventory_panel.refresh()
+				_refresh_hud_meta()
+				return _log_con("Spielmodus: Spectator (freier Zuschauer-Flugmodus, wie Taste F2).")
+			elif m_arg in ["survival", "ueberleben", "0", "s", "normal"]:
+				player.set_game_mode(PlayerController.GameMode.SURVIVAL)
+				if world_hud != null:
+					world_hud.refresh_hotbar()
+				if inventory_panel != null and inventory_panel.visible:
+					inventory_panel.refresh()
+				_refresh_hud_meta()
+				return _log_con("Spielmodus: Survival (10 LP ohne Auto-Regen, normales Survival-Inventar wiederhergestellt).")
+			return _log_con("Unbekannter Spielmodus '%s'. Erlaubt: survival | kreativ | spectator" % str(parts[1]))
 		"ebene", "layer", "hoehle":
 			if chunk_manager == null or chunk_manager.generator == null:
 				return _log_con("Weltgenerator nicht verfuegbar.")

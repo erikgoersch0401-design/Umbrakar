@@ -10,6 +10,7 @@ signal close_requested
 
 const KNOWN_COMMANDS: Array[String] = [
 	"/list", "/clear", "/speichern", "/position", "/seed",
+	"/spielmodus", "/gamemode",
 	"/fliegen", "/tempo", "/kamera", "/befreien", "/teleport",
 	"/zeit", "/wetter", "/gezeiten", "/sichtweite", "/status",
 	"/biom", "/biominfo", "/ebene", "/dorf", "/ort", "/tuer",
@@ -97,7 +98,7 @@ func _on_text_changed(new_text: String) -> void:
 		return
 	if txt == "/":
 		_current_matches = KNOWN_COMMANDS.duplicate()
-		hint_label.text = "Vorschlag: /list (alle Befehle) · /fliegen · /zeit · /wetter · /biom · /sichtweite · [Tab]"
+		hint_label.text = "Vorschlag: /list · /spielmodus <survival|kreativ|spectator> · /fliegen · /zeit · /biom · [Tab]"
 		hint_label.modulate = Color(0.68, 0.92, 1.0, 0.96)
 		return
 	var first_tok := txt.split(" ", false)[0].to_lower()

@@ -21,6 +21,11 @@ var _consume_btn: Button = null
 var _drop_btn: Button = null
 var _recipe_list: VBoxContainer = null
 var _recipe_buttons: Dictionary = {}
+var _creative_catalog_count: int = 0
+
+
+func get_creative_catalog_count() -> int:
+	return _creative_catalog_count
 
 
 func _ready() -> void:
@@ -349,6 +354,7 @@ func _on_slot_clicked(idx: int) -> void:
 func refresh() -> void:
 	if _inventory == null:
 		return
+	var is_inf := _inventory.infinite_mode
 	for i in _slot_buttons.size():
 		var btn := _slot_buttons[i]
 		var slot := _inventory.get_slot(i)
@@ -362,8 +368,8 @@ func refresh() -> void:
 			var iid := str(slot["id"])
 			var cnt := int(slot["count"])
 			if icon != null: icon.texture = ItemCatalog.get_icon_texture(iid)
-			if qty != null: qty.text = str(cnt) if cnt > 1 else ""
-			btn.tooltip_text = "%s (×%d)" % [ItemCatalog.get_item_name(iid), cnt]
+			if qty != null: qty.text = "∞" if is_inf else (str(cnt) if cnt > 1 else "")
+			btn.tooltip_text = "%s (%s)" % [ItemCatalog.get_item_name(iid), "Unendlich" if is_inf else ("×%d" % cnt)]
 		if i == _selected_slot:
 			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.11, 0.25, 0.31, 0.96), Color(0.95, 0.78, 0.42, 1.0), 2))
 		else:
@@ -381,8 +387,8 @@ func refresh() -> void:
 			var l_id := str(lh_slot["id"])
 			var l_cnt := int(lh_slot["count"])
 			if lh_icon != null: lh_icon.texture = ItemCatalog.get_icon_texture(l_id)
-			if lh_qty != null: lh_qty.text = str(l_cnt) if l_cnt > 1 else ""
-			_left_hand_btn.tooltip_text = "Linke Hand: %s (×%d)" % [ItemCatalog.get_item_name(l_id), l_cnt]
+			if lh_qty != null: lh_qty.text = "∞" if is_inf else (str(l_cnt) if l_cnt > 1 else "")
+			_left_hand_btn.tooltip_text = "Linke Hand: %s (%s)" % [ItemCatalog.get_item_name(l_id), "Unendlich" if is_inf else ("×%d" % l_cnt)]
 		if _selected_slot == PlayerInventory.LEFT_HAND_SLOT:
 			_left_hand_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.16, 0.22, 0.12, 0.98), Color(0.98, 0.82, 0.42, 1.0), 2))
 		elif not lh_slot.is_empty():
@@ -406,7 +412,8 @@ func refresh() -> void:
 					if stam_v > 0.0:
 						extra += " · +%d Ausdauer" % int(round(stam_v))
 				var prefix := "[Linke Hand] " if is_left_sel else ""
-				_info_label.text = "%s%s (×%d)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
+				var q_lbl := "∞" if is_inf else ("×%d" % int(sl["count"]))
+				_info_label.text = "%s%s (%s)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), q_lbl, extra, str(info.get("desc", ""))]
 				_consume_btn.visible = ItemCatalog.is_consumable(iid)
 				if _drop_btn != null:
 					_drop_btn.visible = true
@@ -420,7 +427,7 @@ func refresh() -> void:
 				if _left_hand_action_btn != null:
 					_left_hand_action_btn.visible = false
 		else:
-			_info_label.text = "Klicke einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
+			_info_label.text = "KREATIV-MODUS aktiv: Unendliche Items! Klicke rechts im Kreativ-Katalog ein beliebiges Item an." if is_inf else "Klicke einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
 			_consume_btn.visible = false
 			if _drop_btn != null:
 				_drop_btn.visible = false
@@ -436,6 +443,64 @@ func _rebuild_recipes() -> void:
 	for ch in _recipe_list.get_children():
 		ch.queue_free()
 	_recipe_buttons.clear()
+	_creative_catalog_count = 0
+
+	if _inventory.infinite_mode:
+		var cat_panel := PanelContainer.new()
+		cat_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.086, 0.227, 0.373, 0.95), Color("#2E86DE"), 2))
+		var cm := MarginContainer.new()
+		cm.add_theme_constant_override("margin_left", 8)
+		cm.add_theme_constant_override("margin_right", 8)
+		cm.add_theme_constant_override("margin_top", 8)
+		cm.add_theme_constant_override("margin_bottom", 8)
+		cat_panel.add_child(cm)
+		var cvb := VBoxContainer.new()
+		cvb.add_theme_constant_override("separation", 6)
+		cm.add_child(cvb)
+		var clbl := Label.new()
+		clbl.text = "KREATIV-KATALOG · Alle Items unendlich (Klick = Voller Stapel)"
+		clbl.add_theme_font_size_override("font_size", 11)
+		clbl.add_theme_color_override("font_color", Color("#E6F4FF"))
+		cvb.add_child(clbl)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.add_theme_constant_override("h_separation", 4)
+		grid.add_theme_constant_override("v_separation", 4)
+		cvb.add_child(grid)
+		var all_ids := ItemCatalog.ITEMS.keys()
+		all_ids.sort()
+		_creative_catalog_count = all_ids.size()
+		for raw_id in all_ids:
+			var iid := str(raw_id)
+			var ibtn := Button.new()
+			ibtn.focus_mode = Control.FOCUS_NONE
+			ibtn.custom_minimum_size = Vector2(52, 52)
+			ibtn.tooltip_text = "%s (Unendlich — Klick zum Hinzufügen)" % ItemCatalog.get_item_name(iid)
+			ibtn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.043, 0.145, 0.271, 0.94), Color("#2E86DE"), 1))
+			ibtn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.114, 0.388, 0.722, 0.96), Color("#E6F4FF"), 1))
+			var ic := TextureRect.new()
+			ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+			ic.offset_left = 6; ic.offset_top = 6; ic.offset_right = -6; ic.offset_bottom = -6
+			ic.texture = ItemCatalog.get_icon_texture(iid)
+			ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ibtn.add_child(ic)
+			ibtn.pressed.connect(func():
+				if _inventory == null:
+					return
+				var target_slot := _selected_slot if _selected_slot >= 0 else -1
+				if target_slot >= 0:
+					_inventory.set_slot(target_slot, iid, ItemCatalog.get_max_stack(iid))
+				else:
+					var added := _inventory.add_item(iid, ItemCatalog.get_max_stack(iid))
+					if added <= 0:
+						_inventory.set_slot(0, iid, ItemCatalog.get_max_stack(iid))
+				refresh()
+			)
+			grid.add_child(ibtn)
+		_recipe_list.add_child(cat_panel)
+
 	for rec in CraftingCatalog.get_all_recipes():
 		var rid := str(rec["id"])
 		var can := _inventory.can_craft(rid)
@@ -478,7 +543,7 @@ func _rebuild_recipes() -> void:
 		for k in inputs.keys():
 			var need := int(inputs[k])
 			var have := _inventory.count_item(str(k))
-			ing_parts.append("%s %d/%d" % [ItemCatalog.get_item_name(str(k)), have, need])
+			ing_parts.append("%s %s/%d" % [ItemCatalog.get_item_name(str(k)), "∞" if _inventory.infinite_mode else str(have), need])
 		var ring := Label.new()
 		ring.text = " · ".join(ing_parts)
 		ring.add_theme_font_size_override("font_size", 10)

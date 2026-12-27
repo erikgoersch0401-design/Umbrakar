@@ -15,6 +15,7 @@ signal hotbar_changed(slot_index: int)
 signal block_modified
 signal tree_chopped(tree_info: Dictionary, fall_dir: Vector3)
 signal fly_mode_changed(enabled: bool)
+signal game_mode_changed(mode: int)
 signal pause_requested
 signal inventory_toggle_requested
 signal health_changed(current_hp: float, max_hp: float)
@@ -25,6 +26,12 @@ signal status_message(msg: String)
 signal items_collected(drops: Array)
 signal world_drops_requested(drops: Array, world_pos: Vector3)
 signal hands_changed(right_item_id: String, left_item_id: String)
+
+enum GameMode {
+	SURVIVAL = 0,
+	CREATIVE = 1,
+	SPECTATOR = 2,
+}
 
 const MAX_HP := 10.0
 const AUTO_REGEN_ENABLED := true # Schwierigkeitsabhaengig (Umbrakar = aus, siehe DifficultyRules)
@@ -77,6 +84,7 @@ var paused: bool = false
 var mouse_captured_enabled: bool = true
 var headlamp_enabled: bool = false
 var fly_mode: bool = false
+var game_mode: int = GameMode.SURVIVAL
 var fly_speed: float = 24.0
 var third_person: bool = true
 
@@ -332,8 +340,65 @@ func set_fly_mode(enabled: bool) -> void:
 	fly_mode_changed.emit(fly_mode)
 
 
+func set_game_mode(mode: int) -> void:
+	var clamped := clampi(mode, GameMode.SURVIVAL, GameMode.SPECTATOR)
+	game_mode = clamped
+	match clamped:
+		GameMode.CREATIVE:
+			if inventory != null:
+				inventory.set_infinite_mode(true)
+			current_hp = MAX_HP
+			stamina = MAX_STAMINA
+			is_dead = false
+			health_changed.emit(current_hp, MAX_HP)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+			set_fly_mode(true)
+		GameMode.SPECTATOR:
+			if inventory != null:
+				inventory.set_infinite_mode(false)
+			set_fly_mode(true)
+		_:
+			if inventory != null:
+				inventory.set_infinite_mode(false)
+			set_fly_mode(false)
+	game_mode_changed.emit(game_mode)
+
+
+func is_creative_mode() -> bool:
+	return game_mode == GameMode.CREATIVE
+
+
+func is_spectator_mode() -> bool:
+	return game_mode == GameMode.SPECTATOR
+
+
+func get_game_mode_name() -> String:
+	match game_mode:
+		GameMode.CREATIVE:
+			return "Kreativ"
+		GameMode.SPECTATOR:
+			return "Spectator"
+		_:
+			return "Survival"
+
+
+func get_game_mode_badge() -> String:
+	match game_mode:
+		GameMode.CREATIVE:
+			return "KREATIV"
+		GameMode.SPECTATOR:
+			return "SPECTATOR"
+		_:
+			return "FLUG" if fly_mode else ""
+
+
 func toggle_fly_mode() -> void:
-	set_fly_mode(not fly_mode)
+	if game_mode == GameMode.SPECTATOR:
+		set_game_mode(GameMode.SURVIVAL)
+	elif game_mode == GameMode.CREATIVE:
+		set_fly_mode(not fly_mode)
+	else:
+		set_game_mode(GameMode.SPECTATOR)
 
 
 func get_eye_position() -> Vector3:

@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.54.5"
-const BUILD_PHASE := "Phase 5.4 · Schwierigkeitsgrade (Sanft friedlich, Regeneration 10s/20s/60s/Aus, Hart & Umbrakar Schaden & Spawnrate)"
+const BUILD_VERSION := "v0.55.0"
+const BUILD_PHASE := "Phase 5.5 · Einheitliches Oberflaechen-Streaming, Topografie-Minimap (F3) & /spielmodus (Kreativ/Spectator)"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

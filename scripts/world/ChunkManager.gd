@@ -19,10 +19,12 @@ const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 4
-const MAX_CONCURRENT_JOBS := 14
+const MAX_CONCURRENT_JOBS := 16
 const MAX_COMMITS_PER_FRAME := 6
-const PRELOAD_COMMITS_PER_FRAME := 16
-const COMMIT_TIME_BUDGET_USEC := 7200
+const OVERVIEW_COMMITS_PER_FRAME := 14
+const PRELOAD_COMMITS_PER_FRAME := 20
+const COMMIT_TIME_BUDGET_USEC := 8000
+const OVERVIEW_COMMIT_TIME_BUDGET_USEC := 11000
 const FAR_CHUNK_COMMIT_INTERVAL := 0.03
 const NEAR_URGENT_RADIUS := 14
 const LOD0_RADIUS := 4
@@ -38,6 +40,7 @@ const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
 const UNDERGROUND_SURFACE_RADIUS := 1
 const UNDERGROUND_CAVE_RADIUS := 10
+const SURFACE_OVERVIEW_HEIGHT_ABOVE_GROUND := 8.0
 const ROT_REFRESH_MIN_DOT := 0.62
 const ROT_REFRESH_COOLDOWN_MS := 750
 const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
@@ -47,6 +50,12 @@ const MAX_FLY_LOOKAHEAD_CHUNKS := 66
 const CORRIDOR_HALF_WIDTH_SPRINT := 5
 const CORRIDOR_HALF_WIDTH_FLY := 4
 const LOADED_MASK_SIZE := 128
+
+enum StreamLayerMode {
+	SURFACE_GROUND = 0,
+	SURFACE_OVERVIEW = 1,
+	UNDERGROUND = 2,
+}
 
 var generator: TerrainGenerator = null
 var delta_storage: DeltaStorage = null
@@ -72,6 +81,7 @@ var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
 var _player_underground: bool = false
+var _stream_layer_mode: int = StreamLayerMode.SURFACE_GROUND
 var _cached_min_radius_m: float = 16.0
 var _min_radius_dirty: bool = true
 var _look_dir_xz := Vector2(0.0, -1.0)
@@ -259,6 +269,32 @@ func shutdown() -> void:
 	_initialized = false
 
 
+func get_stream_layer_mode() -> int:
+	return _stream_layer_mode
+
+
+func get_stream_layer_mode_name() -> String:
+	match _stream_layer_mode:
+		StreamLayerMode.SURFACE_OVERVIEW:
+			return "Oberfläche (Draufsicht)"
+		StreamLayerMode.UNDERGROUND:
+			return "Untergrund"
+		_:
+			return "Oberfläche"
+
+
+func _classify_stream_layer_mode(player_pos: Vector3, is_flying: bool) -> int:
+	var local_sy := float(TerrainGenerator.SEA_LEVEL)
+	if generator != null:
+		local_sy = generator.get_surface_height_smooth(player_pos.x, player_pos.z)
+	if player_pos.y < float(TerrainGenerator.SEA_LEVEL - 4) and player_pos.y < local_sy - 4.0:
+		return StreamLayerMode.UNDERGROUND
+	var above_ground := player_pos.y - local_sy
+	if (is_flying and above_ground >= SURFACE_OVERVIEW_HEIGHT_ABOVE_GROUND) or above_ground >= 14.0:
+		return StreamLayerMode.SURFACE_OVERVIEW
+	return StreamLayerMode.SURFACE_GROUND
+
+
 func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.ZERO, is_flying: bool = false, current_speed: float = 9.8) -> void:
 	if paused or not _initialized or _shutting_down:
 		return
@@ -269,16 +305,16 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 	if fwd_2d.length_squared() > 0.01:
 		_look_dir_xz = fwd_2d.normalized()
 	var pc := world_to_chunk(player_pos)
-	var now_ug := player_pos.y < float(TerrainGenerator.SEA_LEVEL - 4)
-	if pc != _last_player_chunk or mode_changed:
+	var new_layer_mode := _classify_stream_layer_mode(player_pos, is_flying)
+	var layer_changed := (new_layer_mode != _stream_layer_mode)
+	var now_ug := (new_layer_mode == StreamLayerMode.UNDERGROUND)
+	if pc != _last_player_chunk or mode_changed or layer_changed:
 		_last_player_chunk = pc
+		_stream_layer_mode = new_layer_mode
 		_player_underground = now_ug
 		_min_radius_dirty = true
 		_update_collision_bubble(pc)
 		_refresh_chunk_targets(pc)
-	elif now_ug != _player_underground:
-		_player_underground = now_ug
-		_update_collision_bubble(pc)
 	elif _look_dir_xz.dot(_last_refresh_dir) < ROT_REFRESH_MIN_DOT:
 		var now_ms := Time.get_ticks_msec()
 		if now_ms - _last_rot_refresh_ms >= ROT_REFRESH_COOLDOWN_MS:
@@ -326,15 +362,16 @@ func _process(delta: float) -> void:
 				_attach_prop_colliders_if_missing(c_coord)
 				built_collision_this_frame = true
 
-	# Sichtbarer 360-Grad-Kreis zuerst und ungedrosselt (bis 8 leichte LOD-Commits/Frame im 7.2ms-Zeitbudget);
+	# Sichtbarer 360-Grad-Kreis zuerst und synchronisiert (in Draufsicht bis 14 vereinheitlichte Chunks/Frame im 11ms-Zeitbudget);
 	# nur Korridor-Chunks ausserhalb der Sichtweite mit FAR_CHUNK_COMMIT_INTERVAL takten!
 	var t_start := Time.get_ticks_usec()
 	var visible_commit_r := maxi(NEAR_URGENT_RADIUS, target_render_distance)
 	var vis_commit_sq := float(visible_commit_r * visible_commit_r + 2)
-	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (4 if built_collision_this_frame else 8)
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (6 if built_collision_this_frame else (OVERVIEW_COMMITS_PER_FRAME if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW else 10))
+	var commit_budget_usec := OVERVIEW_COMMIT_TIME_BUDGET_USEC if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW else COMMIT_TIME_BUDGET_USEC
 	var committed := 0
 	while committed < max_commits:
-		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
+		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= commit_budget_usec:
 			break
 		var item: Dictionary = {}
 		_results_mutex.lock()
@@ -374,14 +411,14 @@ func _process(delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
-	var vis_urgent := (not _preload_complete) or _player_underground
+	var vis_urgent := (not _preload_complete) or _player_underground or (_stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW)
 	if not vis_urgent and not _pending_queue.is_empty():
 		var f_c := _pending_queue[0]
 		var fdx := float(f_c.x - _last_player_chunk.x)
 		var fdz := float(f_c.y - _last_player_chunk.y)
 		vis_urgent = (fdx * fdx + fdz * fdz) <= vis_commit_sq
 	var cpu_threads := OS.get_processor_count()
-	var max_jobs := clampi(cpu_threads, 4, MAX_CONCURRENT_JOBS if vis_urgent else 8)
+	var max_jobs := clampi(cpu_threads, 6, MAX_CONCURRENT_JOBS if vis_urgent else 10)
 
 	# Im Untergrund-Flug haben Hoehlen-Upgrades oberste Prioritaet (keine schwebenden Kristalle im schwarzen Nichts!)
 	if _player_underground and not _upgrade_queue.is_empty():
@@ -935,7 +972,7 @@ static func score_chunk_priority(rel: Vector2, fwd: Vector2) -> float:
 
 func _get_look_ahead_distance() -> int:
 	var raw_la := compute_lookahead_chunks(_player_flying, _player_speed)
-	var cap := target_render_distance + (14 if _player_flying else 8)
+	var cap := target_render_distance + (6 if _player_flying else 5)
 	return mini(raw_la, cap)
 
 
@@ -1269,7 +1306,8 @@ func get_pending_queue_snapshot() -> Array[Vector2i]:
 
 
 func _desired_lod_level(coord: Vector2i, center: Vector2i) -> int:
-	if _coord_in_range(coord, center, LOD0_RADIUS):
+	var lod0_r := 1 if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW else LOD0_RADIUS
+	if _coord_in_range(coord, center, lod0_r):
 		return 0
 	if _wants_underground(coord, center):
 		return 0
@@ -1281,6 +1319,16 @@ func _desired_lod_level(coord: Vector2i, center: Vector2i) -> int:
 
 
 func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
+	# In Draufsicht von oben (SURFACE_OVERVIEW) keine unsichtbaren Untergrund-Hoehlen berechnen ->
+	# volle CPU-Leistung fuer gleichzeitiges Laden aller Oberflaechen-Elemente!
+	if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW:
+		if delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y):
+			return true
+		if generator != null:
+			var ent_ov := generator.get_hollow_entrance_pos()
+			if _coord_in_range(coord, world_to_chunk(ent_ov), 2):
+				return true
+		return false
 	var ug_r := UNDERGROUND_CAVE_RADIUS if _player_underground else UNDERGROUND_SURFACE_RADIUS
 	if _coord_in_range(coord, center, ug_r):
 		return true
@@ -1300,7 +1348,7 @@ func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
 		var ec := world_to_chunk(ent)
 		if _coord_in_range(coord, ec, 2):
 			return true
-		if _coord_in_range(coord, center, 6) and generator.chunk_has_surface_entry_region(coord.x, coord.y):
+		if _coord_in_range(coord, center, 3) and generator.chunk_has_surface_entry_region(coord.x, coord.y):
 			return true
 	return false
 

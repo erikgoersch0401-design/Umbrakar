@@ -12,6 +12,8 @@ const LEFT_HAND_SLOT := TOTAL_SLOTS
 
 var _slots: Array[Dictionary] = []
 var _left_hand: Dictionary = {}
+var infinite_mode: bool = false
+var _survival_snapshot: Array = []
 
 
 func _init() -> void:
@@ -19,6 +21,42 @@ func _init() -> void:
 	for i in TOTAL_SLOTS:
 		_slots[i] = {}
 	_left_hand = {}
+
+
+func set_infinite_mode(enabled: bool) -> void:
+	if infinite_mode == enabled:
+		return
+	if enabled:
+		_survival_snapshot = serialize()
+		infinite_mode = true
+		populate_creative_loadout()
+	else:
+		infinite_mode = false
+		if not _survival_snapshot.is_empty():
+			deserialize(_survival_snapshot)
+			_survival_snapshot.clear()
+		else:
+			inventory_changed.emit()
+
+
+func populate_creative_loadout() -> void:
+	var creative_hotbar := ["eisenaxt", "eisenspitzhacke", "eisenschaufel", "eisenschwert", "fackel", "heiltrank", "bunker_keycard", "kristall_elixier"]
+	for i in mini(HOTBAR_SIZE, creative_hotbar.size()):
+		var cid := str(creative_hotbar[i])
+		if ItemCatalog.has_item(cid):
+			_slots[i] = {"id": cid, "count": ItemCatalog.get_max_stack(cid)}
+	var creative_mats := [
+		"holz", "holzbretter", "stein", "sandstein", "schiefer", "reet", "eisen", "kristall",
+		"gold", "umbrakit", "fasern", "wolle", "glas", "kohle", "kupfer", "leder",
+		"beeren", "pilz", "wasser", "kraeuter_sud", "ausdauertrank", "heilverband", "kaktusfrucht", "rohes_fleisch"
+	]
+	for j in mini(BACKPACK_SIZE, creative_mats.size()):
+		var mid := str(creative_mats[j])
+		if ItemCatalog.has_item(mid):
+			_slots[HOTBAR_SIZE + j] = {"id": mid, "count": ItemCatalog.get_max_stack(mid)}
+	if ItemCatalog.has_item("fackel"):
+		_left_hand = {"id": "fackel", "count": ItemCatalog.get_max_stack("fackel")}
+	inventory_changed.emit()
 
 
 func _is_valid_slot(idx: int) -> bool:
@@ -172,15 +210,21 @@ func count_item(item_id: String) -> int:
 			total += int(s.get("count", 0))
 	if str(_left_hand.get("id", "")) == item_id:
 		total += int(_left_hand.get("count", 0))
+	if infinite_mode and ItemCatalog.has_item(item_id):
+		return maxi(999, total)
 	return total
 
 
 func has_item(item_id: String, qty: int = 1) -> bool:
+	if infinite_mode and ItemCatalog.has_item(item_id):
+		return true
 	return count_item(item_id) >= qty
 
 
 func remove_item(item_id: String, qty: int = 1) -> bool:
 	if qty <= 0:
+		return true
+	if infinite_mode and ItemCatalog.has_item(item_id):
 		return true
 	if count_item(item_id) < qty:
 		return false
@@ -212,6 +256,8 @@ func remove_from_slot(idx: int, qty: int = 1) -> bool:
 	var slot_ref := _get_slot_raw(idx)
 	if slot_ref.is_empty():
 		return false
+	if infinite_mode:
+		return true
 	var cur := int(slot_ref.get("count", 0))
 	if cur < qty:
 		return false
@@ -228,6 +274,8 @@ func can_craft(recipe_id: String) -> bool:
 	var rec := CraftingCatalog.get_recipe(recipe_id)
 	if rec.is_empty():
 		return false
+	if infinite_mode:
+		return true
 	var inputs: Dictionary = rec.get("inputs", {})
 	for k in inputs.keys():
 		if not has_item(str(k), int(inputs[k])):
@@ -242,15 +290,17 @@ func craft(recipe_id: String) -> Dictionary:
 	if not can_craft(recipe_id):
 		return {"ok": false, "reason": "Zutaten fehlen."}
 	var inputs: Dictionary = rec.get("inputs", {})
-	for k in inputs.keys():
-		remove_item(str(k), int(inputs[k]))
+	if not infinite_mode:
+		for k in inputs.keys():
+			remove_item(str(k), int(inputs[k]))
 	var out_id := str(rec["output_id"])
 	var out_qty := int(rec["output_qty"])
 	var added := add_item(out_id, out_qty)
 	if added <= 0:
-		# Zutaten zurueckgeben, falls Inventar komplett voll
-		for k in inputs.keys():
-			add_item(str(k), int(inputs[k]))
+		if not infinite_mode:
+			# Zutaten zurueckgeben, falls Inventar komplett voll
+			for k in inputs.keys():
+				add_item(str(k), int(inputs[k]))
 		return {"ok": false, "reason": "Inventar ist voll."}
 	return {"ok": true, "output_id": out_id, "output_qty": added, "name": ItemCatalog.get_item_name(out_id)}
 
