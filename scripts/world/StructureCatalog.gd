@@ -67,7 +67,6 @@ const CATALOG := {
 		"light_color": Color(1.0, 0.54, 0.18),
 		"light_energy": 2.2,
 		"light_range": 7.0,
-		"door": {"x": 0.0, "z": 3.98, "w": 0.94, "h": 1.78, "floor_y": 0.03, "double_leaf": false, "open_angle": 98.0, "label": "Iglu-Tür"},
 	},
 	"schacht_eingang": {
 		"path": "res://assets/models/structures/schacht_eingang.glb",

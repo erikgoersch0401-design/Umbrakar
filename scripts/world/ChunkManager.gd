@@ -64,6 +64,7 @@ var _pending_queue: Array[Vector2i] = []
 var _pending_collision_queue: Array[Vector2i] = []
 var _upgrade_queue: Array[Vector2i] = []
 var _upgrade_queued_set: Dictionary = {}
+var _deferred_remesh_queue: Array[Vector2i] = []
 var _inflight_tasks: Array[int] = []
 var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
@@ -276,6 +277,12 @@ func _process(delta: float) -> void:
 		else:
 			remaining_tasks.append(tid)
 	_inflight_tasks = remaining_tasks
+
+	# Max 1 verzoegerter Nachbar-Remesh pro Frame nach Graben (verhindert Multi-Chunk-Ruckler!)
+	if not _deferred_remesh_queue.is_empty():
+		var d_key: Vector2i = _deferred_remesh_queue.pop_front()
+		if _chunks.has(d_key):
+			_remesh_loaded_chunk(d_key, _coord_in_range(d_key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
 
 	# Max 1 verzoegerte Kollisions-Form pro Frame bauen (verhindert SetFaces-Ruckler beim Streamen!)
 	var built_collision_this_frame := false
@@ -663,19 +670,28 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var unbreakable_positions: Array[Vector3] = []
 	var ub_nodes: Array = mesh_data.get("unbreakable_nodes", [])
 	if not ub_nodes.is_empty():
-		var ub_mat := HollowMaterials.get_cached_standard_material(
-			"unbreakable_obsidian", Color(0.11, 0.09, 0.16), 0.28, 0.72, Color(0.46, 0.22, 0.88), 0.55
-		)
-		var ub_box := BoxMesh.new()
-		ub_box.size = Vector3(1.9, 1.9, 1.9)
+		var ub_mesh: ArrayMesh = HollowRocks.get_rock_mesh("nachtglanz")
+		var ub_mat: Material = null
+		if ub_mesh != null and ub_mesh.surface_get_material(0) is ShaderMaterial:
+			var base_sm := (ub_mesh.surface_get_material(0) as ShaderMaterial).duplicate() as ShaderMaterial
+			base_sm.set_shader_parameter("u_tint", Vector3(0.42, 0.34, 0.58))
+			base_sm.set_shader_parameter("u_emissive_color", Vector3(0.26, 0.12, 0.52))
+			base_sm.set_shader_parameter("u_emissive_strength", 0.32)
+			base_sm.set_shader_parameter("u_moss_amount", 0.0)
+			ub_mat = base_sm
+		else:
+			ub_mat = HollowMaterials.get_cached_standard_material(
+				"unbreakable_obsidian", Color(0.11, 0.09, 0.16), 0.34, 0.62, Color(0.26, 0.12, 0.52), 0.32
+			)
 		var ub_col_shape := BoxShape3D.new()
-		ub_col_shape.size = Vector3(1.9, 1.9, 1.9)
+		ub_col_shape.size = Vector3(2.2, 2.4, 2.2)
 		for ub in ub_nodes:
 			var lp: Vector3 = ub["local_pos"]
 			var wp: Vector3 = ub["world_pos"]
 			unbreakable_positions.append(wp)
 			var ub_mi := MeshInstance3D.new()
-			ub_mi.mesh = ub_box
+			ub_mi.mesh = ub_mesh
+			ub_mi.scale = Vector3(1.15, 1.55, 1.15)
 			ub_mi.material_override = ub_mat
 			ub_mi.position = lp
 			props_root.add_child(ub_mi)
@@ -2214,7 +2230,51 @@ func check_carve_permission(world_pos: Vector3) -> Dictionary:
 	return generator.can_carve_at(world_pos.x, world_pos.y, world_pos.z)
 
 
-func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) -> bool:
+static func terrain_damage_key(world_pos: Vector3) -> String:
+	return "td_%d_%d_%d" % [
+		int(floor(world_pos.x / 1.5)),
+		int(floor(world_pos.y / 1.5)),
+		int(floor(world_pos.z / 1.5)),
+	]
+
+
+func get_terrain_damage_progress(world_pos: Vector3, tool_tier: String = "stein") -> Dictionary:
+	if generator == null:
+		return {"allowed": false, "reason": "Weltgenerator nicht bereit.", "hits": 0, "max_hits": 1, "layer_label": "Erdschicht"}
+	var req := generator.get_dig_hits_required(world_pos.x, world_pos.y, world_pos.z, tool_tier)
+	var max_hits := int(req.get("hits", 1))
+	var layer_lbl := str(req.get("layer_label", "Erdschicht"))
+	var key := terrain_damage_key(world_pos)
+	var saved_hits := delta_storage.get_terrain_damage(key) if delta_storage != null else 0
+	return {
+		"allowed": true,
+		"reason": "",
+		"hits": saved_hits,
+		"max_hits": max_hits,
+		"layer_label": layer_lbl,
+		"key": key,
+	}
+
+
+func hit_terrain_at(world_pos: Vector3, tool_tier: String = "stein") -> Dictionary:
+	var perm := check_carve_permission(world_pos)
+	if not bool(perm.get("allowed", false)):
+		return {"allowed": false, "reason": str(perm.get("reason", "")), "broken": false, "hits": 0, "max_hits": 1, "layer_label": "Gestein"}
+	var req := generator.get_dig_hits_required(world_pos.x, world_pos.y, world_pos.z, tool_tier)
+	var max_hits := int(req.get("hits", 1))
+	var layer_lbl := str(req.get("layer_label", "Erdschicht"))
+	var key := terrain_damage_key(world_pos)
+	var cur_hits := (delta_storage.get_terrain_damage(key) if delta_storage != null else 0) + 1
+	if cur_hits >= max_hits:
+		if delta_storage != null:
+			delta_storage.set_terrain_damage(key, 0)
+		return {"allowed": true, "reason": "", "broken": true, "hits": max_hits, "max_hits": max_hits, "layer_label": layer_lbl}
+	if delta_storage != null:
+		delta_storage.set_terrain_damage(key, cur_hits)
+	return {"allowed": true, "reason": "", "broken": false, "hits": cur_hits, "max_hits": max_hits, "layer_label": layer_lbl}
+
+
+func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true, sync_all: bool = false) -> bool:
 	if generator == null:
 		return false
 	var min_x := int(floor(world_pos.x - radius))
@@ -2293,9 +2353,13 @@ func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true) 
 				touched_chunks[cc] = true
 				fluid_flow.rebuild_chunk_mesh(cc, host)
 
+	var primary_key := world_to_chunk(world_pos)
 	for key in touched_chunks.keys():
 		if _chunks.has(key):
-			_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
+			if sync_all or key == primary_key:
+				_remesh_loaded_chunk(key, _coord_in_range(key, _last_player_chunk, PRECOMPUTE_COL_RADIUS))
+			elif not _deferred_remesh_queue.has(key):
+				_deferred_remesh_queue.append(key)
 
 	if carve and not carved_positions.is_empty():
 		_check_undermined_trees_near(world_pos, radius + 2.5, is_solid_cb)

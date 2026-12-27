@@ -200,13 +200,14 @@ func update_motion(
 	turn_bank: float,
 	is_swimming: bool = false,
 	is_crouching: bool = false,
-	is_climbing: bool = false
+	is_climbing: bool = false,
+	move_input: Vector2 = Vector2.ZERO
 ) -> void:
 	if not _loaded:
 		return
 	var h_speed := Vector2(horizontal_vel.x, horizontal_vel.z).length()
 	if is_swimming:
-		_anim_phase += delta * (5.8 if h_speed > 0.35 else 3.2)
+		_anim_phase += delta * (5.8 if h_speed > 0.35 else 2.0)
 	elif is_flying:
 		_anim_phase += delta * (3.2 + h_speed * 0.06)
 	elif h_speed > 0.25:
@@ -223,12 +224,18 @@ func update_motion(
 	var target_pitch := 0.0
 	var target_roll := clampf(turn_bank, -0.24, 0.24)
 	var target_y_off := 0.0
+	var target_model_yaw := PI
 	if is_swimming:
 		if not _has_baked_anims:
 			target_pitch = 1.30 if h_speed > 0.35 else 0.18
 			target_y_off = 0.80 if h_speed > 0.35 else 0.0
 		else:
-			target_y_off = 0.28 if h_speed > 0.35 else 0.14
+			if h_speed > 0.35:
+				target_y_off = 0.28
+				if move_input.length_squared() > 0.01:
+					target_model_yaw = PI + atan2(-move_input.x, -move_input.y)
+			else:
+				target_y_off = 0.05
 	elif is_flying:
 		var spd_t := clampf(h_speed / 24.0, 0.0, 1.0)
 		target_pitch = lerpf(-0.08, -0.42, spd_t) + clampf(vertical_vel * 0.015, -0.20, 0.20)
@@ -237,6 +244,7 @@ func update_motion(
 	if _model_root != null:
 		var k := 1.0 - exp(-9.0 * delta)
 		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, k)
+		_model_root.rotation.y = lerp_angle(_model_root.rotation.y, target_model_yaw, k)
 		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, k)
 		_model_root.position.y = lerpf(_model_root.position.y, target_y_off, k)
 
@@ -248,7 +256,7 @@ func update_motion(
 				_play_baked_anim("Brustschwimmen", 1.15)
 			else:
 				current_motion_state = "swim_idle"
-				_play_baked_anim("Brustschwimmen", 0.45)
+				_play_baked_anim("Idle", 0.55)
 		elif is_climbing:
 			current_motion_state = "climb"
 			_play_baked_anim("Klettern", 1.15 if absf(vertical_vel) > 0.2 else 0.25)

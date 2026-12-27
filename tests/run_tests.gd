@@ -67,6 +67,7 @@ func _run_all() -> void:
 	await _test_v050_modular_desert_drops_ghosts_and_rig_v2()
 	await _test_v0501_streaming_pause_and_prop_collision()
 	await _test_v051_villages_residents_and_smart_harbor()
+	await _test_v052_video_feedback_fixes()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -540,7 +541,7 @@ func _test_singleplayer_start_e2e() -> void:
 	var ws_test := WorldStructures.new()
 	root.add_child(ws_test)
 	var sg_test := TerrainGenerator.new("32052940")
-	ws_test.populate(sg_test, Vector3(0.0, 76.0, 0.0))
+	ws_test.populate(sg_test, Vector3(0.0, 76.0, 0.0), true)
 	_assert(ws_test.has_landmark("dorf") and ws_test.has_landmark("mine") and ws_test.has_landmark("tresor"), "v0.27.0: WorldStructures platziert Dorf, Mine & Tresor")
 	_assert(StructureCatalog.clear_zones.size() >= 6, "v0.27.1: Aussparungszonen fuer Gebaeude registriert (ist=%d)" % StructureCatalog.clear_zones.size())
 	var terrace := ws_test.get_node_or_null("Village_Starter/Dorfplatz_Terrasse") as Node3D
@@ -2541,14 +2542,14 @@ func _test_v043_full_cave_layers() -> void:
 	_assert(bool(gen.can_carve_at(8.0, surf_sy - 2.0, 8.0)["allowed"]), "v0.43.0: Oberboden/Erdschicht ist abbaubar")
 	_assert(not bool(gen.can_carve_at(8.0, -50.0, 8.0)["allowed"]), "v0.43.0: Weltboden Y=-50 ist gesperrt")
 	_assert(not bool(gen.can_carve_at(8.0, surf_sy - 82.0, 8.0)["allowed"]), "v0.43.0: Hollow-Barriere ist gesperrt")
-	var blocked_deep := gen.can_carve_at(290.0, 22.0, 290.0)
-	_assert(not bool(blocked_deep["allowed"]), "v0.43.0: Massives Nicht-Hoehlen-Tiefengestein ist gesperrt")
+	var deep_dig := gen.can_carve_at(290.0, 22.0, 290.0)
+	_assert(bool(deep_dig["allowed"]), "v0.52.0: Tiefengestein oberhalb Bedrock/Hollow-Siegel ist abbaubar (Minecraft-Prinzip)")
 
 	var cm := ChunkManager.new()
 	root.add_child(cm)
 	cm.initialize_world("482917305", null, Vector3(290.0, 70.0, 290.0), 2)
-	var sculpt_blocked := cm.sculpt_sphere(Vector3(290.0, 22.0, 290.0), 1.8, true)
-	_assert(not sculpt_blocked, "v0.43.0: ChunkManager.sculpt_sphere verweigert massives Nicht-Hoehlen-Gestein")
+	var sculpt_allowed := cm.sculpt_sphere(Vector3(290.0, 22.0, 290.0), 1.8, true)
+	_assert(sculpt_allowed, "v0.52.0: ChunkManager.sculpt_sphere erlaubt tiefes Graben (Bedrock/Hollow-Siegel bleiben gesperrt)")
 	cm.shutdown()
 	cm.queue_free()
 
@@ -2915,7 +2916,7 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		(ep_txt.contains("application/file_version=\"0.50.") or ep_txt.contains("application/file_version=\"0.51.")) and ep_txt.contains("binary_format/embed_pck=true"),
+		ep_txt.contains("application/file_version=\"0.5") and ep_txt.contains("binary_format/embed_pck=true"),
 		"v0.50.0: export_presets.cfg hat 0.5x & embed_pck=true"
 	)
 
@@ -3340,11 +3341,14 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 			arena.queue_free()
 			continue
 		arena.add_child(b_node)
-		var door := b_node.get_meta("building_door", null) as BuildingDoor
-		_assert(door != null and not door.is_open, "v0.47.0: %s besitzt geschlossene BuildingDoor" % bid)
-		if door == null:
-			arena.queue_free()
-			continue
+		var door: BuildingDoor = (b_node.get_meta("building_door") as BuildingDoor) if b_node.has_meta("building_door") else null
+		if bid == "iglu_begehbar":
+			_assert(door == null, "v0.52.0: iglu_begehbar hat offenen Schneetunnel ohne Holztuer")
+		else:
+			_assert(door != null and not door.is_open, "v0.47.0: %s besitzt geschlossene BuildingDoor" % bid)
+			if door == null:
+				arena.queue_free()
+				continue
 
 		var body := CharacterBody3D.new()
 		body.floor_max_angle = deg_to_rad(46.0)
@@ -3361,24 +3365,25 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 		for _wf in 4:
 			await physics_frame
 
-		# A) Geschlossene Tuer muss blockieren!
-		body.position = Vector3(dx, maxf(0.05, fy + 0.02), dz + 2.2)
-		body.velocity = Vector3.ZERO
-		for _step_c in 65:
-			body.velocity.x = 0.0
-			body.velocity.z = -3.8
-			if not body.is_on_floor():
-				body.velocity.y -= 18.0 * (1.0 / 60.0)
-			else:
-				body.velocity.y = 0.0
-			body.move_and_slide()
-			await physics_frame
-		_assert(body.position.z > dz - 0.10, "v0.47.0: Geschlossene Tuer blockiert Spieler bei %s (z=%.2f, door_z=%.2f)" % [bid, body.position.z, dz])
+		if door != null:
+			# A) Geschlossene Tuer muss blockieren!
+			body.position = Vector3(dx, maxf(0.05, fy + 0.02), dz + 2.2)
+			body.velocity = Vector3.ZERO
+			for _step_c in 65:
+				body.velocity.x = 0.0
+				body.velocity.z = -3.8
+				if not body.is_on_floor():
+					body.velocity.y -= 18.0 * (1.0 / 60.0)
+				else:
+					body.velocity.y = 0.0
+				body.move_and_slide()
+				await physics_frame
+			_assert(body.position.z > dz - 0.10, "v0.47.0: Geschlossene Tuer blockiert Spieler bei %s (z=%.2f, door_z=%.2f)" % [bid, body.position.z, dz])
 
-		# B) Tuer per toggle() oeffnen -> Spieler muss ohne Springen/Fliegen fluessig hineinlaufen!
-		door.set_open_immediate(true)
-		await physics_frame
-		await physics_frame
+			# B) Tuer per toggle() oeffnen -> Spieler muss ohne Springen/Fliegen fluessig hineinlaufen!
+			door.set_open_immediate(true)
+			await physics_frame
+			await physics_frame
 		body.position = Vector3(dx, 0.04, start_z)
 		body.velocity = Vector3.ZERO
 		for _step_o in 135:
@@ -3653,7 +3658,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 				rim_ok = true
 				break
 	_assert(rim_ok, "v0.48.0: Natuerlicher Hoehlenrand (diggable_rim) ist abbaubar")
-	_assert(not bool(gen.can_carve_at(290.0, 22.0, 290.0).get("allowed", true)), "v0.48.0: Massives Nicht-Hoehlen-Gestein bleibt gesperrt")
+	_assert(bool(gen.can_carve_at(290.0, 22.0, 290.0).get("allowed", false)), "v0.52.0: Tiefengestein ist nach Minecraft-Prinzip abbaubar")
 	_assert(not bool(gen.can_carve_at(0.0, -50.0, 0.0).get("allowed", true)), "v0.48.0: Hollow-Tiefenbarriere/Bedrock bleibt gesperrt")
 
 	# Tiefenfels ausserhalb fire_pocket darf NICHT feuerhoehle sein (fixt falsche rote Lava-Risse)
@@ -3827,8 +3832,8 @@ func _test_v049_visual_and_structural_overhaul() -> void:
 	_assert(ws._bunker_metal_mat != null and ws._bunker_metal_mat.albedo_texture != null, "v0.49.0: Bunker-Metall nutzt echte PBR-Textur")
 
 	var sh_node := ws.get_node_or_null("Surface_Schachtkopf")
-	var has_schacht_glb := sh_node != null and sh_node.get_node_or_null("SchachtEingangGLB") != null
-	_assert(has_schacht_glb, "v0.49.0: Surface_Schachtkopf nutzt echtes schacht_eingang.glb")
+	var has_schacht_portal := sh_node != null and sh_node.get_node_or_null("ShaftOpenPortal") != null
+	_assert(has_schacht_portal, "v0.52.0: Surface_Schachtkopf nutzt offenes Eichen-Foerderportal (ShaftOpenPortal ohne blockierende Felsen)")
 
 	var well_tex_ok := false
 	var hut_tex_ok := false
@@ -4028,7 +4033,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.51.0", "v0.51.0: GameConfig BUILD_VERSION == v0.51.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.52.0", "v0.52.0: GameConfig BUILD_VERSION == v0.52.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4036,12 +4041,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.51.0", "v0.51.0: build_info.json version == v0.51.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.52.0", "v0.52.0: build_info.json version == v0.52.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.51.0.0\""), "v0.51.0: export_presets.cfg hat 0.51.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.52.0.0\""), "v0.52.0: export_presets.cfg hat 0.52.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4429,7 +4434,7 @@ func _test_v051_villages_residents_and_smart_harbor() -> void:
 	var spawn := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
 	var ws := WorldStructures.new()
 	root.add_child(ws)
-	ws.populate(gen, spawn)
+	ws.populate(gen, spawn, true)
 	await process_frame
 
 	_assert(not ws.village_plaza_meta.is_empty(), "v0.51.0: Mindestens 1 Dorf-Marktplatz erzeugt (%d)" % ws.village_plaza_meta.size())
@@ -4502,4 +4507,171 @@ func _test_v051_villages_residents_and_smart_harbor() -> void:
 
 	ws.queue_free()
 	await process_frame
+
+
+func _test_v052_video_feedback_fixes() -> void:
+	print("--- Test v0.52.0: Video-Fixes (Gigant-Berg, Schwimmen, Werkzeug-Haltung, Ascheforst, Tiefengraben, 20%-Doerfer, Schacht-Aufzug) ---")
+
+	# 1) Gigant-Berg: Gipfel ohne Krater + bitidentische Normalen ueber Chunk-Grenze
+	var gen_g := TerrainGenerator.new("885222120")
+	var gm_info := gen_g.gigant_mountain.find_nearest(Vector2i(0, 0), 3)
+	_assert(not gm_info.is_empty(), "v0.52.0: Gigant-Berg im Seed 885222120 gefunden")
+	if not gm_info.is_empty():
+		var gc: Vector2i = gm_info["chunk"]
+		var m_wx := int(round(float(gm_info.get("center_wx", float(gc.x * 16 + 8)))))
+		var m_wz := int(round(float(gm_info.get("center_wz", float(gc.y * 16 + 8)))))
+		var h_peak := float(gen_g.gigant_mountain.sample_column(m_wx, m_wz).get("boost", 0.0))
+		var h_ring := float(gen_g.gigant_mountain.sample_column(m_wx + 28, m_wz).get("boost", 0.0))
+		_assert(h_peak >= h_ring and h_peak > 40.0, "v0.52.0: Gigant-Berg Gipfel ohne Krater (peak=%.1f >= ring28=%.1f)" % [h_peak, h_ring])
+		var left_c := Vector2i(gc.x + 2, gc.y)
+		var right_c := Vector2i(gc.x + 3, gc.y)
+		var ml := SmoothChunkMesher.build_smooth_chunk(left_c.x, left_c.y, gen_g, null, false, false)
+		var mr := SmoothChunkMesher.build_smooth_chunk(right_c.x, right_c.y, gen_g, null, false, false)
+		var sa_l: Array = ml.get("solid_arrays", [])
+		var sa_r: Array = mr.get("solid_arrays", [])
+		var matched_border := 0
+		var bad_border := 0
+		var min_dot := 1.0
+		if not sa_l.is_empty() and not sa_r.is_empty():
+			var vl: PackedVector3Array = sa_l[Mesh.ARRAY_VERTEX]
+			var nl: PackedVector3Array = sa_l[Mesh.ARRAY_NORMAL]
+			var vr: PackedVector3Array = sa_r[Mesh.ARRAY_VERTEX]
+			var nr: PackedVector3Array = sa_r[Mesh.ARRAY_NORMAL]
+			var map_l: Dictionary = {}
+			for i in vl.size():
+				var v: Vector3 = vl[i]
+				if v.x >= 15.0:
+					var k := "%d_%d_%d" % [int(round((v.x - 16.0) * 20.0)), int(round(v.y * 20.0)), int(round(v.z * 20.0))]
+					map_l[k] = nl[i]
+			for j in vr.size():
+				var v2: Vector3 = vr[j]
+				if v2.x <= 1.0:
+					var k2 := "%d_%d_%d" % [int(round(v2.x * 20.0)), int(round(v2.y * 20.0)), int(round(v2.z * 20.0))]
+					if map_l.has(k2):
+						matched_border += 1
+						var d_n := (map_l[k2] as Vector3).dot(nr[j])
+						min_dot = minf(min_dot, d_n)
+						if d_n < 0.999:
+							bad_border += 1
+		_assert(matched_border >= 4 and bad_border == 0, "v0.52.0: Chunk-Grenze Gigant-Berg hat identische Normalen (matched=%d, bad=%d, min_dot=%.5f)" % [matched_border, bad_border, min_dot])
+
+	# 2) PlayerAvatar: swim_idle -> Idle, aktives Schwimmen -> Brustschwimmen, S-Rueckwaerts dreht Richtung 0
+	var av := PlayerAvatar.new()
+	root.add_child(av)
+	await process_frame
+	av.update_motion(0.05, Vector3.ZERO, 0.0, false, false, false, 0.0, 0.0, true, false, false, Vector2.ZERO)
+	_assert(av.current_motion_state == "swim_idle" and av.get_current_animation_name() == "Idle", "v0.52.0: swim_idle spielt Idle statt Brustschwimmen (state=%s, anim=%s)" % [av.current_motion_state, av.get_current_animation_name()])
+	for _si in 25:
+		av.update_motion(0.05, Vector3(0.0, 0.0, 3.0), 0.0, false, false, false, 0.0, 0.0, true, false, false, Vector2(0.0, 1.0))
+	_assert(av.current_motion_state == "swim" and av.get_current_animation_name() == "Brustschwimmen", "v0.52.0: Aktives Schwimmen spielt Brustschwimmen")
+	var yaw_after_s := wrapf(av._model_root.rotation.y, -PI, PI) if av._model_root != null else PI
+	_assert(absf(yaw_after_s) < 0.35, "v0.52.0: Rueckwaerts-Schwimmen (S) dreht Charakter Richtung 0 (yaw=%.2f)" % yaw_after_s)
+
+	# 3) EquippedToolRig: 3rd-Person Hand_L & Hand_R orthonormal & +Y_tool nach vorn-oben
+	var rig_r := EquippedToolRig.new()
+	rig_r.configure(false, false)
+	var rig_l := EquippedToolRig.new()
+	rig_l.configure(false, true)
+	_assert(absf(rig_r._base_basis.determinant() - 1.0) < 0.01 and absf(rig_l._base_basis.determinant() - 1.0) < 0.01, "v0.52.0: EquippedToolRig Hand_L/Hand_R Basen haben det=+1 (R=%.3f, L=%.3f)" % [rig_r._base_basis.determinant(), rig_l._base_basis.determinant()])
+	_assert(rig_r._base_basis.y.z < -0.5 and rig_l._base_basis.y.z < -0.5, "v0.52.0: Werkzeug-Achse +Y_tool zeigt nach vorn statt 90° seitlich (Rz=%.3f, Lz=%.3f)" % [rig_r._base_basis.y.z, rig_l._base_basis.y.z])
+	rig_r.free()
+	rig_l.free()
+	av.queue_free()
+
+	# 4) Unbegrenztes Graben (Minecraft-Prinzip), Treffer-Skalierung & persistenter Fortschritt
+	var sy_d := float(gen_g.get_column_info(12, 12)["surface_y"])
+	var c15 := gen_g.can_carve_at(12.0, sy_d - 15.0, 12.0)
+	_assert(bool(c15.get("allowed", false)), "v0.52.0: Tiefe -15 m ist grabbar (keine -10-m-Sperre)")
+	var h_hand := int(gen_g.get_dig_hits_required(12.0, sy_d - 15.0, 12.0, "hand")["hits"])
+	var h_stein := int(gen_g.get_dig_hits_required(12.0, sy_d - 15.0, 12.0, "stein")["hits"])
+	var h_eisen := int(gen_g.get_dig_hits_required(12.0, sy_d - 15.0, 12.0, "eisen")["hits"])
+	_assert(h_eisen < h_stein and h_stein < h_hand, "v0.52.0: Grabhärte skaliert nach Werkzeug (eisen=%d < stein=%d < hand=%d)" % [h_eisen, h_stein, h_hand])
+	var ds_d := DeltaStorage.new("v052-dig-test", "user://tmp_v052_dig")
+	var cm_d := ChunkManager.new()
+	root.add_child(cm_d)
+	cm_d.initialize_world("885222120", ds_d, Vector3(12.0, sy_d, 12.0), 1)
+	var dig_p := Vector3(12.0, sy_d - 15.0, 12.0)
+	ds_d.set_terrain_damage(ChunkManager.terrain_damage_key(dig_p), 0)
+	var hit1 := cm_d.hit_terrain_at(dig_p, "stein")
+	var saved_after_1 := ds_d.get_terrain_damage(ChunkManager.terrain_damage_key(dig_p))
+	_assert(bool(hit1["allowed"]) and not bool(hit1["broken"]) and saved_after_1 == 1, "v0.52.0: Teil-Abbaufortschritt wird in DeltaStorage gespeichert (hits=%d)" % saved_after_1)
+	var broke := false
+	for _hi in range(1, h_stein + 1):
+		var hr := cm_d.hit_terrain_at(dig_p, "stein")
+		if bool(hr["broken"]):
+			broke = true
+			break
+	var saved_after_break := ds_d.get_terrain_damage(ChunkManager.terrain_damage_key(dig_p))
+	_assert(broke and saved_after_break == 0, "v0.52.0: Nach Durchbruch wird Terrain-Schaden sauber auf 0 zurueckgesetzt (rest=%d)" % saved_after_break)
+	cm_d.shutdown()
+	cm_d.queue_free()
+
+	# 5) Startdorf ~20 %, Nicht-Starter-Seed hat trotzdem /tp dorf, VillageLootChest & Wachturm & Schacht-Aufzug
+	var starter_hits := 0
+	var non_starter_seed := ""
+	for si in 100:
+		var s_str := "UMBRA-PCT-%d" % si
+		var g_s := TerrainGenerator.new(s_str)
+		if WorldStructures.should_spawn_starter_village(g_s):
+			starter_hits += 1
+		elif non_starter_seed.is_empty():
+			non_starter_seed = s_str
+	_assert(starter_hits >= 10 and starter_hits <= 32, "v0.52.0: Startdorf-Chance liegt bei ~20%% (%d/100 Seeds)" % starter_hits)
+
+	if not non_starter_seed.is_empty():
+		var g_ns := TerrainGenerator.new(non_starter_seed)
+		var sp_ns := Vector3(0.0, float(g_ns.get_column_info(0, 0)["surface_y"]), 0.0)
+		var ws_ns := WorldStructures.new()
+		root.add_child(ws_ns)
+		ws_ns.populate(g_ns, sp_ns, false)
+		await process_frame
+		_assert(not ws_ns.has_starter_village and ws_ns.has_landmark("dorf"), "v0.52.0: Nicht-Starter-Seed (%s) spart Startdorf, behaelt aber /tp dorf Fallback" % non_starter_seed)
+		_assert(not ws_ns.village_loot_chests.is_empty(), "v0.52.0: Doerfer spawnen interaktive VillageLootChests (%d)" % ws_ns.village_loot_chests.size())
+		if not ws_ns.village_loot_chests.is_empty():
+			var inv := PlayerInventory.new()
+			var c_msg := ws_ns.open_village_chest(ws_ns.village_loot_chests[0], inv)
+			var c_msg2 := ws_ns.open_village_chest(ws_ns.village_loot_chests[0], inv)
+			_assert(not c_msg.is_empty() and c_msg2.is_empty() and inv.count_item("eisen") >= 4, "v0.52.0: VillageLootChest oeffnet genau einmal und liefert Items (eisen=%d)" % inv.count_item("eisen"))
+		var sh_n := ws_ns.get_node_or_null("Surface_Schachtkopf")
+		if sh_n != null:
+			_assert(sh_n.get_node_or_null("ShaftApron") == null, "v0.52.0: Surface_Schachtkopf hat keinen abstehenden ShaftApron mehr")
+			_assert(sh_n.get_node_or_null("ShaftLadder") != null and sh_n.get_node_or_null("ShaftWinchControl") != null and sh_n.get_node_or_null("ShaftCage") != null, "v0.52.0: Surface_Schachtkopf besitzt ShaftLadder, ShaftWinchControl & ShaftCage")
+			_assert(not ws_ns.shaft_lifts.is_empty(), "v0.52.0: shaft_lifts registriert")
+			if not ws_ns.shaft_lifts.is_empty():
+				var s_ent: Dictionary = ws_ns.shaft_lifts[0]
+				var y0 := float(s_ent["cage_local_y"])
+				var smsg := ws_ns.interact_shaft(s_ent)
+				for _lf in 12:
+					ws_ns.step_shaft_lifts(0.1)
+				var y1 := float(s_ent["cage_local_y"])
+				_assert(not smsg.is_empty() and y1 < y0 - 2.0, "v0.52.0: Schacht-Foerderkorb faehrt per [E] sauber nach unten (y0=%.2f -> y1=%.2f)" % [y0, y1])
+		ws_ns.queue_free()
+
+	# 6) 2x2 Wachturm Spannweite >= 3.8 m
+	var wt := ModularBuildingSystem.build_modular_building("wachturm", false)
+	var wt_min_x := 999.0
+	var wt_max_x := -999.0
+	var wt_min_z := 999.0
+	var wt_max_z := -999.0
+	for ch in wt.get_children():
+		if ch is Node3D:
+			var p3 := (ch as Node3D).position
+			wt_min_x = minf(wt_min_x, p3.x)
+			wt_max_x = maxf(wt_max_x, p3.x)
+			wt_min_z = minf(wt_min_z, p3.z)
+			wt_max_z = maxf(wt_max_z, p3.z)
+	_assert((wt_max_x - wt_min_x) >= 3.8 and (wt_max_z - wt_min_z) >= 3.8, "v0.52.0: Wachturm ist robustes 2x2-Modulbauwerk (span=%.2f x %.2f m)" % [wt_max_x - wt_min_x, wt_max_z - wt_min_z])
+	wt.free()
+
+	# 7) HollowFoliage ash_mound glatte Kuppel statt 5-Eck-Pyramide
+	var ash_m := HollowFoliage.get_ground_mesh("ash_mound")
+	var ash_verts := 0
+	if ash_m != null and ash_m.get_surface_count() > 0:
+		var aa := ash_m.surface_get_arrays(0)
+		if aa.size() > Mesh.ARRAY_VERTEX and aa[Mesh.ARRAY_VERTEX] != null:
+			ash_verts = (aa[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	_assert(ash_m != null and ash_verts >= 60, "v0.52.0: ash_mound nutzt glatte unterteilte Kuppel (%d Vertices)" % ash_verts)
+
+	await process_frame
+
 

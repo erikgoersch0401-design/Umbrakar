@@ -915,16 +915,45 @@ static func _build_glass_lotus() -> ArrayMesh:
 
 
 static func _build_ash_mound() -> ArrayMesh:
+	# Organischer, sanft abgerundeter Asche-/Schlackehuegel (keine eckigen 5-Kant-Pyramiden!)
 	var st_ash := _new_st()
+	st_ash.set_smooth_group(0)
+	_add_smooth_mound_dome(st_ash, Vector3(0.0, -0.10, 0.0), Vector3(0.86, 0.34, 0.78), 10, 6, 1.3)
+	_add_smooth_mound_dome(st_ash, Vector3(0.38, -0.12, 0.22), Vector3(0.50, 0.22, 0.44), 8, 5, 2.1)
+	_add_smooth_mound_dome(st_ash, Vector3(-0.32, -0.12, -0.18), Vector3(0.46, 0.20, 0.40), 8, 5, 3.7)
+	st_ash.generate_normals()
 	var st_cinder := _new_st()
-	_add_prism_shard(st_ash, Vector3(0.0, -0.20, 0.0), Vector3(0.05, 0.99, -0.04).normalized(), 0.72, 0.68)
-	_add_prism_shard(st_ash, Vector3(0.36, -0.20, 0.20), Vector3(-0.18, 0.97, 0.12).normalized(), 0.48, 0.48)
-	_add_prism_shard(st_ash, Vector3(-0.32, -0.20, -0.16), Vector3(0.15, 0.98, -0.10).normalized(), 0.42, 0.44)
-	_add_prism_shard(st_cinder, Vector3(-0.08, 0.10, 0.08), Vector3(0.2, 0.95, 0.1).normalized(), 0.09, 0.26)
-	_add_prism_shard(st_cinder, Vector3(0.18, 0.08, -0.08), Vector3(-0.15, 0.96, 0.2).normalized(), 0.07, 0.22)
-	var m_ash := HollowMaterials.get_cached_standard_material("ash_mound_grey", Color(0.24, 0.23, 0.23), 0.98, 0.0)
-	var m_cinder := HollowMaterials.get_cached_standard_material("ash_mound_ember", Color(0.20, 0.12, 0.10), 0.88, 0.0, Color(0.95, 0.30, 0.05), 0.70)
+	st_cinder.set_smooth_group(0)
+	_add_smooth_mound_dome(st_cinder, Vector3(-0.06, 0.14, 0.04), Vector3(0.24, 0.10, 0.20), 6, 4, 5.2)
+	_add_smooth_mound_dome(st_cinder, Vector3(0.22, 0.08, -0.10), Vector3(0.16, 0.07, 0.14), 6, 4, 7.4)
+	st_cinder.generate_normals()
+	var m_ash := HollowMaterials.get_rock_material("basalt")
+	var m_cinder := HollowMaterials.get_cached_standard_material("ash_mound_ember", Color(0.22, 0.12, 0.09), 0.90, 0.0, Color(0.90, 0.28, 0.05), 0.42)
 	return _commit_two_surface(st_ash, m_ash, st_cinder, m_cinder)
+
+
+static func _add_smooth_mound_dome(st: SurfaceTool, center: Vector3, radii: Vector3, segs: int, rings: int, seed_f: float) -> void:
+	for r_i in rings:
+		var v0 := float(r_i) / float(rings)
+		var v1 := float(r_i + 1) / float(rings)
+		var phi0 := v0 * (PI * 0.56)
+		var phi1 := v1 * (PI * 0.56)
+		for s_i in segs:
+			var a0 := TAU * float(s_i) / float(segs)
+			var a1 := TAU * float(s_i + 1) / float(segs)
+			var p00 := _mound_pt(center, radii, phi0, a0, seed_f)
+			var p10 := _mound_pt(center, radii, phi0, a1, seed_f)
+			var p11 := _mound_pt(center, radii, phi1, a1, seed_f)
+			var p01 := _mound_pt(center, radii, phi1, a0, seed_f)
+			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
+
+
+static func _mound_pt(center: Vector3, radii: Vector3, phi: float, ang: float, seed_f: float) -> Vector3:
+	var sp := sin(phi)
+	var cp := cos(phi)
+	var wobble := 1.0 + sin(ang * 3.0 + seed_f) * 0.09 * sp + cos(ang * 2.0 - seed_f * 1.4) * 0.06 * cp
+	return center + Vector3(cos(ang) * sp * radii.x * wobble, cp * radii.y * (0.94 + 0.08 * sin(seed_f + ang)), sin(ang) * sp * radii.z * wobble)
 
 
 static func _add_prism_shard(st: SurfaceTool, origin: Vector3, dir: Vector3, rad: float, length: float) -> void:

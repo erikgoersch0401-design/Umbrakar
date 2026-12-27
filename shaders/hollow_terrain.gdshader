@@ -163,7 +163,7 @@ int emis_layer_for_ground(int ground_layer) {
 float emis_gain_for_ground(int ground_layer, float slope, float cave_mask) {
 	if (ground_layer == 12) return 0.72;
 	if (ground_layer == 13) return 0.78 * smoothstep(0.55, 0.82, slope) * (1.0 - cave_mask);
-	if (ground_layer == 15) return 0.82;
+	if (ground_layer == 15) return 0.26;
 	if (ground_layer == 16) return 0.92;
 	return 0.0;
 }
@@ -289,6 +289,13 @@ void fragment() {
 		col *= vec3(0.60, 0.72, 0.46);
 	} else if (b_l1 == 6 && cave_mask < 0.2) {
 		col = min(col, vec3(0.76, 0.80, 0.84));
+	} else if (b_l1 == 15 && cave_mask < 0.2) {
+		// Ascheforst: Kachel-Linien (Farbe + Normal-Map-Rand) eliminieren, matte Vulkanasche-Erde & fleckweise Glut
+		vec3 ash_dark = vec3(0.11, 0.10, 0.095) * mix(0.62, 1.32, n_macro * 0.55 + n_patch * 0.45) * mix(0.86, 1.14, n_micro);
+		col = mix(col, ash_dark, 0.80);
+		norm_mix = mix(norm_mix, vec3(0.5, 0.5, 1.0), 0.82);
+		base_rough = max(base_rough, 0.96);
+		emissive_out *= smoothstep(0.58, 0.90, n_patch) * 0.52;
 	}
 
 	// 2) Fels & Erde fuer Steilwaende / gegrabene Flaechen / Untergrund

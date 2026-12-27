@@ -25,6 +25,9 @@ var harbor_props_meta: Dictionary = {}
 var fisher_piers_meta: Array[Dictionary] = []
 var building_doors: Array[BuildingDoor] = []
 var fisher_hut_count: int = 0
+var has_starter_village: bool = false
+var village_loot_chests: Array[Dictionary] = []
+var shaft_lifts: Array[Dictionary] = []
 var boats: Array[FishingBoat] = []
 var _avoid_spawn_pos: Vector3 = Vector3.INF
 var _prop_scene_cache: Dictionary = {}
@@ -63,7 +66,13 @@ var _bunker_glass_mat: StandardMaterial3D = null
 var _pbr_cache: Dictionary = {}
 
 
-func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
+static func should_spawn_starter_village(generator: TerrainGenerator) -> bool:
+	if generator == null or generator.world_seed == null:
+		return false
+	return posmod(WorldSeed.fnv1a_32("%s::starter_village_20pct" % generator.world_seed.seed_string), 100) < 20
+
+
+func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_village: bool = false) -> void:
 	for ch in get_children():
 		ch.queue_free()
 	landmarks.clear()
@@ -77,10 +86,13 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	harbor_props_meta.clear()
 	fisher_piers_meta.clear()
 	building_doors.clear()
+	village_loot_chests.clear()
+	shaft_lifts.clear()
 	boats.clear()
 	_cullable_groups.clear()
 	village_count = 0
 	fisher_hut_count = 0
+	has_starter_village = false
 	_avoid_spawn_pos = spawn_pos
 	_vault_door_node = null
 	_vault_lock_collider = null
@@ -105,7 +117,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	generator.clear_terrain_pads()
 
 	_ensure_shared_mats()
-	_place_all_biome_villages(generator, spawn_pos)
+	_place_all_biome_villages(generator, spawn_pos, force_starter_village)
 	_place_ocean_harbor(generator, spawn_pos)
 	_place_mine_in_rock(generator, spawn_pos)
 	_place_surface_cave_entries(generator)
@@ -334,6 +346,111 @@ func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat
 				best_d = d
 				best = b
 	return best
+
+
+func find_nearest_village_chest(world_pos: Vector3, max_dist: float = 3.4) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for ch in village_loot_chests:
+		if bool(ch.get("opened", false)):
+			continue
+		var p: Vector3 = ch.get("pos", Vector3.ZERO)
+		var d := p.distance_to(world_pos)
+		if d <= best_d:
+			best_d = d
+			best = ch
+	return best
+
+
+func open_village_chest(entry: Dictionary, inventory: Variant) -> String:
+	if entry.is_empty() or bool(entry.get("opened", false)):
+		return ""
+	entry["opened"] = true
+	var lid := entry.get("lid", null) as Node3D
+	if lid != null and is_instance_valid(lid):
+		lid.rotation_degrees.x = -88.0
+	var granted_parts: Array[String] = []
+	var loot := [
+		{"id": "heiltrank", "count": 2, "label": "2× Heiltrank"},
+		{"id": "eisen", "count": 4, "label": "4× Eisen"},
+		{"id": "holzbretter", "count": 6, "label": "6× Holzbretter"},
+		{"id": "beeren", "count": 5, "label": "5× Beeren"},
+	]
+	if inventory != null and inventory.has_method("add_item"):
+		for item in loot:
+			var iid := str(item["id"])
+			if ItemCatalog.has_item(iid):
+				inventory.add_item(iid, int(item["count"]))
+				granted_parts.append(str(item["label"]))
+	if granted_parts.is_empty():
+		return "Dorf-Vorratstruhe geöffnet."
+	return "Dorf-Vorratstruhe geplündert: " + ", ".join(granted_parts)
+
+
+func find_nearest_shaft_interact(world_pos: Vector3, max_dist: float = 3.8) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for s in shaft_lifts:
+		var root := s.get("root", null) as Node3D
+		if root == null or not is_instance_valid(root):
+			continue
+		var wp: Vector3 = s.get("winch_pos", Vector3.ZERO)
+		var d_w := wp.distance_to(world_pos)
+		if d_w <= best_d:
+			best_d = d_w
+			best = s
+		var cage := s.get("cage", null) as Node3D
+		if cage != null and is_instance_valid(cage):
+			var cage_wp: Vector3 = cage.global_position if cage.is_inside_tree() else (root.position + cage.position)
+			var d_c := cage_wp.distance_to(world_pos)
+			if d_c <= best_d:
+				best_d = d_c
+				best = s
+	return best
+
+
+func interact_shaft(entry: Dictionary, _player: Node3D = null) -> String:
+	if entry.is_empty():
+		return ""
+	var go_down := not bool(entry.get("at_bottom", false))
+	entry["at_bottom"] = go_down
+	entry["target_local_y"] = float(entry["bottom_y"]) if go_down else float(entry["top_y"])
+	entry["moving"] = true
+	return "Schacht-Förderkorb fährt %s..." % ("nach unten in den Fels" if go_down else "nach oben zum Schachtkopf")
+
+
+func step_shaft_lifts(delta: float, player: Node3D = null) -> void:
+	for s in shaft_lifts:
+		var cage := s.get("cage", null) as Node3D
+		if cage == null or not is_instance_valid(cage):
+			continue
+		var cur_y := float(s.get("cage_local_y", cage.position.y))
+		var tgt_y := float(s.get("target_local_y", cur_y))
+		if absf(cur_y - tgt_y) < 0.01:
+			s["moving"] = false
+			continue
+		s["moving"] = true
+		var next_y := move_toward(cur_y, tgt_y, 3.8 * delta)
+		var dy := next_y - cur_y
+		s["cage_local_y"] = next_y
+		cage.position.y = next_y
+		var cable := s.get("cable", null) as MeshInstance3D
+		if cable != null and is_instance_valid(cable):
+			var top_anchor := 5.15
+			var cage_hook := next_y + 2.55
+			var c_len := maxf(0.4, top_anchor - cage_hook)
+			var cbm := cable.mesh as CylinderMesh
+			if cbm != null:
+				cbm.height = c_len
+			cable.position.y = (top_anchor + cage_hook) * 0.5
+		var wheel := s.get("wheel", null) as Node3D
+		if wheel != null and is_instance_valid(wheel):
+			s["wheel_angle"] = float(s.get("wheel_angle", 0.0)) + dy * 1.15
+			wheel.basis = Basis(Vector3.BACK, float(s["wheel_angle"])) * Basis(Vector3.RIGHT, PI * 0.5)
+		if player != null and is_instance_valid(player) and cage.is_inside_tree() and player.is_inside_tree():
+			var local_p := cage.to_local(player.global_position)
+			if absf(local_p.x) <= 1.38 and absf(local_p.z) <= 1.38 and local_p.y >= -0.35 and local_p.y <= 2.3:
+				player.global_position.y += dy
 
 
 func _make_pbr_mat(
@@ -688,7 +805,7 @@ func _get_building_footprint_size(id: String) -> Vector3:
 		"wuesten_karawanserei": return Vector3(5.2, 4.5, 5.2)
 		"windmuehle": return Vector3(3.6, 8.2, 3.6)
 		"blockhaus_wald": return Vector3(5.2, 5.0, 5.2)
-		"wachturm": return Vector3(3.6, 11.0, 3.6)
+		"wachturm": return Vector3(5.2, 11.0, 5.2)
 		"fachwerk_haus": return Vector3(5.2, 5.0, 5.2)
 	var info := StructureCatalog.get_info(id)
 	var sc := float(info.get("scale", 1.0))
@@ -1287,6 +1404,46 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	return wy
 
 
+func _add_village_loot_chest(parent: Node3D, generator: TerrainGenerator, vc: Vector3, style: Dictionary, lm_key: String) -> Node3D:
+	var cx := vc.x + 3.2
+	var cz := vc.z - 2.6
+	var cy := generator.get_surface_height_smooth(cx, cz) - 0.02
+	var chest_root := Node3D.new()
+	chest_root.name = "VillageLootChest"
+	chest_root.position = Vector3(cx, cy, cz)
+	chest_root.rotation_degrees.y = rad_to_deg(atan2(vc.x - cx, vc.z - cz))
+
+	var sk := str(style.get("key", "default"))
+	var wood_m := _get_wood_planks_mat("chest_" + sk, Color(0.54, 0.36, 0.22), 0.72)
+	var iron_m := _bunker_rust_mat if _bunker_rust_mat != null else _bunker_metal_mat
+	var brass_m := _bunker_brass_mat if _bunker_brass_mat != null else iron_m
+
+	_add_local_box(chest_root, "ChestBody", Vector3(0.96, 0.54, 0.62), Vector3(0.0, 0.27, 0.0), wood_m, true, "Dorf-Vorratstruhe")
+	for bx_v in [-0.36, 0.36]:
+		_add_local_box(chest_root, "ChestBand", Vector3(0.07, 0.56, 0.65), Vector3(float(bx_v), 0.27, 0.0), iron_m, false, "Dorf-Vorratstruhe")
+	_add_local_box(chest_root, "ChestLockBase", Vector3(0.16, 0.16, 0.05), Vector3(0.0, 0.44, 0.32), brass_m, false, "Dorf-Vorratstruhe")
+
+	var lid_pivot := Node3D.new()
+	lid_pivot.name = "LidPivot"
+	lid_pivot.position = Vector3(0.0, 0.54, -0.31)
+	chest_root.add_child(lid_pivot)
+	_add_local_box(lid_pivot, "ChestLid", Vector3(0.98, 0.18, 0.64), Vector3(0.0, 0.09, 0.31), wood_m, false, "Dorf-Vorratstruhe")
+	for bx_v in [-0.36, 0.36]:
+		_add_local_box(lid_pivot, "LidBand", Vector3(0.07, 0.20, 0.66), Vector3(float(bx_v), 0.09, 0.31), iron_m, false, "Dorf-Vorratstruhe")
+	_add_local_box(lid_pivot, "LidHasp", Vector3(0.08, 0.12, 0.04), Vector3(0.0, 0.04, 0.64), brass_m, false, "Dorf-Vorratstruhe")
+
+	parent.add_child(chest_root)
+	StructureCatalog.register_clear_zone(cx, cz, 1.4)
+	village_loot_chests.append({
+		"node": chest_root,
+		"lid": lid_pivot,
+		"pos": Vector3(cx, cy + 0.45, cz),
+		"opened": false,
+		"village_key": lm_key,
+	})
+	return chest_root
+
+
 func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, is_starter: bool, village_idx_in_biome: int = 1, cell_info: Dictionary = {}) -> String:
 	var style := VillageBiomeStyles.get_style(biome_id)
 	var key := str(style.get("key", "wiesen"))
@@ -1406,8 +1563,9 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 				path_segments.append({"start": a, "end": main_door_pts[best_j], "length": float(sp_res["length"]), "id": "spur"})
 				spur_idx += 1
 
-	# 4) Laternen, Baenke, Wegweiser, Kisten/Faesser & Blumenzaeune
+	# 4) Laternen, Baenke, Wegweiser, Kisten/Faesser, Blumenzaeune & Vorratstruhe
 	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
+	_add_village_loot_chest(v_root, generator, vc, style, lm_key)
 
 	# 5) Animierte Dorfbewohner + Zwerg planen (werden von FaunaManager bei Spielernaehe gespawnt!)
 	var r_stall: Array[Vector3] = []
@@ -1567,24 +1725,31 @@ func _place_extra_villages_in_cell(generator: TerrainGenerator, cell: Dictionary
 		var pt: Vector2 = cand["pt"]
 		if not _is_far_from_villages(pt.x, pt.y, min_sep):
 			continue
+		if _avoid_spawn_pos != Vector3.INF and not has_starter_village and pt.distance_to(Vector2(_avoid_spawn_pos.x, _avoid_spawn_pos.z)) < 260.0:
+			continue
 		_build_village_at(generator, bid, Vector3(pt.x, float(cand["sy"]), pt.y), false, placed + 1, cell)
 		placed += 1
 	return placed
 
 
-func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
-	# 1) Startdorf in der zufaelligen Startzelle (0, 0) — kein Hardcode BIOME_PLAINS mehr!
+func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_village: bool = false) -> void:
+	# 1) Startdorf nur in ~20 % der Seeds direkt nahe Spawn (deterministisch per WorldSeed!)
+	var spawn_starter := force_starter_village or should_spawn_starter_village(generator)
+	has_starter_village = spawn_starter
 	var start_cell := generator.get_macro_cell_by_grid(0, 0)
 	var start_bid := int(start_cell["biome"])
 	var start_max_v := int(start_cell["max_villages"])
-	var starter_site := _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0, 0.0, start_bid)
-	var starter_pos: Vector3 = starter_site["pos"]
-	if not bool(starter_site.get("valid", false)):
-		starter_site = _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0)
-		starter_pos = starter_site["pos"]
-	_build_village_at(generator, start_bid, starter_pos, true, 1, start_cell)
-	if start_max_v > 1:
-		_place_extra_villages_in_cell(generator, start_cell, 1, start_max_v)
+	if spawn_starter:
+		var starter_site := _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0, 0.0, start_bid)
+		var starter_pos: Vector3 = starter_site["pos"]
+		if not bool(starter_site.get("valid", false)):
+			starter_site = _find_flat_spot(generator, spawn_pos, 56.0, 340.0, 18.0, 14.0, 14.0)
+			starter_pos = starter_site["pos"]
+		_build_village_at(generator, start_bid, starter_pos, true, 1, start_cell)
+		if start_max_v > 1:
+			_place_extra_villages_in_cell(generator, start_cell, 1, start_max_v)
+	elif start_max_v > 1:
+		_place_extra_villages_in_cell(generator, start_cell, 0, start_max_v - 1)
 
 	# 2) Makro-Gitter [-5..5] x [-5..5] nach naechster Zelle je weiterem Oberflaechen-Biom durchsuchen
 	var allowed_biomes := VillageBiomeStyles.get_all_village_biomes()
@@ -1609,6 +1774,21 @@ func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) 
 		var cell: Dictionary = best_cell_for_biome[bid]
 		var max_v := int(cell["max_villages"])
 		_place_extra_villages_in_cell(generator, cell, 0, max_v)
+
+	# Fallback fuer /tp dorf, wenn in diesem Seed kein Startdorf direkt am Spawn steht
+	if not landmarks.has("dorf"):
+		var best_k := ""
+		var best_d := 1e18
+		for lk in landmarks.keys():
+			var lks := str(lk)
+			if lks.begins_with("dorf_"):
+				var lv: Vector3 = landmarks[lk]
+				var dv := Vector2(lv.x - spawn_pos.x, lv.z - spawn_pos.z).length()
+				if dv < best_d:
+					best_d = dv
+					best_k = lks
+		if not best_k.is_empty():
+			landmarks["dorf"] = landmarks[best_k]
 
 
 func _analyze_shore_profile(generator: TerrainGenerator, wx: float, wz: float, wd: Vector3, max_d: float = 28.0) -> Dictionary:
@@ -2653,8 +2833,8 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		var iron_m := _bunker_rust_mat
 		var steel_m := _bunker_metal_mat
 
-		# Sanfte Gelaende-Anpassung rund um den Schachtkopf (keine groben Sand-Krater!)
-		generator.register_terrain_pad(sh_p.x + 2.5, sh_p.z, 6.2, 6.2, 0.0, sh_p.y, 9.0, 0.0, false)
+		# Sanfte Gelaende-Anpassung rund um den Schachtkopf und die Gleise (kein abstehender Holz-Kasten!)
+		generator.register_terrain_pad(sh_p.x + 3.2, sh_p.z, 7.6, 5.4, 0.0, sh_p.y, 9.0, 0.0, false)
 
 		var sh_root := Node3D.new()
 		sh_root.name = "Surface_Schachtkopf"
@@ -2671,28 +2851,65 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		_add_bunker_box(sh_root, "CollarCapN", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, -3.55), stone_m, false)
 		_add_bunker_box(sh_root, "CollarCapS", Vector3(7.9, 0.22, 1.05), Vector3(0.0, 1.12, 3.55), stone_m, false)
 		_add_bunker_box(sh_root, "CollarCapW", Vector3(1.05, 0.22, 6.8), Vector3(-3.55, 1.12, 0.0), stone_m, false)
-		# Vorplatz-Plattform & Gleisschotter vor dem Portal (+X)
-		_add_bunker_box(sh_root, "ShaftApron", Vector3(6.8, 0.45, 7.6), Vector3(6.6, -0.18, 0.0), plank_m, true)
 
-		# Echtes 3D-GLB Minenportal (schacht_eingang.glb) rahmt den Einstieg auf der +X-Seite
-		var portal := StructureCatalog.instantiate_structure("schacht_eingang", true, sh_style)
-		if portal != null:
-			portal.name = "SchachtEingangGLB"
-			portal.position = Vector3(3.35, -0.05, 0.0)
-			portal.rotation_degrees.y = 90.0
-			sh_root.add_child(portal)
-		# Zwei echte Minenschienen + Prellbock auf der Vorplatz-Achse (+X)
+		# Offenes Eichen-Foerderportal (ohne blockierende Felsbrocken aus schacht_eingang.glb -> freier Blick auf Korb, Leiter & Winde!)
+		var gate := Node3D.new()
+		gate.name = "ShaftOpenPortal"
+		sh_root.add_child(gate)
+		for gz_v in [-2.65, 2.65]:
+			var gz := float(gz_v)
+			_add_bunker_box(gate, "ShaftGatePost", Vector3(0.34, 3.6, 0.34), Vector3(3.35, 1.75, gz), timber_m, true)
+			var g_brace := _add_bunker_box(gate, "ShaftGateBrace", Vector3(0.22, 1.15, 0.22), Vector3(3.35, 2.95, gz * 0.80), timber_m, false)
+			g_brace.rotation_degrees.x = 42.0 * (-1.0 if gz > 0.0 else 1.0)
+		_add_bunker_box(gate, "ShaftGateLintel", Vector3(0.38, 0.36, 6.2), Vector3(3.35, 3.55, 0.0), timber_m, false)
+		_add_bunker_box(gate, "ShaftGateTrim", Vector3(0.46, 0.14, 6.4), Vector3(3.35, 3.78, 0.0), iron_m, false)
+		_add_bunker_box(gate, "ShaftSill", Vector3(0.55, 0.14, 6.0), Vector3(3.55, 0.0, 0.0), stone_m, false)
+		# Zwei echte Minenschienen + Prellbock buendig auf natuerlichem Boden (+X)
 		for ti in 2:
 			var rail := StructureCatalog.instantiate_structure("schiene_gerade", true)
 			if rail != null:
-				rail.position = Vector3(6.2 + float(ti) * 2.0, 0.06, 0.0)
+				rail.position = Vector3(6.2 + float(ti) * 2.0, 0.02, 0.0)
 				rail.rotation_degrees.y = 90.0
 				sh_root.add_child(rail)
 		var buf := StructureCatalog.instantiate_structure("schiene_prellbock", true)
 		if buf != null:
-			buf.position = Vector3(9.45, 0.06, 0.0)
+			buf.position = Vector3(9.45, 0.02, 0.0)
 			buf.rotation_degrees.y = 90.0
 			sh_root.add_child(buf)
+
+		# Feste Schachtleiter an der inneren Nordwand (ohne blockierenden Collider -> frei steigbar)
+		var ladder := Node3D.new()
+		ladder.name = "ShaftLadder"
+		sh_root.add_child(ladder)
+		for lx_v in [2.35, 2.95]:
+			_add_bunker_box(ladder, "LadderRail", Vector3(0.09, 11.4, 0.09), Vector3(float(lx_v), -5.3, -2.85), timber_m, false)
+		var rung_y := 0.25
+		while rung_y >= -10.8:
+			_add_bunker_box(ladder, "LadderRung", Vector3(0.66, 0.06, 0.06), Vector3(2.65, rung_y, -2.80), plank_m, false)
+			rung_y -= 0.42
+
+		# Interaktive Seilwinde / Hebel-Steuerung am offenen Schachtrand (+X)
+		var winch := Node3D.new()
+		winch.name = "ShaftWinchControl"
+		winch.position = Vector3(4.55, 0.0, 2.15)
+		sh_root.add_child(winch)
+		_add_bunker_box(winch, "WinchBase", Vector3(0.68, 0.14, 0.68), Vector3(0.0, 0.07, 0.0), stone_m, true)
+		_add_bunker_box(winch, "WinchPost", Vector3(0.24, 1.12, 0.24), Vector3(0.0, 0.62, 0.0), timber_m, true)
+		var w_drum := MeshInstance3D.new()
+		w_drum.name = "WinchDrum"
+		var wdm := CylinderMesh.new()
+		wdm.top_radius = 0.20
+		wdm.bottom_radius = 0.20
+		wdm.height = 0.46
+		wdm.radial_segments = 12
+		w_drum.mesh = wdm
+		w_drum.material_override = iron_m
+		w_drum.rotation_degrees.x = 90.0
+		w_drum.position = Vector3(0.0, 1.05, 0.0)
+		winch.add_child(w_drum)
+		var lever := _add_bunker_box(winch, "WinchLever", Vector3(0.07, 0.56, 0.07), Vector3(0.16, 1.24, 0.0), _bunker_brass_mat, false)
+		lever.rotation_degrees.z = -24.0
+		_add_bunker_box(winch, "WinchGrip", Vector3(0.20, 0.07, 0.07), Vector3(0.31, 1.48, 0.0), timber_m, false)
 
 		# Stabiler A-Rahmen-Holz-Foerderturm fest auf CollarN/CollarS verankert mit Satteldach & Eisen-Seilscheibe
 		for sz_v in [-3.48, 3.48]:
@@ -2706,7 +2923,7 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		_add_bunker_box(sh_root, "AxleBeam", Vector3(0.30, 0.30, 7.6), Vector3(0.0, 6.15, 0.0), steel_m, false)
 		_add_pitched_roof(sh_root, Vector3(0.0, 6.30, 0.0), 3.6, 7.9, 1.15, roof_m, timber_m, timber_m, "ShaftRoof")
 
-		# Eisen-Seilscheibe mit Nabe & Stahlseil in den Schacht
+		# Eisen-Seilscheibe mit Nabe & teleskopierbarem Stahlseil zum Foerderkorb
 		var wheel := MeshInstance3D.new()
 		wheel.name = "PulleyWheel"
 		var wm := CylinderMesh.new()
@@ -2729,15 +2946,50 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		hub.rotation_degrees.x = 90.0
 		hub.position = Vector3(0.0, 5.15, 0.0)
 		sh_root.add_child(hub)
+
+		# Begehbarer Foerderkorb (Aufzugsplattform am Stahlseil, +X bleibt offen zum Betreten)
+		var cage := Node3D.new()
+		cage.name = "ShaftCage"
+		cage.position = Vector3(0.0, 0.10, 0.0)
+		sh_root.add_child(cage)
+		_add_bunker_box(cage, "CageFloor", Vector3(2.2, 0.14, 2.2), Vector3(0.0, -0.07, 0.0), plank_m, true)
+		_add_bunker_box(cage, "CageFrameRim", Vector3(2.3, 0.08, 2.3), Vector3(0.0, -0.10, 0.0), iron_m, false)
+		for cx_v in [-1.04, 1.04]:
+			for cz_v in [-1.04, 1.04]:
+				_add_bunker_box(cage, "CagePost", Vector3(0.09, 2.50, 0.09), Vector3(float(cx_v), 1.25, float(cz_v)), iron_m, false)
+		_add_bunker_box(cage, "CageYokeX", Vector3(2.22, 0.10, 0.12), Vector3(0.0, 2.50, 0.0), steel_m, false)
+		_add_bunker_box(cage, "CageYokeZ", Vector3(0.12, 0.10, 2.22), Vector3(0.0, 2.50, 0.0), steel_m, false)
+		_add_bunker_box(cage, "CageHook", Vector3(0.18, 0.18, 0.18), Vector3(0.0, 2.58, 0.0), _bunker_brass_mat, false)
+		for ry_v in [0.45, 0.95]:
+			_add_bunker_box(cage, "CageRailW", Vector3(0.06, 0.06, 2.12), Vector3(-1.04, float(ry_v), 0.0), iron_m, false)
+			_add_bunker_box(cage, "CageRailN", Vector3(2.12, 0.06, 0.06), Vector3(0.0, float(ry_v), -1.04), iron_m, false)
+			_add_bunker_box(cage, "CageRailS", Vector3(2.12, 0.06, 0.06), Vector3(0.0, float(ry_v), 1.04), iron_m, false)
+
 		var cable := MeshInstance3D.new()
+		cable.name = "ShaftCable"
 		var cbm := CylinderMesh.new()
 		cbm.top_radius = 0.032
 		cbm.bottom_radius = 0.032
-		cbm.height = 10.5
+		cbm.height = 2.50
 		cable.mesh = cbm
 		cable.material_override = steel_m
-		cable.position = Vector3(0.0, 0.10, 0.0)
+		cable.position = Vector3(0.0, 3.90, 0.0)
 		sh_root.add_child(cable)
+
+		shaft_lifts.append({
+			"root": sh_root,
+			"cage": cage,
+			"cable": cable,
+			"wheel": wheel,
+			"wheel_angle": 0.0,
+			"winch_pos": sh_p + Vector3(4.55, 0.9, 2.15),
+			"top_y": 0.10,
+			"bottom_y": -10.5,
+			"cage_local_y": 0.10,
+			"target_local_y": 0.10,
+			"at_bottom": false,
+			"moving": false,
+		})
 
 		# Geschmiedete Laterne am Schachtportal
 		_add_lantern_fixture(sh_root, Vector3(3.9, 3.25, 2.35), Color(1.0, 0.78, 0.40), 2.4, 15.0)

@@ -41,6 +41,7 @@ var _gigant_dist_m: int = 0
 var _has_gigant: bool = false
 var _hollow_bearing: float = 0.0
 var _hollow_dist_m: int = 0
+var _extra_compass_pois: Array = []
 var _streaming_box: PanelContainer = null
 var _streaming_label: Label = null
 var _streaming_bar: ProgressBar = null
@@ -136,13 +137,14 @@ func update_meta(day_count: int, time_str: String, period_label: String, chunk_c
 	]
 
 
-func update_compass(player_yaw: float, has_gigant: bool, gigant_bearing: float, gigant_dist_m: int, hollow_bearing: float, hollow_dist_m: int) -> void:
+func update_compass(player_yaw: float, has_gigant: bool, gigant_bearing: float, gigant_dist_m: int, hollow_bearing: float, hollow_dist_m: int, extra_pois: Array = []) -> void:
 	_compass_yaw = player_yaw
 	_has_gigant = has_gigant
 	_gigant_bearing = gigant_bearing
 	_gigant_dist_m = gigant_dist_m
 	_hollow_bearing = hollow_bearing
 	_hollow_dist_m = hollow_dist_m
+	_extra_compass_pois = extra_pois
 	if _compass_canvas != null:
 		_compass_canvas.queue_redraw()
 
@@ -652,6 +654,21 @@ func _draw_compass() -> void:
 		var hx := cx + (h_diff / (fov_rad * 0.5)) * (w * 0.46)
 		_compass_canvas.draw_circle(Vector2(hx, 20), 4.0, Color("#3EC9A8"))
 
+	for poi in _extra_compass_pois:
+		if typeof(poi) != TYPE_DICTIONARY:
+			continue
+		var p_dist := int(poi.get("dist_m", 9999))
+		if p_dist > 320:
+			continue
+		var p_diff := _wrap_angle(float(poi.get("bearing", 0.0)) - player_heading)
+		if absf(p_diff) > fov_rad * 0.50:
+			continue
+		var px := cx + (p_diff / (fov_rad * 0.5)) * (w * 0.46)
+		var pcol: Color = poi.get("color", Color("#64B5F6"))
+		var plbl := "%s %dm" % [str(poi.get("label", "POI")), p_dist]
+		_compass_canvas.draw_circle(Vector2(px, 9), 3.6, pcol)
+		_compass_canvas.draw_string(font, Vector2(px - 22, 34), plbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, pcol)
+
 
 static func _wrap_angle(a: float) -> float:
 	return fposmod(a + PI, TAU) - PI
@@ -891,6 +908,9 @@ func set_hazard_warning(text: String, kind: String = "danger") -> void:
 		elif kind == "heat":
 			box.bg_color = Color(0.28, 0.10, 0.04, 0.92)
 			box.border_color = Color(1.0, 0.46, 0.14, 0.95)
+		elif kind == "info":
+			box.bg_color = Color(0.06, 0.12, 0.22, 0.88)
+			box.border_color = Color(0.42, 0.72, 0.96, 0.90)
 		else:
 			box.bg_color = Color(0.26, 0.05, 0.05, 0.92)
 			box.border_color = Color(0.98, 0.28, 0.20, 0.96)

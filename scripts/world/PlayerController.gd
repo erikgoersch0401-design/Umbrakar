@@ -778,7 +778,7 @@ func _physics_process(delta: float) -> void:
 	)
 
 	is_on_ice = standing_on_ice
-	is_swimming = in_water and not standing_on_ice and water_depth >= 1.10
+	is_swimming = in_water and not standing_on_ice and water_depth >= 0.88
 	ice_layer = TerrainGenerator.ICE_SOLID if on_kristall_ice else (cur_ice_state if standing_on_ice else TerrainGenerator.ICE_NONE)
 
 	if standing_on_ice:
@@ -935,7 +935,16 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 			_fp_tool_rig.set_move_speed(h_vel.length())
 		if _fp_tool_rig_left != null:
 			_fp_tool_rig_left.set_move_speed(h_vel.length())
-		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming, is_crouching, is_climbing)
+		var cur_move_in := Vector2.ZERO
+		if Input.is_action_pressed("move_forward"):
+			cur_move_in.y -= 1.0
+		if Input.is_action_pressed("move_back"):
+			cur_move_in.y += 1.0
+		if Input.is_action_pressed("move_left"):
+			cur_move_in.x -= 1.0
+		if Input.is_action_pressed("move_right"):
+			cur_move_in.x += 1.0
+		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming, is_crouching, is_climbing, cur_move_in)
 		if third_person and _camera != null and _camera_pivot != null:
 			var desired_d := THIRD_PERSON_ARM_LENGTH
 			if _spring_arm != null and is_inside_tree():
@@ -1194,7 +1203,17 @@ func _update_target_ray() -> void:
 	# 3c) Einzelnes abbaubares Gebaeudebauteil (Modulares Bausystem v0.50.0)
 	elif collider is Object and (collider as Object).has_meta("modular_building_part"):
 		var mlbl := str((collider as Object).get_meta("module_label", "Bauteil"))
-		target_lbl = "[Bauteil] %s · LMB Abbauen" % mlbl
+		var pnode = (collider as Object).get_meta("modular_part_node", null)
+		var mp_prog := ""
+		if pnode is Node3D and is_instance_valid(pnode) and pnode.has_meta("hp") and pnode.has_meta("max_hp"):
+			var p_max := int(pnode.get_meta("max_hp", 3))
+			var p_done := p_max - int(pnode.get_meta("hp", p_max))
+			if p_done > 0:
+				mp_prog = " (%d/%d)" % [p_done, p_max]
+				var hud_mp := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				if hud_mp != null and hud_mp.has_method("show_harvest_progress"):
+					hud_mp.show_harvest_progress(mlbl, p_done, p_max, "Abbau", 0.35)
+		target_lbl = "[Bauteil] %s%s · LMB Abbauen" % [mlbl, mp_prog]
 		_set_ring_color(Color("#2E86DE"))
 	# 4) Geschuetzte Dorfstruktur / Gebaeude / Steg / Tuer
 	elif collider is Object and (collider as Object).has_meta("village_structure"):
@@ -1206,11 +1225,22 @@ func _update_target_ray() -> void:
 		var tinfo := chunk_manager.get_nearest_tree_info(hp, 2.4)
 		if bool(tinfo.get("ok", false)):
 			var sp := str(tinfo["species"])
+			var t_key := str(tinfo.get("obj_key", ""))
+			var t_saved := chunk_manager.delta_storage.get_tree_damage(t_key) if (chunk_manager.delta_storage != null and not t_key.is_empty()) else 0
+			var t_act := resolve_hand_for_action("mine" if sp == "futuro_pylon" else "chop")
+			var t_want := "pickaxe" if sp == "futuro_pylon" else "axe"
+			var t_tier := str(t_act["tier"]) if str(t_act["tool_cat"]) == t_want else "hand"
+			var t_max := HarvestDurabilityCatalog.get_tree_hits(sp, t_tier)
+			var t_prog := (" (%d/%d)" % [t_saved, t_max]) if t_saved > 0 else ""
+			if t_saved > 0:
+				var hud_t := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				if hud_t != null and hud_t.has_method("show_harvest_progress"):
+					hud_t.show_harvest_progress(str(HollowFoliage.TREE_LABELS.get(sp, sp)), t_saved, t_max, "Abbau" if sp == "futuro_pylon" else "Kerbe", 0.35)
 			if sp == "futuro_pylon":
-				target_lbl = "[Pylon] %s · LMB Abbauen" % str(HollowFoliage.TREE_LABELS.get(sp, "Futuro-Pylon"))
+				target_lbl = "[Pylon] %s%s · LMB Abbauen" % [str(HollowFoliage.TREE_LABELS.get(sp, "Futuro-Pylon")), t_prog]
 				_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
 			else:
-				target_lbl = "[Baum] %s · LMB Fällen" % str(HollowFoliage.TREE_LABELS.get(sp, "Baum"))
+				target_lbl = "[Baum] %s%s · LMB Fällen" % [str(HollowFoliage.TREE_LABELS.get(sp, "Baum")), t_prog]
 				_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 		else:
 			target_lbl = "[Baum] Baumstamm · LMB Fällen"
@@ -1222,12 +1252,35 @@ func _update_target_ray() -> void:
 			_current_element = elem
 			var etype := str(elem["element_type"])
 			var ekind := str(elem.get("kind", ""))
+			var e_rec: Dictionary = elem.get("record", {})
+			var e_key := str(e_rec.get("obj_key", ""))
+			var e_prog := ""
+			var e_saved := 0
+			var e_max := 0
+			if chunk_manager.delta_storage != null and not e_key.is_empty():
+				if etype == "rock" or etype == "ore" or etype == "crystal":
+					e_saved = chunk_manager.delta_storage.get_rock_damage(e_key)
+					if e_saved > 0:
+						var rk_act := resolve_hand_for_action("mine")
+						var rk_tier := str(rk_act["tier"]) if str(rk_act["tool_cat"]) == "pickaxe" else "hand"
+						e_max = HarvestDurabilityCatalog.get_rock_hits("rock" if etype == "rock" else ("kristall" if etype == "crystal" else ekind), rk_tier)
+				elif etype == "tree":
+					e_saved = chunk_manager.delta_storage.get_tree_damage(e_key)
+					if e_saved > 0:
+						var tr_act := resolve_hand_for_action("mine" if ekind == "futuro_pylon" else "chop")
+						var tr_tier := str(tr_act["tier"]) if str(tr_act["tool_cat"]) == ("pickaxe" if ekind == "futuro_pylon" else "axe") else "hand"
+						e_max = HarvestDurabilityCatalog.get_tree_hits(ekind, tr_tier)
+			if e_saved > 0 and e_max > 0:
+				e_prog = " (%d/%d)" % [e_saved, e_max]
+				var hud_el := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				if hud_el != null and hud_el.has_method("show_harvest_progress"):
+					hud_el.show_harvest_progress(str(elem["label"]), e_saved, e_max, "Kerbe" if etype == "tree" else "Abbau", 0.35)
 			match etype:
 				"ore":
-					target_lbl = "[Erz] %s · LMB Abbauen" % str(elem["label"])
+					target_lbl = "[Erz] %s%s · LMB Abbauen" % [str(elem["label"]), e_prog]
 					_set_ring_color(Color(0.95, 0.78, 0.32, 0.88))
 				"crystal":
-					target_lbl = "[Kristall] %s · LMB Abbauen" % str(elem["label"])
+					target_lbl = "[Kristall] %s%s · LMB Abbauen" % [str(elem["label"]), e_prog]
 					_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
 				"treasure":
 					target_lbl = "[Schatz] %s · LMB Aufheben" % str(elem["label"])
@@ -1236,20 +1289,20 @@ func _update_target_ray() -> void:
 					target_lbl = "[Objekt] %s · LMB Abbauen" % str(elem["label"])
 					_set_ring_color(Color(0.98, 0.62, 0.24, 0.88))
 				"rock":
-					target_lbl = "[Fels] %s · LMB Abbauen" % str(elem["label"])
+					target_lbl = "[Fels] %s%s · LMB Abbauen" % [str(elem["label"]), e_prog]
 					_set_ring_color(Color(0.92, 0.72, 0.36, 0.85))
 				"bush":
 					target_lbl = "[Busch] %s · LMB Ernten" % str(elem["label"])
 					_set_ring_color(Color(0.42, 0.86, 0.48, 0.85))
 				"tree":
 					if ekind == "futuro_pylon":
-						target_lbl = "[Pylon] %s · LMB Abbauen" % str(elem["label"])
+						target_lbl = "[Pylon] %s%s · LMB Abbauen" % [str(elem["label"]), e_prog]
 						_set_ring_color(Color(0.32, 0.88, 1.0, 0.88))
 					elif ekind == "stump" or ekind == "fallen_log" or ekind == "root_cluster":
-						target_lbl = "[Holz] %s · LMB Abbauen" % str(elem["label"])
+						target_lbl = "[Holz] %s%s · LMB Abbauen" % [str(elem["label"]), e_prog]
 						_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 					else:
-						target_lbl = "[Baum] %s · LMB Fällen" % str(elem["label"])
+						target_lbl = "[Baum] %s%s · LMB Fällen" % [str(elem["label"]), e_prog]
 						_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
 				_:
 					target_lbl = "[Pflanze] %s · LMB Pflücken" % str(elem["label"])
@@ -1273,16 +1326,29 @@ func _update_target_ray() -> void:
 			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
 
 		if target_lbl.is_empty():
-			var can_dig := fly_mode or can_dig_earth_any_hand()
-			_set_ring_color(Color(0.28, 0.68, 0.96, 0.72) if can_dig else Color(0.55, 0.62, 0.70, 0.50))
+			var d_act := resolve_hand_for_action("dig")
+			var d_tier := str(d_act["tier"]) if bool(d_act["can_perform"]) else "hand"
+			var td_center := hp - hn * 0.35
+			var td_prog_str := ""
+			if chunk_manager.has_method("get_terrain_damage_progress"):
+				var tp: Dictionary = chunk_manager.get_terrain_damage_progress(td_center, d_tier)
+				var tp_hits := int(tp.get("hits", 0))
+				var tp_max := int(tp.get("max_hits", 1))
+				if tp_hits > 0:
+					td_prog_str = " (%d/%d)" % [tp_hits, tp_max]
+					var hud_td := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+					if hud_td != null and hud_td.has_method("show_harvest_progress"):
+						hud_td.show_harvest_progress(str(tp.get("layer_label", "Boden")), tp_hits, tp_max, "Graben", 0.35)
+			_set_ring_color(Color(0.28, 0.68, 0.96, 0.72) if (fly_mode or bool(d_act["can_perform"])) else Color(0.55, 0.72, 0.85, 0.56))
+			var dig_verb := "LMB Graben" if (fly_mode or bool(d_act["can_perform"])) else "LMB Graben (Hand, langsamer)"
 			if hp.y < 56.0:
-				target_lbl = "[Erde/Fels] Schiefer / Hollow · %s" % ("LMB Graben" if can_dig else "Schaufel/Spitzhacke wählen")
+				target_lbl = "[Fels/Tiefe] Gestein%s · %s" % [td_prog_str, dig_verb]
 			elif chunk_manager.generator != null:
 				var b_id := int(chunk_manager.generator.get_column_info(int(floor(hp.x)), int(floor(hp.z)))["biome"])
 				var b_name := TerrainGenerator.get_biome_name(b_id)
-				target_lbl = "[Boden] %s · %s" % [b_name, "LMB Graben" if can_dig else "Schaufel/Spitzhacke wählen"]
+				target_lbl = "[Boden] %s%s · %s" % [b_name, td_prog_str, dig_verb]
 			else:
-				target_lbl = "[Boden] Erde / Gestein"
+				target_lbl = "[Boden] Erde / Gestein%s · %s" % [td_prog_str, dig_verb]
 	else:
 		if _selection_ring != null:
 			_selection_ring.visible = false
@@ -1642,16 +1708,32 @@ func _try_primary_action() -> void:
 				_update_target_ray()
 				return
 
-	# 6) Erde / Terrain graben (mit Schaufel/Spitzhacke in BELIEBIGER Hand oder im Flugmodus!)
+	# 6) Erde / Terrain graben (Minecraft-Prinzip: immer abbaubar, mit passendem Werkzeug schneller, Fortschritt bleibt!)
 	if bool(_current_hit.get("hit", false)):
 		var dig_act := resolve_hand_for_action("dig")
-		if not fly_mode and not bool(dig_act["can_perform"]):
-			status_message.emit("Nimm Schaufel oder Spitzhacke in eine Hand (1–8 / F), um Erde/Boden zu graben.")
-			return
-		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(dig_act["item_id"]))
+		var eff_tier := str(dig_act["tier"]) if bool(dig_act["can_perform"]) else "hand"
+		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(dig_act["item_id"])) if bool(dig_act["can_perform"]) else 0.42
 		var dig_anim := "shovel" if str(dig_act["tool_cat"]) == "shovel" else "chop"
 		trigger_swing_visuals(str(dig_act["hand"]), dig_anim)
-		_try_sculpt(true)
+		if fly_mode:
+			_try_sculpt(true)
+			return
+		var center := hp - hn * 0.35
+		if chunk_manager != null and chunk_manager.has_method("hit_terrain_at"):
+			var t_res: Dictionary = chunk_manager.hit_terrain_at(center, eff_tier)
+			if not bool(t_res.get("allowed", false)):
+				status_message.emit(str(t_res.get("reason", "Unzerstörbares Gestein.")))
+				return
+			_spawn_dust_at(hp + hn * 0.12)
+			var hud_d := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+			if hud_d != null and hud_d.has_method("show_harvest_progress"):
+				hud_d.show_harvest_progress(str(t_res.get("layer_label", "Boden")), int(t_res.get("hits", 1)), int(t_res.get("max_hits", 1)), "Graben")
+			if bool(t_res.get("broken", false)):
+				_try_sculpt(true)
+			else:
+				_update_target_ray()
+		else:
+			_try_sculpt(true)
 		return
 
 	# 7) Luftschlag (mit aktiver Nicht-Fackel-Hand falls rechts leer/Fackel)

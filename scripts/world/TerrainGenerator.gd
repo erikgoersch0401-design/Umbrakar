@@ -2275,8 +2275,8 @@ func get_hollow_lava_info_at(world_pos: Vector3) -> Dictionary:
 
 
 ## Schutzregel fuer massiven Untergrund (v0.43.0):
-## Nur Oberboden/Erdschicht (Tiefe <= 9.5 m) sowie der direkte Rand geplanter grabbarer Zonen duerfen abgebaut werden.
-## Massives Tiefengestein ohne geplante Hoehle, die Hollow-Barriere und der Weltboden sind unzerstoerbar!
+## Minecraft-Prinzip (v0.52.0): Keine harte -10-m-Felsgrenze mehr — es darf bis zum Weltboden bzw. zur
+## versiegelten Hollow-Tiefenbarriere durchgegraben werden. Tieferes Gestein braucht mit einfachem Werkzeug nur mehr Treffer!
 func can_carve_at(wx: float, wy: float, wz: float) -> Dictionary:
 	if wy <= WORLD_BEDROCK_Y + 3.0:
 		return {"allowed": false, "reason": "Unzerstörbares Urgestein (Weltboden)."}
@@ -2284,20 +2284,28 @@ func can_carve_at(wx: float, wy: float, wz: float) -> Dictionary:
 	var depth := maxf(0.0, sy - wy)
 	if depth >= HOLLOW_SEAL_MIN_DEPTH and not UndergroundLayerSystem.is_hollow_dig_access_enabled():
 		return {"allowed": false, "reason": "Versiegelte Tiefenbarriere — der direkte Zugang zur Hollow ist noch verschlossen."}
+	return {"allowed": true, "reason": ""}
+
+
+func get_dig_hits_required(wx: float, wy: float, wz: float, tool_tier: String = "stein") -> Dictionary:
+	var sy := float(get_column_info(int(floor(wx)), int(floor(wz)))["surface_y"])
+	var depth := maxf(0.0, sy - wy)
+	var tier := tool_tier.to_lower()
+	var table: Dictionary
+	var layer_lbl := "Erdschicht"
 	if depth <= 9.5:
-		return {"allowed": true, "reason": ""}
-	var cx := int(floor(wx / float(CHUNK_SIZE)))
-	var cz := int(floor(wz / float(CHUNK_SIZE)))
-	var regions := get_planned_underground_regions_in_chunk(cx, cz)
-	for reg in regions:
-		if not bool(reg.get("diggable_rim", false)):
-			continue
-		var sd := _eval_single_cavity_sdf(reg, wx, wy, wz, sy)
-		if sd <= 2.4:
-			return {"allowed": true, "reason": ""}
-	if depth >= 9.5 and depth <= 16.0:
-		return {"allowed": false, "reason": "Felsgrenze (-10 m) — nutze einen Höhleneingang, Schachtkopf oder Bunkereingang an der Oberfläche."}
-	return {"allowed": false, "reason": "Massives Gestein — hier ist kein geplanter Gang. Folge Höhlen, Schächten oder Bunkern."}
+		layer_lbl = "Erdschicht"
+		table = {"hand": 3, "holz": 2, "stein": 1, "eisen": 1, "kristall": 1, "diamant": 1}
+	elif depth <= 35.0:
+		layer_lbl = "Fels"
+		table = {"hand": 10, "holz": 7, "stein": 4, "eisen": 2, "kristall": 1, "diamant": 1}
+	elif depth <= 60.0:
+		layer_lbl = "Tiefenfels"
+		table = {"hand": 14, "holz": 10, "stein": 6, "eisen": 3, "kristall": 2, "diamant": 1}
+	else:
+		layer_lbl = "Kristalltiefe"
+		table = {"hand": 18, "holz": 12, "stein": 8, "eisen": 4, "kristall": 2, "diamant": 2}
+	return {"hits": maxi(1, int(table.get(tier, 4))), "layer_label": layer_lbl}
 
 
 func find_cave_water_pool(origin_wx: float, origin_wz: float, preferred_layer: String = "") -> Dictionary:

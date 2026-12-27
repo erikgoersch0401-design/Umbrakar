@@ -108,13 +108,16 @@ void fragment() {
 		// Dynamische Schlick-Fresnel-Himmelsreflexion (gedaempft gegen Ausbleichen am Horizont!)
 		water_col = mix(water_col, u_sky_reflect, clamp(0.05 + fresnel * 0.38, 0.0, 0.44));
 
-		float shore_alpha = smoothstep(0.0, 0.42, v_depth);
-		float local_alpha = mix(0.28, 0.90, depth_t) * mix(0.18, 1.0, shore_alpha);
+		float shore_alpha = smoothstep(0.0, 0.26, v_depth);
+		float shore_glint = smoothstep(0.02, 0.14, v_depth) * (1.0 - smoothstep(0.28, 0.95, v_depth));
+		water_col = mix(water_col, mix(u_shallow_color * 1.45, u_sky_reflect, 0.55), shore_glint * (0.28 + fresnel * 0.24));
+		float local_alpha = mix(0.46, 0.92, depth_t) * mix(0.42, 1.0, shore_alpha);
 		float horizon_fade = mix(1.0, 1.0 - smoothstep(780.0, 1180.0, cam_dist), u_is_distant);
+		float min_local_a = (v_depth > 0.03) ? 0.22 : 0.08;
 
 		ALBEDO = water_col;
 		EMISSION = mix(u_shallow_color, u_deep_color, depth_t * 0.65) * u_emissive_boost;
-		ALPHA = mix(clamp(local_alpha + fresnel * 0.22 * shore_alpha, 0.08, 0.92), 0.90 * distant_fade * horizon_fade, u_is_distant);
+		ALPHA = mix(clamp(local_alpha + fresnel * 0.24 * shore_alpha, min_local_a, 0.94), 0.90 * distant_fade * horizon_fade, u_is_distant);
 		ROUGHNESS = mix(0.05, 0.14, (1.0 - ripple_fade) * 0.55 + (n_a.y * 0.5 + 0.5) * 0.45);
 		METALLIC = 0.04;
 		SPECULAR = 0.72;

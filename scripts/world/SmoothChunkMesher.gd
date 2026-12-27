@@ -508,19 +508,19 @@ static func build_smooth_chunk(
 			active_bands.append(Vector2i(rb0, rb1))
 		if near_hollow_ent:
 			active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, 34), mini(248, int(ceil(max_sy)) + 2)))
-		if any_deltas:
-			for dmap_var in delta_cache.values():
-				var dmap: Dictionary = dmap_var
-				var dmin_y := 999
-				var dmax_y := -999
-				for lk in dmap.keys():
-					var ly_i := int(lk) >> 8
-					if ly_i < dmin_y:
-						dmin_y = ly_i
-					if ly_i > dmax_y:
-						dmax_y = ly_i
-				if dmin_y <= dmax_y:
-					active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, dmin_y - 2), mini(248, dmax_y + 2)))
+	if any_deltas:
+		for dmap_var in delta_cache.values():
+			var dmap: Dictionary = dmap_var
+			var dmin_y := 999
+			var dmax_y := -999
+			for lk in dmap.keys():
+				var ly_i := int(lk) >> 8
+				if ly_i < dmin_y:
+					dmin_y = ly_i
+				if ly_i > dmax_y:
+					dmax_y = ly_i
+			if dmin_y <= dmax_y:
+				active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, dmin_y - 2), mini(248, dmax_y + 2)))
 
 	active_bands.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x)
 	var merged_bands: Array[Vector2i] = []
@@ -633,9 +633,23 @@ static func build_smooth_chunk(
 					var vy := wy_base + avg_local.y
 					var vz := float(cz_i - 1) + avg_local.z
 
-					var gx := _sample_grid(density, dim, y_len, cx_i + 1, cy_i, cz_i) - _sample_grid(density, dim, y_len, cx_i - 1, cy_i, cz_i)
-					var gy := _sample_grid(density, dim, y_len, cx_i, cy_i + 1, cz_i) - _sample_grid(density, dim, y_len, cx_i, cy_i - 1, cz_i)
-					var gz := _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i + 1) - _sample_grid(density, dim, y_len, cx_i, cy_i, cz_i - 1)
+					# Exakter trilinearer Gradient aus den 8 gemeinsamen Wuerfelecken ->
+					# bitidentische Normalen ueber Chunk-Grenzen hinweg (keine Zickzack-Naehte!)
+					var tx := avg_local.x
+					var ty := avg_local.y
+					var tz := avg_local.z
+					var gx := (c_vals[1] - c_vals[0]) * (1.0 - ty) * (1.0 - tz) \
+						+ (c_vals[3] - c_vals[2]) * ty * (1.0 - tz) \
+						+ (c_vals[5] - c_vals[4]) * (1.0 - ty) * tz \
+						+ (c_vals[7] - c_vals[6]) * ty * tz
+					var gy := (c_vals[2] - c_vals[0]) * (1.0 - tx) * (1.0 - tz) \
+						+ (c_vals[3] - c_vals[1]) * tx * (1.0 - tz) \
+						+ (c_vals[6] - c_vals[4]) * (1.0 - tx) * tz \
+						+ (c_vals[7] - c_vals[5]) * tx * tz
+					var gz := (c_vals[4] - c_vals[0]) * (1.0 - tx) * (1.0 - ty) \
+						+ (c_vals[5] - c_vals[1]) * tx * (1.0 - ty) \
+						+ (c_vals[6] - c_vals[2]) * (1.0 - tx) * ty \
+						+ (c_vals[7] - c_vals[3]) * tx * ty
 					var norm := -Vector3(gx, gy, gz)
 					norm = norm.normalized() if norm.length_squared() > 0.00001 else Vector3.UP
 
@@ -664,7 +678,7 @@ static func build_smooth_chunk(
 					var v_idx := verts.size()
 					verts.append(Vector3(vx, vy, vz))
 					norms.append(norm)
-					is_border.append(1 if (cx_i <= 1 or cx_i >= grid_w - 2 or cz_i <= 1 or cz_i >= grid_w - 2) else 0)
+					is_border.append(1 if (cx_i == 0 or cx_i == grid_w - 1 or cz_i == 0 or cz_i == grid_w - 1) else 0)
 					uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
 					var w_ash_f := float(bw["ash_forest"])
 					var w_df_f := float(bw.get("dwarf_forest", 0.0))
@@ -960,7 +974,7 @@ static func _append_instanced_rock(
 		var col_height := 0.0
 		var col_center := Vector3(pos.x, ground_y, pos.z)
 		if vis_top_y > ground_y + 0.04:
-			col_radius = clampf(((float(ab["rx"]) * sc_xyz.x + float(ab["rz"]) * sc_xyz.z) * 0.5) * rsc * 0.72, 0.28, 2.20)
+			col_radius = clampf(maxf(float(ab["rx"]) * sc_xyz.x, float(ab["rz"]) * sc_xyz.z) * rsc * 0.90, 0.34, 2.55)
 			var col_top := maxf(vis_top_y, ground_y + 0.58)
 			var col_bot := ground_y - 0.15
 			col_height = clampf(col_top - col_bot, 0.65, 4.50)

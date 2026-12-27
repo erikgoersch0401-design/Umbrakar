@@ -53,19 +53,21 @@ func configure(is_viewmodel: bool, is_left_hand: bool = false) -> void:
 		_rig_pivot.scale = Vector3.ONE * 0.62
 	else:
 		if _is_left_hand:
-			# Verifizierte Hand.L-Basis (Spiegelbild von Hand.R, det = +1):
-			#   +X_tool (Daumenseite innen) -> -Z_bone_L
-			#   +Y_tool (Klinge/Flamme)     -> +X_bone_L
-			#   +Z_tool (Handgel. zurueck)  -> -Y_bone_L
+			# Verifizierte Hand.L-Basis (det = +1): +Y_tool (Flamme/Klinge) zeigt nach vorn-oben (-Z/+Y)!
 			_base_pos = Vector3(0.0, 0.048, -0.004)
-			_base_basis = Basis(Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, -1.0, 0.0))
+			_base_basis = Basis(
+				Vector3(0.9928, 0.0750, 0.0937),
+				Vector3(0.1200, -0.6202, -0.7752),
+				Vector3(0.0, 0.7808, -0.6247)
+			).orthonormalized()
 		else:
-			# Exakte Hand.R-Basis:
-			#   +X_tool (Knoechel) -> +Z_bone (Handruecken aussen)
-			#   +Y_tool (Klinge)   -> -X_bone (nach oben/vorne aus der Daumenseite)
-			#   +Z_tool (Handgel.) -> -Y_bone (zurueck zum Unterarm)
+			# Verifizierte Hand.R-Basis (det = +1): +Y_tool (Klinge/Schaufel/Schwert) zeigt nach vorn-oben (-Z/+Y)!
 			_base_pos = Vector3(0.0, 0.048, -0.004)
-			_base_basis = Basis(Vector3(0.0, 0.0, 1.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, -1.0, 0.0))
+			_base_basis = Basis(
+				Vector3(-0.9928, 0.0750, 0.0937),
+				Vector3(-0.1200, -0.6202, -0.7752),
+				Vector3(0.0, -0.7808, 0.6247)
+			).orthonormalized()
 		_base_rot = _base_basis.get_euler()
 		position = _base_pos
 		basis = _base_basis

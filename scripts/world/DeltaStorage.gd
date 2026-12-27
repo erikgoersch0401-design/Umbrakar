@@ -24,6 +24,7 @@ var _chopped_trees: Dictionary = {}
 var _tree_damage: Dictionary = {}
 var _broken_rocks: Dictionary = {}
 var _rock_damage: Dictionary = {}
+var _terrain_damage: Dictionary = {}
 var _picked_props: Dictionary = {}
 var _fallen_trees: Array = []
 var _objects_dirty: bool = false
@@ -331,6 +332,7 @@ func load_world_objects() -> void:
 	_tree_damage.clear()
 	_broken_rocks.clear()
 	_rock_damage.clear()
+	_terrain_damage.clear()
 	_picked_props.clear()
 	_fallen_trees.clear()
 	_objects_dirty = false
@@ -357,6 +359,10 @@ func load_world_objects() -> void:
 				if typeof(rd) == TYPE_DICTIONARY:
 					for k in rd.keys():
 						_rock_damage[str(k)] = int(rd[k])
+				var trd = parsed.get("terrain_damage", {})
+				if typeof(trd) == TYPE_DICTIONARY:
+					for k in trd.keys():
+						_terrain_damage[str(k)] = int(trd[k])
 				var pp = parsed.get("picked_props", [])
 				if typeof(pp) == TYPE_ARRAY:
 					for k in pp:
@@ -378,6 +384,7 @@ func save_world_objects(force: bool = false) -> bool:
 		"tree_damage": _tree_damage.duplicate(),
 		"broken_rocks": _broken_rocks.keys(),
 		"rock_damage": _rock_damage.duplicate(),
+		"terrain_damage": _terrain_damage.duplicate(),
 		"picked_props": _picked_props.keys(),
 		"fallen_trees": _fallen_trees.duplicate(true)
 	}
@@ -458,6 +465,23 @@ func get_rock_damage(key: String) -> int:
 	return res
 
 
+func set_terrain_damage(key: String, hits: int) -> void:
+	_mutex.lock()
+	if hits <= 0:
+		_terrain_damage.erase(key)
+	else:
+		_terrain_damage[key] = hits
+	_objects_dirty = true
+	_mutex.unlock()
+
+
+func get_terrain_damage(key: String) -> int:
+	_mutex.lock()
+	var res := int(_terrain_damage.get(key, 0))
+	_mutex.unlock()
+	return res
+
+
 func mark_prop_picked(key: String) -> void:
 	_mutex.lock()
 	_picked_props[key] = true
@@ -493,6 +517,7 @@ func get_object_stats() -> Dictionary:
 		"tree_damage": _tree_damage.size(),
 		"broken_rocks": _broken_rocks.size(),
 		"rock_damage": _rock_damage.size(),
+		"terrain_damage": _terrain_damage.size(),
 		"picked_props": _picked_props.size(),
 		"fallen_trees": _fallen_trees.size()
 	}

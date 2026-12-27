@@ -851,6 +851,18 @@ func _handle_interact_key() -> bool:
 	if bool(d_int.get("handled", false)):
 		world_hud.show_status_toast(str(d_int.get("message", "")), 2.0)
 		return true
+	var near_chest := ws_l.find_nearest_village_chest(player.global_position, 3.4)
+	if not near_chest.is_empty():
+		var c_msg := ws_l.open_village_chest(near_chest, inventory)
+		if not c_msg.is_empty():
+			world_hud.show_status_toast(c_msg, 3.4)
+		return true
+	var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 3.8)
+	if not near_shaft.is_empty():
+		var s_msg := ws_l.interact_shaft(near_shaft, player)
+		if not s_msg.is_empty():
+			world_hud.show_status_toast(s_msg, 2.8)
+		return true
 	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 	if boat != null:
 		if boat.toggle_board(player):
@@ -865,6 +877,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 	if ws_l == null or player == null:
 		return
 	ws_l.step_animations(delta)
+	ws_l.step_shaft_lifts(delta, player)
 	var fwd_in := 0.0
 	var turn_in := 0.0
 	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not player.is_dead:
@@ -914,9 +927,17 @@ func _step_structures_and_interactions(delta: float) -> void:
 						if near_door != null:
 							prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
 						else:
-							var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
-							if near_boat != null:
-								prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
+							var near_chest := ws_l.find_nearest_village_chest(player.global_position, 3.4)
+							if not near_chest.is_empty():
+								prompt_str = "[%s] Dorf-Vorratstruhe öffnen" % interact_key_lbl
+							else:
+								var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 3.8)
+								if not near_shaft.is_empty():
+									prompt_str = "[%s] Förderkorb %s" % [interact_key_lbl, "hochziehen" if bool(near_shaft.get("at_bottom", false)) else "absenken"]
+								else:
+									var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+									if near_boat != null:
+										prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
 		world_hud.set_interaction_prompt(prompt_str)
 
 
@@ -1026,6 +1047,9 @@ func _update_underwater_mood() -> void:
 			if player.global_position.distance_to(ws_l.get_vault_door_pos()) <= 24.0:
 				warn = "BUNKER-ALARM AKTIV! Stromschalter im Nebenraum rechts deaktivieren."
 				kind = "danger"
+		if warn.is_empty() and player.fly_mode and chunk_manager.sample_density_world(player.get_eye_position()) > 0.25:
+			warn = "Im massiven Fels (Flugmodus) — nutze Höhleneingang, Schacht oder Bunker"
+			kind = "info"
 		world_hud.set_hazard_warning(warn, kind)
 
 
@@ -1157,7 +1181,22 @@ func _update_compass_bar() -> void:
 	var hdz := hpos.z - ppos.z
 	var h_bearing := atan2(hdx, -hdz)
 	var h_dist := int(round(sqrt(hdx * hdx + hdz * hdz)))
-	world_hud.update_compass(player.get_yaw(), has_g, g_bearing, g_dist, h_bearing, h_dist)
+	var extra_pois: Array = []
+	var bpos := chunk_manager.generator.get_surface_bunker_entry_pos()
+	if bpos != Vector3.ZERO:
+		var bdx := bpos.x - ppos.x
+		var bdz := bpos.z - ppos.z
+		var bd := sqrt(bdx * bdx + bdz * bdz)
+		if bd <= 320.0:
+			extra_pois.append({"label": "Bunker", "bearing": atan2(bdx, -bdz), "dist_m": int(round(bd)), "color": Color("#FF9E40")})
+	var spos := chunk_manager.generator.get_surface_shaft_pos()
+	if spos != Vector3.ZERO:
+		var sdx := spos.x - ppos.x
+		var sdz := spos.z - ppos.z
+		var sd := sqrt(sdx * sdx + sdz * sdz)
+		if sd <= 320.0:
+			extra_pois.append({"label": "Schacht", "bearing": atan2(sdx, -sdz), "dist_m": int(round(sd)), "color": Color("#64B5F6")})
+	world_hud.update_compass(player.get_yaw(), has_g, g_bearing, g_dist, h_bearing, h_dist, extra_pois)
 
 
 func _refresh_hud_meta() -> void:
