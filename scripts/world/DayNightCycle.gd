@@ -251,13 +251,13 @@ func _apply_lighting() -> void:
 
 	if is_underwater:
 		var uw_t := clampf(underwater_depth / 10.0, 0.0, 1.0)
-		var uw_col := Color("#0D4F62").lerp(Color("#05222F"), uw_t)
-		_env.ambient_light_color = Color("#1F6B82").lerp(Color("#0B2F3E"), uw_t)
-		_env.ambient_light_energy = 0.58
+		var uw_col := Color("#0E5D85").lerp(Color("#052842"), uw_t)
+		_env.ambient_light_color = Color("#2480A8").lerp(Color("#0D3B56"), uw_t)
+		_env.ambient_light_energy = 0.72
 		_env.fog_light_color = uw_col
-		_env.fog_density = lerpf(0.062, 0.115, uw_t)
+		_env.fog_density = lerpf(0.046, 0.092, uw_t)
 		_env.fog_height_density = 0.0
-		_env.fog_sky_affect = 0.94
+		_env.fog_sky_affect = 0.96
 	elif _is_underground_cave or is_fire_cave:
 		var prof := UndergroundLayerSystem.get_layer_visual_profile(_underground_layer_id if _is_underground_cave else "hollow")
 		_env.ambient_light_color = prof.get("ambient_color", Color(0.28, 0.32, 0.38))

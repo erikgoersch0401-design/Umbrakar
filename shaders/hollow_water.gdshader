@@ -97,29 +97,29 @@ void fragment() {
 
 	if (!FRONT_FACING) {
 		// Blick von unter Wasser nach oben: ruhige tuerkis-blaue Wasseroberflaeche statt weissem Fleck
-		ALBEDO = mix(vec3(0.04, 0.22, 0.29), vec3(0.16, 0.44, 0.54), 0.35 + (n_a.x * 0.5 + 0.5) * 0.25);
-		ALPHA = 0.68;
-		ROUGHNESS = 0.16;
+		ALBEDO = mix(vec3(0.05, 0.28, 0.40), vec3(0.18, 0.52, 0.66), 0.38 + (n_a.x * 0.5 + 0.5) * 0.25);
+		ALPHA = 0.72;
+		ROUGHNESS = 0.14;
 		METALLIC = 0.0;
-		SPECULAR = 0.42;
+		SPECULAR = 0.45;
 	} else {
 		float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
-		float fresnel = pow(1.0 - ndv, 4.0);
-		// Dynamische Schlick-Fresnel-Himmelsreflexion (gedaempft gegen Ausbleichen am Horizont!)
-		water_col = mix(water_col, u_sky_reflect, clamp(0.05 + fresnel * 0.38, 0.0, 0.44));
+		float fresnel = pow(1.0 - ndv, 3.6);
+		// Dynamische Schlick-Fresnel-Himmelsreflexion + klar ablesbare Wasserlinie (Video 1 & 2)
+		water_col = mix(water_col, u_sky_reflect, clamp(0.10 + fresnel * 0.42, 0.0, 0.50));
 
-		float shore_alpha = smoothstep(0.0, 0.26, v_depth);
-		float shore_glint = smoothstep(0.02, 0.14, v_depth) * (1.0 - smoothstep(0.28, 0.95, v_depth));
-		water_col = mix(water_col, mix(u_shallow_color * 1.45, u_sky_reflect, 0.55), shore_glint * (0.28 + fresnel * 0.24));
-		float local_alpha = mix(0.46, 0.92, depth_t) * mix(0.42, 1.0, shore_alpha);
+		float shore_alpha = smoothstep(0.0, 0.22, v_depth);
+		float shore_glint = smoothstep(0.01, 0.12, v_depth) * (1.0 - smoothstep(0.24, 0.85, v_depth));
+		water_col = mix(water_col, mix(vec3(0.22, 0.54, 0.64), u_sky_reflect, 0.55), shore_glint * (0.42 + fresnel * 0.26));
+		float local_alpha = mix(0.60, 0.94, depth_t) * mix(0.58, 1.0, shore_alpha);
 		float horizon_fade = mix(1.0, 1.0 - smoothstep(780.0, 1180.0, cam_dist), u_is_distant);
-		float min_local_a = (v_depth > 0.03) ? 0.22 : 0.08;
+		float min_local_a = (v_depth > 0.02) ? 0.40 : 0.18;
 
 		ALBEDO = water_col;
 		EMISSION = mix(u_shallow_color, u_deep_color, depth_t * 0.65) * u_emissive_boost;
-		ALPHA = mix(clamp(local_alpha + fresnel * 0.24 * shore_alpha, min_local_a, 0.94), 0.90 * distant_fade * horizon_fade, u_is_distant);
+		ALPHA = mix(clamp(local_alpha + fresnel * 0.24 * shore_alpha, min_local_a, 0.95), 0.92 * distant_fade * horizon_fade, u_is_distant);
 		ROUGHNESS = mix(0.05, 0.14, (1.0 - ripple_fade) * 0.55 + (n_a.y * 0.5 + 0.5) * 0.45);
 		METALLIC = 0.04;
-		SPECULAR = 0.72;
+		SPECULAR = 0.74;
 	}
 }

@@ -73,6 +73,7 @@ func _run_all() -> void:
 	await _test_v0523_bunker_enclosure_stairs_nightlamp_20pct_and_breakable_buildings()
 	await _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming()
 	await _test_v0525_sharp_pbr_and_synced_render_distance()
+	await _test_v053_streaming_optik_and_gameplay()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4038,7 +4039,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.52.5", "v0.52.5: GameConfig BUILD_VERSION == v0.52.5 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.53.0", "v0.53.0: GameConfig BUILD_VERSION == v0.53.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4046,12 +4047,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.52.5", "v0.52.5: build_info.json version == v0.52.5 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.53.0", "v0.53.0: build_info.json version == v0.53.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.52.5.0\""), "v0.52.5: export_presets.cfg hat 0.52.5.0")
+	_assert(ep_txt.contains("application/file_version=\"0.53.0.0\""), "v0.53.0: export_presets.cfg hat 0.53.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -5216,6 +5217,152 @@ func _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming() -> void:
 	_assert(deep_on, "v0.52.4: Unterirdische Schachtsohle-Laternen bleiben tagsueber (14:00) AN")
 
 	ws.queue_free()
+	await process_frame
+
+
+func _test_v053_streaming_optik_and_gameplay() -> void:
+	print("--- Test v0.53.0: Paket A (Chunk-LOD & Hoehlenflug), Paket B (Organische Felsen, Wasserlinie/Blau, Nahtlos-Ascheforst, Rig-v2-Sprung) & Paket C (3D-Abbaurisse & Vorgrath-Monolith) ---")
+
+	# A1) 3-stufiges Chunk-LOD (LOD 0, 1, 2) + Dual-Heightfield Fast-Path + Wasser & Distant Trees
+	var gen := TerrainGenerator.new("UMBRAKAR-V053-TEST", "gemaessigt")
+	var ds := DeltaStorage.new("user://tmp_v053_test")
+	var sp := gen.find_spawn_position()
+	var sc := ChunkManager.world_to_chunk(sp)
+	var t0 := Time.get_ticks_usec()
+	var d0 := SmoothChunkMesher.build_smooth_chunk(sc.x, sc.y, gen, ds, false, false, {}, 0)
+	var ms0 := float(Time.get_ticks_usec() - t0) / 1000.0
+	var t1 := Time.get_ticks_usec()
+	var d1 := SmoothChunkMesher.build_smooth_chunk(sc.x + 6, sc.y, gen, ds, false, false, {}, 1)
+	var ms1 := float(Time.get_ticks_usec() - t1) / 1000.0
+	var t2 := Time.get_ticks_usec()
+	var d2 := SmoothChunkMesher.build_smooth_chunk(sc.x + 11, sc.y, gen, ds, false, false, {}, 2)
+	var ms2 := float(Time.get_ticks_usec() - t2) / 1000.0
+	_assert(int(d0.get("lod_level", -1)) == 0 and not (d0.get("solid_arrays", []) as Array).is_empty(), "v0.53.0: LOD 0 baut glattes Terrain-Mesh (%.1f ms)" % ms0)
+	_assert(int(d1.get("lod_level", -1)) == 1 and not (d1.get("solid_arrays", []) as Array).is_empty(), "v0.53.0: LOD 1 baut schnelles 2x2m-Skirt-Mesh (%.1f ms)" % ms1)
+	_assert(int(d2.get("lod_level", -1)) == 2 and not (d2.get("solid_arrays", []) as Array).is_empty(), "v0.53.0: LOD 2 baut schnelles 4x4m-Skirt-Mesh (%.1f ms)" % ms2)
+	_assert(ms1 < ms0 and ms2 < ms0, "v0.53.0: LOD 1 (%.1f ms) & LOD 2 (%.1f ms) deutlich schneller als LOD 0 (%.1f ms)" % [ms1, ms2, ms0])
+	# Nahtloser LOD0 <-> LOD1 Grenz-Check (exakt [-0.5, 15.5], kein 0.5m Spalt!)
+	var d0_far := SmoothChunkMesher.build_smooth_chunk(sc.x + 5, sc.y, gen, ds, false, false, {}, 0)
+	var v0_arr: PackedVector3Array = (d0_far.get("solid_arrays", []) as Array)[Mesh.ARRAY_VERTEX] if not (d0_far.get("solid_arrays", []) as Array).is_empty() else PackedVector3Array()
+	var v1_arr: PackedVector3Array = (d1.get("solid_arrays", []) as Array)[Mesh.ARRAY_VERTEX] if not (d1.get("solid_arrays", []) as Array).is_empty() else PackedVector3Array()
+	var max_x0 := -99.0
+	var min_x1 := 99.0
+	for vv in v0_arr:
+		max_x0 = maxf(max_x0, vv.x)
+	for vv in v1_arr:
+		min_x1 = minf(min_x1, vv.x)
+	_assert(absf(max_x0 - 15.5) < 0.01 and absf(min_x1 - (-0.5)) < 0.01, "v0.53.0: LOD 0 (max_x=%.2f) & LOD 1 (min_x=%.2f) liegen exakt buendig ohne Spalt" % [max_x0, min_x1])
+
+	# A2) ChunkManager LOD-Zonen & Untergrund-Flugkegel
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("UMBRAKAR-V053-TEST", ds, sp, 10, true, gen)
+	_assert(cm._desired_lod_level(sc, sc) == 0, "v0.53.0: Nahbereich r<=4 nutzt LOD 0")
+	_assert(cm._desired_lod_level(sc + Vector2i(6, 0), sc) == 1, "v0.53.0: Mittelbereich r=5..8 nutzt LOD 1")
+	_assert(cm._desired_lod_level(sc + Vector2i(10, 0), sc) == 2, "v0.53.0: Fernbereich r>=9 nutzt LOD 2")
+	cm._player_underground = true
+	cm._look_dir_xz = Vector2(0.0, -1.0)
+	_assert(cm._wants_underground(sc + Vector2i(0, -10), sc), "v0.53.0: Hoehlenflug laedt Untergrund bis r=10")
+	_assert(cm._wants_underground(sc + Vector2i(0, -12), sc), "v0.53.0: Hoehlenflug-Blickkegel laedt voraus bis r=12")
+	cm._player_underground = false
+
+	# B1) Charakter-Rig v2: Alle 8 Animationen inkl. neuem In-Place-Springen ohne Root-Hoehensprung
+	var av := PlayerAvatar.new()
+	root.add_child(av)
+	await process_frame
+	var ap: AnimationPlayer = av._anim_player
+	_assert(ap != null and ap.has_animation("Walk_Run") and ap.has_animation("Springen") and ap.has_animation("Brustschwimmen") and ap.has_animation("Schaufeln"), "v0.53.0: Charakter-Rig v2 enthaelt Walk_Run, Springen, Brustschwimmen & Schaufeln")
+	if ap != null and ap.has_animation("Springen"):
+		var sp_anim := ap.get_animation("Springen")
+		var max_root_y_delta := 0.0
+		for ti in range(sp_anim.get_track_count()):
+			if sp_anim.track_get_type(ti) == Animation.TYPE_POSITION_3D:
+				var p_str := str(sp_anim.track_get_path(ti))
+				if p_str.ends_with(":Hips"):
+					var kc := sp_anim.track_get_key_count(ti)
+					var y_min := 999.0
+					var y_max := -999.0
+					for ki in range(kc):
+						var v: Vector3 = sp_anim.track_get_key_value(ti, ki)
+						y_min = minf(y_min, v.y)
+						y_max = maxf(y_max, v.y)
+					max_root_y_delta = y_max - y_min
+		_assert(max_root_y_delta <= 0.16, "v0.53.0: Springen-Animation ist In-Place ohne Doppel-Bounce (root_dy=%.3f <= 0.16)" % max_root_y_delta)
+	av.queue_free()
+
+	# B2) Glatte indizierte Felsen (keine kantigen Sechskant-Basaltsaeulen / scharfen Oktaeder)
+	HollowRocks.clear_cache()
+	var basalt_m := HollowRocks.get_rock_mesh("basalt_cluster")
+	var peb_m := HollowRocks.get_rock_mesh("pebble_cluster")
+	var gran_m := HollowRocks.get_rock_mesh("granit")
+	var b_arr := basalt_m.surface_get_arrays(0) if basalt_m != null else []
+	var p_arr := peb_m.surface_get_arrays(0) if peb_m != null else []
+	var g_arr := gran_m.surface_get_arrays(0) if gran_m != null else []
+	_assert(not b_arr.is_empty() and b_arr[Mesh.ARRAY_INDEX] != null and (b_arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > 0, "v0.53.0: basalt_cluster hat glatte indizierte Normalen")
+	_assert(not p_arr.is_empty() and p_arr[Mesh.ARRAY_INDEX] != null and (p_arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() >= 150, "v0.53.0: pebble_cluster nutzt glatte subdiv-2-Kiesel (verts=%d)" % ((p_arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if not p_arr.is_empty() else 0))
+	_assert(not g_arr.is_empty() and g_arr[Mesh.ARRAY_INDEX] != null, "v0.53.0: granit-Fels hat glatte indizierte Normalen")
+
+	# B3) Wasserlinie & sattes Unterwasser-Blau
+	var w_src := FileAccess.get_file_as_string("res://shaders/hollow_water.gdshader")
+	_assert(w_src.contains("0.40 : 0.18") and w_src.contains("mix(0.60, 0.94, depth_t)"), "v0.53.0: hollow_water.gdshader zeigt klare Wasserlinie & Seichtwasser-Lesbarkeit")
+	var dn := DayNightCycle.new()
+	var sun := DirectionalLight3D.new()
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	we.environment.sky = Sky.new()
+	we.environment.sky.sky_material = ProceduralSkyMaterial.new()
+	root.add_child(sun)
+	root.add_child(we)
+	root.add_child(dn)
+	dn.setup(sun, we)
+	dn.set_underwater(true, 3.0)
+	dn.set_time_state(0.55, 1)
+	var uw_fog := we.environment.fog_light_color
+	_assert(uw_fog.b > uw_fog.r * 2.2 and uw_fog.b >= 0.35, "v0.53.0: Unterwasser-Nebel ist sattes Ozeanblau statt Grau (rgb=%.2f,%.2f,%.2f)" % [uw_fog.r, uw_fog.g, uw_fog.b])
+	dn.queue_free()
+	we.queue_free()
+	sun.queue_free()
+
+	# B4) Nahtlose 1K-Ascheforst-Bodentextur ohne Kachelkante
+	var ash_img := Image.new()
+	var ash_err := ash_img.load(ProjectSettings.globalize_path("res://assets/textures/biome_grounds/ground_ascheforst_diff.jpg"))
+	_assert(ash_err == OK and ash_img.get_width() == 1024 and ash_img.get_height() == 1024, "v0.53.0: ground_ascheforst_diff.jpg ist 1024x1024 geladen")
+	if ash_err == OK:
+		var seam_sum := 0.0
+		for i in range(0, 1024, 8):
+			var c_l := ash_img.get_pixel(0, i)
+			var c_r := ash_img.get_pixel(1023, i)
+			var c_t := ash_img.get_pixel(i, 0)
+			var c_b := ash_img.get_pixel(i, 1023)
+			seam_sum += absf(c_l.r - c_r.r) + absf(c_t.r - c_b.r)
+		var seam_avg := seam_sum / 256.0
+		_assert(seam_avg < 0.03, "v0.53.0: ground_ascheforst_diff.jpg ist nahtlos kachelbar (seam_avg=%.4f < 0.03)" % seam_avg)
+
+	# C1) Sichtbare 3D-Boden-Abbaurisse (Stufen 1 -> 2 -> 3 -> Loeschung bei Durchbruch)
+	var dig_pt := Vector3(sp.x + 2.0, sp.y - 12.0, sp.z + 2.0)
+	var dig_key := ChunkManager.terrain_damage_key(dig_pt)
+	ds.set_terrain_damage(dig_key, 0)
+	var h1 := cm.hit_terrain_at(dig_pt, "hand", dig_pt + Vector3(0.0, 0.4, 0.0), Vector3.UP)
+	_assert(bool(h1.get("allowed", false)) and not bool(h1.get("broken", true)) and int(h1.get("crack_stage", 0)) >= 1, "v0.53.0: Erster Bodentreffer erzeugt sichtbaren 3D-Riss (stage=%d)" % int(h1.get("crack_stage", 0)))
+	_assert(cm.get_active_terrain_crack_count() >= 1 and cm.get_terrain_crack_stage(dig_key) == int(h1.get("crack_stage", 0)), "v0.53.0: 3D-Riss-Node ist aktiv in ChunkManager registriert")
+	var max_h := int(h1.get("max_hits", 6))
+	var saw_stage3 := false
+	for _hi in range(2, max_h):
+		var hn_res := cm.hit_terrain_at(dig_pt, "hand", dig_pt + Vector3(0.0, 0.4, 0.0), Vector3.UP)
+		if int(hn_res.get("crack_stage", 0)) >= 3:
+			saw_stage3 = true
+	_assert(saw_stage3 or max_h <= 2, "v0.53.0: Rissfortschritt steigert sich bis Stufe 3 vor Durchbruch")
+	var h_break := cm.hit_terrain_at(dig_pt, "hand", dig_pt + Vector3(0.0, 0.4, 0.0), Vector3.UP)
+	_assert(bool(h_break.get("broken", false)) and cm.get_terrain_crack_stage(dig_key) == 0, "v0.53.0: Durchbruch loescht 3D-Riss-Decal sauber (stage=%d)" % cm.get_terrain_crack_stage(dig_key))
+
+	# C2) Gemeisselter Obsidian Vorgrath-Runen-Monolith
+	var mono := ChunkManager.build_vorgrath_monolith_node()
+	_assert(mono != null and bool(mono.get_meta("vorgrath_monolith", false)), "v0.53.0: Vorgrath-Runen-Monolith wird gebaut")
+	_assert(mono.get_node_or_null("Pedestal") != null and mono.get_node_or_null("ObsidianObelisk") != null and mono.get_node_or_null("RuneSeals") != null and mono.get_node_or_null("SealCrystal") != null and mono.get_node_or_null("MonolithGlow") != null, "v0.53.0: Vorgrath-Monolith enthaelt Sockel, Obsidian-Obelisk, Umbrakar-Blue-Runen, Siegel-Kristall & OmniLight")
+	mono.queue_free()
+
+	cm.shutdown()
+	cm.queue_free()
 	await process_frame
 
 

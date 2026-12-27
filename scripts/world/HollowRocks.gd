@@ -146,6 +146,7 @@ static func _build_monolith() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3(0.0, 0.78, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.22, 3, false, 2, Vector3(0.04, 0.1, -0.04))
 	_append_fractured_ico(st, Vector3(0.18, 1.55, -0.10), Vector3(0.68, 1.12, 0.58), 93, 0.20, 2, false, 2, Vector3(-0.06, 0.3, 0.05))
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -154,6 +155,7 @@ static func _build_spire() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.26, 3, false, 2, Vector3(0.08, 0.0, -0.06))
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -162,6 +164,7 @@ static func _build_slab_flat() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.16, 2, false, 2)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -172,26 +175,20 @@ static func _build_fractured_boulder(scale: Vector3, seed_val: int, rough_amp: f
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3.ZERO, scale, seed_val, rough_amp, cut_planes, has_veins, 2)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
 static func _build_basalt_cluster() -> ArrayMesh:
+	# Organische vulkanische Basalt-Felsgruppe (keine kantigen 6-Eck-Prismen oder Low-Poly-Oktaeder!)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cols := [
-		[Vector2(0.0, 0.0), 0.50, 1.65],
-		[Vector2(0.58, 0.22), 0.42, 1.18],
-		[Vector2(-0.54, 0.34), 0.40, 0.96],
-		[Vector2(0.16, -0.58), 0.38, 1.32],
-		[Vector2(-0.42, -0.46), 0.34, 0.78],
-	]
-	for idx in cols.size():
-		var c: Array = cols[idx]
-		var pos2: Vector2 = c[0]
-		var rad: float = c[1]
-		var h: float = c[2]
-		_add_hex_column(st, Vector3(pos2.x, -0.35, pos2.y), rad, h, float(idx) * 0.45)
+	_append_fractured_ico(st, Vector3(0.0, 0.26, 0.0), Vector3(0.95, 1.18, 0.88), 31, 0.24, 3, false, 2, Vector3(0.05, 0.2, -0.04))
+	_append_fractured_ico(st, Vector3(0.58, 0.04, 0.24), Vector3(0.68, 0.78, 0.62), 37, 0.22, 2, false, 2, Vector3(-0.08, 0.9, 0.06))
+	_append_fractured_ico(st, Vector3(-0.54, -0.02, 0.30), Vector3(0.62, 0.66, 0.58), 41, 0.20, 2, false, 2, Vector3(0.06, 1.8, -0.07))
+	_append_fractured_ico(st, Vector3(0.14, 0.06, -0.54), Vector3(0.60, 0.84, 0.56), 43, 0.24, 3, false, 2, Vector3(-0.05, 2.5, 0.05))
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -207,6 +204,7 @@ static func _build_sandstone_outcrop() -> ArrayMesh:
 		var vb := _deform_sandstone(tri[1], Vector3(1.75, 0.92, 1.28), planes)
 		var vc := _deform_sandstone(tri[2], Vector3(1.75, 0.92, 1.28), planes)
 		_emit_tri(st, va, vb, vc, Color.WHITE)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -216,18 +214,20 @@ static func _build_slate_formation() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3(0.0, 0.12, 0.0), Vector3(1.58, 0.48, 1.12), 53, 0.24, 4, false, 2, Vector3(0.18, 0.0, 0.12))
 	_append_fractured_ico(st, Vector3(-0.32, 0.34, 0.22), Vector3(1.22, 0.38, 0.92), 59, 0.26, 4, false, 2, Vector3(-0.22, 0.0, 0.16))
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
 static func _build_pebble_cluster() -> ArrayMesh:
-	# Natuerliche Gruppe aus 4 matten, unregelmaessigen Ufersteinen
+	# Natuerliche Gruppe aus 4 glatt geschliffenen, organischen Ufer-/Feldsteinen (Subdiv 2, keine kantigen Oktaeder!)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.58, 0.32, 0.48), 61, 0.16, 2, false, 2)
-	_append_fractured_ico(st, Vector3(0.58, -0.05, 0.24), Vector3(0.42, 0.25, 0.36), 63, 0.18, 2, false, 1)
-	_append_fractured_ico(st, Vector3(-0.48, -0.06, 0.32), Vector3(0.38, 0.22, 0.32), 67, 0.16, 2, false, 1)
-	_append_fractured_ico(st, Vector3(0.14, -0.06, -0.44), Vector3(0.34, 0.20, 0.30), 69, 0.18, 2, false, 1)
+	_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.58, 0.32, 0.48), 61, 0.14, 1, false, 2)
+	_append_fractured_ico(st, Vector3(0.58, -0.05, 0.24), Vector3(0.42, 0.25, 0.36), 63, 0.15, 1, false, 2)
+	_append_fractured_ico(st, Vector3(-0.48, -0.06, 0.32), Vector3(0.38, 0.22, 0.32), 67, 0.14, 1, false, 2)
+	_append_fractured_ico(st, Vector3(0.14, -0.06, -0.44), Vector3(0.34, 0.20, 0.30), 69, 0.15, 1, false, 2)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 

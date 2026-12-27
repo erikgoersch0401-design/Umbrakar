@@ -272,16 +272,16 @@ func update_motion(
 			_play_baked_anim("Idle", 0.75)
 		elif not is_grounded:
 			current_motion_state = "air"
-			_play_baked_anim("Springen", 1.10, 0.10)
+			_play_baked_anim("Springen", 1.0, 0.12)
 		elif is_crouching:
 			current_motion_state = "crouch"
 			_play_baked_anim("Hocke", 1.15 if h_speed > 0.25 else 0.35)
 		elif h_speed > 0.3:
 			current_motion_state = "sprint" if is_sprinting else "walk"
-			_play_baked_anim("Walk_Run", clampf(h_speed / 5.2, 0.75, 1.95))
+			_play_baked_anim("Walk_Run", clampf(h_speed / 5.4, 0.72, 1.55), 0.14)
 		else:
 			current_motion_state = "idle"
-			_play_baked_anim("Idle", 1.0)
+			_play_baked_anim("Idle", 1.0, 0.16)
 		return
 
 	var blend_k := 1.0 - exp(-18.0 * clampf(delta, 0.001, 0.1))

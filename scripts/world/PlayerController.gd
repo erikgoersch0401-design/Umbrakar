@@ -1274,10 +1274,10 @@ func _update_target_ray() -> void:
 		if ft != null and is_instance_valid(ft) and ft.has_method("get_status_text"):
 			target_lbl = "%s · LMB Holz hacken" % str(ft.get_status_text())
 			_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
-	# 3) Unzerstoerbarer Block (Vorgrath-Vorbereitung)
+	# 3) Unzerstoerbarer Vorgrath-Runen-Monolith (Vorgrath-Vorbereitung)
 	elif collider is Object and (collider as Object).has_meta("unbreakable_block"):
-		target_lbl = "Unzerstörbarer Block · Nur ein Superboss kann ihn brechen"
-		_set_ring_color(Color(0.62, 0.34, 0.96, 0.90))
+		target_lbl = "[Versiegelt] Vorgrath-Monolith · Nur ein Superboss kann ihn brechen"
+		_set_ring_color(Color(0.24, 0.58, 1.0, 0.94))
 	# 3b) Frisch gefaellter Baumstumpf (abbaubar!)
 	elif collider is Object and (collider as Object).has_meta("harvestable_stump"):
 		target_lbl = "[Stumpf] Baumstumpf · LMB Abbauen"
@@ -1419,6 +1419,8 @@ func _update_target_ray() -> void:
 				var tp_max := int(tp.get("max_hits", 1))
 				if tp_hits > 0:
 					td_prog_str = " (%d/%d)" % [tp_hits, tp_max]
+					if chunk_manager.has_method("ensure_terrain_crack_visual"):
+						chunk_manager.ensure_terrain_crack_visual(str(tp.get("key", "")), hp, hn, int(tp.get("crack_stage", 1)))
 					var hud_td := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 					if hud_td != null and hud_td.has_method("show_harvest_progress"):
 						hud_td.show_harvest_progress(str(tp.get("layer_label", "Boden")), tp_hits, tp_max, "Graben", 0.35)
@@ -1599,9 +1601,9 @@ func _try_primary_action() -> void:
 	var hp: Vector3 = _current_hit.get("position", global_position)
 	var hn: Vector3 = _current_hit.get("normal", Vector3.UP)
 
-	# 2) Unzerstoerbarer Block (nicht abbaubar fuer Spieler!)
+	# 2) Unzerstoerbarer Vorgrath-Monolith (nicht abbaubar fuer Spieler!)
 	if collider is Object and (collider as Object).has_meta("unbreakable_block"):
-		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
+		status_message.emit("Unzerstörbarer Vorgrath-Monolith — nur ein Superboss kann dieses Siegel brechen.")
 		return
 
 	# 2a) Modulares Gebaeude-Bauteil -> EINZELN ABBAUBAR & droppt echte 3D-Gegenstaende!
@@ -1803,7 +1805,7 @@ func _try_primary_action() -> void:
 			return
 		var center := hp - hn * 0.35
 		if chunk_manager != null and chunk_manager.has_method("hit_terrain_at"):
-			var t_res: Dictionary = chunk_manager.hit_terrain_at(center, eff_tier)
+			var t_res: Dictionary = chunk_manager.hit_terrain_at(center, eff_tier, hp, hn)
 			if not bool(t_res.get("allowed", false)):
 				status_message.emit(str(t_res.get("reason", "Unzerstörbares Gestein.")))
 				return

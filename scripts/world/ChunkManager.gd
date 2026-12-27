@@ -18,13 +18,15 @@ const UndergroundPoiBuilderRef := preload("res://scripts/world/UndergroundPoiBui
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
-const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 8
-const MAX_COMMITS_PER_FRAME := 1
-const PRELOAD_COMMITS_PER_FRAME := 12
-const COMMIT_TIME_BUDGET_USEC := 7500
+const PRECOMPUTE_COL_RADIUS := 4
+const MAX_CONCURRENT_JOBS := 14
+const MAX_COMMITS_PER_FRAME := 6
+const PRELOAD_COMMITS_PER_FRAME := 16
+const COMMIT_TIME_BUDGET_USEC := 7200
 const FAR_CHUNK_COMMIT_INTERVAL := 0.03
 const NEAR_URGENT_RADIUS := 14
+const LOD0_RADIUS := 4
+const LOD1_RADIUS := 8
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 2
@@ -34,8 +36,8 @@ const MAX_CACHED_CHUNKS := 1600
 const MAX_CACHED_CHUNKS_MITTEL := 900
 const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
-const UNDERGROUND_SURFACE_RADIUS := 2
-const UNDERGROUND_CAVE_RADIUS := 8
+const UNDERGROUND_SURFACE_RADIUS := 1
+const UNDERGROUND_CAVE_RADIUS := 10
 const ROT_REFRESH_MIN_DOT := 0.62
 const ROT_REFRESH_COOLDOWN_MS := 750
 const SPRINT_LOOKAHEAD_SECONDS := 60.0    # 1 Minute sprintend (9.8 m/s -> 588 m -> 37 Chunks voraus!)
@@ -91,6 +93,15 @@ var _active_stream_total: int = 1
 var _visible_circle_loaded: int = 0
 var _visible_circle_total: int = 1
 var _shared_cyl_shapes: Dictionary = {}
+var _terrain_crack_root: Node3D = null
+var _terrain_crack_nodes: Dictionary = {}
+static var _terrain_crack_textures: Dictionary = {}
+static var _terrain_crack_quad_mesh: QuadMesh = null
+static var _vorgrath_meshes_built: bool = false
+static var _vorgrath_pedestal_mesh: ArrayMesh = null
+static var _vorgrath_obelisk_mesh: ArrayMesh = null
+static var _vorgrath_runes_mesh: ArrayMesh = null
+static var _vorgrath_crystal_mesh: ArrayMesh = null
 
 
 func set_paused(p: bool) -> void:
@@ -112,6 +123,9 @@ func _ready() -> void:
 	_fluid_root = Node3D.new()
 	_fluid_root.name = "FluidFlowRoot"
 	add_child(_fluid_root)
+	_terrain_crack_root = Node3D.new()
+	_terrain_crack_root.name = "TerrainCrackRoot"
+	add_child(_terrain_crack_root)
 	var ss := get_node_or_null("/root/SettingsStore")
 	if ss != null:
 		ss.settings_changed.connect(_on_settings_changed)
@@ -170,7 +184,8 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 				continue
 			var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 			var want_ug := _wants_underground(next_coord, _last_player_chunk)
-			var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug))
+			var lod_lv := _desired_lod_level(next_coord, _last_player_chunk)
+			var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug, lod_lv))
 			_inflight_tasks.append(tid)
 		return
 
@@ -230,6 +245,11 @@ func shutdown() -> void:
 	_chunks.clear()
 	if fluid_flow != null:
 		fluid_flow.clear(_fluid_root)
+	for c_rec in _terrain_crack_nodes.values():
+		var c_node: Node3D = c_rec.get("node", null)
+		if c_node != null and is_instance_valid(c_node):
+			c_node.queue_free()
+	_terrain_crack_nodes.clear()
 	_evicted_count = 0
 	_preload_complete = false
 	_far_commit_accum = 0.0
@@ -306,12 +326,12 @@ func _process(delta: float) -> void:
 				_attach_prop_colliders_if_missing(c_coord)
 				built_collision_this_frame = true
 
-	# Sichtbarer 360-Grad-Kreis zuerst und ungedrosselt (bis 4 Commits/Frame im Zeitbudget);
+	# Sichtbarer 360-Grad-Kreis zuerst und ungedrosselt (bis 8 leichte LOD-Commits/Frame im 7.2ms-Zeitbudget);
 	# nur Korridor-Chunks ausserhalb der Sichtweite mit FAR_CHUNK_COMMIT_INTERVAL takten!
 	var t_start := Time.get_ticks_usec()
 	var visible_commit_r := maxi(NEAR_URGENT_RADIUS, target_render_distance)
 	var vis_commit_sq := float(visible_commit_r * visible_commit_r + 2)
-	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (2 if built_collision_this_frame else 6)
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (4 if built_collision_this_frame else 8)
 	var committed := 0
 	while committed < max_commits:
 		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
@@ -327,6 +347,8 @@ func _process(delta: float) -> void:
 				var ddz := float(cc.y - _last_player_chunk.y)
 				var d2 := ddx * ddx + ddz * ddz
 				var sc_c := d2 if d2 <= vis_commit_sq else (100000.0 + d2)
+				if _player_underground and bool(_completed_results[ci].get("has_underground", false)) and d2 <= float(UNDERGROUND_CAVE_RADIUS * UNDERGROUND_CAVE_RADIUS + 4):
+					sc_c *= 0.25
 				if sc_c < best_score:
 					best_score = sc_c
 					best_idx = ci
@@ -352,13 +374,27 @@ func _process(delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
-	var vis_urgent := not _preload_complete
+	var vis_urgent := (not _preload_complete) or _player_underground
 	if not vis_urgent and not _pending_queue.is_empty():
 		var f_c := _pending_queue[0]
 		var fdx := float(f_c.x - _last_player_chunk.x)
 		var fdz := float(f_c.y - _last_player_chunk.y)
 		vis_urgent = (fdx * fdx + fdz * fdz) <= vis_commit_sq
-	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS if vis_urgent else 6)
+	var cpu_threads := OS.get_processor_count()
+	var max_jobs := clampi(cpu_threads, 4, MAX_CONCURRENT_JOBS if vis_urgent else 8)
+
+	# Im Untergrund-Flug haben Hoehlen-Upgrades oberste Prioritaet (keine schwebenden Kristalle im schwarzen Nichts!)
+	if _player_underground and not _upgrade_queue.is_empty():
+		while _inflight_tasks.size() < max_jobs and not _upgrade_queue.is_empty():
+			var up_ug: Vector2i = _upgrade_queue.pop_front()
+			_upgrade_queued_set.erase(up_ug)
+			if _chunks.has(up_ug):
+				var need_col_ug := _coord_in_range(up_ug, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+				var want_ug_ug := _wants_underground(up_ug, _last_player_chunk)
+				var lod_ug := _desired_lod_level(up_ug, _last_player_chunk)
+				var tid_ug := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_ug, need_col_ug, want_ug_ug, lod_ug))
+				_inflight_tasks.append(tid_ug)
+
 	# Neue Oberwelt-Chunks in Laufrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
 	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
@@ -370,18 +406,22 @@ func _process(delta: float) -> void:
 		_load_phase = "Generieren"
 		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 		var want_ug := _wants_underground(next_coord, _last_player_chunk)
-		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug))
+		var lod_lv := _desired_lod_level(next_coord, _last_player_chunk)
+		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug, lod_lv))
 		_inflight_tasks.append(tid)
 
-	# Untergrund-/Kollisions-Upgrades nur mit max. 1 Job pro Frame nachziehen, wenn der Horizont frei ist
-	if _inflight_tasks.size() < max_jobs and not _upgrade_queue.is_empty():
+	# LOD-/Untergrund-/Kollisions-Upgrades mit bis zu 3 freien Workern nachziehen, wenn der Horizont frei ist
+	var up_launched := 0
+	while _inflight_tasks.size() < max_jobs and not _upgrade_queue.is_empty() and up_launched < 3:
 		var up_coord: Vector2i = _upgrade_queue.pop_front()
 		_upgrade_queued_set.erase(up_coord)
 		if _chunks.has(up_coord):
 			var need_col_u := _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 			var want_ug_u := _wants_underground(up_coord, _last_player_chunk)
-			var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u))
+			var lod_u := _desired_lod_level(up_coord, _last_player_chunk)
+			var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u, lod_u))
 			_inflight_tasks.append(tid_u)
+			up_launched += 1
 
 	if not _preload_complete and ((_chunks.size() >= _preload_target_count and _is_safety_ring_loaded(_last_player_chunk)) or get_pending_count() == 0):
 		_preload_complete = true
@@ -390,26 +430,27 @@ func _process(delta: float) -> void:
 		_load_phase = "Bereit"
 
 
-func _worker_build_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true) -> void:
+func _worker_build_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true, lod_level: int = 0) -> void:
 	if _shutting_down:
 		return
-	var res := _generate_and_mesh_chunk(coord, need_col, include_ug)
+	var res := _generate_and_mesh_chunk(coord, need_col, include_ug, lod_level)
 	_results_mutex.lock()
 	if not _shutting_down:
 		_completed_results.append(res)
 	_results_mutex.unlock()
 
 
-func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true) -> Dictionary:
+func _generate_and_mesh_chunk(coord: Vector2i, need_col: bool, include_ug: bool = true, lod_level: int = 0) -> Dictionary:
 	var sf_cols: Dictionary = fluid_flow.get_surface_water_columns_copy(coord) if fluid_flow != null else {}
 	var mesh_data := SmoothChunkMesher.build_smooth_chunk(
-		coord.x, coord.y, generator, delta_storage, need_col, include_ug, sf_cols
+		coord.x, coord.y, generator, delta_storage, need_col, include_ug, sf_cols, lod_level
 	)
 	return {
 		"coord": coord,
 		"mesh_data": mesh_data,
 		"has_col_data": need_col,
-		"has_underground": bool(mesh_data.get("has_underground", include_ug))
+		"has_underground": bool(mesh_data.get("has_underground", include_ug)),
+		"lod_level": int(mesh_data.get("lod_level", lod_level))
 	}
 
 
@@ -668,39 +709,24 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			"picked": false
 		})
 
-	# Unzerstoerbare Bloecke (Phase 4 / Vorgrath-Vorbereitung: nur Superboss kann durchbrechen)
+	# Unzerstoerbare Bloecke (Phase 4 / Vorgrath-Vorbereitung: gemeisselter Obsidian-Runen-Monolith)
 	var unbreakable_positions: Array[Vector3] = []
 	var ub_nodes: Array = mesh_data.get("unbreakable_nodes", [])
 	if not ub_nodes.is_empty():
-		var ub_mesh: ArrayMesh = HollowRocks.get_rock_mesh("nachtglanz")
-		var ub_mat: Material = null
-		if ub_mesh != null and ub_mesh.surface_get_material(0) is ShaderMaterial:
-			var base_sm := (ub_mesh.surface_get_material(0) as ShaderMaterial).duplicate() as ShaderMaterial
-			base_sm.set_shader_parameter("u_tint", Vector3(0.42, 0.34, 0.58))
-			base_sm.set_shader_parameter("u_emissive_color", Vector3(0.26, 0.12, 0.52))
-			base_sm.set_shader_parameter("u_emissive_strength", 0.32)
-			base_sm.set_shader_parameter("u_moss_amount", 0.0)
-			ub_mat = base_sm
-		else:
-			ub_mat = HollowMaterials.get_cached_standard_material(
-				"unbreakable_obsidian", Color(0.11, 0.09, 0.16), 0.34, 0.62, Color(0.26, 0.12, 0.52), 0.32
-			)
 		var ub_col_shape := BoxShape3D.new()
-		ub_col_shape.size = Vector3(2.2, 2.4, 2.2)
+		ub_col_shape.size = Vector3(2.2, 3.2, 2.2)
 		for ub in ub_nodes:
 			var lp: Vector3 = ub["local_pos"]
 			var wp: Vector3 = ub["world_pos"]
 			unbreakable_positions.append(wp)
-			var ub_mi := MeshInstance3D.new()
-			ub_mi.mesh = ub_mesh
-			ub_mi.scale = Vector3(1.15, 1.55, 1.15)
-			ub_mi.material_override = ub_mat
-			ub_mi.position = lp
-			props_root.add_child(ub_mi)
+			var monolith := build_vorgrath_monolith_node()
+			monolith.position = lp
+			props_root.add_child(monolith)
 			var ub_body := StaticBody3D.new()
-			ub_body.position = lp
+			ub_body.position = lp + Vector3(0.0, 1.25, 0.0)
 			ub_body.collision_layer = 1
 			ub_body.set_meta("unbreakable_block", true)
+			ub_body.set_meta("vorgrath_monolith", true)
 			ub_body.set_meta("reward_ore", str(ub.get("reward_ore", "umbrakit")))
 			var ucs := CollisionShape3D.new()
 			ucs.shape = ub_col_shape
@@ -753,7 +779,8 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"ore_records": ore_records,
 		"treasure_records": treasure_records,
 		"poi_records": poi_records,
-		"unbreakable_positions": unbreakable_positions
+		"unbreakable_positions": unbreakable_positions,
+		"lod_level": int(res.get("lod_level", mesh_data.get("lod_level", 0)))
 	}
 	if want_col and is_vis:
 		_attach_prop_colliders_if_missing(coord)
@@ -1241,10 +1268,31 @@ func get_pending_queue_snapshot() -> Array[Vector2i]:
 	return _pending_queue.duplicate()
 
 
+func _desired_lod_level(coord: Vector2i, center: Vector2i) -> int:
+	if _coord_in_range(coord, center, LOD0_RADIUS):
+		return 0
+	if _wants_underground(coord, center):
+		return 0
+	if delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y):
+		return 0
+	if _coord_in_range(coord, center, LOD1_RADIUS):
+		return 1
+	return 2
+
+
 func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
 	var ug_r := UNDERGROUND_CAVE_RADIUS if _player_underground else UNDERGROUND_SURFACE_RADIUS
 	if _coord_in_range(coord, center, ug_r):
 		return true
+	if _player_underground:
+		# Vorausschauender Hoehlen-Kegel beim Fliegen unter der Erde (keine schwebenden Kristalle im Nichts!)
+		var dx := float(coord.x - center.x)
+		var dz := float(coord.y - center.y)
+		var fwd := _look_dir_xz
+		var proj := dx * fwd.x + dz * fwd.y
+		var perp := absf(dx * (-fwd.y) + dz * fwd.x)
+		if proj >= -1.0 and proj <= 14.0 and perp <= 5.5:
+			return true
 	if delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y):
 		return true
 	if generator != null:
@@ -1252,7 +1300,7 @@ func _wants_underground(coord: Vector2i, center: Vector2i) -> bool:
 		var ec := world_to_chunk(ent)
 		if _coord_in_range(coord, ec, 2):
 			return true
-		if _coord_in_range(coord, center, 5) and generator.chunk_has_planned_underground_regions(coord.x, coord.y):
+		if _coord_in_range(coord, center, 6) and generator.chunk_has_surface_entry_region(coord.x, coord.y):
 			return true
 	return false
 
@@ -1265,15 +1313,19 @@ func _enqueue_chunk_upgrade(coord: Vector2i) -> void:
 
 
 func _update_collision_bubble(center: Vector2i) -> void:
+	var added_upgrade := false
 	for coord in _chunks.keys():
 		var rec: Dictionary = _chunks[coord]
 		var want_col := _coord_in_range(coord, center, COLLISION_RADIUS)
 		var want_ug := _wants_underground(coord, center)
+		var desired_lod := _desired_lod_level(coord, center)
 		var has_col := bool(rec.get("has_collision", false))
 		var has_ug := bool(rec.get("has_underground", true))
+		var cur_lod := int(rec.get("lod_level", 0))
 		var col_shape: CollisionShape3D = rec["col_shape"]
-		if want_ug and not has_ug:
+		if (want_ug and not has_ug) or (cur_lod > desired_lod):
 			_enqueue_chunk_upgrade(coord)
+			added_upgrade = true
 		if want_col and not has_col:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty():
@@ -1296,11 +1348,20 @@ func _update_collision_bubble(center: Vector2i) -> void:
 			else:
 				# NIE synchron auf dem Main-Thread remeshen -> asynchron im WorkerThreadPool nachladen!
 				_enqueue_chunk_upgrade(coord)
+				added_upgrade = true
 		elif not want_col and has_col:
 			col_shape.shape = null
 			rec["has_collision"] = false
 			rec["col_dirty"] = false
 			_detach_prop_colliders(rec)
+	if added_upgrade and _upgrade_queue.size() > 1:
+		var cx0 := float(center.x)
+		var cz0 := float(center.y)
+		_upgrade_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			var da := (float(a.x) - cx0) * (float(a.x) - cx0) + (float(a.y) - cz0) * (float(a.y) - cz0)
+			var db := (float(b.x) - cx0) * (float(b.x) - cx0) + (float(b.y) - cz0) * (float(b.y) - cz0)
+			return da < db
+		)
 
 
 func _get_shared_cylinder_shape(radius: float, height: float) -> CylinderShape3D:
@@ -1532,7 +1593,10 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 	else:
 		var rec: Dictionary = _chunks[coord]
 		var cs: CollisionShape3D = rec.get("col_shape", null) as CollisionShape3D
-		if not bool(rec.get("has_collision", false)) or cs == null or cs.shape == null:
+		if int(rec.get("lod_level", 0)) > 0:
+			_remesh_loaded_chunk(coord, true)
+			_attach_prop_colliders_if_missing(coord)
+		elif not bool(rec.get("has_collision", false)) or cs == null or cs.shape == null:
 			var faces: PackedVector3Array = rec.get("col_faces", PackedVector3Array())
 			if not faces.is_empty() and cs != null:
 				var shape := ConcavePolygonShape3D.new()
@@ -2232,7 +2296,7 @@ func check_carve_permission(world_pos: Vector3) -> Dictionary:
 	if generator == null:
 		return {"allowed": false, "reason": "Weltgenerator nicht bereit."}
 	if is_near_unbreakable_block(world_pos, 1.85):
-		return {"allowed": false, "reason": "Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen."}
+		return {"allowed": false, "reason": "Unzerstörbarer Vorgrath-Monolith — nur ein Superboss kann dieses Siegel brechen."}
 	return generator.can_carve_at(world_pos.x, world_pos.y, world_pos.z)
 
 
@@ -2246,12 +2310,13 @@ static func terrain_damage_key(world_pos: Vector3) -> String:
 
 func get_terrain_damage_progress(world_pos: Vector3, tool_tier: String = "stein") -> Dictionary:
 	if generator == null:
-		return {"allowed": false, "reason": "Weltgenerator nicht bereit.", "hits": 0, "max_hits": 1, "layer_label": "Erdschicht"}
+		return {"allowed": false, "reason": "Weltgenerator nicht bereit.", "hits": 0, "max_hits": 1, "layer_label": "Erdschicht", "crack_stage": 0}
 	var req := generator.get_dig_hits_required(world_pos.x, world_pos.y, world_pos.z, tool_tier)
 	var max_hits := int(req.get("hits", 1))
 	var layer_lbl := str(req.get("layer_label", "Erdschicht"))
 	var key := terrain_damage_key(world_pos)
 	var saved_hits := delta_storage.get_terrain_damage(key) if delta_storage != null else 0
+	var stage: int = HarvestDurabilityCatalogRef.get_crack_stage(saved_hits, max_hits)
 	return {
 		"allowed": true,
 		"reason": "",
@@ -2259,30 +2324,365 @@ func get_terrain_damage_progress(world_pos: Vector3, tool_tier: String = "stein"
 		"max_hits": max_hits,
 		"layer_label": layer_lbl,
 		"key": key,
+		"crack_stage": stage,
 	}
 
 
-func hit_terrain_at(world_pos: Vector3, tool_tier: String = "stein") -> Dictionary:
+func hit_terrain_at(world_pos: Vector3, tool_tier: String = "stein", surface_pos: Vector3 = Vector3.INF, surface_normal: Vector3 = Vector3.UP) -> Dictionary:
 	var perm := check_carve_permission(world_pos)
 	if not bool(perm.get("allowed", false)):
-		return {"allowed": false, "reason": str(perm.get("reason", "")), "broken": false, "hits": 0, "max_hits": 1, "layer_label": "Gestein"}
+		return {"allowed": false, "reason": str(perm.get("reason", "")), "broken": false, "hits": 0, "max_hits": 1, "layer_label": "Gestein", "crack_stage": 0}
 	var req := generator.get_dig_hits_required(world_pos.x, world_pos.y, world_pos.z, tool_tier)
 	var max_hits := int(req.get("hits", 1))
 	var layer_lbl := str(req.get("layer_label", "Erdschicht"))
 	var key := terrain_damage_key(world_pos)
 	var cur_hits := (delta_storage.get_terrain_damage(key) if delta_storage != null else 0) + 1
+	var eff_pos := world_pos if not surface_pos.is_finite() else surface_pos
+	var eff_n := surface_normal.normalized() if surface_normal.length_squared() > 0.001 else Vector3.UP
 	if cur_hits >= max_hits:
 		if delta_storage != null:
 			delta_storage.set_terrain_damage(key, 0)
-		return {"allowed": true, "reason": "", "broken": true, "hits": max_hits, "max_hits": max_hits, "layer_label": layer_lbl}
+		clear_terrain_crack_visual(key)
+		return {"allowed": true, "reason": "", "broken": true, "hits": max_hits, "max_hits": max_hits, "layer_label": layer_lbl, "crack_stage": 3}
 	if delta_storage != null:
 		delta_storage.set_terrain_damage(key, cur_hits)
-	return {"allowed": true, "reason": "", "broken": false, "hits": cur_hits, "max_hits": max_hits, "layer_label": layer_lbl}
+	var stage: int = HarvestDurabilityCatalogRef.get_crack_stage(cur_hits, max_hits)
+	set_terrain_crack_visual(key, eff_pos, eff_n, stage)
+	return {"allowed": true, "reason": "", "broken": false, "hits": cur_hits, "max_hits": max_hits, "layer_label": layer_lbl, "crack_stage": stage}
+
+
+static func _draw_crack_segment(img: Image, p0: Vector2, p1: Vector2, half_width: float, dark_col: Color, rim_col: Color) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var seg := p1 - p0
+	var length := seg.length()
+	if length < 0.5:
+		return
+	var steps := maxi(2, int(ceil(length * 1.4)))
+	var perp := Vector2(-seg.y, seg.x) / length
+	var ri := int(ceil(half_width + 2.0))
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var jitter := sin(t * TAU * 2.5 + p0.x * 0.13) * (half_width * 0.45)
+		var pt := p0.lerp(p1, t) + perp * jitter
+		var cx := int(round(pt.x))
+		var cy := int(round(pt.y))
+		var cur_hw := half_width * (1.0 - t * 0.35)
+		for oy in range(-ri, ri + 1):
+			var py := cy + oy
+			if py < 0 or py >= h:
+				continue
+			for ox in range(-ri, ri + 1):
+				var px := cx + ox
+				if px < 0 or px >= w:
+					continue
+				var d := sqrt(float(ox * ox + oy * oy))
+				if d <= cur_hw:
+					var old_c := img.get_pixel(px, py)
+					var a := clampf(dark_col.a * (1.0 - (d / maxf(cur_hw, 0.01)) * 0.22), 0.0, 1.0)
+					if a > old_c.a:
+						img.set_pixel(px, py, Color(dark_col.r, dark_col.g, dark_col.b, a))
+				elif d <= cur_hw + 1.8:
+					var old_r := img.get_pixel(px, py)
+					var ra := clampf(rim_col.a * (1.0 - (d - cur_hw) / 1.8), 0.0, 1.0)
+					if ra > old_r.a * 0.9 and old_r.a < 0.45:
+						img.set_pixel(px, py, Color(rim_col.r, rim_col.g, rim_col.b, maxf(old_r.a, ra)))
+
+
+static func get_terrain_crack_texture(stage: int) -> ImageTexture:
+	var s := clampi(stage, 1, 3)
+	if _terrain_crack_textures.has(s):
+		return _terrain_crack_textures[s] as ImageTexture
+	const SZ := 256
+	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var center := Vector2(128.0, 128.0)
+	var dark_col := Color(0.04, 0.04, 0.06, 0.86 if s == 1 else (0.93 if s == 2 else 0.98))
+	var rim_col := Color(0.82, 0.88, 0.95, 0.48 if s == 1 else (0.62 if s == 2 else 0.78))
+	# Impact core shadow (grows per crack stage)
+	var core_r := 11.0 + float(s) * 8.5
+	for py in range(int(center.y - core_r - 3), int(center.y + core_r + 4)):
+		for px in range(int(center.x - core_r - 3), int(center.x + core_r + 4)):
+			var d := Vector2(float(px), float(py)).distance_to(center)
+			if d <= core_r:
+				var fall := clampf(1.0 - d / core_r, 0.0, 1.0)
+				img.set_pixel(px, py, Color(0.05, 0.04, 0.05, fall * (0.45 + float(s) * 0.14)))
+	var num_rays := 5 if s == 1 else (9 if s == 2 else 13)
+	var base_len := 52.0 if s == 1 else (82.0 if s == 2 else 112.0)
+	var base_w := 2.4 if s == 1 else (3.3 if s == 2 else 4.3)
+	var ring_pts: Array[Vector2] = []
+	for i in range(num_rays):
+		var ang := TAU * float(i) / float(num_rays) + sin(float(i) * 3.17 + float(s)) * 0.24
+		var ray_len := base_len * (0.76 + 0.28 * absf(sin(float(i) * 2.13 + float(s) * 1.3)))
+		var mid_t := 0.48 + 0.12 * cos(float(i) * 1.9)
+		var mid_ang := ang + sin(float(i) * 4.3 + float(s)) * 0.22
+		var p_mid := center + Vector2(cos(mid_ang), sin(mid_ang)) * (ray_len * mid_t)
+		var p_end := center + Vector2(cos(ang), sin(ang)) * ray_len
+		_draw_crack_segment(img, center, p_mid, base_w, dark_col, rim_col)
+		_draw_crack_segment(img, p_mid, p_end, base_w * 0.72, dark_col, rim_col)
+		ring_pts.append(p_mid)
+		if s >= 2:
+			var b_ang := mid_ang + (0.58 if (i % 2 == 0) else -0.62)
+			var p_branch := p_mid + Vector2(cos(b_ang), sin(b_ang)) * (ray_len * (0.36 if s == 2 else 0.48))
+			_draw_crack_segment(img, p_mid, p_branch, base_w * 0.62, dark_col, rim_col)
+	# Cross-fracture spiderweb ring on stage 2 & 3
+	if s >= 2 and ring_pts.size() >= 4:
+		var stride := 2 if s == 2 else 1
+		for i in range(0, ring_pts.size(), stride):
+			var p_a := ring_pts[i]
+			var p_b := ring_pts[(i + 1) % ring_pts.size()]
+			_draw_crack_segment(img, p_a, p_b, base_w * (0.48 if s == 2 else 0.65), dark_col, rim_col)
+	var tex := ImageTexture.create_from_image(img)
+	_terrain_crack_textures[s] = tex
+	return tex
+
+
+func set_terrain_crack_visual(key: String, world_pos: Vector3, surface_normal: Vector3, stage: int) -> void:
+	var s := clampi(stage, 0, 3)
+	if s <= 0:
+		clear_terrain_crack_visual(key)
+		return
+	if _terrain_crack_root == null or not is_instance_valid(_terrain_crack_root):
+		_terrain_crack_root = Node3D.new()
+		_terrain_crack_root.name = "TerrainCrackRoot"
+		add_child(_terrain_crack_root)
+	var n := surface_normal.normalized() if surface_normal.length_squared() > 0.001 else Vector3.UP
+	var ref_up := Vector3.UP if absf(n.y) < 0.92 else Vector3.RIGHT
+	var right := ref_up.cross(n).normalized()
+	var fwd := n.cross(right).normalized()
+	var orient := Basis(right, n, fwd)
+	var sz := 1.25 + float(s) * 0.30
+	var tex := get_terrain_crack_texture(s)
+	var holder: Node3D = null
+	if _terrain_crack_nodes.has(key):
+		var rec: Dictionary = _terrain_crack_nodes[key]
+		var existing: Node3D = rec.get("node", null)
+		if existing != null and is_instance_valid(existing):
+			holder = existing
+	if holder == null:
+		holder = Node3D.new()
+		holder.name = "Crack_%s" % key
+		var decal := Decal.new()
+		decal.name = "CrackDecal"
+		decal.albedo_mix = 1.0
+		decal.upper_fade = 0.25
+		decal.lower_fade = 0.25
+		decal.normal_fade = 0.45
+		holder.add_child(decal)
+		# Subtle surface-aligned fracture web overlay so cracks pop clearly at every camera angle
+		if _terrain_crack_quad_mesh == null:
+			_terrain_crack_quad_mesh = QuadMesh.new()
+			_terrain_crack_quad_mesh.size = Vector2(1.0, 1.0)
+			_terrain_crack_quad_mesh.orientation = PlaneMesh.FACE_Y
+		var overlay := MeshInstance3D.new()
+		overlay.name = "CrackOverlay"
+		overlay.mesh = _terrain_crack_quad_mesh
+		overlay.position = Vector3(0.0, 0.04, 0.0)
+		overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var smat := StandardMaterial3D.new()
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		smat.render_priority = 2
+		smat.albedo_color = Color(1.0, 1.0, 1.0, 0.85)
+		overlay.material_override = smat
+		holder.add_child(overlay)
+		_terrain_crack_root.add_child(holder)
+	holder.global_transform = Transform3D(orient, world_pos)
+	var dec: Decal = holder.get_node_or_null("CrackDecal") as Decal
+	if dec != null:
+		dec.size = Vector3(sz, 1.35, sz)
+		dec.texture_albedo = tex
+	var ov: MeshInstance3D = holder.get_node_or_null("CrackOverlay") as MeshInstance3D
+	if ov != null:
+		ov.scale = Vector3(sz * 0.92, 1.0, sz * 0.92)
+		var ov_mat := ov.material_override as StandardMaterial3D
+		if ov_mat != null:
+			ov_mat.albedo_texture = tex
+	_terrain_crack_nodes[key] = {
+		"node": holder,
+		"stage": s,
+		"world_pos": world_pos,
+		"normal": n,
+	}
+
+
+func ensure_terrain_crack_visual(key: String, world_pos: Vector3, surface_normal: Vector3, stage: int) -> void:
+	var s := clampi(stage, 0, 3)
+	if s <= 0:
+		return
+	if _terrain_crack_nodes.has(key):
+		var rec: Dictionary = _terrain_crack_nodes[key]
+		if int(rec.get("stage", 0)) == s and rec.get("node", null) != null and is_instance_valid(rec["node"]):
+			return
+	set_terrain_crack_visual(key, world_pos, surface_normal, s)
+
+
+func clear_terrain_crack_visual(key: String) -> void:
+	if not _terrain_crack_nodes.has(key):
+		return
+	var rec: Dictionary = _terrain_crack_nodes[key]
+	var n: Node3D = rec.get("node", null)
+	if n != null and is_instance_valid(n):
+		n.queue_free()
+	_terrain_crack_nodes.erase(key)
+
+
+func clear_terrain_cracks_near(world_pos: Vector3, radius: float = 2.6) -> void:
+	var r_sq := radius * radius
+	var to_remove: Array[String] = []
+	for k in _terrain_crack_nodes.keys():
+		var rec: Dictionary = _terrain_crack_nodes[k]
+		var wp: Vector3 = rec.get("world_pos", Vector3.ZERO)
+		if wp.distance_squared_to(world_pos) <= r_sq:
+			to_remove.append(str(k))
+	for k in to_remove:
+		clear_terrain_crack_visual(k)
+
+
+func get_active_terrain_crack_count() -> int:
+	return _terrain_crack_nodes.size()
+
+
+func get_terrain_crack_stage(key: String) -> int:
+	if not _terrain_crack_nodes.has(key):
+		return 0
+	return int((_terrain_crack_nodes[key] as Dictionary).get("stage", 0))
+
+
+static func _add_octa_prism(st: SurfaceTool, y0: float, y1: float, r0: float, r1: float, sides: int = 8) -> void:
+	for i in range(sides):
+		var a0 := TAU * float(i) / float(sides) + PI / float(sides)
+		var a1 := TAU * float((i + 1) % sides) / float(sides) + PI / float(sides)
+		var b0 := Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+		var b1 := Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+		var t0 := Vector3(cos(a0) * r1, y1, sin(a0) * r1)
+		var t1 := Vector3(cos(a1) * r1, y1, sin(a1) * r1)
+		st.add_vertex(b0); st.add_vertex(b1); st.add_vertex(t1)
+		st.add_vertex(b0); st.add_vertex(t1); st.add_vertex(t0)
+	var top_c := Vector3(0.0, y1, 0.0)
+	var bot_c := Vector3(0.0, y0, 0.0)
+	for i in range(sides):
+		var a0 := TAU * float(i) / float(sides) + PI / float(sides)
+		var a1 := TAU * float((i + 1) % sides) / float(sides) + PI / float(sides)
+		var t0 := Vector3(cos(a0) * r1, y1, sin(a0) * r1)
+		var t1 := Vector3(cos(a1) * r1, y1, sin(a1) * r1)
+		st.add_vertex(top_c); st.add_vertex(t0); st.add_vertex(t1)
+		var b0 := Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+		var b1 := Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+		st.add_vertex(bot_c); st.add_vertex(b1); st.add_vertex(b0)
+
+
+static func _ensure_vorgrath_monolith_meshes() -> void:
+	if _vorgrath_meshes_built:
+		return
+	_vorgrath_meshes_built = true
+	# 1) Stepped dark basalt pedestal (2 chamfered octagonal tiers)
+	var st_ped := SurfaceTool.new()
+	st_ped.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_octa_prism(st_ped, -0.45, 0.12, 1.24, 1.12, 8)
+	_add_octa_prism(st_ped, 0.12, 0.44, 0.98, 0.86, 8)
+	st_ped.index()
+	st_ped.generate_normals()
+	_vorgrath_pedestal_mesh = st_ped.commit()
+
+	# 2) Tapered carved obsidian obelisk + sharp pyramid cap
+	var st_ob := SurfaceTool.new()
+	st_ob.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_octa_prism(st_ob, 0.38, 2.58, 0.74, 0.44, 8)
+	_add_octa_prism(st_ob, 2.58, 3.06, 0.44, 0.03, 8)
+	st_ob.index()
+	st_ob.generate_normals()
+	_vorgrath_obelisk_mesh = st_ob.commit()
+
+	# 3) Recessed/embossed Umbrakar-Blue glowing rune rings + 4 vertical seal pillars
+	var st_run := SurfaceTool.new()
+	st_run.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for band_cfg in [[0.86, 0.95, 0.695], [1.46, 1.56, 0.615], [2.06, 2.15, 0.535]]:
+		_add_octa_prism(st_run, float(band_cfg[0]), float(band_cfg[1]), float(band_cfg[2]), float(band_cfg[2]) - 0.012, 8)
+	for ci in range(4):
+		var ang := TAU * float(ci) / 4.0
+		var dir := Vector3(cos(ang), 0.0, sin(ang))
+		var side := Vector3(-dir.z, 0.0, dir.x) * 0.055
+		var p_b0 := dir * 0.725 + Vector3(0.0, 0.50, 0.0) - side
+		var p_b1 := dir * 0.725 + Vector3(0.0, 0.50, 0.0) + side
+		var p_t0 := dir * 0.468 + Vector3(0.0, 2.46, 0.0) - side * 0.75
+		var p_t1 := dir * 0.468 + Vector3(0.0, 2.46, 0.0) + side * 0.75
+		st_run.add_vertex(p_b0); st_run.add_vertex(p_b1); st_run.add_vertex(p_t1)
+		st_run.add_vertex(p_b0); st_run.add_vertex(p_t1); st_run.add_vertex(p_t0)
+	st_run.index()
+	st_run.generate_normals()
+	_vorgrath_runes_mesh = st_run.commit()
+
+	# 4) Hovering arcane Vorgrath Seal Crystal above apex
+	var st_cr := SurfaceTool.new()
+	st_cr.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_octa_prism(st_cr, 3.18, 3.44, 0.01, 0.22, 6)
+	_add_octa_prism(st_cr, 3.44, 3.74, 0.22, 0.01, 6)
+	st_cr.index()
+	st_cr.generate_normals()
+	_vorgrath_crystal_mesh = st_cr.commit()
+
+
+static func build_vorgrath_monolith_node() -> Node3D:
+	_ensure_vorgrath_monolith_meshes()
+	var root := Node3D.new()
+	root.name = "VorgrathRunenMonolith"
+	root.set_meta("vorgrath_monolith", true)
+
+	var mat_ped := HollowMaterials.get_cached_standard_material(
+		"vorgrath_monolith_pedestal", Color(0.09, 0.11, 0.15), 0.84, 0.18
+	)
+	var mat_ob := HollowMaterials.get_cached_standard_material(
+		"vorgrath_monolith_obsidian", Color(0.05, 0.07, 0.11), 0.24, 0.48, Color(0.08, 0.16, 0.30), 0.18
+	)
+	var mat_runes := HollowMaterials.get_cached_standard_material(
+		"vorgrath_monolith_runes", Color(0.18, 0.56, 0.96), 0.18, 0.35, Color(0.18, 0.58, 1.0), 2.45
+	)
+	var mat_crys := HollowMaterials.get_cached_standard_material(
+		"vorgrath_monolith_crystal", Color(0.42, 0.32, 0.96), 0.12, 0.25, Color(0.36, 0.44, 1.0), 2.85
+	)
+
+	var ped_mi := MeshInstance3D.new()
+	ped_mi.name = "Pedestal"
+	ped_mi.mesh = _vorgrath_pedestal_mesh
+	ped_mi.material_override = mat_ped
+	root.add_child(ped_mi)
+
+	var ob_mi := MeshInstance3D.new()
+	ob_mi.name = "ObsidianObelisk"
+	ob_mi.mesh = _vorgrath_obelisk_mesh
+	ob_mi.material_override = mat_ob
+	root.add_child(ob_mi)
+
+	var run_mi := MeshInstance3D.new()
+	run_mi.name = "RuneSeals"
+	run_mi.mesh = _vorgrath_runes_mesh
+	run_mi.material_override = mat_runes
+	root.add_child(run_mi)
+
+	var cr_mi := MeshInstance3D.new()
+	cr_mi.name = "SealCrystal"
+	cr_mi.mesh = _vorgrath_crystal_mesh
+	cr_mi.material_override = mat_crys
+	root.add_child(cr_mi)
+
+	var glow := OmniLight3D.new()
+	glow.name = "MonolithGlow"
+	glow.position = Vector3(0.0, 2.35, 0.0)
+	glow.light_color = Color(0.24, 0.60, 1.0)
+	glow.light_energy = 1.25
+	glow.omni_range = 8.0
+	glow.shadow_enabled = false
+	root.add_child(glow)
+	return root
 
 
 func sculpt_sphere(world_pos: Vector3, radius: float = 1.8, carve: bool = true, sync_all: bool = false) -> bool:
 	if generator == null:
 		return false
+	if carve:
+		clear_terrain_cracks_near(world_pos, radius + 1.25)
 	var min_x := int(floor(world_pos.x - radius))
 	var max_x := int(ceil(world_pos.x + radius))
 	var min_y := maxi(int(TerrainGenerator.WORLD_BEDROCK_Y) + 3, int(floor(world_pos.y - radius)))

@@ -1,6 +1,6 @@
 {
-	"version": "v0.52.5",
-	"phase": "Phase 5.2 · Gleiche Render-Distanz & scharfe PBR-Texturen für Gebäude, Pflanzen, Bäume & Steine",
+	"version": "v0.53.0",
+	"phase": "Phase 5.3 · Chunk-LOD-Streaming, Organische Felsen, Wasserlinie, Rig-v2-Sprung & 3D-Abbaurisse",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

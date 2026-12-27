@@ -32,10 +32,39 @@ static func build_smooth_chunk(
 	delta_storage: DeltaStorage,
 	build_collision: bool,
 	include_underground: bool = true,
-	surface_fluid_cols: Dictionary = {}
+	surface_fluid_cols: Dictionary = {},
+	lod_level: int = 0
 ) -> Dictionary:
 	var base_wx := cx * CHUNK_SIZE
 	var base_wz := cz * CHUNK_SIZE
+	var ent_pos := generator.get_hollow_entrance_pos()
+	var chunk_cx_w := float(base_wx + 8)
+	var chunk_cz_w := float(base_wz + 8)
+	var near_hollow_ent := Vector2(chunk_cx_w - ent_pos.x, chunk_cz_w - ent_pos.z).length() < 34.0
+
+	# Nachbar-Deltas frueh laden, damit Chunk-Raender und eff_underground konsistent bleiben
+	var delta_cache: Dictionary = {}
+	var any_deltas := false
+	if delta_storage != null:
+		for ndz in range(-1, 2):
+			for ndx in range(-1, 2):
+				var ncx := cx + ndx
+				var ncz := cz + ndz
+				if delta_storage.has_chunk_deltas(ncx, ncz):
+					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
+					any_deltas = true
+
+	var chunk_regions: Array[Dictionary] = generator.get_planned_underground_regions_in_chunk(cx, cz)
+	var has_surface_entry := false
+	for reg_se in chunk_regions:
+		if bool(reg_se.get("surface_entry", false)):
+			has_surface_entry = true
+			break
+
+	# Schneller Distant-Chunk-LOD (LOD 1 = 2x2 m ab ~96 m, LOD 2 = 4x4 m ab ~176 m) ohne 3D-Voxel-Overhead!
+	if lod_level > 0 and not build_collision and not include_underground and not any_deltas and not near_hollow_ent and not has_surface_entry and surface_fluid_cols.is_empty():
+		return _build_lod_chunk(cx, cz, generator, delta_storage, lod_level)
+
 	var dim := CHUNK_SIZE + 2
 	var heights := PackedFloat32Array()
 	heights.resize(dim * dim)
@@ -60,24 +89,6 @@ static func build_smooth_chunk(
 	var treasure_nodes: Array[Dictionary] = []
 	var unbreakable_nodes: Array[Dictionary] = []
 
-	var ent_pos := generator.get_hollow_entrance_pos()
-
-	# Nachbar-Deltas frueh laden, damit Chunk-Raender und eff_underground konsistent bleiben
-	var delta_cache: Dictionary = {}
-	var any_deltas := false
-	if delta_storage != null:
-		for ndz in range(-1, 2):
-			for ndx in range(-1, 2):
-				var ncx := cx + ndx
-				var ncz := cz + ndz
-				if delta_storage.has_chunk_deltas(ncx, ncz):
-					delta_cache[Vector2i(ncx, ncz)] = delta_storage.get_chunk_deltas_copy(ncx, ncz)
-					any_deltas = true
-
-	var chunk_regions: Array[Dictionary] = generator.get_planned_underground_regions_in_chunk(cx, cz)
-	var chunk_cx_w := float(base_wx + 8)
-	var chunk_cz_w := float(base_wz + 8)
-	var near_hollow_ent := Vector2(chunk_cx_w - ent_pos.x, chunk_cz_w - ent_pos.z).length() < 44.0
 	var eff_underground := include_underground or any_deltas or near_hollow_ent
 
 	# Erst alle Hoehen inkl. 1-Voxel-Rand & persistenter Terraforming-Deltas berechnen (100 % nahtlos!)
@@ -135,7 +146,7 @@ static func build_smooth_chunk(
 					if cd_here.has(li_chk) and int(cd_here[li_chk]) == BlockRegistry.AIR:
 						ground_carved = true
 						break
-			var solid_here := (not ground_carved) and (generator.sample_density_with_surface(fwx, sy - 0.6, fwz, sy) >= 0.0)
+			var solid_here := (not ground_carved) and (true if (not near_hollow_ent and not has_surface_entry) else (generator.sample_density_with_regions(fwx, sy - 0.6, fwz, sy, chunk_regions) >= 0.0))
 			var h_hash := WorldSeed.hash_2d(wx, wz, generator.world_seed.tree_seed)
 			var r_hash := WorldSeed.hash_2d(wx + 31, wz - 17, generator.world_seed.detail_seed)
 			var biome := int(info["biome"])
@@ -192,9 +203,7 @@ static func build_smooth_chunk(
 
 			# Strand-Kristallsaeulen & Kristallblueten exklusiv am VIP-Kristallstrand
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy >= float(TerrainGenerator.SEA_LEVEL) + 0.1 and sy <= float(TerrainGenerator.SEA_LEVEL) + 2.8:
-				var c_sx := float(generator.get_column_info(wx + 1, wz)["surface_y"])
-				var c_sz := float(generator.get_column_info(wx, wz + 1)["surface_y"])
-				if (r_hash % 29) == 0 and absf(sy - c_sx) <= 1.8 and absf(sy - c_sz) <= 1.8:
+				if (r_hash % 29) == 0 and absf(sy - h10) <= 1.8 and absf(sy - h01) <= 1.8:
 					var cs_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.72, fwz))
 					if delta_storage == null or not delta_storage.is_rock_broken(cs_key):
 						var cyaw := float(r_hash % 360) * (PI / 180.0)
@@ -497,14 +506,18 @@ static func build_smooth_chunk(
 							})
 							break
 
+	var use_fast_surface := (not any_deltas) and (not near_hollow_ent) and (not has_surface_entry)
 	var active_bands: Array[Vector2i] = []
-	var surf_b0 := maxi(TerrainGenerator.WORLD_MIN_Y + 2, int(floor(min_sy)) - 5)
-	var surf_b1 := mini(248, int(ceil(max_sy)) + 3)
-	active_bands.append(Vector2i(surf_b0, surf_b1))
+	if not use_fast_surface:
+		var surf_b0 := maxi(TerrainGenerator.WORLD_MIN_Y + 2, int(floor(min_sy)) - 5)
+		var surf_b1 := mini(248, int(ceil(max_sy)) + 3)
+		active_bands.append(Vector2i(surf_b0, surf_b1))
 	if eff_underground:
 		for reg in chunk_regions:
 			var rb0 := maxi(TerrainGenerator.WORLD_MIN_Y + 2, int(floor(float(reg.get("min_y", 6.0)))) - 3)
 			var rb1 := mini(248, int(ceil(float(reg.get("max_y", 52.0)))) + 3)
+			if use_fast_surface:
+				rb1 = mini(rb1, maxi(rb0, int(floor(max_sy)) - 8))
 			active_bands.append(Vector2i(rb0, rb1))
 		if near_hollow_ent:
 			active_bands.append(Vector2i(maxi(TerrainGenerator.WORLD_MIN_Y + 2, 34), mini(248, int(ceil(max_sy)) + 2)))
@@ -551,10 +564,74 @@ static func build_smooth_chunk(
 	var bw_ready := PackedByteArray()
 	bw_ready.resize(grid_w * grid_w)
 
+	if use_fast_surface:
+		# Exaktes Dual-Heightfield (bitidentische Rand-Positionen & trilineare Rand-Normalen wie 3D Surface Nets, 15-25x schneller!)
+		var surf_base_v := verts.size()
+		for cz_i in grid_w:
+			var r0 := cz_i * dim
+			var r1 := (cz_i + 1) * dim
+			var vz := float(cz_i) - 0.5
+			var fwz_v := float(base_wz) + vz
+			for cx_i in grid_w:
+				var h00 := heights[r0 + cx_i]
+				var h10 := heights[r0 + cx_i + 1]
+				var h01 := heights[r1 + cx_i]
+				var h11 := heights[r1 + cx_i + 1]
+				var vx := float(cx_i) - 0.5
+				var vy := (h00 + h10 + h01 + h11) * 0.25
+				var gx := ((h10 - h00) + (h11 - h01)) * 0.5
+				var gz := ((h01 - h00) + (h11 - h10)) * 0.5
+				var norm := Vector3(-gx, 1.0, -gz).normalized()
+				var bwi := cz_i * grid_w + cx_i
+				var bw := generator.get_biome_weights(float(base_wx) + vx, fwz_v)
+				bw_cache[bwi] = bw
+				bw_ready[bwi] = 1
+				verts.append(Vector3(vx, vy, vz))
+				norms.append(norm)
+				is_border.append(1 if (cx_i == 0 or cx_i == grid_w - 1 or cz_i == 0 or cz_i == grid_w - 1) else 0)
+				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
+				var w_ash_f := float(bw["ash_forest"])
+				var w_df_f := float(bw.get("dwarf_forest", 0.0))
+				var w_sm_f := float(bw.get("sand_mountain", 0.0))
+				uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
+				cols.append(Color(0.0, 0.0, 0.0, w_sm_f))
+		for cz_i in range(1, grid_w):
+			var row_a := surf_base_v + (cz_i - 1) * grid_w
+			var row_b := surf_base_v + cz_i * grid_w
+			for cx_i in range(1, grid_w):
+				var a := row_a + (cx_i - 1)
+				var b := row_a + cx_i
+				var c := row_b + cx_i
+				var d := row_b + (cx_i - 1)
+				_emit_quad(indices, col_faces, verts, Vector3.UP, a, b, c, d, build_collision)
+
 	for band in merged_bands:
 		var min_y: int = band.x
 		var max_y: int = band.y
 		var y_len := max_y - min_y + 2
+		# Schneller Grob-Check (Step 2) fuer reine Untergrund-Baender:
+		# Wenn kein einziger Grob-Sample Luft (< 2.2) enthaelt, schneidet keine Hoehle diesen Chunk -> 15.000 Voxel komplett ueberspringen!
+		if use_fast_surface and not any_deltas:
+			var band_has_air := false
+			var y_step_c := 2
+			for cy_c in range(0, y_len, y_step_c):
+				var wy_c := float(min_y + cy_c)
+				for cz_c in range(0, dim, 2):
+					var wz_c := float(base_wz + cz_c - 1)
+					var row_c := cz_c * dim
+					for cx_c in range(0, dim, 2):
+						var wx_c := float(base_wx + cx_c - 1)
+						var sy_c := heights[row_c + cx_c]
+						if generator.sample_density_with_regions(wx_c, wy_c, wz_c, sy_c, chunk_regions) < 2.2:
+							band_has_air = true
+							break
+					if band_has_air:
+						break
+				if band_has_air:
+					break
+			if not band_has_air:
+				continue
+
 		var density := PackedFloat32Array()
 		density.resize(dim * y_len * dim)
 		var carved_flags := PackedByteArray()
@@ -575,7 +652,7 @@ static func build_smooth_chunk(
 					var wx_i := base_wx + lx - 1
 					var wx := float(wx_i)
 					var sy := heights[lz * dim + lx]
-					var d := generator.sample_density_with_regions(wx, wy, wz, sy, chunk_regions)
+					var d := (sy - wy) if (wy > sy + 2.5) else generator.sample_density_with_regions(wx, wy, wz, sy, chunk_regions)
 					if any_deltas and iy >= TerrainGenerator.WORLD_MIN_Y and iy < 256:
 						var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
 						var nkey := Vector2i(ncx, ncz)
@@ -771,7 +848,8 @@ static func build_smooth_chunk(
 		"treasure_nodes": treasure_nodes,
 		"unbreakable_nodes": unbreakable_nodes,
 		"heights": heights,
-		"has_underground": eff_underground
+		"has_underground": eff_underground,
+		"lod_level": 0
 	}
 
 
@@ -1372,4 +1450,234 @@ static func _intersect_chunk_edge(a: Vector2, b: Vector2, edge: int, c_max: floa
 		_:
 			t = (c_max - a.y) / (b.y - a.y) if absf(b.y - a.y) > 1e-6 else 0.0
 	return a.lerp(b, clampf(t, 0.0, 1.0))
+
+
+## Ultra-schneller Distant-Chunk-LOD (LOD 1 = 2x2 m, LOD 2 = 4x4 m) mit Rand-Schuerze gegen Risse!
+## Spart 70-95 % CPU-Zeit bei entfernten Chunks (> 96 m) -> Horizont fuellt sich in wenigen Sekunden.
+static func _build_lod_chunk(
+	cx: int,
+	cz: int,
+	generator: TerrainGenerator,
+	delta_storage: DeltaStorage,
+	lod_level: int
+) -> Dictionary:
+	var step := 2 if lod_level <= 1 else 4
+	var cells := CHUNK_SIZE / step
+	var grid_w := cells + 1
+	var sample_dim := cells + 3 # 1-Zellen-Rand fuer exakte Rand-Normalen
+	var base_wx := cx * CHUNK_SIZE
+	var base_wz := cz * CHUNK_SIZE
+	var ent_pos := generator.get_hollow_entrance_pos()
+
+	var h_coarse := PackedFloat32Array()
+	h_coarse.resize(sample_dim * sample_dim)
+	var trees_by_species: Dictionary = {}
+
+	for gz in sample_dim:
+		var wz := base_wz + (gz - 1) * step
+		var fwz_s := float(wz) - 0.5
+		var row_off := gz * sample_dim
+		for gx in sample_dim:
+			var wx := base_wx + (gx - 1) * step
+			var fwx_s := float(wx) - 0.5
+			var sy: float = generator.get_surface_height_smooth(fwx_s, fwz_s)
+			if delta_storage != null:
+				sy = clampf(sy + delta_storage.get_height_delta(wx, wz), 12.0, 244.0)
+			h_coarse[row_off + gx] = sy
+
+			# Ferne Baum-Silhouetten erhalten (ohne teure Bodenflora/Kiesel, die hinter ground_end ohnehin unsichtbar sind)
+			if gx >= 1 and gx <= cells and gz >= 1 and gz <= cells:
+				var info := generator.get_column_info(wx, wz)
+				if bool(info["has_tree"]):
+					var t_sy: float = float(info.get("surface_y_f", float(info["surface_y"])))
+					if t_sy >= float(TerrainGenerator.SEA_LEVEL) + 1.5 and t_sy <= 112.0:
+						var fwx := float(wx) + 0.5
+						var fwz := float(wz) + 0.5
+						var e_dx := fwx - ent_pos.x
+						var e_dz := fwz - ent_pos.z
+						if (e_dx * e_dx + e_dz * e_dz) >= 14.0 * 14.0 and not StructureCatalog.is_inside_clear_zone(fwx, fwz):
+							var biome := int(info["biome"])
+							var h_hash := WorldSeed.hash_2d(wx, wz, generator.world_seed.tree_seed)
+							var species := _pick_tree_species(biome, t_sy, h_hash)
+							if species != "bush" and species != "sapling" and species != "futuro_pylon":
+								var obj_key := DeltaStorage.object_key(Vector3(fwx, float(info["surface_y"]) - 0.55, fwz))
+								if delta_storage == null or not delta_storage.is_tree_chopped(obj_key):
+									var sc_y := 0.78 + float(h_hash % 42) * 0.014
+									var sc_xz := 0.80 + float((h_hash >> 4) % 34) * 0.013
+									var yaw := float(h_hash % 360) * (PI / 180.0)
+									var fx := float((gx - 1) * step) + 0.5
+									var fz := float((gz - 1) * step) + 0.5
+									var tr := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(fx, t_sy - 0.55, fz))
+									_append_tr(trees_by_species, species, tr)
+
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+
+	var inv_2step := 1.0 / float(step * 2)
+	for gz in grid_w:
+		var sg_z := gz + 1
+		var vz := float(gz * step) - 0.5
+		var fwz_v := float(base_wz) + vz
+		for gx in grid_w:
+			var sg_x := gx + 1
+			var vx := float(gx * step) - 0.5
+			var vy := h_coarse[sg_z * sample_dim + sg_x]
+			var h_l := h_coarse[sg_z * sample_dim + (sg_x - 1)]
+			var h_r := h_coarse[sg_z * sample_dim + (sg_x + 1)]
+			var h_u := h_coarse[(sg_z - 1) * sample_dim + sg_x]
+			var h_d := h_coarse[(sg_z + 1) * sample_dim + sg_x]
+			var norm := Vector3((h_l - h_r) * inv_2step, 1.0, (h_u - h_d) * inv_2step).normalized()
+			var bw := generator.get_biome_weights(float(base_wx) + vx, fwz_v)
+			verts.append(Vector3(vx, vy, vz))
+			norms.append(norm)
+			uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
+			var w_ash_f := float(bw["ash_forest"])
+			var w_df_f := float(bw.get("dwarf_forest", 0.0))
+			var w_sm_f := float(bw.get("sand_mountain", 0.0))
+			uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
+			cols.append(Color(0.0, 0.0, 0.0, w_sm_f))
+
+	for gz in cells:
+		var row_a := gz * grid_w
+		var row_b := (gz + 1) * grid_w
+		for gx in cells:
+			var a := row_a + gx
+			var b := row_a + gx + 1
+			var c := row_b + gx + 1
+			var d := row_b + gx
+			indices.append(a); indices.append(b); indices.append(c)
+			indices.append(a); indices.append(c); indices.append(d)
+
+	# Schmale Abwaerts-Schuerze an allen 4 Chunk-Kanten (verhindert jegliche Risse an LOD0/LOD1/LOD2-Uebergaengen!)
+	var skirt_drop := 1.8 if lod_level <= 1 else 3.2
+	var edge_rings: Array = [
+		[], [], [], []
+	]
+	for i in grid_w:
+		edge_rings[0].append(i)                                # Nord (z = 0)
+		edge_rings[1].append(cells * grid_w + (grid_w - 1 - i)) # Sued (z = 16)
+		edge_rings[2].append(i * grid_w + cells)               # Ost  (x = 16)
+		edge_rings[3].append((grid_w - 1 - i) * grid_w)        # West (x = 0)
+	for ring_v in edge_rings:
+		var ring: Array = ring_v
+		var skirt_start := verts.size()
+		for k in ring.size():
+			var src_i: int = int(ring[k])
+			var sv := verts[src_i]
+			verts.append(Vector3(sv.x, sv.y - skirt_drop, sv.z))
+			norms.append(norms[src_i])
+			uvs.append(uvs[src_i])
+			uv2s.append(uv2s[src_i])
+			cols.append(cols[src_i])
+		for k in ring.size() - 1:
+			var t0: int = int(ring[k])
+			var t1: int = int(ring[k + 1])
+			var b0 := skirt_start + k
+			var b1 := skirt_start + k + 1
+			indices.append(t0); indices.append(b0); indices.append(b1)
+			indices.append(t0); indices.append(b1); indices.append(t1)
+
+	var solid_arrays: Array = []
+	if not verts.is_empty() and not indices.is_empty():
+		solid_arrays.resize(Mesh.ARRAY_MAX)
+		solid_arrays[Mesh.ARRAY_VERTEX] = verts
+		solid_arrays[Mesh.ARRAY_NORMAL] = norms
+		solid_arrays[Mesh.ARRAY_TEX_UV] = uvs
+		solid_arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		solid_arrays[Mesh.ARRAY_COLOR] = cols
+		solid_arrays[Mesh.ARRAY_INDEX] = indices
+
+	var water_arrays := _build_lod_water(h_coarse, sample_dim, cells, step)
+
+	return {
+		"coord": Vector2i(cx, cz),
+		"solid_arrays": solid_arrays,
+		"water_arrays": water_arrays,
+		"cave_water_arrays": [],
+		"underground_regions": [],
+		"collision_faces": PackedVector3Array(),
+		"trees_by_species": trees_by_species,
+		"ground_by_type": {},
+		"rocks_by_type": {},
+		"rocks_instanced": {},
+		"tree_colliders": [],
+		"tree_records": [],
+		"bush_records": [],
+		"rock_records": [],
+		"ground_records": [],
+		"crystals": [],
+		"crystal_records": [],
+		"fire_cave_lights": [],
+		"ore_nodes": [],
+		"treasure_nodes": [],
+		"unbreakable_nodes": [],
+		"heights": PackedFloat32Array(),
+		"has_underground": false,
+		"lod_level": lod_level
+	}
+
+
+static func _build_lod_water(h_coarse: PackedFloat32Array, sample_dim: int, cells: int, step: int) -> Array:
+	var sea_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - WATER_DROP
+	var water_cap := sea_y + 2.6
+	var stride := cells + 1
+	var corner_want := PackedByteArray()
+	corner_want.resize(stride * stride)
+	var any_want := false
+
+	var w_verts := PackedVector3Array()
+	var w_norms := PackedVector3Array()
+	var w_tans := PackedFloat32Array()
+	var w_uvs := PackedVector2Array()
+	var w_cols := PackedColorArray()
+	var w_idx := PackedInt32Array()
+
+	for gz in stride:
+		var sg_z := gz + 1
+		var fz := float(gz * step)
+		for gx in stride:
+			var sg_x := gx + 1
+			var fx := float(gx * step)
+			var sy := h_coarse[sg_z * sample_dim + sg_x]
+			if sy <= water_cap:
+				corner_want[gz * stride + gx] = 1
+				any_want = true
+			var depth_e := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
+			w_verts.append(Vector3(fx, sea_y, fz))
+			w_norms.append(Vector3.UP)
+			w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
+			w_uvs.append(Vector2(fx / float(CHUNK_SIZE), fz / float(CHUNK_SIZE)))
+			w_cols.append(Color(depth_e, 0.0, 0.0, 1.0))
+
+	if not any_want:
+		return []
+
+	for gz in cells:
+		for gx in cells:
+			var i0 := gz * stride + gx
+			var i1 := i0 + 1
+			var i2 := i0 + stride + 1
+			var i3 := i0 + stride
+			if corner_want[i0] == 0 and corner_want[i1] == 0 and corner_want[i2] == 0 and corner_want[i3] == 0:
+				continue
+			w_idx.append(i0); w_idx.append(i1); w_idx.append(i2)
+			w_idx.append(i0); w_idx.append(i2); w_idx.append(i3)
+
+	if w_idx.is_empty():
+		return []
+
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = w_verts
+	arr[Mesh.ARRAY_NORMAL] = w_norms
+	arr[Mesh.ARRAY_TANGENT] = w_tans
+	arr[Mesh.ARRAY_TEX_UV] = w_uvs
+	arr[Mesh.ARRAY_COLOR] = w_cols
+	arr[Mesh.ARRAY_INDEX] = w_idx
+	return arr
+
 

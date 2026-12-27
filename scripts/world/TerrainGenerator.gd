@@ -1381,6 +1381,14 @@ func chunk_has_planned_underground_regions(cx: int, cz: int) -> bool:
 	return not get_planned_underground_regions_in_chunk(cx, cz).is_empty()
 
 
+func chunk_has_surface_entry_region(cx: int, cz: int) -> bool:
+	var regs := get_planned_underground_regions_in_chunk(cx, cz)
+	for reg in regs:
+		if bool(reg.get("surface_entry", false)):
+			return true
+	return false
+
+
 func _eval_single_cavity_sdf(reg: Dictionary, wx: float, wy: float, wz: float, surface_y: float) -> float:
 	var min_y := float(reg.get("min_y", WORLD_BEDROCK_Y + 4.0))
 	var max_y := float(reg.get("max_y", 52.0))
