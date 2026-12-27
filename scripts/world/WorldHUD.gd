@@ -607,12 +607,12 @@ func _build_death_overlay() -> void:
 
 func _build_compass_bar() -> void:
 	_compass_canvas = Control.new()
-	_compass_canvas.custom_minimum_size = Vector2(360, 34)
+	_compass_canvas.custom_minimum_size = Vector2(360, 62)
 	_compass_canvas.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_compass_canvas.offset_left = -180.0
 	_compass_canvas.offset_top = 16.0
 	_compass_canvas.offset_right = 180.0
-	_compass_canvas.offset_bottom = 50.0
+	_compass_canvas.offset_bottom = 78.0
 	_compass_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compass_canvas.draw.connect(_draw_compass)
 	add_child(_compass_canvas)
@@ -639,6 +639,24 @@ func _draw_compass() -> void:
 		var px := cx + (diff / (fov_rad * 0.5)) * (w * 0.46)
 		_compass_canvas.draw_string(font, Vector2(px - 5, 16), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ECEFF2"))
 
+	var used_label_rects: Array[Rect2] = []
+	var place_label := func(target_x: float, text_str: String, col: Color) -> void:
+		var tw := font.get_string_size(text_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		var tx := clampf(target_x - tw * 0.5, 4.0, maxf(4.0, w - tw - 4.0))
+		var chosen_y := 35.0
+		for row_y in [35.0, 47.0, 59.0]:
+			var cand := Rect2(tx - 4.0, row_y - 9.0, tw + 8.0, 12.0)
+			var collides := false
+			for ur in used_label_rects:
+				if cand.intersects(ur):
+					collides = true
+					break
+			if not collides:
+				chosen_y = row_y
+				used_label_rects.append(cand)
+				break
+		_compass_canvas.draw_string(font, Vector2(tx, chosen_y), text_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col)
+
 	if _has_gigant:
 		var g_diff := _wrap_angle(_gigant_bearing - player_heading)
 		var g_clamped := clampf(g_diff, -fov_rad * 0.48, fov_rad * 0.48)
@@ -647,7 +665,7 @@ func _draw_compass() -> void:
 			Vector2(gx, 2), Vector2(gx + 6, 9), Vector2(gx, 16), Vector2(gx - 6, 9)
 		])
 		_compass_canvas.draw_colored_polygon(diamond, Color("#D8A24A"))
-		_compass_canvas.draw_string(font, Vector2(gx - 22, 34), "Berg %dm" % _gigant_dist_m, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#F2D299"))
+		place_label.call(gx, "Berg %dm" % _gigant_dist_m, Color("#F2D299"))
 
 	var h_diff := _wrap_angle(_hollow_bearing - player_heading)
 	if absf(h_diff) <= fov_rad * 0.5:
@@ -667,7 +685,7 @@ func _draw_compass() -> void:
 		var pcol: Color = poi.get("color", Color("#64B5F6"))
 		var plbl := "%s %dm" % [str(poi.get("label", "POI")), p_dist]
 		_compass_canvas.draw_circle(Vector2(px, 9), 3.6, pcol)
-		_compass_canvas.draw_string(font, Vector2(px - 22, 34), plbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, pcol)
+		place_label.call(px, plbl, pcol)
 
 
 static func _wrap_angle(a: float) -> float:

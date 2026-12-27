@@ -128,6 +128,7 @@ var _active_bunker_slot: Vector3 = Vector3.ZERO
 var _surface_shaft_pos: Vector3 = Vector3.ZERO
 var _surface_bunker_entry_pos: Vector3 = Vector3.ZERO
 var _surface_mine_tunnel_reg: Dictionary = {}
+var _surface_mine_tunnels: Array[Dictionary] = []
 const STARTER_SURFACE_SHAFT_CHANCE_PERCENT := 20
 const STARTER_SURFACE_BUNKER_CHANCE_PERCENT := 20
 var has_starter_surface_shaft: bool = false
@@ -1084,22 +1085,37 @@ func register_surface_mine_tunnel(portal_pos: Vector3, inward_dir: Vector3) -> v
 	if dir_n.length_squared() < 0.001:
 		dir_n = Vector3.FORWARD
 	dir_n = dir_n.normalized()
-	var p0 := portal_pos + Vector3(0.0, 2.0, 0.0)
-	var p1 := portal_pos + dir_n * 28.0 + Vector3(0.0, -3.5, 0.0)
-	_surface_mine_tunnel_reg = {
-		"id": "surface_mine_gallery",
+	var entry_seg := {
+		"id": "surface_mine_gallery_entry",
 		"kind": "tunnel",
 		"layer_id": "fels",
-		"p0": p0,
-		"p1": p1,
-		"radius": 3.2,
-		"min_y": minf(p0.y, p1.y) - 4.0,
-		"max_y": maxf(p0.y, p1.y) + 5.0,
-		"floor_y": p1.y - 2.0,
+		"p0": portal_pos + dir_n * 0.6 + Vector3(0.0, 1.4, 0.0),
+		"p1": portal_pos + dir_n * 8.2 + Vector3(0.0, 1.4, 0.0),
+		"radius": 2.05,
+		"flat_floor": true,
+		"floor_y": portal_pos.y - 0.55,
+		"min_y": portal_pos.y - 1.10,
+		"max_y": portal_pos.y + 3.6,
 		"surface_entry": true,
 		"diggable_rim": true,
 		"showcase": true,
 	}
+	var deep_seg := {
+		"id": "surface_mine_gallery",
+		"kind": "tunnel",
+		"layer_id": "fels",
+		"p0": portal_pos + dir_n * 7.8 + Vector3(0.0, 1.95, 0.0),
+		"p1": portal_pos + dir_n * 30.0 + Vector3(0.0, -4.5, 0.0),
+		"radius": 2.35,
+		"min_y": portal_pos.y - 8.5,
+		"max_y": portal_pos.y + 4.8,
+		"floor_y": portal_pos.y - 6.5,
+		"surface_entry": true,
+		"diggable_rim": true,
+		"showcase": true,
+	}
+	_surface_mine_tunnel_reg = entry_seg
+	_surface_mine_tunnels = [entry_seg, deep_seg]
 
 
 func get_abandoned_bunker_slot() -> Vector3:
@@ -1345,8 +1361,9 @@ func get_planned_underground_regions_in_chunk(cx: int, cz: int) -> Array[Diction
 		if _region_intersects_xz_box(reg, x0, z0, x1, z1, 3.0):
 			out.append(reg)
 
-	if not _surface_mine_tunnel_reg.is_empty() and _region_intersects_xz_box(_surface_mine_tunnel_reg, x0, z0, x1, z1, 3.0):
-		out.append(_surface_mine_tunnel_reg)
+	for m_reg in _surface_mine_tunnels:
+		if _region_intersects_xz_box(m_reg, x0, z0, x1, z1, 3.0):
+			out.append(m_reg)
 
 	var sx0 := int(floor(x0 / float(SECTOR_CAVE_SIZE)))
 	var sx1 := int(floor(x1 / float(SECTOR_CAVE_SIZE)))

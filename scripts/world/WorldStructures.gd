@@ -11,8 +11,10 @@ extends Node3D
 signal bunker_alarm_triggered(vault_pos: Vector3)
 
 const PIER_MIN_DECK_Y := float(TerrainGenerator.SEA_LEVEL) + TideCycle.AMPLITUDE + 0.85
+const SHAFT_LIFT_DISPLAY_NAME := "Minenschacht mit Förderaufzug"
+const MINE_ENTRANCE_DISPLAY_NAME := "Minenschacht"
 
-var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" / "schachtkopf" / "bunkertuer_oben" -> Vector3
+var landmarks: Dictionary = {} # "dorf" / "dorf_<biom>" / "dorf_<biom>_N" / "hafen" / "boot" / "mine" / "iglu" / "tresor" / "schachtkopf" / "minenschacht_foerderaufzug" / "bunkertuer_oben" -> Vector3
 var village_centers: Array[Vector2] = []
 var village_count: int = 0
 var villages_by_cell: Dictionary = {} # "cx,cz" -> int
@@ -144,20 +146,26 @@ static func is_night_lamp_time(time_of_day: float) -> bool:
 	return hour >= 18.0 or hour < 6.0
 
 
+func _apply_night_lamp_entry(entry: Dictionary, is_on: bool) -> void:
+	var pl := entry.get("light", null) as OmniLight3D
+	if pl != null and is_instance_valid(pl):
+		pl.visible = is_on
+		pl.light_energy = float(entry.get("on_energy", 2.2)) if is_on else 0.0
+	var dm := entry.get("diff_mat", null) as StandardMaterial3D
+	if dm != null:
+		var on_col: Color = entry.get("on_color", Color(1.0, 0.66, 0.30))
+		var has_emis_tex := dm.emission_texture != null
+		dm.emission_enabled = is_on
+		dm.emission = (Color.WHITE if has_emis_tex else on_col) if is_on else Color.BLACK
+		dm.emission_energy_multiplier = float(entry.get("on_emis_energy", 1.55)) if is_on else 0.0
+		dm.albedo_color = (Color.WHITE if has_emis_tex else on_col.lerp(Color.WHITE, 0.25)) if is_on else Color(0.24, 0.26, 0.28)
+
+
 func update_day_night_lights(time_of_day: float) -> void:
 	_last_lamp_time_of_day = time_of_day
 	var is_on := is_night_lamp_time(time_of_day)
 	for entry in _night_only_lamps:
-		var pl := entry.get("light", null) as OmniLight3D
-		if pl != null and is_instance_valid(pl):
-			pl.visible = is_on
-			pl.light_energy = float(entry.get("on_energy", 2.2)) if is_on else 0.0
-		var dm := entry.get("diff_mat", null) as StandardMaterial3D
-		if dm != null:
-			var on_col: Color = entry.get("on_color", Color(1.0, 0.66, 0.30))
-			dm.emission_enabled = is_on
-			dm.emission_energy_multiplier = 1.55 if is_on else 0.0
-			dm.albedo_color = on_col.lerp(Color.WHITE, 0.25) if is_on else Color(0.28, 0.30, 0.32)
+		_apply_night_lamp_entry(entry, is_on)
 
 
 func get_night_only_lamp_states() -> Array[Dictionary]:
@@ -298,8 +306,27 @@ func try_loot_abandoned_bunker_keycard(inventory: PlayerInventory) -> Dictionary
 	return {
 		"handled": true,
 		"looted": false,
-		"message": "Log-Notiz: „Tief unter dem Schachtkopf liegt der aktive %s-Bunker. Nebenraum-Schalter oder Schlüsselkarte nutzen!“" % _active_bunker_purpose,
+		"message": "Log-Notiz: „Tief unter dem %s liegt der aktive %s-Bunker. Nebenraum-Schalter oder Schlüsselkarte nutzen!“" % [SHAFT_LIFT_DISPLAY_NAME, _active_bunker_purpose],
 	}
+
+
+func get_nearby_structure_name(player_pos: Vector3) -> String:
+	var sh_root := get_node_or_null("Surface_Schachtkopf") as Node3D
+	if sh_root != null and is_instance_valid(sh_root):
+		var lp := sh_root.to_local(player_pos)
+		var near_top := absf(lp.y) <= 5.5
+		var near_bot := false
+		if not shaft_lifts.is_empty():
+			var bot_y := float(shaft_lifts[0].get("bottom_y", -999.0))
+			near_bot = absf(lp.y - bot_y) <= 4.5
+		if lp.x >= -4.8 and lp.x <= 12.5 and absf(lp.z) <= 6.5 and (near_top or near_bot):
+			return SHAFT_LIFT_DISPLAY_NAME
+	var m_root := get_node_or_null("Mine_Entrance") as Node3D
+	if m_root != null and is_instance_valid(m_root):
+		var mp := m_root.to_local(player_pos)
+		if mp.z >= -7.5 and mp.z <= 12.5 and absf(mp.x) <= 6.0 and absf(mp.y) <= 5.0:
+			return MINE_ENTRANCE_DISPLAY_NAME
+	return ""
 
 
 func toggle_vault_door() -> bool:
@@ -756,7 +783,15 @@ func _add_pitched_roof(
 			parent.add_child(gable)
 
 
-func _add_lantern_fixture(parent: Node3D, pos: Vector3, light_col: Color, energy: float = 2.0, rng: float = 10.0) -> void:
+func _add_lantern_fixture(
+	parent: Node3D,
+	pos: Vector3,
+	light_col: Color,
+	energy: float = 2.0,
+	rng: float = 10.0,
+	night_only: bool = false,
+	fixture_name: String = "Lantern"
+) -> void:
 	var iron_m := _bunker_rust_mat if _bunker_rust_mat != null else _make_pbr_mat(
 		"lantern_iron",
 		"res://assets/models/structures/schiene_gerade_iron_rail_rust_diff.jpg",
@@ -797,10 +832,15 @@ func _add_lantern_fixture(parent: Node3D, pos: Vector3, light_col: Color, energy
 		"res://assets/models/structures/schacht_eingang_window_warm_glass_emis.jpg",
 		1.45
 	)
+	if night_only:
+		gmat = gmat.duplicate() as StandardMaterial3D
+		glass.name = fixture_name + "_Glass"
 	glass.material_override = gmat
 	glass.position = pos + Vector3(0.0, 0.02, 0.0)
 	parent.add_child(glass)
 	var pl := OmniLight3D.new()
+	if night_only:
+		pl.name = fixture_name + "_Light"
 	pl.position = pos
 	pl.light_color = light_col
 	pl.light_energy = energy
@@ -810,6 +850,17 @@ func _add_lantern_fixture(parent: Node3D, pos: Vector3, light_col: Color, energy
 	pl.distance_fade_begin = 38.0
 	pl.distance_fade_length = 12.0
 	parent.add_child(pl)
+	if night_only:
+		var lamp_entry := {
+			"name": fixture_name,
+			"light": pl,
+			"diff_mat": gmat,
+			"on_color": light_col,
+			"on_energy": energy,
+			"on_emis_energy": 1.65,
+		}
+		_night_only_lamps.append(lamp_entry)
+		_apply_night_lamp_entry(lamp_entry, is_night_lamp_time(_last_lamp_time_of_day))
 
 
 func _ensure_shared_mats() -> void:
@@ -2916,8 +2967,9 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	var pad_y := maxf(float(TerrainGenerator.SEA_LEVEL) + 3.0, minf(sy_portal, sy_fore + 0.85))
 	var mine_pos := Vector3(best_pos.x, pad_y, best_pos.z)
 
-	# Natuerliche Gelaende-Einbettung fuer Portal & komplettes Schienen-Vorfeld (kein freistehender 6m-Klotz!)
-	generator.register_terrain_pad(mine_pos.x, mine_pos.z, 4.6, 2.6, best_yaw, pad_y, 10.5, 9.4, false)
+	# Gelaende-Einbettung NUR auf dem Vorfeld (z_local in [0..12.8]), damit der Berg hinter dem Portal ungestoert ansteigt!
+	var pad_c := mine_pos + fwd_dir * 5.6
+	generator.register_terrain_pad(pad_c.x, pad_c.z, 4.4, 5.6, best_yaw, pad_y, 4.2, 1.6, false)
 
 	var m_col := generator.get_column_info(int(floor(mine_pos.x)), int(floor(mine_pos.z)))
 	var mine_style := VillageBiomeStyles.get_style(int(m_col["biome"]))
@@ -2926,12 +2978,74 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	m_root.name = "Mine_Entrance"
 	m_root.position = mine_pos
 	m_root.rotation_degrees.y = best_yaw
+	m_root.set_meta("display_name", MINE_ENTRANCE_DISPLAY_NAME)
+	m_root.set_meta("structure_label", MINE_ENTRANCE_DISPLAY_NAME)
+	m_root.set_meta("structure_part_prefix", MINE_ENTRANCE_DISPLAY_NAME)
 	add_child(m_root)
 	_register_cullable(m_root, mine_pos.x, mine_pos.z, 440.0)
 	StructureCatalog.register_clear_zone(mine_pos.x, mine_pos.z, 13.5)
 
-	_place_grounded_building(m_root, "schacht_eingang", 0.0, 0.0, 0.0, 0.0, 0.0, null, mine_style)
-	# Zwei Biom-Felsbrocken rahmen die Portal-Flanken organisch in den Hang ein
+	var mine_portal := _place_grounded_building(m_root, "schacht_eingang", 0.0, 0.0, 0.0, 0.0, 0.0, null, mine_style)
+	if mine_portal != null:
+		var portal_pl := mine_portal.get_node_or_null("InteriorLight") as OmniLight3D
+		var glass_mi: MeshInstance3D = null
+		var stk_p: Array[Node] = [mine_portal]
+		while not stk_p.is_empty():
+			var pn: Node = stk_p.pop_back()
+			if pn is MeshInstance3D and bool((pn as Object).get_meta("is_lantern_glass", false)):
+				glass_mi = pn as MeshInstance3D
+				break
+			for pch in pn.get_children():
+				stk_p.append(pch)
+		if glass_mi == null:
+			glass_mi = mine_portal.find_child("Part_3", true, false) as MeshInstance3D
+		var lantern_dm: StandardMaterial3D = null
+		if glass_mi != null:
+			var base_m := glass_mi.get_active_material(0)
+			if base_m is StandardMaterial3D:
+				lantern_dm = (base_m as StandardMaterial3D).duplicate() as StandardMaterial3D
+			else:
+				lantern_dm = _make_pbr_mat(
+					"mine_entrance_lantern_glass",
+					"res://assets/models/structures/schacht_eingang_window_warm_glass_diff.jpg",
+					"res://assets/models/structures/schacht_eingang_window_warm_glass_nor.jpg",
+					"res://assets/models/structures/schacht_eingang_window_warm_glass_rough.png",
+					Color(1.0, 0.76, 0.34), 0.25, 0.0, 1.0,
+					"res://assets/models/structures/schacht_eingang_window_warm_glass_emis.jpg",
+					1.65
+				).duplicate() as StandardMaterial3D
+			glass_mi.material_override = lantern_dm
+		if portal_pl != null or lantern_dm != null:
+			var m_lamp := {
+				"name": "MineEntranceLamp",
+				"light": portal_pl,
+				"diff_mat": lantern_dm,
+				"on_color": Color(1.0, 0.76, 0.34),
+				"on_energy": 2.5,
+				"on_emis_energy": 1.65,
+			}
+			_night_only_lamps.append(m_lamp)
+			_apply_night_lamp_entry(m_lamp, is_night_lamp_time(_last_lamp_time_of_day))
+
+	# Fester Stollen-Unterbau, 2 Eichen-Ausbaurahmen & Dachverschalung direkt hinter dem Portal (0 Luecke!)
+	var mine_stone_m := _get_stone_mat(mine_style, "mine_interior", 0.44)
+	var mine_timber_m := _get_oak_timber_mat("mine_interior", Color(0.76, 0.64, 0.50), 0.72)
+	_add_bunker_box(m_root, "MineInteriorTrackbed", Vector3(3.40, 0.82, 8.6), Vector3(0.0, -0.41, -2.3), mine_stone_m, true, "Minenschacht · Gleisbett", 5, "stein")
+	var inner_frame_zs := [-3.20, -5.40]
+	for fi in inner_frame_zs.size():
+		var fz := float(inner_frame_zs[fi])
+		var frm := Node3D.new()
+		frm.name = "MineInteriorFrame_%d" % fi
+		m_root.add_child(frm)
+		for sx_v in [-1.48, 1.48]:
+			var sx := float(sx_v)
+			_add_bunker_box(frm, "FramePost", Vector3(0.28, 2.92, 0.28), Vector3(sx, 1.46, fz), mine_timber_m, true, "Minenschacht · Stollenstütze", 4, "holzbretter")
+			var brace := _add_bunker_box(frm, "FrameBrace", Vector3(0.20, 0.88, 0.20), Vector3(1.18 if sx > 0.0 else -1.18, 2.52, fz), mine_timber_m, false)
+			brace.rotation_degrees.z = 42.0 * (1.0 if sx > 0.0 else -1.0)
+		_add_bunker_box(frm, "FrameTopBeam", Vector3(3.44, 0.28, 0.30), Vector3(0.0, 2.92, fz), mine_timber_m, true, "Minenschacht · Stollenbalken", 4, "holzbretter")
+	_add_bunker_box(m_root, "MineInteriorLagging", Vector3(3.40, 0.22, 4.40), Vector3(0.0, 3.12, -3.75), mine_timber_m, true, "Minenschacht · Stollendecke", 4, "holzbretter")
+
+	# Biom-Felsbrocken rahmen Portal-Flanken und oberen Uebergang zum Berghang lueckenlos ein
 	var flank_glb := "res://assets/models/rocks/fels_sandstein.glb" if bool(mine_style.get("use_sandstone", false)) else "res://assets/models/rocks/fels_basalt.glb"
 	if ResourceLoader.exists(flank_glb):
 		var rock_scene := ResourceLoader.load(flank_glb) as PackedScene
@@ -2939,6 +3053,9 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 			var specs := [
 				{"pos": Vector3(-3.2, -0.35, -0.5), "yaw": 25.0, "sc": 0.95},
 				{"pos": Vector3(3.2, -0.35, -0.5), "yaw": -140.0, "sc": 1.05},
+				{"pos": Vector3(-2.85, 0.10, -2.9), "yaw": 110.0, "sc": 1.15},
+				{"pos": Vector3(2.85, 0.10, -2.9), "yaw": -65.0, "sc": 1.15},
+				{"pos": Vector3(0.0, 3.15, -3.2), "yaw": 15.0, "sc": 1.20},
 			]
 			for rs in specs:
 				var r_inst := rock_scene.instantiate() as Node3D
@@ -2947,6 +3064,12 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 					r_inst.rotation_degrees.y = float(rs["yaw"])
 					r_inst.scale = Vector3.ONE * float(rs["sc"])
 					m_root.add_child(r_inst)
+	# 4 gerade Schienen (je 2.0 m) geradeaus in den offenen Stollen -> z=[-5.80..+2.20], 0.00 m Luecke zu Aussen-Schiene!
+	var inner_rail_zs := [1.2, -0.8, -2.8, -4.8]
+	for ir_i in inner_rail_zs.size():
+		var ir_n := _place_grounded_building(m_root, "schiene_gerade", 0.0, float(inner_rail_zs[ir_i]), 0.0, 0.0, 0.0, null)
+		if ir_n != null:
+			ir_n.name = "MineInnerRail_%d" % ir_i
 	# 3 gerade Schienen (je 2.0 m) entlang +Z -> Endpunkt exakt (0.00, 8.20)
 	for i in 3:
 		_place_grounded_building(m_root, "schiene_gerade", 0.0, 3.2 + float(i) * 2.0, 0.0, 0.0, 0.0, null)
@@ -2990,6 +3113,9 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		var sh_root := Node3D.new()
 		sh_root.name = "Surface_Schachtkopf"
 		sh_root.position = Vector3(sh_p.x, sh_p.y, sh_p.z)
+		sh_root.set_meta("display_name", SHAFT_LIFT_DISPLAY_NAME)
+		sh_root.set_meta("structure_label", SHAFT_LIFT_DISPLAY_NAME)
+		sh_root.set_meta("structure_part_prefix", SHAFT_LIFT_DISPLAY_NAME)
 		add_child(sh_root)
 		_register_cullable(sh_root, sh_p.x, sh_p.z, 420.0)
 		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 10.5)
@@ -3300,10 +3426,11 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 			"exit_bottom_pos": sh_p + Vector3(3.50, shaft_floor_local_y + 0.08, 2.10),
 		})
 
-		# Geschmiedete Laterne mit Haltestange direkt unter dem Portalsturz
+		# Geschmiedete Laterne mit Haltestange direkt unter dem Portalsturz (nur 18:00-06:00 an!)
 		_add_bunker_box(sh_root, "LanternHangerRod", Vector3(0.05, 0.30, 0.05), Vector3(3.35, 3.38, 2.25), iron_m, false)
-		_add_lantern_fixture(sh_root, Vector3(3.35, 3.16, 2.25), Color(1.0, 0.78, 0.40), 2.4, 15.0)
+		_add_lantern_fixture(sh_root, Vector3(3.35, 3.16, 2.25), Color(1.0, 0.78, 0.40), 2.4, 15.0, true, "ShaftPortalLantern")
 		landmarks["schachtkopf"] = sh_p + Vector3(7.0, 1.8, 0.0)
+		landmarks["minenschacht_foerderaufzug"] = sh_p + Vector3(7.0, 1.8, 0.0)
 		landmarks["schachtkopf_unten"] = sh_p + Vector3(7.0, shaft_floor_local_y + 1.5, 0.0)
 
 	# 2) Oberboden-Bunkertuer: 4-seitig komplett geschlossener Stahlbeton-Bunker + Beton-Treppenwende bis Y=43.0!
@@ -3933,7 +4060,19 @@ func _add_bunker_box(
 	mi.position = pos
 	if with_col:
 		var meta := _infer_bunker_part_meta(node_name, mat)
-		var p_lbl := custom_label if not custom_label.is_empty() else str(meta["label"])
+		var p_lbl := custom_label
+		if p_lbl.is_empty():
+			p_lbl = str(meta["label"])
+			var anc: Node = parent
+			for _d in 3:
+				if anc == null:
+					break
+				if anc.has_meta("structure_part_prefix"):
+					var pref := str(anc.get_meta("structure_part_prefix"))
+					var short_lbl := p_lbl.replace("Bunker-Betonwand", "Mauerwerk").replace("Bunker-", "")
+					p_lbl = "%s · %s" % [pref, short_lbl]
+					break
+				anc = anc.get_parent()
 		var p_hp := custom_hp if custom_hp > 0 else int(meta["hp"])
 		var p_drop := custom_drop if not custom_drop.is_empty() else str(meta["drop_id"])
 		var p_cnt := int(meta["drop_count"])

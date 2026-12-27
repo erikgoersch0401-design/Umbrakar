@@ -73,10 +73,10 @@ const CATALOG := {
 		"label": "Minenschacht-Eingang",
 		"category": "mine",
 		"size": Vector3(6.98, 4.91, 4.35),
-		"light_pos": Vector3(0.0, 2.3, 1.2),
-		"light_color": Color(1.0, 0.74, 0.32),
-		"light_energy": 2.0,
-		"light_range": 8.5,
+		"light_pos": Vector3(1.12, 2.38, 1.88),
+		"light_color": Color(1.0, 0.76, 0.34),
+		"light_energy": 2.5,
+		"light_range": 13.0,
 	},
 	"schiene_gerade": {
 		"path": "res://assets/models/structures/schiene_gerade.glb",
@@ -432,8 +432,12 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 						var sub_mesh: Mesh = p_dict["mesh"]
 						var s_idx := int(p_dict["surf_idx"])
 						var mat_name := str(p_dict["mat_name"])
+						if struct_id == "schacht_eingang" and mat_name.to_lower() == "darktunnel":
+							continue
 						var part_mi := MeshInstance3D.new()
 						part_mi.name = "Part_%d" % s_idx
+						if mat_name.to_lower().contains("window_warm_glass") or mat_name.to_lower().contains("lantern"):
+							part_mi.set_meta("is_lantern_glass", true)
 						part_mi.mesh = sub_mesh
 						part_mi.visibility_range_end = 360.0
 						part_mi.visibility_range_end_margin = 40.0

@@ -923,7 +923,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 		if _active_boat != null and is_instance_valid(_active_boat):
 			prompt_str = "Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl
 		elif player.is_on_ladder():
-			prompt_str = "Schachtleiter  ·  W/Leertaste Hoch  ·  S/Strg Runter  ·  [%s] Lösen" % interact_key_lbl
+			prompt_str = "%s  ·  Schachtleiter  ·  W/Leertaste Hoch  ·  S/Strg Runter  ·  [%s] Lösen" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl]
 		else:
 			var swp := ws_l.get_active_bunker_switch_pos()
 			if swp != Vector3.ZERO and player.global_position.distance_to(swp) <= 3.6:
@@ -967,13 +967,17 @@ func _step_structures_and_interactions(delta: float) -> void:
 										var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
 										d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
 									if d_shaft <= d_lad and not near_shaft.is_empty():
-										prompt_str = "[%s] Aufzug-Hebel %s" % [interact_key_lbl, "hochziehen (Korb hoch)" if bool(near_shaft.get("at_bottom", false)) else "runterziehen (Korb ab)"]
+										prompt_str = "%s  ·  [%s] Aufzug-Hebel %s" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl, "hochziehen (Korb hoch)" if bool(near_shaft.get("at_bottom", false)) else "runterziehen (Korb ab)"]
 									elif not near_ladder.is_empty():
-										prompt_str = "[%s] Schachtleiter benutzen" % interact_key_lbl
+										prompt_str = "%s  ·  [%s] Schachtleiter benutzen" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl]
 								else:
 									var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
 									if near_boat != null:
 										prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
+		if prompt_str.is_empty():
+			var near_struct_lbl := ws_l.get_nearby_structure_name(player.global_position)
+			if not near_struct_lbl.is_empty():
+				prompt_str = near_struct_lbl
 		world_hud.set_interaction_prompt(prompt_str)
 
 
@@ -1231,7 +1235,7 @@ func _update_compass_bar() -> void:
 		var sdz := spos.z - ppos.z
 		var sd := sqrt(sdx * sdx + sdz * sdz)
 		if sd <= 320.0:
-			extra_pois.append({"label": "Schacht", "bearing": atan2(sdx, -sdz), "dist_m": int(round(sd)), "color": Color("#64B5F6")})
+			extra_pois.append({"label": WorldStructures.SHAFT_LIFT_DISPLAY_NAME, "bearing": atan2(sdx, -sdz), "dist_m": int(round(sd)), "color": Color("#64B5F6")})
 	world_hud.update_compass(player.get_yaw(), has_g, g_bearing, g_dist, h_bearing, h_dist, extra_pois)
 
 
@@ -1679,7 +1683,7 @@ func execute_console_command(cmd_line: String) -> String:
 			if chunk_manager == null or chunk_manager.generator == null:
 				return _log_con("Weltgenerator nicht verfuegbar.")
 			if parts.size() < 2:
-				return _log_con("Ebenen: oberboden | erdschicht | schachtkopf | bunkertuer | fels | teich | schacht | bunker_verlassen | tiefenfels | bunker_aktiv | orvex | kristalltiefe | kristallregen | hollow | lavagraben | feuerwald | feuerpilze")
+				return _log_con("Ebenen: oberboden | erdschicht | schachtkopf | minenschacht_foerderaufzug | bunkertuer | fels | teich | schacht | bunker_verlassen | tiefenfels | bunker_aktiv | orvex | kristalltiefe | kristallregen | hollow | lavagraben | feuerwald | feuerpilze")
 			var arg_e := _normalize_de(str(parts[1]))
 			var gen_e := chunk_manager.generator
 			var ws_e := get_node_or_null("WorldStructures") as WorldStructures
@@ -1697,9 +1701,9 @@ func execute_console_command(cmd_line: String) -> String:
 					dest_e = ent_e + Vector3(-1.5, -2.5, 0.0)
 					label_e = "Erdschicht (massiver Eingangsbereich)"
 					ok_e = true
-				"schachtkopf", "mineeingang", "mineneingang":
+				"schachtkopf", "minenschacht_foerderaufzug", "foerderaufzug", "mineeingang", "mineneingang":
 					dest_e = gen_e.get_surface_shaft_pos() + Vector3(4.5, 1.5, 0.0)
-					label_e = "Oberboden · Schachtkopf (Zugang Fels -> Tiefenfels)"
+					label_e = "Minenschacht mit Förderaufzug (Zugang Fels -> Tiefenfels)"
 					ok_e = true
 				"bunkertuer", "bunkereingang":
 					dest_e = gen_e.get_surface_bunker_entry_pos() + Vector3(0.0, 1.5, 4.5)

@@ -71,6 +71,7 @@ func _run_all() -> void:
 	await _test_v0521_shaft_lift_lever_and_ladder()
 	await _test_v0522_lift_rails_full_depth_and_bottom_tracks()
 	await _test_v0523_bunker_enclosure_stairs_nightlamp_20pct_and_breakable_buildings()
+	await _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4036,7 +4037,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.52.3", "v0.52.3: GameConfig BUILD_VERSION == v0.52.3 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.52.4", "v0.52.4: GameConfig BUILD_VERSION == v0.52.4 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4044,12 +4045,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.52.3", "v0.52.3: build_info.json version == v0.52.3 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.52.4", "v0.52.4: build_info.json version == v0.52.4 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.52.3.0\""), "v0.52.3: export_presets.cfg hat 0.52.3.0")
+	_assert(ep_txt.contains("application/file_version=\"0.52.4.0\""), "v0.52.4: export_presets.cfg hat 0.52.4.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4941,18 +4942,27 @@ func _test_v0523_bunker_enclosure_stairs_nightlamp_20pct_and_breakable_buildings
 		_assert(frame_ok, "v0.52.3: Stahl-Tuerrahmen komplett geschlossen & EntryFrontLintel strikt >= 2.80 (keine Steinkante ueber Tuer)")
 
 		# 4) Nacht-Tuerlampe (18:00-06:00)
+		var find_lamp := func(arr: Array, target_name: String) -> Dictionary:
+			for it in arr:
+				if str(it.get("name", "")) == target_name:
+					return it
+			return {}
 		ws.update_day_night_lights(14.0 / 24.0)
 		var ls_day := ws.get_night_only_lamp_states()
-		var day_off := (ls_day.size() == 1 and not bool(ls_day[0]["light_visible"]) and float(ls_day[0]["light_energy"]) == 0.0 and not bool(ls_day[0]["emission_enabled"]))
+		var b_day: Dictionary = find_lamp.call(ls_day, "SurfaceBunkerDoorLamp")
+		var day_off := (ls_day.size() >= 1 and not b_day.is_empty() and not bool(b_day["light_visible"]) and float(b_day["light_energy"]) == 0.0 and not bool(b_day["emission_enabled"]))
 		ws.update_day_night_lights(18.5 / 24.0)
 		var ls_dusk := ws.get_night_only_lamp_states()
-		var dusk_on := (ls_dusk.size() == 1 and bool(ls_dusk[0]["light_visible"]) and float(ls_dusk[0]["light_energy"]) > 1.5 and bool(ls_dusk[0]["emission_enabled"]))
+		var b_dusk: Dictionary = find_lamp.call(ls_dusk, "SurfaceBunkerDoorLamp")
+		var dusk_on := (not b_dusk.is_empty() and bool(b_dusk["light_visible"]) and float(b_dusk["light_energy"]) > 1.5 and bool(b_dusk["emission_enabled"]))
 		ws.update_day_night_lights(2.0 / 24.0)
 		var ls_night := ws.get_night_only_lamp_states()
-		var night_on := (ls_night.size() == 1 and bool(ls_night[0]["light_visible"]) and float(ls_night[0]["light_energy"]) > 1.5)
+		var b_night: Dictionary = find_lamp.call(ls_night, "SurfaceBunkerDoorLamp")
+		var night_on := (not b_night.is_empty() and bool(b_night["light_visible"]) and float(b_night["light_energy"]) > 1.5)
 		ws.update_day_night_lights(6.5 / 24.0)
 		var ls_morn := ws.get_night_only_lamp_states()
-		var morn_off := (ls_morn.size() == 1 and not bool(ls_morn[0]["light_visible"]) and not bool(ls_morn[0]["emission_enabled"]))
+		var b_morn: Dictionary = find_lamp.call(ls_morn, "SurfaceBunkerDoorLamp")
+		var morn_off := (not b_morn.is_empty() and not bool(b_morn["light_visible"]) and not bool(b_morn["emission_enabled"]))
 		_assert(day_off and dusk_on and night_on and morn_off, "v0.52.3: Bunker-Tuerlampe nur nachts aktiv (14h_off=%s, 18.5h_on=%s, 2h_on=%s, 6.5h_off=%s)" % [str(day_off), str(dusk_on), str(night_on), str(morn_off)])
 
 		# 5) Geschlossene Beton-Treppenwende bis Sohle Y=43.0
@@ -5054,5 +5064,155 @@ func _test_v0523_bunker_enclosure_stairs_nightlamp_20pct_and_breakable_buildings
 	await process_frame
 
 
+func _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming() -> void:
+	print("--- Test v0.52.4: Minenschacht mit Foerderaufzug, offener Mineneingang, Schienen 4-5 m innen & Nacht-Lampen ---")
+	var bk_seed := "v0524_test_0"
+	for i in 120:
+		var cand := "v0524_test_%d" % i
+		if TerrainGenerator.should_spawn_starter_surface_bunker(cand) and TerrainGenerator.should_spawn_starter_surface_shaft(cand):
+			bk_seed = cand
+			break
+	if not (TerrainGenerator.should_spawn_starter_surface_bunker(bk_seed) and TerrainGenerator.should_spawn_starter_surface_shaft(bk_seed)):
+		for i in 120:
+			var cand := "v0524_test_%d" % i
+			if TerrainGenerator.should_spawn_starter_surface_bunker(cand):
+				bk_seed = cand
+				break
 
+	var gen := TerrainGenerator.new(bk_seed)
+	var spawn := gen.find_spawn_position()
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, spawn)
+	await process_frame
 
+	# 1) Benennung "Minenschacht mit Förderaufzug" intern & beim Davorstehen
+	_assert(WorldStructures.SHAFT_LIFT_DISPLAY_NAME == "Minenschacht mit Förderaufzug", "v0.52.4: SHAFT_LIFT_DISPLAY_NAME ist exakt 'Minenschacht mit Förderaufzug'")
+	var sh := ws.get_node_or_null("Surface_Schachtkopf") as Node3D
+	_assert(sh != null, "v0.52.4: Surface_Schachtkopf vorhanden")
+	if sh != null:
+		_assert(str(sh.get_meta("display_name", "")) == "Minenschacht mit Förderaufzug", "v0.52.4: Surface_Schachtkopf display_name == 'Minenschacht mit Förderaufzug'")
+		_assert(ws.has_landmark("minenschacht_foerderaufzug"), "v0.52.4: Landmark-Alias 'minenschacht_foerderaufzug' registriert")
+		var near_lbl := ws.get_nearby_structure_name(sh.position + Vector3(7.0, 1.0, 0.0))
+		_assert(near_lbl == "Minenschacht mit Förderaufzug", "v0.52.4: Davorstehen liefert 'Minenschacht mit Förderaufzug' (got='%s')" % near_lbl)
+		var collar_n := sh.get_node_or_null("CollarN") as Node3D
+		var collar_lbl := ""
+		if collar_n != null:
+			for ch in collar_n.get_children():
+				if ch is StaticBody3D and ch.has_meta("module_label"):
+					collar_lbl = str(ch.get_meta("module_label", ""))
+					break
+		_assert(collar_lbl.contains("Minenschacht mit Förderaufzug"), "v0.52.4: CollarN module_label enthaelt 'Minenschacht mit Förderaufzug' (got='%s')" % collar_lbl)
+
+	# 2) Mine_Entrance: KEINE graue DarkTunnel-Rueckwand, buendiger Stollen, solider Unterbau & innere Ausbaurahmen
+	var mine_n := ws.get_node_or_null("Mine_Entrance") as Node3D
+	_assert(mine_n != null, "v0.52.4: Mine_Entrance vorhanden")
+	if mine_n != null:
+		_assert(ws.get_nearby_structure_name(mine_n.global_transform * Vector3(0.0, 1.0, 5.0)) == "Minenschacht", "v0.52.4: Davorstehen am Mine_Entrance liefert 'Minenschacht'")
+		var portal_n := mine_n.get_node_or_null("schacht_eingang") as Node3D
+		var has_dark_tunnel := false
+		if portal_n != null:
+			var p_stk: Array[Node] = [portal_n]
+			while not p_stk.is_empty():
+				var pn: Node = p_stk.pop_back()
+				if pn is MeshInstance3D:
+					var pmi := pn as MeshInstance3D
+					if pmi.name == "Part_4":
+						has_dark_tunnel = true
+					if pmi.mesh != null:
+						for si in pmi.mesh.get_surface_count():
+							var sm := pmi.get_active_material(si)
+							if sm != null and sm.resource_name.to_lower().contains("darktunnel"):
+								has_dark_tunnel = true
+				for pch in pn.get_children():
+					p_stk.append(pch)
+		_assert(not has_dark_tunnel, "v0.52.4: schacht_eingang hat KEINE graue DarkTunnel-Rueckwand (Part_4 entfernt)")
+
+		var trackbed := mine_n.get_node_or_null("MineInteriorTrackbed") as MeshInstance3D
+		var frm0 := mine_n.get_node_or_null("MineInteriorFrame_0") as Node3D
+		var frm1 := mine_n.get_node_or_null("MineInteriorFrame_1") as Node3D
+		var lagging := mine_n.get_node_or_null("MineInteriorLagging") as MeshInstance3D
+		_assert(trackbed != null and frm0 != null and frm1 != null and lagging != null, "v0.52.4: MineInteriorTrackbed, 2 Ausbaurahmen & MineInteriorLagging vorhanden")
+
+		# Durchgangsdichte geradeaus von z=+1.5 bis z=-5.5 (hoehe +1.4) strikt offen (< 0.0) & Boden unter Schiene solide
+		var all_open := true
+		var bad_z := 999.0
+		var z_samples := [1.5, 0.5, -0.5, -1.5, -2.5, -3.5, -4.5, -5.5]
+		for zv in z_samples:
+			var wp := mine_n.global_transform * Vector3(0.0, 1.4, float(zv))
+			var d := gen.sample_density(wp.x, wp.y, wp.z)
+			if d >= 0.0:
+				all_open = false
+				bad_z = float(zv)
+				break
+		_assert(all_open, "v0.52.4: Stollen-Durchgang von z=+1.5 bis z=-5.5 komplett offen (first_blocked_z=%.2f)" % bad_z)
+		var rail_clear := true
+		var bad_rz := 999.0
+		for rzv in [1.0, 0.0, -1.0, -2.0, -3.0, -4.0, -5.0, -5.5]:
+			var rwp := mine_n.global_transform * Vector3(0.0, 0.05, float(rzv))
+			if gen.sample_density(rwp.x, rwp.y, rwp.z) >= 0.0:
+				rail_clear = false
+				bad_rz = float(rzv)
+				break
+		_assert(rail_clear, "v0.52.4: Innere Schienen bei y=+0.05 frei von Gelaende-Lippe (bad_z=%.2f)" % bad_rz)
+		var floor_wp := mine_n.global_transform * Vector3(0.0, -1.2, -3.0)
+		var d_floor := gen.sample_density(floor_wp.x, floor_wp.y, floor_wp.z)
+		_assert(d_floor > 0.0 or trackbed != null, "v0.52.4: Solider Boden / Trackbed unter innerem Stollen (d_floor=%.2f)" % d_floor)
+
+		# 3) 4 innere gerade Schienen (4.8 m Zentrum / 5.8 m Spitze nach innen) buendig an Aussenschiene z=3.2
+		var exp_zs := [1.2, -0.8, -2.8, -4.8]
+		var rails_ok := true
+		for ir_i in exp_zs.size():
+			var ir_n := mine_n.get_node_or_null("MineInnerRail_%d" % ir_i) as Node3D
+			if ir_n == null or ir_n.position.distance_to(Vector3(0.0, 0.0, float(exp_zs[ir_i]))) > 0.02:
+				rails_ok = false
+		_assert(rails_ok, "v0.52.4: 4 innere Schienen MineInnerRail_0..3 buendig bei z=1.2, -0.8, -2.8, -4.8 (bis -5.8 m innen)")
+
+		# Vorfeld-Buendigkeit (v0.49.1 Kompatibilitaet)
+		var m_tp := float(gen.get_column_info(int(floor(mine_n.position.x)), int(floor(mine_n.position.z)))["surface_y_f"])
+		var rail_end_w := mine_n.global_transform * Vector3(3.25, 0.0, 10.70)
+		var m_te := float(gen.get_column_info(int(floor(rail_end_w.x)), int(floor(rail_end_w.z)))["surface_y_f"])
+		_assert(absf(mine_n.position.y - m_tp) <= 0.60 and absf(rail_end_w.y - m_te) <= 0.60, "v0.52.4: Mine_Entrance Vorfeld-Pad buendig (d_portal=%.2f, d_end=%.2f)" % [absf(mine_n.position.y - m_tp), absf(rail_end_w.y - m_te)])
+
+	# 4) Alle 3 Aussen-Lampen (Bunker, Schachtkopf, Mineneingang) nur 18:00-06:00 aktiv; Sohle-Laternen immer AN
+	var find_l := func(arr: Array, tname: String) -> Dictionary:
+		for it in arr:
+			if str(it.get("name", "")) == tname:
+				return it
+		return {}
+	var req_lamps := ["SurfaceBunkerDoorLamp", "ShaftPortalLantern", "MineEntranceLamp"]
+	var checks_ok := true
+	var detail_str := ""
+	for pair in [[14.0, false], [6.5, false], [18.5, true], [2.0, true]]:
+		var hr := float(pair[0])
+		var exp_on := bool(pair[1])
+		ws.update_day_night_lights(hr / 24.0)
+		var sts := ws.get_night_only_lamp_states()
+		for ln in req_lamps:
+			var d_l: Dictionary = find_l.call(sts, ln)
+			if d_l.is_empty():
+				checks_ok = false
+				detail_str += "MISSING:%s;" % ln
+			else:
+				var got_vis := bool(d_l["light_visible"])
+				var got_en := float(d_l["light_energy"])
+				var got_em := bool(d_l["emission_enabled"])
+				var ok_one := (got_vis and got_en > 1.5 and got_em) if exp_on else (not got_vis and got_en == 0.0 and not got_em)
+				if not ok_one:
+					checks_ok = false
+					detail_str += "%s@%.1fh(vis=%s,e=%.1f,em=%s);" % [ln, hr, str(got_vis), got_en, str(got_em)]
+	_assert(checks_ok, "v0.52.4: Alle 3 Aussen-Lampen nur 18:00-06:00 aktiv (%s)" % ("OK" if detail_str.is_empty() else detail_str))
+
+	# Tiefen-Laternen am Schachtgrund (nicht in _night_only_lamps) muessen tagsueber (14:00) AN bleiben!
+	ws.update_day_night_lights(14.0 / 24.0)
+	var deep_on := false
+	if sh != null:
+		for ch in sh.get_children():
+			if ch is OmniLight3D and ch.name != "ShaftPortalLantern_Light":
+				if ch.visible and ch.light_energy > 2.0:
+					deep_on = true
+					break
+	_assert(deep_on, "v0.52.4: Unterirdische Schachtsohle-Laternen bleiben tagsueber (14:00) AN")
+
+	ws.queue_free()
+	await process_frame
