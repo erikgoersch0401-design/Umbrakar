@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.54.2"
-const BUILD_PHASE := "Phase 5.4 · Marktstand-Handel, Dorfschlaf mit Betten-Garantie, interaktiver Dorfbrunnen, Zauberer & Hexen"
+const BUILD_VERSION := "v0.54.3"
+const BUILD_PHASE := "Phase 5.4 · Bunker ohne Nebentuer hinter Schalter, 3 Gepanzerte Waechter & 15 Ganzkoerper-Animationen"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

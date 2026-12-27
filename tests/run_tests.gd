@@ -3632,7 +3632,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		var d_bk := gd.get_surface_bunker_entry_pos()
 		_assert(d_sh.y >= float(TerrainGenerator.SEA_LEVEL) + 3.0 and d_bk.y >= float(TerrainGenerator.SEA_LEVEL) + 3.0, "v0.48.0: Schachtkopf & Bunkertuer auf trockenem Land Seed %s (sh_y=%.1f, bk_y=%.1f)" % [dry_seed, d_sh.y, d_bk.y])
 
-	var required_cavs := ["fels_pool_to_shaft", "shaft_to_tiefenfels_pool", "shaft_to_active_bunker", "active_bunker_side_tunnel", "active_bunker_side_entry", "tiefenfels_to_kristall_shaft", "kristall_shaft_to_chamber", "hollow_tunnel_lava_to_pilze", "hollow_tunnel_pilze_to_wald"]
+	var required_cavs := ["fels_pool_to_shaft", "shaft_to_tiefenfels_pool", "shaft_to_active_bunker", "tiefenfels_to_kristall_shaft", "kristall_shaft_to_chamber", "hollow_tunnel_lava_to_pilze", "hollow_tunnel_pilze_to_wald"]
 	var found_cav_ids: Dictionary = {}
 	var tunnel_blocked := 0
 	var checked_tunnels := 0
@@ -4043,7 +4043,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.2", "v0.54.2: GameConfig BUILD_VERSION == v0.54.2 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.3", "v0.54.3: GameConfig BUILD_VERSION == v0.54.3 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4051,12 +4051,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.2", "v0.54.2: build_info.json version == v0.54.2 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.3", "v0.54.3: build_info.json version == v0.54.3 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.2.0\""), "v0.54.2: export_presets.cfg hat 0.54.2.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.3.0\""), "v0.54.3: export_presets.cfg hat 0.54.3.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -5841,6 +5841,13 @@ func _test_v054_guards_bunker_dwarves_and_freebuild() -> void:
 	var has_decor := bunker_node != null and bunker_node.get_node_or_null("Schott_Sturz") != null and bunker_node.get_node_or_null("Flur_Konsole_L") != null and bunker_node.get_node_or_null("Eingang_SectorLight") != null
 	_assert(has_rock_collar, "v0.54.0: Aktiver Bunker ist rund um die Front komplett im Fels-Mantel eingebettet")
 	_assert(has_decor, "v0.54.0: Vergroesserter Bunker-Flur enthaelt Schott-Rahmen, Konsole, Spinde & Sektor-Licht")
+	_assert(bunker_node != null and bunker_node.get_node_or_null("MaintenanceHatchDoor") == null and bunker_node.get_node_or_null("Sec_Wand_R") != null, "v0.54.1: Keine Nebentuer mehr hinter dem Sicherheitsschalter — Rueckwand Sec_Wand_R komplett geschlossen")
+	var has_side_bypass := false
+	for cav in gen._showcase_cavities:
+		var cid_b := str(cav.get("id", ""))
+		if cid_b == "active_bunker_side_tunnel" or cid_b == "active_bunker_side_entry":
+			has_side_bypass = true
+	_assert(not has_side_bypass, "v0.54.1: Keine Nebentunnel-Umgehung hinter dem Sicherheitsschalter in TerrainGenerator")
 
 	var posts := ws.get_active_bunker_guard_posts()
 	_assert(posts.size() == 3, "v0.54.0: Aktiver Bunker definiert genau 3 feste Wachposten (ist=%d)" % posts.size())

@@ -925,33 +925,7 @@ func _build_showcase_cavities() -> void:
 		"diggable_rim": true,
 		"showcase": true,
 	})
-	# Nebeneingang / Wartungsschacht in die Sicherheits-Nische (X=+10.0, Z=+3.2) des aktiven Bunkers
-	_showcase_cavities.append({
-		"id": "active_bunker_side_tunnel",
-		"kind": "tunnel",
-		"layer_id": "tiefenfels",
-		"p0": _active_bunker_slot + Vector3(0.0, 1.8, 12.2),
-		"p1": _active_bunker_slot + Vector3(12.8, 1.8, 9.8),
-		"radius": 2.4,
-		"min_y": _active_bunker_slot.y - 0.5,
-		"max_y": _active_bunker_slot.y + 4.6,
-		"floor_y": _active_bunker_slot.y,
-		"diggable_rim": true,
-		"showcase": true,
-	})
-	_showcase_cavities.append({
-		"id": "active_bunker_side_entry",
-		"kind": "tunnel",
-		"layer_id": "tiefenfels",
-		"p0": _active_bunker_slot + Vector3(12.8, 1.8, 9.8),
-		"p1": _active_bunker_slot + Vector3(9.8, 1.8, 3.2),
-		"radius": 2.2,
-		"min_y": _active_bunker_slot.y - 0.5,
-		"max_y": _active_bunker_slot.y + 4.5,
-		"floor_y": _active_bunker_slot.y,
-		"diggable_rim": true,
-		"showcase": true,
-	})
+	# Hinweis v0.54.1: Kein Nebentunnel hinter dem Sicherheitsschalter mehr — Zugang zum aktiven Bunker nur noch ueber den Haupteingang (vorbei an Waechter 1)!
 	# Kristall-Stollen vom Tiefenfels zum Kristall-Schacht -> Kristalltiefe-Kammer
 	var kr_shaft_top := Vector3(kr_x - 16.0, 18.8, kr_z - 12.0)
 	_showcase_cavities.append({
