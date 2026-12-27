@@ -1,15 +1,20 @@
 class_name PlayerAvatar
 extends Node3D
 
-## Geriggte 3D-Spielfigur (Umbrakar_Spielfigur_Meshy -> player_umbrakar.glb, v0.10.0).
-## Laedt die optimierte 19-Knochen-Humanoid-GLB und animiert Idle, Laufen, Sprinten,
-## Springen/Fallen und sanftes Gleiten im Flugmodus (F2) direkt ueber Skeleton3D!
+## Geriggte 3D-Spielfigur v2 (char_umbrakar_rig_v2.glb, 24-Knochen-Humanoid-Rig, v0.50.0).
+## Spielt 8 eingebettete anatomische Animationen ueber AnimationPlayer ab:
+## Idle, Walk_Run, Brustschwimmen (echter Armzug + Froschbeinschlag), Hocke, Springen,
+## Klettern, Abbauen & Schaufeln — bereit fuer 1:1 Retargeting auf kommende Meshy-AI-Figur!
 
-const CHAR_GLB_PATH := "res://assets/characters/player_umbrakar.glb"
+const CHAR_GLB_PATH := "res://assets/characters/char_umbrakar_rig_v2.glb"
+const FALLBACK_CHAR_GLB_PATH := "res://assets/characters/player_umbrakar.glb"
 const TARGET_HEIGHT := 1.80
 
 var _model_root: Node3D = null
 var _skeleton: Skeleton3D = null
+var _anim_player: AnimationPlayer = null
+var _has_baked_anims: bool = false
+var _current_anim: String = ""
 var _mesh_instances: Array[MeshInstance3D] = []
 var _bone_idx: Dictionary = {}
 var _rest_rot: Dictionary = {}
@@ -25,12 +30,13 @@ var _tool_rig: EquippedToolRig = null
 var _has_equipped_tool: bool = false
 var _right_is_torch: bool = false
 var _swing_timer: float = 0.0
+var _swing_action: String = "chop"
 var _hand_attach_left: BoneAttachment3D = null
 var _tool_rig_left: EquippedToolRig = null
 var _has_left_tool: bool = false
 var _left_is_torch: bool = false
 var _swing_timer_left: float = 0.0
-var _swing_duration: float = 0.34
+var _swing_duration: float = 0.42
 var _cur_bone_euler: Dictionary = {}
 
 
@@ -41,9 +47,10 @@ func _ready() -> void:
 func _load_character() -> void:
 	if _loaded:
 		return
-	if not ResourceLoader.exists(CHAR_GLB_PATH):
+	var load_path := CHAR_GLB_PATH if ResourceLoader.exists(CHAR_GLB_PATH) else FALLBACK_CHAR_GLB_PATH
+	if not ResourceLoader.exists(load_path):
 		return
-	var packed := load(CHAR_GLB_PATH) as PackedScene
+	var packed := load(load_path) as PackedScene
 	if packed == null:
 		return
 	_model_root = packed.instantiate() as Node3D
@@ -56,6 +63,14 @@ func _load_character() -> void:
 	# Modell-Vorwaertsrichtung auf Godot -Z drehen (GLB aus Blender -Y zeigt nach +Z in Y-up!)
 	_model_root.rotation.y = PI
 
+	if _anim_player != null:
+		var anim_list := _anim_player.get_animation_list()
+		_has_baked_anims = anim_list.size() >= 6
+		for aname in anim_list:
+			var an := _anim_player.get_animation(aname)
+			if an != null and aname != "Springen":
+				an.loop_mode = Animation.LOOP_LINEAR
+
 	if _skeleton != null:
 		for i in _skeleton.get_bone_count():
 			var bname := _skeleton.get_bone_name(i)
@@ -63,27 +78,50 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
-		if _bone_idx.has("Hand.R"):
+		var r_hand_bone := "Hand_R" if _bone_idx.has("Hand_R") else ("Hand.R" if _bone_idx.has("Hand.R") else "")
+		if not r_hand_bone.is_empty():
 			_hand_attach = BoneAttachment3D.new()
 			_hand_attach.name = "RightHandAttachment"
-			_hand_attach.bone_name = "Hand.R"
+			_hand_attach.bone_name = r_hand_bone
 			_skeleton.add_child(_hand_attach)
 			_tool_rig = EquippedToolRig.new()
 			_tool_rig.name = "ThirdPersonToolRig"
 			_tool_rig.configure(false, false)
 			_hand_attach.add_child(_tool_rig)
-		if _bone_idx.has("Hand.L"):
+		var l_hand_bone := "Hand_L" if _bone_idx.has("Hand_L") else ("Hand.L" if _bone_idx.has("Hand.L") else "")
+		if not l_hand_bone.is_empty():
 			_hand_attach_left = BoneAttachment3D.new()
 			_hand_attach_left.name = "LeftHandAttachment"
-			_hand_attach_left.bone_name = "Hand.L"
+			_hand_attach_left.bone_name = l_hand_bone
 			_skeleton.add_child(_hand_attach_left)
 			_tool_rig_left = EquippedToolRig.new()
 			_tool_rig_left.name = "ThirdPersonLeftToolRig"
 			_tool_rig_left.configure(false, true)
 			_hand_attach_left.add_child(_tool_rig_left)
-	_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false, 1.0)
+	if _has_baked_anims:
+		_play_baked_anim("Idle", 1.0, 0.0)
+	else:
+		_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false, 1.0)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
+
+
+func get_available_animations() -> PackedStringArray:
+	return _anim_player.get_animation_list() if _anim_player != null else PackedStringArray()
+
+
+func get_current_animation_name() -> String:
+	return _current_anim
+
+
+func _play_baked_anim(anim_name: String, speed_scale: float = 1.0, blend: float = 0.16) -> void:
+	if _anim_player == null or not _anim_player.has_animation(anim_name):
+		return
+	if _current_anim != anim_name or not _anim_player.is_playing():
+		_anim_player.play(anim_name, blend, speed_scale)
+		_current_anim = anim_name
+	else:
+		_anim_player.speed_scale = speed_scale
 
 
 func set_equipped_item(item_id: String) -> void:
@@ -107,13 +145,16 @@ func set_equipped_items(right_id: String, left_id: String) -> void:
 	set_left_equipped_item(left_id)
 
 
-func trigger_swing(hand: String = "right") -> void:
+func trigger_swing(hand: String = "right", action_kind: String = "chop") -> void:
+	_swing_action = action_kind
+	var dur := 0.85 if action_kind == "shovel" else 0.56
+	_swing_duration = dur
 	if hand == "left":
-		_swing_timer_left = _swing_duration
+		_swing_timer_left = dur
 		if _tool_rig_left != null:
 			_tool_rig_left.trigger_swing()
 	else:
-		_swing_timer = _swing_duration
+		_swing_timer = dur
 		if _tool_rig != null:
 			_tool_rig.trigger_swing()
 
@@ -121,6 +162,8 @@ func trigger_swing(hand: String = "right") -> void:
 func _collect_nodes(node: Node) -> void:
 	if node is Skeleton3D and _skeleton == null:
 		_skeleton = node as Skeleton3D
+	if node is AnimationPlayer and _anim_player == null:
+		_anim_player = node as AnimationPlayer
 	if node is MeshInstance3D:
 		_mesh_instances.append(node as MeshInstance3D)
 	for ch in node.get_children():
@@ -155,7 +198,9 @@ func update_motion(
 	is_sprinting: bool,
 	look_pitch: float,
 	turn_bank: float,
-	is_swimming: bool = false
+	is_swimming: bool = false,
+	is_crouching: bool = false,
+	is_climbing: bool = false
 ) -> void:
 	if not _loaded:
 		return
@@ -169,29 +214,68 @@ func update_motion(
 	else:
 		_anim_phase += delta * 1.7
 
-	# Sanfte Modell-Neigung beim Laufen/Sprinten/Fliegen/Schwimmen
-	# Wegen _model_root.rotation.y = PI (YXZ): POSITIVES rotation.x kippt nach VORNE (Bauchlage beim Schwimmen)!
+	if _swing_timer > 0.0:
+		_swing_timer = maxf(0.0, _swing_timer - delta)
+	if _swing_timer_left > 0.0:
+		_swing_timer_left = maxf(0.0, _swing_timer_left - delta)
+
+	# Sanfte Modell-Neigung (bei v2-Rig steckt die horizontale Schwimmlage bereits im Brustschwimmen-Clip!)
 	var target_pitch := 0.0
-	var target_roll := clampf(turn_bank, -0.28, 0.28)
+	var target_roll := clampf(turn_bank, -0.24, 0.24)
 	var target_y_off := 0.0
 	if is_swimming:
-		target_pitch = 1.30 if h_speed > 0.35 else 0.18
-		target_y_off = 0.80 if h_speed > 0.35 else 0.0
+		if not _has_baked_anims:
+			target_pitch = 1.30 if h_speed > 0.35 else 0.18
+			target_y_off = 0.80 if h_speed > 0.35 else 0.0
+		else:
+			target_y_off = 0.28 if h_speed > 0.35 else 0.14
 	elif is_flying:
 		var spd_t := clampf(h_speed / 24.0, 0.0, 1.0)
-		target_pitch = lerpf(-0.08, -0.46, spd_t) + clampf(vertical_vel * 0.015, -0.22, 0.22)
-	elif h_speed > 0.3:
-		target_pitch = -0.14 if is_sprinting else -0.06
+		target_pitch = lerpf(-0.08, -0.42, spd_t) + clampf(vertical_vel * 0.015, -0.20, 0.20)
+	elif h_speed > 0.3 and not is_crouching and not is_climbing:
+		target_pitch = -0.10 if is_sprinting else -0.04
 	if _model_root != null:
 		var k := 1.0 - exp(-9.0 * delta)
 		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, k)
 		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, k)
 		_model_root.position.y = lerpf(_model_root.position.y, target_y_off, k)
 
-	if _swing_timer > 0.0:
-		_swing_timer = maxf(0.0, _swing_timer - delta)
-	if _swing_timer_left > 0.0:
-		_swing_timer_left = maxf(0.0, _swing_timer_left - delta)
+	if _has_baked_anims:
+		var swinging := (_swing_timer > 0.0 or _swing_timer_left > 0.0)
+		if is_swimming:
+			if h_speed > 0.35:
+				current_motion_state = "swim"
+				_play_baked_anim("Brustschwimmen", 1.15)
+			else:
+				current_motion_state = "swim_idle"
+				_play_baked_anim("Brustschwimmen", 0.45)
+		elif is_climbing:
+			current_motion_state = "climb"
+			_play_baked_anim("Klettern", 1.15 if absf(vertical_vel) > 0.2 else 0.25)
+		elif swinging:
+			if _swing_action == "shovel":
+				current_motion_state = "shovel"
+				_play_baked_anim("Schaufeln", 1.55, 0.10)
+			else:
+				current_motion_state = "harvest"
+				_play_baked_anim("Abbauen", 1.65, 0.10)
+		elif is_flying:
+			current_motion_state = "fly"
+			_play_baked_anim("Idle", 0.75)
+		elif not is_grounded:
+			current_motion_state = "air"
+			_play_baked_anim("Springen", 1.10, 0.10)
+		elif is_crouching:
+			current_motion_state = "crouch"
+			_play_baked_anim("Hocke", 1.15 if h_speed > 0.25 else 0.35)
+		elif h_speed > 0.3:
+			current_motion_state = "sprint" if is_sprinting else "walk"
+			_play_baked_anim("Walk_Run", clampf(h_speed / 5.2, 0.75, 1.95))
+		else:
+			current_motion_state = "idle"
+			_play_baked_anim("Idle", 1.0)
+		return
+
 	var blend_k := 1.0 - exp(-18.0 * clampf(delta, 0.001, 0.1))
 	_apply_relaxed_pose(h_speed, _anim_phase, is_grounded, is_flying, is_sprinting, look_pitch, turn_bank, is_swimming, blend_k)
 

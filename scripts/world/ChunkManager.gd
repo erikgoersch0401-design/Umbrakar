@@ -1676,6 +1676,10 @@ static func get_ground_drop_items(kind: String) -> Array:
 			return [{"id": "beeren", "count": 2}, {"id": "fasern", "count": 2}, {"id": "stock", "count": 1}]
 		"sapling":
 			return [{"id": "stock", "count": 2}, {"id": "fasern", "count": 1}]
+		"cactus_saguaro", "cactus_barrel", "cactus_prickly":
+			return [{"id": "kaktusfrucht", "count": 2}, {"id": "fasern", "count": 1}]
+		"dry_bush_desert", "tumbleweed":
+			return [{"id": "stock", "count": 2}, {"id": "fasern", "count": 2}]
 		"reeds", "fern", "moss_patch", "fallen_leaves", "dry_shrub", "grass_tuft":
 			return [{"id": "fasern", "count": 1}]
 		_:

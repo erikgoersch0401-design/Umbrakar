@@ -121,6 +121,12 @@ const ITEMS := {
 	"knochen": {"name": "Knochen", "category": "resource", "stack": 48, "icon_path": "res://assets/icons/items/knochen.png", "desc": "Stabiler Tierknochen."},
 	"schlangengift": {"name": "Schlangengift", "category": "resource", "stack": 16, "icon_path": "res://assets/icons/items/schlangengift.png", "desc": "Seltenes Gift der grünen Schlange."},
 	"bunker_keycard": {"name": "Bunker-Schlüsselkarte", "category": "resource", "stack": 4, "icon_path": "res://assets/icons/items/kristall.png", "desc": "Entriegelt geschützte Tiefenfels-Bunker ohne Stromschalter & Alarm."},
+	# === Neue modulare Bau- & Wuesten-Drops (v0.50.0, organische 3D-GLBs) ===
+	"holzbretter": {"name": "Eichen-Bretter", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_holzbretter.png", "desc": "Zugesägte Eichenbretter aus abgebauten Fachwerk- & Holzmodulen."},
+	"sandstein": {"name": "Sandstein-Block", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_sandsteinblock.png", "desc": "Behauener Wüsten-Sandstein aus Tempeln & Karawansereien."},
+	"schiefer": {"name": "Umbrakar-Schiefer", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_schieferplatten.png", "desc": "Blaugraue Dachschieferplatten für modulare Dächer."},
+	"reet": {"name": "Reet-Bündel", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_reetbuendel.png", "desc": "Gebundenes Dachreet für Bauernhöfe & Fachwerkhäuser."},
+	"kaktusfrucht": {"name": "Kaktusfrucht", "category": "consumable", "stack": 32, "heal": 1.5, "icon_path": "res://assets/icons/items_3d/drop_kaktusfrucht.png", "desc": "Saftige Wüstenfrucht aus Kakteen. Heilt +1,5 LP."},
 }
 
 static var _icon_cache: Dictionary = {}

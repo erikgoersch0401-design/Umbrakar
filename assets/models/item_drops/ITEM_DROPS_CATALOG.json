@@ -1,0 +1,90 @@
+{
+  "project": "Umbrakar: Hollow",
+  "style": "Organic Semi-Realistic 3D Pickup Drops",
+  "drops": [
+    {
+      "id": "drop_holzstamm",
+      "file": "drop_holzstamm.glb",
+      "label": "Eichen-Rundholz",
+      "max_stack": 32,
+      "weight_kg": 1.8
+    },
+    {
+      "id": "drop_holzbretter",
+      "file": "drop_holzbretter.glb",
+      "label": "Holzbretter-Stapel",
+      "max_stack": 48,
+      "weight_kg": 0.9
+    },
+    {
+      "id": "drop_steinbrocken",
+      "file": "drop_steinbrocken.glb",
+      "label": "Granit-Bruchstein",
+      "max_stack": 48,
+      "weight_kg": 2.2
+    },
+    {
+      "id": "drop_sandsteinblock",
+      "file": "drop_sandsteinblock.glb",
+      "label": "Behauener Sandstein",
+      "max_stack": 48,
+      "weight_kg": 2.0
+    },
+    {
+      "id": "drop_reetbuendel",
+      "file": "drop_reetbuendel.glb",
+      "label": "Reet- & Strohbuendel",
+      "max_stack": 48,
+      "weight_kg": 0.5
+    },
+    {
+      "id": "drop_schieferplatten",
+      "file": "drop_schieferplatten.glb",
+      "label": "Umbrakar-Dachschiefer",
+      "max_stack": 48,
+      "weight_kg": 1.4
+    },
+    {
+      "id": "drop_eisenbarren",
+      "file": "drop_eisenbarren.glb",
+      "label": "Geschmiedeter Eisenbarren",
+      "max_stack": 32,
+      "weight_kg": 2.5
+    },
+    {
+      "id": "drop_kristallsplitter",
+      "file": "drop_kristallsplitter.glb",
+      "label": "Umbrakar-Kristallsplitter",
+      "max_stack": 24,
+      "weight_kg": 0.6
+    },
+    {
+      "id": "drop_wolle_ballen",
+      "file": "drop_wolle_ballen.glb",
+      "label": "Schafswolle-Ballen",
+      "max_stack": 32,
+      "weight_kg": 0.4
+    },
+    {
+      "id": "drop_kaktusfrucht",
+      "file": "drop_kaktusfrucht.glb",
+      "label": "Wuesten-Kaktusfrucht",
+      "max_stack": 16,
+      "weight_kg": 0.25
+    },
+    {
+      "id": "drop_fleisch_roh",
+      "file": "drop_fleisch_roh.glb",
+      "label": "Rohes Wildfleisch",
+      "max_stack": 16,
+      "weight_kg": 0.6
+    },
+    {
+      "id": "drop_glas_flakon",
+      "file": "drop_glas_flakon.glb",
+      "label": "Umbrakar-Heilflakon",
+      "max_stack": 8,
+      "weight_kg": 0.35
+    }
+  ]
+}

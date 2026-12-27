@@ -74,8 +74,17 @@ const GROUND_TYPES := [
 	"grass_tuft", "fern", "wildflower", "reeds", "driftwood",
 	"daisy", "rose", "dead_rose", "bluebell", "dandelion", "lavender", "poppy", "crystal_blossom",
 	"glass_lotus", "ash_mound",
-	"mushroom_cluster", "moss_patch", "fallen_leaves", "twigs", "dry_shrub"
+	"mushroom_cluster", "moss_patch", "fallen_leaves", "twigs", "dry_shrub",
+	"cactus_saguaro", "cactus_barrel", "cactus_prickly", "dry_bush_desert", "tumbleweed"
 ]
+
+const GLB_DESERT_FLORA_ASSETS := {
+	"cactus_saguaro": "res://assets/models/desert_flora/kaktus_saguaro.glb",
+	"cactus_barrel": "res://assets/models/desert_flora/kaktus_kugel_gruppe.glb",
+	"cactus_prickly": "res://assets/models/desert_flora/kaktus_feigen.glb",
+	"dry_bush_desert": "res://assets/models/desert_flora/busch_vertrocknet_01.glb",
+	"tumbleweed": "res://assets/models/desert_flora/busch_vertrocknet_steppenroller.glb",
+}
 
 const GLB_TREE_ASSETS := {
 	"spruce": "res://assets/models/trees/tree_fichte_01.glb",
@@ -96,6 +105,10 @@ static func clear_cache() -> void:
 
 static func has_glb_tree_asset(species: String) -> bool:
 	return GLB_TREE_ASSETS.has(species) and ResourceLoader.exists(str(GLB_TREE_ASSETS[species]))
+
+
+static func has_glb_desert_flora_asset(kind: String) -> bool:
+	return GLB_DESERT_FLORA_ASSETS.has(kind) and ResourceLoader.exists(str(GLB_DESERT_FLORA_ASSETS[kind]))
 
 
 static func _find_first_mesh_instance(node: Node) -> MeshInstance3D:
@@ -187,6 +200,11 @@ static func get_tree_mesh(species: String) -> ArrayMesh:
 static func get_ground_mesh(kind: String) -> ArrayMesh:
 	if _cache.has("ground_" + kind):
 		return _cache["ground_" + kind]
+	if GLB_DESERT_FLORA_ASSETS.has(kind):
+		var dmesh := _load_glb_mesh(str(GLB_DESERT_FLORA_ASSETS[kind]))
+		if dmesh != null:
+			_cache["ground_" + kind] = dmesh
+			return dmesh
 	var mesh: ArrayMesh
 	match kind:
 		"grass_tuft": mesh = _build_grass_tuft()
@@ -208,7 +226,7 @@ static func get_ground_mesh(kind: String) -> ArrayMesh:
 		"moss_patch": mesh = _build_moss_patch()
 		"fallen_leaves": mesh = _build_fallen_leaves()
 		"twigs": mesh = _build_twigs()
-		"dry_shrub": mesh = _build_dry_shrub()
+		"dry_shrub", "dry_bush_desert", "tumbleweed": mesh = _build_dry_shrub()
 		_: mesh = _build_grass_tuft()
 	_cache["ground_" + kind] = mesh
 	return mesh

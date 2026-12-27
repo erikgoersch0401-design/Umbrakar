@@ -674,16 +674,33 @@ func _add_foundation_plinth(parent: Node3D, wx: float, base_y: float, wz: float,
 	parent.add_child(plinth)
 
 
-func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, yaw_deg: float, base_y: float, plinth_depth: float, plinth_mat: Material, style: Dictionary = {}) -> Node3D:
+func _get_building_footprint_size(id: String) -> Vector3:
+	match id:
+		"bauernhof_scheune": return Vector3(10.0, 5.2, 7.2)
+		"wuestentempel": return Vector3(7.2, 4.8, 7.2)
+		"wuesten_karawanserei": return Vector3(5.2, 4.5, 5.2)
+		"windmuehle": return Vector3(3.6, 8.2, 3.6)
+		"blockhaus_wald": return Vector3(5.2, 5.0, 5.2)
+		"wachturm": return Vector3(3.6, 11.0, 3.6)
+		"fachwerk_haus": return Vector3(5.2, 5.0, 5.2)
 	var info := StructureCatalog.get_info(id)
 	var sc := float(info.get("scale", 1.0))
-	var sz: Vector3 = info.get("size", Vector3(6.0, 4.0, 6.0)) * sc
-	var node := StructureCatalog.instantiate_structure(id, true, style)
+	return info.get("size", Vector3(6.0, 4.0, 6.0)) * sc
+
+
+func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, yaw_deg: float, base_y: float, plinth_depth: float, plinth_mat: Material, style: Dictionary = {}) -> Node3D:
+	var sz := _get_building_footprint_size(id)
+	var is_modular := ModularBuildingSystem.BUILDING_ALLOWED_BIOMES.has(id)
+	var node: Node3D = null
+	if is_modular:
+		node = ModularBuildingSystem.build_modular_building(id, true)
+	else:
+		node = StructureCatalog.instantiate_structure(id, true, style)
 	if node == null:
 		return null
 	node.position = Vector3(wx, base_y, wz)
 	node.rotation_degrees.y = yaw_deg
-	if not style.is_empty():
+	if not is_modular and not style.is_empty():
 		VillageBiomeStyles.apply_tint_recursive(node, style)
 	parent.add_child(node)
 	var door_v: Variant = node.get_meta("building_door") if node.has_meta("building_door") else null
@@ -749,9 +766,7 @@ func _find_flat_building_site(
 	biome_id: int,
 	seed_salt: int
 ) -> Dictionary:
-	var info := StructureCatalog.get_info(b_id)
-	var sc := float(info.get("scale", 1.0))
-	var sz: Vector3 = info.get("size", Vector3(6.0, 4.0, 6.0)) * sc
+	var sz := _get_building_footprint_size(b_id)
 	var r_this := maxf(sz.x, sz.z) * 0.5
 	var fp_hx := sz.x * 0.5 + 1.2
 	var fp_hz := sz.z * 0.5 + 1.2
@@ -988,9 +1003,21 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
 	var building_ids: Array[String] = []
 	if biome_id == TerrainGenerator.BIOME_FROST_TUNDRA and not is_starter:
-		building_ids = ["iglu_begehbar", "iglu_begehbar", "haus_marktstand", "haus_zauberer"]
+		building_ids = ["iglu_begehbar", "iglu_begehbar", "haus_marktstand", "wachturm", "haus_zauberer"]
+	elif biome_id == TerrainGenerator.BIOME_SAND_MOUNTAIN or biome_id == TerrainGenerator.BIOME_STEPPE:
+		# Strikte Biom-Regel (v0.50.0): KEIN Bauernhof in der Wueste/Steppe! Stattdessen Wuestentempel & Karawanserei (modular abbaubar).
+		building_ids = ["wuestentempel", "wuesten_karawanserei", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+	elif biome_id == TerrainGenerator.BIOME_PLAINS or biome_id == TerrainGenerator.BIOME_ALPINE_MEADOW:
+		# Wiesen & Bergwiese: Modularer Bauernhof + Scheune + Windmuehle!
+		building_ids = ["haus_kirche_zwei_boegen", "bauernhof_scheune", "windmuehle", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+	elif biome_id == TerrainGenerator.BIOME_FOREST or biome_id == TerrainGenerator.BIOME_BEECH_FOREST or biome_id == TerrainGenerator.BIOME_DWARF_FOREST:
+		# Wald-Biome: Modulares Holzfaeller-Blockhaus (+ Bauernhof nur im Buchenwald-Uebergang, sonst Fachwerk).
+		building_ids = ["haus_kirche_zwei_boegen", "blockhaus_wald", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+	elif biome_id == TerrainGenerator.BIOME_MOUNTAIN:
+		building_ids = ["haus_kirche_zwei_boegen", "wachturm", "haus_marktstand", "haus_schmied", "haus_zauberer"]
 	else:
-		building_ids = ["haus_kirche_zwei_boegen", "haus_marktstand", "haus_schmied", "haus_bauer", "haus_zauberer"]
+		# Uebrige Biome (Kueste, Glimmer, Futuro, Asche): kein Bauernhof, sondern modulares Fachwerk/Wachturm.
+		building_ids = ["haus_kirche_zwei_boegen", "fachwerk_haus", "haus_marktstand", "haus_schmied", "haus_zauberer"]
 
 	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4}]
 	var salt := 0x101
@@ -1011,7 +1038,9 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
 		village_buildings_meta.append({
 			"village_key": lm_key,
+			"biome": biome_id,
 			"id": b_id,
+			"modular": ModularBuildingSystem.BUILDING_ALLOWED_BIOMES.has(b_id),
 			"pos": Vector3(wx, base_y, wz),
 			"yaw_deg": yaw_deg,
 			"slope_diff": float(site.get("slope_diff", 0.0)),

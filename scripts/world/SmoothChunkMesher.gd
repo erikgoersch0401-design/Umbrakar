@@ -274,8 +274,29 @@ static func build_smooth_chunk(
 						if (r_hash % 13) == 0:
 							gp_kind = "dead_rose" if (r_hash % 3 == 0) else "grass_tuft"; gp_sc = 0.78 + float(r_hash % 30) * 0.014; gp_y_off = -0.22
 					elif biome == TerrainGenerator.BIOME_SAND_MOUNTAIN:
-						if (r_hash % 11) == 0:
-							gp_kind = "dry_shrub"; gp_sc = 0.80 + float(r_hash % 42) * 0.015; gp_y_off = -0.16
+						if (r_hash % 19) == 0:
+							var ds_m := (r_hash / 19) % 10
+							if ds_m <= 1:
+								gp_kind = "cactus_saguaro"; gp_sc = 0.90 + float(r_hash % 36) * 0.012; gp_y_off = -0.14
+							elif ds_m <= 3:
+								gp_kind = "cactus_barrel"; gp_sc = 0.88 + float(r_hash % 34) * 0.012; gp_y_off = -0.12
+							elif ds_m <= 5:
+								gp_kind = "cactus_prickly"; gp_sc = 0.85 + float(r_hash % 34) * 0.012; gp_y_off = -0.12
+							elif ds_m <= 7:
+								gp_kind = "dry_bush_desert"; gp_sc = 0.90 + float(r_hash % 38) * 0.012; gp_y_off = -0.14
+							else:
+								gp_kind = "tumbleweed"; gp_sc = 0.85 + float(r_hash % 32) * 0.012; gp_y_off = -0.10
+					elif biome == TerrainGenerator.BIOME_STEPPE:
+						if (r_hash % 13) == 0:
+							var st_m := (r_hash / 13) % 8
+							if st_m == 0:
+								gp_kind = "cactus_prickly"; gp_sc = 0.85 + float(r_hash % 30) * 0.012; gp_y_off = -0.12
+							elif st_m <= 2:
+								gp_kind = "dry_bush_desert"; gp_sc = 0.90 + float(r_hash % 35) * 0.012; gp_y_off = -0.14
+							elif st_m == 3:
+								gp_kind = "tumbleweed"; gp_sc = 0.82 + float(r_hash % 30) * 0.012; gp_y_off = -0.10
+							else:
+								gp_kind = _pick_natural_ground(biome, r_hash); gp_sc = 0.82 + float(r_hash % 44) * 0.014; gp_y_off = -0.22
 					elif biome == TerrainGenerator.BIOME_DWARF_FOREST:
 						if (r_hash % 3) == 0:
 							var df_m := r_hash % 10
@@ -818,6 +839,11 @@ static func _append_ground_tracked(
 			"fallen_leaves": lbl = "Laubhaufen"
 			"twigs": lbl = "Zweige"
 			"dry_shrub": lbl = "Trockenstrauch"
+			"cactus_saguaro": lbl = "Saguaro-Kaktus"
+			"cactus_barrel": lbl = "Kugelkaktus"
+			"cactus_prickly": lbl = "Feigenkaktus"
+			"dry_bush_desert": lbl = "Vertrockneter Wüstenbusch"
+			"tumbleweed": lbl = "Steppenroller"
 			_: lbl = kind.capitalize()
 	var prio := 6 if kind == "grass_tuft" else (4 if kind == "fallen_leaves" or kind == "moss_patch" else 3)
 	records.append({

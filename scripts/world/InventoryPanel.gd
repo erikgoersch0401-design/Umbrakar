@@ -7,6 +7,8 @@ extends Control
 
 signal close_requested
 signal slot_consume_requested(slot_idx: int)
+signal slot_drop_requested(slot_idx: int)
+signal build_mode_requested
 signal craft_requested(recipe_id: String)
 
 var _inventory: PlayerInventory = null
@@ -16,6 +18,7 @@ var _left_hand_btn: Button = null
 var _left_hand_action_btn: Button = null
 var _info_label: Label = null
 var _consume_btn: Button = null
+var _drop_btn: Button = null
 var _recipe_list: VBoxContainer = null
 var _recipe_buttons: Dictionary = {}
 
@@ -71,17 +74,17 @@ func _make_panel_style(bg: Color, border: Color, bw: int = 1) -> StyleBoxFlat:
 	b.border_width_right = bw
 	b.border_width_top = bw
 	b.border_width_bottom = bw
-	b.corner_radius_top_left = 4
-	b.corner_radius_top_right = 4
-	b.corner_radius_bottom_left = 4
-	b.corner_radius_bottom_right = 4
+	b.corner_radius_top_left = 6
+	b.corner_radius_top_right = 6
+	b.corner_radius_bottom_left = 6
+	b.corner_radius_bottom_right = 6
 	return b
 
 
 func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.04, 0.06, 0.68)
+	dim.color = Color(0.02, 0.05, 0.10, 0.72)
 	add_child(dim)
 
 	var center := CenterContainer.new()
@@ -89,8 +92,9 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(960, 620)
-	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.043, 0.071, 0.102, 0.96), Color(0.79, 0.62, 0.33, 0.92), 2))
+	card.custom_minimum_size = Vector2(990, 636)
+	# Verbindlicher Umbrakar-Blau-Stil (#0B2545 / #163A5F / #2E86DE / #E6F4FF)
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.043, 0.145, 0.271, 0.96), Color("#2E86DE"), 2))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
@@ -106,18 +110,32 @@ func _build_ui() -> void:
 
 	# Kopfleiste
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
 	root_vb.add_child(header)
 	var title := Label.new()
-	title.text = "INVENTAR & HANDWERK"
+	title.text = "UMBRAKAR: HOLLOW  |  INVENTAR, BAURAHMEN & HANDWERK"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color("#F2DFBA"))
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color("#E6F4FF"))
 	header.add_child(title)
+
+	var hp_badge := Label.new()
+	hp_badge.text = "10 LP (keine Auto-Regen)"
+	hp_badge.add_theme_font_size_override("font_size", 12)
+	hp_badge.add_theme_color_override("font_color", Color("#2BD478"))
+	header.add_child(hp_badge)
+
+	var build_btn := Button.new()
+	build_btn.text = "Baurahmen [B]"
+	build_btn.focus_mode = Control.FOCUS_NONE
+	build_btn.custom_minimum_size = Vector2(130, 32)
+	build_btn.pressed.connect(func(): build_mode_requested.emit())
+	header.add_child(build_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "Schließen [I / ESC]"
 	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.custom_minimum_size = Vector2(150, 32)
+	close_btn.custom_minimum_size = Vector2(146, 32)
 	close_btn.pressed.connect(func(): close_requested.emit())
 	header.add_child(close_btn)
 
@@ -129,7 +147,7 @@ func _build_ui() -> void:
 
 	# Linke Spalte: Linke Hand + Hotbar (1..8) + Rucksack (24) + Detailbox
 	var left_vb := VBoxContainer.new()
-	left_vb.custom_minimum_size = Vector2(540, 0)
+	left_vb.custom_minimum_size = Vector2(560, 0)
 	left_vb.add_theme_constant_override("separation", 8)
 	cols.add_child(left_vb)
 
@@ -141,17 +159,17 @@ func _build_ui() -> void:
 	hands_row.add_child(_left_hand_btn)
 
 	var lh_desc := Label.new()
-	lh_desc.text = "Linke Hand [L]\nF = mit aktiver Hotbar tauschen · Alt+1–8 = direkt ausrüsten\nWerkzeug, Waffe, Fackel & Heilmittel wirken in beiden Händen gleich."
+	lh_desc.text = "Linke Hand [L]  |  F = Hand tauschen · Alt+1–8 = links ausrüsten\n[Q] = 3D-Item auf den Boden droppen · [B] = Modulbau-Baurahmen"
 	lh_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lh_desc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lh_desc.add_theme_font_size_override("font_size", 11)
-	lh_desc.add_theme_color_override("font_color", Color("#E8C988"))
+	lh_desc.add_theme_color_override("font_color", Color("#A9C8E4"))
 	hands_row.add_child(lh_desc)
 
 	var hb_lbl := Label.new()
 	hb_lbl.text = "Hotbar / Rechte Hand (Tasten 1–8 · Klick zum Auswählen & Tauschen)"
 	hb_lbl.add_theme_font_size_override("font_size", 12)
-	hb_lbl.add_theme_color_override("font_color", Color("#C9A96E"))
+	hb_lbl.add_theme_color_override("font_color", Color("#E6F4FF"))
 	left_vb.add_child(hb_lbl)
 
 	var hb_grid := GridContainer.new()
@@ -169,7 +187,7 @@ func _build_ui() -> void:
 	var bp_lbl := Label.new()
 	bp_lbl.text = "Rucksack (24 Plätze)"
 	bp_lbl.add_theme_font_size_override("font_size", 12)
-	bp_lbl.add_theme_color_override("font_color", Color("#9CB8CF"))
+	bp_lbl.add_theme_color_override("font_color", Color("#A9C8E4"))
 	left_vb.add_child(bp_lbl)
 
 	var bp_grid := GridContainer.new()
@@ -184,12 +202,12 @@ func _build_ui() -> void:
 		_slot_buttons.append(b)
 
 	var info_box := PanelContainer.new()
-	info_box.custom_minimum_size = Vector2(0, 74)
-	info_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.10, 0.14, 0.92), Color(0.28, 0.36, 0.44, 0.85), 1))
+	info_box.custom_minimum_size = Vector2(0, 78)
+	info_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.086, 0.227, 0.373, 0.92), Color("#1D63B8"), 1))
 	left_vb.add_child(info_box)
 
 	var info_hb := HBoxContainer.new()
-	info_hb.add_theme_constant_override("separation", 10)
+	info_hb.add_theme_constant_override("separation", 8)
 	var ip := MarginContainer.new()
 	ip.add_theme_constant_override("margin_left", 10)
 	ip.add_theme_constant_override("margin_right", 10)
@@ -201,15 +219,15 @@ func _build_ui() -> void:
 	_info_label = Label.new()
 	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_label.text = "Wähle einen Platz, um Details zu sehen oder ihn mit einem anderen Platz zu tauschen."
+	_info_label.text = "Wähle einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
 	_info_label.add_theme_font_size_override("font_size", 12)
-	_info_label.add_theme_color_override("font_color", Color("#E4EEF5"))
+	_info_label.add_theme_color_override("font_color", Color("#E6F4FF"))
 	info_hb.add_child(_info_label)
 
 	_left_hand_action_btn = Button.new()
 	_left_hand_action_btn.text = "In linke Hand"
 	_left_hand_action_btn.focus_mode = Control.FOCUS_NONE
-	_left_hand_action_btn.custom_minimum_size = Vector2(118, 36)
+	_left_hand_action_btn.custom_minimum_size = Vector2(106, 36)
 	_left_hand_action_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_left_hand_action_btn.visible = false
 	_left_hand_action_btn.pressed.connect(func():
@@ -221,9 +239,9 @@ func _build_ui() -> void:
 	info_hb.add_child(_left_hand_action_btn)
 
 	_consume_btn = Button.new()
-	_consume_btn.text = "Benutzen / Essen"
+	_consume_btn.text = "Essen / Heilen"
 	_consume_btn.focus_mode = Control.FOCUS_NONE
-	_consume_btn.custom_minimum_size = Vector2(138, 36)
+	_consume_btn.custom_minimum_size = Vector2(114, 36)
 	_consume_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_consume_btn.visible = false
 	_consume_btn.pressed.connect(func():
@@ -231,6 +249,18 @@ func _build_ui() -> void:
 			slot_consume_requested.emit(_selected_slot)
 	)
 	info_hb.add_child(_consume_btn)
+
+	_drop_btn = Button.new()
+	_drop_btn.text = "Droppen [Q]"
+	_drop_btn.focus_mode = Control.FOCUS_NONE
+	_drop_btn.custom_minimum_size = Vector2(104, 36)
+	_drop_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_drop_btn.visible = false
+	_drop_btn.pressed.connect(func():
+		if _selected_slot >= 0:
+			slot_drop_requested.emit(_selected_slot)
+	)
+	info_hb.add_child(_drop_btn)
 
 	# Rechte Spalte: Handwerk / Crafting
 	var right_vb := VBoxContainer.new()
@@ -242,7 +272,7 @@ func _build_ui() -> void:
 	var cr_lbl := Label.new()
 	cr_lbl.text = "Handwerk (Werkzeuge · Waffen · Überleben)"
 	cr_lbl.add_theme_font_size_override("font_size", 12)
-	cr_lbl.add_theme_color_override("font_color", Color("#C9A96E"))
+	cr_lbl.add_theme_color_override("font_color", Color("#E6F4FF"))
 	right_vb.add_child(cr_lbl)
 
 	var scroll := ScrollContainer.new()
@@ -375,16 +405,22 @@ func refresh() -> void:
 				var prefix := "[Linke Hand] " if is_left_sel else ""
 				_info_label.text = "%s%s (×%d)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
 				_consume_btn.visible = ItemCatalog.is_consumable(iid)
+				if _drop_btn != null:
+					_drop_btn.visible = true
 				if _left_hand_action_btn != null:
 					_left_hand_action_btn.visible = not is_left_sel
 			else:
 				_info_label.text = "Leere linke Hand — klicke einen Platz, um ihn hier auszurüsten." if is_left_sel else "Leerer Platz — klicke einen belegten Platz, um ihn hierher zu verschieben."
 				_consume_btn.visible = false
+				if _drop_btn != null:
+					_drop_btn.visible = false
 				if _left_hand_action_btn != null:
 					_left_hand_action_btn.visible = false
 		else:
-			_info_label.text = "Klicke einen Platz, um Details zu sehen, ihn in die linke Hand zu legen oder zwei Plätze zu tauschen."
+			_info_label.text = "Klicke einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
 			_consume_btn.visible = false
+			if _drop_btn != null:
+				_drop_btn.visible = false
 			if _left_hand_action_btn != null:
 				_left_hand_action_btn.visible = false
 

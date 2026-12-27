@@ -1,0 +1,482 @@
+class_name ModularBuildingSystem
+extends RefCounted
+
+## Modulares Gebaeudesystem fuer Umbrakar: Hollow (v0.50.0).
+## Gebaeude sind KEINE monolithischen Einzelbloecke mehr, sondern werden aus bis zu 24
+## einzeln abbaubaren .glb-Modulen (2x2 m Raster, 3 m Stockwerk) zusammengesetzt.
+## Jedes Modul besitzt eigene Kollision, eigene Haltbarkeit & eigene 3D-Item-Drops.
+## Erzwingt strikte Biom-Regeln (z. B. Bauernhof NUR auf Wiesen/Grasland, niemals in Wueste;
+## Wuestentempel & Karawanserei NUR in Sandgebirge/Steppe).
+
+const MODULES_DIR := "res://assets/models/modular_buildings/"
+const BLUEPRINTS_JSON := "res://assets/models/modular_buildings/BUILDING_BLUEPRINTS.json"
+
+## 24 einzelne modulare Bauteile mit Material, Haltbarkeit & 3D-Drop-Zuweisung
+const MODULE_DEFS := {
+	"mod_fundament_stein": {"label": "Steinfundament (2×2 m)", "hp": 4, "drop_id": "stein", "drop_count": 4, "size": Vector3(2.0, 0.55, 2.0)},
+	"mod_fundament_sandstein": {"label": "Sandstein-Sockel (2×2 m)", "hp": 4, "drop_id": "sandstein", "drop_count": 4, "size": Vector3(2.0, 0.55, 2.0)},
+	"mod_boden_holzplanken": {"label": "Holzplanken-Boden", "hp": 2, "drop_id": "holzbretter", "drop_count": 3, "size": Vector3(2.0, 0.18, 2.0)},
+	"mod_wand_fachwerk": {"label": "Fachwerk-Wand", "hp": 3, "drop_id": "holzbretter", "drop_count": 3, "size": Vector3(2.0, 3.0, 0.30)},
+	"mod_wand_fachwerk_fenster": {"label": "Fachwerk-Fensterwand", "hp": 3, "drop_id": "holzbretter", "drop_count": 3, "size": Vector3(2.0, 3.0, 0.30)},
+	"mod_wand_fachwerk_tuer": {"label": "Fachwerk-Türrahmen", "hp": 3, "drop_id": "holzbretter", "drop_count": 2, "size": Vector3(2.0, 3.0, 0.30), "is_doorway": true},
+	"mod_wand_stein": {"label": "Bruchstein-Wand", "hp": 4, "drop_id": "stein", "drop_count": 4, "size": Vector3(2.0, 3.0, 0.34)},
+	"mod_wand_stein_fenster": {"label": "Stein-Bogenfenster", "hp": 4, "drop_id": "stein", "drop_count": 3, "size": Vector3(2.0, 3.0, 0.34)},
+	"mod_wand_stein_tor": {"label": "Stein-Torbogen", "hp": 4, "drop_id": "stein", "drop_count": 3, "size": Vector3(2.0, 3.0, 0.34), "is_doorway": true},
+	"mod_wand_blockholz": {"label": "Blockholz-Wand", "hp": 3, "drop_id": "holz", "drop_count": 4, "size": Vector3(2.0, 3.0, 0.34)},
+	"mod_wand_blockholz_fenster": {"label": "Blockholz-Fensterwand", "hp": 3, "drop_id": "holz", "drop_count": 3, "size": Vector3(2.0, 3.0, 0.34)},
+	"mod_wand_sandstein": {"label": "Sandstein-Wand", "hp": 4, "drop_id": "sandstein", "drop_count": 4, "size": Vector3(2.0, 3.0, 0.36)},
+	"mod_wand_sandstein_relief": {"label": "Tempel-Reliefwand", "hp": 4, "drop_id": "sandstein", "drop_count": 4, "size": Vector3(2.0, 3.0, 0.36)},
+	"mod_saeule_sandstein": {"label": "Wüstentempel-Säule", "hp": 4, "drop_id": "sandstein", "drop_count": 3, "size": Vector3(0.70, 3.2, 0.70)},
+	"mod_tempel_portal_sandstein": {"label": "Wüstentempel-Portal", "hp": 5, "drop_id": "sandstein", "drop_count": 6, "size": Vector3(3.4, 3.8, 0.85), "is_doorway": true},
+	"mod_dach_reet": {"label": "Reetdach-Modul", "hp": 2, "drop_id": "reet", "drop_count": 3, "size": Vector3(2.1, 1.5, 2.2)},
+	"mod_dach_schiefer_blau": {"label": "Umbrakar-Schieferdach", "hp": 3, "drop_id": "schiefer", "drop_count": 3, "size": Vector3(2.1, 1.5, 2.2)},
+	"mod_dach_sandstein_flach": {"label": "Sandstein-Flachdach", "hp": 4, "drop_id": "sandstein", "drop_count": 3, "size": Vector3(2.1, 0.65, 2.1)},
+	"mod_treppe_holz": {"label": "Eichen-Treppe", "hp": 2, "drop_id": "holzbretter", "drop_count": 4, "size": Vector3(1.4, 1.8, 2.0)},
+	"mod_pfeiler_eiche": {"label": "Eichen-Eckpfeiler", "hp": 2, "drop_id": "holz", "drop_count": 2, "size": Vector3(0.32, 3.0, 0.32)},
+	"mod_zaun_holz": {"label": "Weidezaun-Element", "hp": 2, "drop_id": "holzbretter", "drop_count": 2, "size": Vector3(2.0, 1.1, 0.22)},
+	"mod_tuer_eiche": {"label": "Eichen-Tür", "hp": 2, "drop_id": "holzbretter", "drop_count": 2, "size": Vector3(1.1, 2.25, 0.14), "is_swing_door": true},
+	"mod_schmiede_esse": {"label": "Schmiede-Esse", "hp": 4, "drop_id": "stein", "drop_count": 5, "size": Vector3(1.6, 2.4, 1.4)},
+	"mod_altar_zwei_boegen": {"label": "Altar der Zwei Bögen", "hp": 5, "drop_id": "kristall", "drop_count": 2, "size": Vector3(1.8, 2.2, 1.4)},
+}
+
+## Strikte Biom-Erlaubnis pro Gebaeudetyp (Bauernhof NIEMALS in Wueste/Schnee/Asche!)
+const BUILDING_ALLOWED_BIOMES := {
+	"bauernhof_scheune": [
+		TerrainGenerator.BIOME_PLAINS,
+		TerrainGenerator.BIOME_BEECH_FOREST,
+		TerrainGenerator.BIOME_ALPINE_MEADOW,
+	],
+	"windmuehle": [
+		TerrainGenerator.BIOME_PLAINS,
+		TerrainGenerator.BIOME_ALPINE_MEADOW,
+		TerrainGenerator.BIOME_STEPPE,
+	],
+	"wuestentempel": [
+		TerrainGenerator.BIOME_SAND_MOUNTAIN,
+		TerrainGenerator.BIOME_STEPPE,
+		TerrainGenerator.BIOME_ASH_BORDER,
+	],
+	"wuesten_karawanserei": [
+		TerrainGenerator.BIOME_SAND_MOUNTAIN,
+		TerrainGenerator.BIOME_STEPPE,
+	],
+	"blockhaus_wald": [
+		TerrainGenerator.BIOME_FOREST,
+		TerrainGenerator.BIOME_BEECH_FOREST,
+		TerrainGenerator.BIOME_DWARF_FOREST,
+		TerrainGenerator.BIOME_FROST_TUNDRA,
+	],
+	"wachturm": [
+		TerrainGenerator.BIOME_PLAINS,
+		TerrainGenerator.BIOME_MOUNTAIN,
+		TerrainGenerator.BIOME_ALPINE_MEADOW,
+		TerrainGenerator.BIOME_FROST_TUNDRA,
+		TerrainGenerator.BIOME_STEPPE,
+		TerrainGenerator.BIOME_FOREST,
+	],
+	"fachwerk_haus": [
+		TerrainGenerator.BIOME_PLAINS,
+		TerrainGenerator.BIOME_FOREST,
+		TerrainGenerator.BIOME_BEECH_FOREST,
+		TerrainGenerator.BIOME_ALPINE_MEADOW,
+		TerrainGenerator.BIOME_SHORE,
+		TerrainGenerator.BIOME_GLIMMER,
+		TerrainGenerator.BIOME_DWARF_FOREST,
+		TerrainGenerator.BIOME_STEPPE,
+	],
+	"einzel_wand": [], # ueberall baubar
+	"einzel_fundament": [],
+	"einzel_dach": [],
+}
+
+const BUILDING_LABELS := {
+	"fachwerk_haus": "Fachwerk-Wohnhaus (16 Module)",
+	"bauernhof_scheune": "Bauernhof & Scheune (Nur Wiese)",
+	"wuestentempel": "Wüstentempel (Sandstein-Heiligtum)",
+	"wuesten_karawanserei": "Wüsten-Karawanserei (Sandstein)",
+	"windmuehle": "Windmühle (Wiese / Steppe)",
+	"blockhaus_wald": "Holzfäller-Blockhaus (Wald)",
+	"wachturm": "Stein-Wachturm",
+	"einzel_wand": "Einzelmodul: Fachwerk-Wand",
+	"einzel_fundament": "Einzelmodul: Steinfundament",
+	"einzel_dach": "Einzelmodul: Umbrakar-Schieferdach",
+}
+
+static var _packed_cache: Dictionary = {}
+
+
+static func clear_cache() -> void:
+	_packed_cache.clear()
+
+
+static func get_module_path(mod_id: String) -> String:
+	return MODULES_DIR + mod_id + ".glb"
+
+
+static func has_module_asset(mod_id: String) -> bool:
+	return MODULE_DEFS.has(mod_id) and ResourceLoader.exists(get_module_path(mod_id))
+
+
+static func get_all_module_ids() -> Array[String]:
+	var out: Array[String] = []
+	for k in MODULE_DEFS.keys():
+		out.append(str(k))
+	out.sort()
+	return out
+
+
+static func is_building_allowed_in_biome(building_id: String, biome_id: int) -> bool:
+	if not BUILDING_ALLOWED_BIOMES.has(building_id):
+		return true
+	var allowed: Array = BUILDING_ALLOWED_BIOMES[building_id]
+	if allowed.is_empty():
+		return true
+	return allowed.has(biome_id)
+
+
+static func get_biome_restriction_reason(building_id: String, biome_id: int) -> String:
+	if is_building_allowed_in_biome(building_id, biome_id):
+		return ""
+	var bname := TerrainGenerator.get_biome_name(biome_id)
+	match building_id:
+		"bauernhof_scheune":
+			return "Bauernhof nur in Gras-/Wiesenbiomen baubar (nicht in %s)!" % bname
+		"wuestentempel", "wuesten_karawanserei":
+			return "Wüstenbauwerk nur in Sandgebirge/Steppe baubar (nicht in %s)!" % bname
+		"blockhaus_wald":
+			return "Holzfäller-Blockhaus nur in Wald-/Taiga-Biomen baubar (nicht in %s)!" % bname
+		"windmuehle":
+			return "Windmühle nur in Wiese, Bergwiese oder Steppe baubar (nicht in %s)!" % bname
+		_:
+			return "%s hier (%s) nicht erlaubt." % [str(BUILDING_LABELS.get(building_id, building_id)), bname]
+
+
+## Liefert die vollstaendige Modulliste (Position in Godot Y-up, Rotation Y in Grad, Scale) fuer jedes modulare Gebaeude!
+static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
+	# Hinweis Koordinaten: Blender (x, y_fwd_neg, z_up) -> Godot (x, z_up, -y)
+	match building_id:
+		"fachwerk_haus":
+			return [
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_tuer", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-2, 0.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-1, 3.3, -1.1), "yaw": 180.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(1, 3.3, -1.1), "yaw": 180.0},
+			]
+		"bauernhof_scheune":
+			return [
+				# Wohnhaus (links)
+				{"mod": "mod_fundament_stein", "pos": Vector3(-3, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-3, 0, -1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_tuer", "pos": Vector3(-3, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-3, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-4, 0.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-4, 0.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0.5, -1), "yaw": 90.0},
+				{"mod": "mod_tuer_eiche", "pos": Vector3(-3.55, 0.5, 2.02), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-3, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-3, 3.3, -1.1), "yaw": 180.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(-1, 3.3, -1.1), "yaw": 180.0},
+				# Offene Scheune + Weidezaun-Gehege (rechts)
+				{"mod": "mod_fundament_stein", "pos": Vector3(2, 0, 0), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(4, 0, 0), "yaw": 0.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(2, 0.5, -1), "yaw": 180.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(4, 0.5, -1), "yaw": 180.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(5, 0.5, 0), "yaw": 90.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(1.2, 0.5, 0.9), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(4.8, 0.5, 0.9), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(2, 3.3, 0.2), "yaw": 0.0},
+				{"mod": "mod_dach_reet", "pos": Vector3(4, 3.3, 0.2), "yaw": 0.0},
+				{"mod": "mod_zaun_holz", "pos": Vector3(2, 0, 3.2), "yaw": 0.0},
+				{"mod": "mod_zaun_holz", "pos": Vector3(4, 0, 3.2), "yaw": 0.0},
+				{"mod": "mod_zaun_holz", "pos": Vector3(5, 0, 2.2), "yaw": 90.0},
+				{"mod": "mod_zaun_holz", "pos": Vector3(1, 0, 2.2), "yaw": 90.0},
+			]
+		"wuestentempel":
+			return [
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(-2, 0, 2), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(0, 0, 2), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(2, 0, 2), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(-2, 0, 0), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(0, 0, 0), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(2, 0, 0), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(-2, 0, -2), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(0, 0, -2), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(2, 0, -2), "yaw": 0.0},
+				{"mod": "mod_tempel_portal_sandstein", "pos": Vector3(0, 0.5, 3.0), "yaw": 0.0},
+				{"mod": "mod_saeule_sandstein", "pos": Vector3(-2.6, 0.5, 2.4), "yaw": 0.0},
+				{"mod": "mod_saeule_sandstein", "pos": Vector3(2.6, 0.5, 2.4), "yaw": 0.0},
+				{"mod": "mod_saeule_sandstein", "pos": Vector3(-2.6, 0.5, 0.2), "yaw": 0.0},
+				{"mod": "mod_saeule_sandstein", "pos": Vector3(2.6, 0.5, 0.2), "yaw": 0.0},
+				{"mod": "mod_wand_sandstein_relief", "pos": Vector3(-2, 0.5, -3), "yaw": 180.0},
+				{"mod": "mod_wand_sandstein_relief", "pos": Vector3(0, 0.5, -3), "yaw": 180.0},
+				{"mod": "mod_wand_sandstein_relief", "pos": Vector3(2, 0.5, -3), "yaw": 180.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(-3, 0.5, -2), "yaw": -90.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(3, 0.5, -2), "yaw": 90.0},
+				{"mod": "mod_altar_zwei_boegen", "pos": Vector3(0, 0.5, -1.6), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(-2, 3.5, 0), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(0, 3.5, 0), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(2, 3.5, 0), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(-2, 3.5, -2), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(0, 3.5, -2), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(2, 3.5, -2), "yaw": 0.0},
+			]
+		"wuesten_karawanserei":
+			return [
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(-1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_fundament_sandstein", "pos": Vector3(1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_wand_stein_tor", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_sandstein_relief", "pos": Vector3(1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(-2, 0.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_sandstein", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(-1, 3.5, 1), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(1, 3.5, 1), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(-1, 3.5, -1), "yaw": 0.0},
+				{"mod": "mod_dach_sandstein_flach", "pos": Vector3(1, 3.5, -1), "yaw": 0.0},
+			]
+		"windmuehle":
+			return [
+				{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0, "scale": Vector3(1.15, 1.0, 1.15)},
+				{"mod": "mod_wand_stein_tor", "pos": Vector3(0, 0.5, 1.0), "yaw": 0.0},
+				{"mod": "mod_wand_stein", "pos": Vector3(0, 0.5, -1.0), "yaw": 180.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1.0, 0.5, 0), "yaw": -90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(1.0, 0.5, 0), "yaw": 90.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(0, 3.5, 0.92), "yaw": 0.0, "scale": Vector3(0.94, 1.0, 0.94)},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 3.5, -0.92), "yaw": 180.0, "scale": Vector3(0.94, 1.0, 0.94)},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-0.92, 3.5, 0), "yaw": -90.0, "scale": Vector3(0.94, 1.0, 0.94)},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(0.92, 3.5, 0), "yaw": 90.0, "scale": Vector3(0.94, 1.0, 0.94)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 6.2, 0.58), "yaw": 0.0, "scale": Vector3(1.15, 1.0, 0.58)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 6.2, -0.58), "yaw": 180.0, "scale": Vector3(1.15, 1.0, 0.58)},
+			]
+		"blockhaus_wald":
+			return [
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_tuer", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_blockholz_fenster", "pos": Vector3(1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_blockholz_fenster", "pos": Vector3(-2, 0.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_blockholz", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_blockholz_fenster", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
+				{"mod": "mod_tuer_eiche", "pos": Vector3(-1.55, 0.5, 2.02), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, -1.1), "yaw": 180.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 3.3, -1.1), "yaw": 180.0},
+			]
+		"wachturm":
+			return [
+				{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0, "scale": Vector3(1.15, 1.0, 1.15)},
+				{"mod": "mod_wand_stein_tor", "pos": Vector3(0, 0.5, 1.0), "yaw": 0.0},
+				{"mod": "mod_wand_stein", "pos": Vector3(0, 0.5, -1.0), "yaw": 180.0},
+				{"mod": "mod_wand_stein", "pos": Vector3(-1.0, 0.5, 0), "yaw": -90.0},
+				{"mod": "mod_wand_stein", "pos": Vector3(1.0, 0.5, 0), "yaw": 90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(0, 3.5, 1.0), "yaw": 0.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(0, 3.5, -1.0), "yaw": 180.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1.0, 3.5, 0), "yaw": -90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(1.0, 3.5, 0), "yaw": 90.0},
+				{"mod": "mod_boden_holzplanken", "pos": Vector3(0, 6.45, 0), "yaw": 0.0, "scale": Vector3(1.12, 1.0, 1.12)},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-0.95, 6.5, 0.95), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(0.95, 6.5, 0.95), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-0.95, 6.5, -0.95), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(0.95, 6.5, -0.95), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 9.2, 0.68), "yaw": 0.0, "scale": Vector3(1.28, 1.0, 0.68)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 9.2, -0.68), "yaw": 180.0, "scale": Vector3(1.28, 1.0, 0.68)},
+			]
+		"einzel_wand":
+			return [{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_fundament":
+			return [{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_dach":
+			return [{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		_:
+			return [{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+
+
+## Instanziiert GENAU EIN einzelnes abbaubares Modul (.glb) inkl. eigener Kollision & Metadaten.
+static func instantiate_module(mod_id: String, add_collision: bool = true, ghost_mat: Material = null, building_tag: String = "") -> Node3D:
+	var path := get_module_path(mod_id)
+	if not _packed_cache.has(path) and ResourceLoader.exists(path):
+		_packed_cache[path] = ResourceLoader.load(path)
+	var packed := _packed_cache.get(path, null) as PackedScene
+	var inst: Node3D = null
+	if packed != null:
+		inst = packed.instantiate() as Node3D
+	if inst == null:
+		inst = Node3D.new()
+	var def: Dictionary = MODULE_DEFS.get(mod_id, {})
+	inst.name = mod_id
+	inst.set_meta("modular_part", true)
+	inst.set_meta("module_id", mod_id)
+	inst.set_meta("module_label", str(def.get("label", mod_id)))
+	inst.set_meta("module_hp", int(def.get("hp", 3)))
+	inst.set_meta("module_max_hp", int(def.get("hp", 3)))
+	inst.set_meta("drop_id", str(def.get("drop_id", "holz")))
+	inst.set_meta("drop_count", int(def.get("drop_count", 2)))
+	inst.set_meta("building_id", building_tag)
+
+	if ghost_mat != null:
+		_apply_material_recursive(inst, ghost_mat)
+	elif add_collision:
+		_attach_module_collision(inst, mod_id, def)
+	return inst
+
+
+static func _apply_material_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_apply_material_recursive(ch, mat)
+
+
+static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dictionary) -> void:
+	var sb := StaticBody3D.new()
+	sb.name = "ModCollider"
+	sb.set_meta("modular_building_part", true)
+	sb.set_meta("modular_part_node", part_root)
+	sb.set_meta("module_id", mod_id)
+	sb.set_meta("module_label", str(def.get("label", mod_id)))
+	sb.set_meta("village_structure", true)
+	sb.set_meta("structure_label", str(def.get("label", mod_id)))
+
+	var sz: Vector3 = def.get("size", Vector3(2.0, 2.5, 0.35))
+	if bool(def.get("is_doorway", false)):
+		# Zwei seitliche Pfeiler + Sturz -> Tuerdurchgang bleibt voll begehbar!
+		var side_w := maxf(0.28, (sz.x - 1.15) * 0.5)
+		for sx in [-1.0, 1.0]:
+			var cs := CollisionShape3D.new()
+			var bx := BoxShape3D.new()
+			bx.size = Vector3(side_w, sz.y, sz.z)
+			cs.shape = bx
+			cs.position = Vector3(sx * (sz.x * 0.5 - side_w * 0.5), sz.y * 0.5, 0.0)
+			sb.add_child(cs)
+		var top_cs := CollisionShape3D.new()
+		var top_bx := BoxShape3D.new()
+		top_bx.size = Vector3(sz.x, 0.65, sz.z)
+		top_cs.shape = top_bx
+		top_cs.position = Vector3(0.0, sz.y - 0.32, 0.0)
+		sb.add_child(top_cs)
+	else:
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = sz
+		cs.shape = bx
+		cs.position = Vector3(0.0, sz.y * 0.5, 0.0)
+		sb.add_child(cs)
+
+	part_root.add_child(sb)
+
+
+## Baut ein komplettes modulares Gebaeude aus allen seinen einzeln abbaubaren Teilen auf!
+static func build_modular_building(building_id: String, add_collision: bool = true) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Modular_" + building_id
+	root.set_meta("modular_building", true)
+	root.set_meta("building_id", building_id)
+	var parts := get_blueprint_parts(building_id)
+	for i in parts.size():
+		var p: Dictionary = parts[i]
+		var mod_id := str(p["mod"])
+		var part := instantiate_module(mod_id, add_collision, null, building_id)
+		part.name = "%s_%02d" % [mod_id, i]
+		part.position = p.get("pos", Vector3.ZERO)
+		part.rotation_degrees.y = float(p.get("yaw", 0.0))
+		part.scale = p.get("scale", Vector3.ONE)
+		root.add_child(part)
+
+	# Optionale Windmuehlen-Fluegel (auch als abbaubares Einzelteil)
+	if building_id == "windmuehle":
+		var sails := _build_windmill_sails_node()
+		root.add_child(sails)
+	return root
+
+
+static func _build_windmill_sails_node() -> Node3D:
+	var hub := Node3D.new()
+	hub.name = "WindmillSails"
+	hub.position = Vector3(0.0, 5.2, 1.35)
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.36, 0.24, 0.14)
+	wood_mat.roughness = 0.85
+	var sail_mat := StandardMaterial3D.new()
+	sail_mat.albedo_color = Color(0.92, 0.90, 0.84)
+	sail_mat.roughness = 0.82
+	for deg in [18.0, 108.0, 198.0, 288.0]:
+		var arm := Node3D.new()
+		arm.rotation_degrees.z = deg
+		var beam := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(3.6, 0.14, 0.14)
+		beam.mesh = bm
+		beam.position = Vector3(1.8, 0.0, 0.0)
+		beam.material_override = wood_mat
+		arm.add_child(beam)
+		var cloth := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(2.9, 0.68, 0.04)
+		cloth.mesh = cm
+		cloth.position = Vector3(2.05, 0.36, 0.04)
+		cloth.material_override = sail_mat
+		arm.add_child(cloth)
+		hub.add_child(arm)
+	return hub
+
+
+## Verarbeitet einen Treffer auf ein einzelnes Gebaeudemodul -> gibt bei Zerstoerung die 3D-Drops zurueck!
+static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
+	if part_node == null or not is_instance_valid(part_node) or not part_node.has_meta("modular_part"):
+		return {"hit": false}
+	var hp := int(part_node.get_meta("module_hp", 3)) - maxi(1, dmg)
+	var max_hp := int(part_node.get_meta("module_max_hp", 3))
+	var label := str(part_node.get_meta("module_label", "Bauteil"))
+	var drop_pos := part_node.global_position + Vector3(0.0, 0.9, 0.0)
+	if hp <= 0:
+		var drop_id := str(part_node.get_meta("drop_id", "holz"))
+		var drop_cnt := int(part_node.get_meta("drop_count", 2))
+		part_node.queue_free()
+		return {
+			"hit": true,
+			"broken": true,
+			"label": label,
+			"drop_pos": drop_pos,
+			"drops": [{"id": drop_id, "count": drop_cnt}],
+		}
+	part_node.set_meta("module_hp", hp)
+	return {
+		"hit": true,
+		"broken": false,
+		"hp": hp,
+		"max_hp": max_hp,
+		"label": label,
+		"drop_pos": drop_pos,
+		"drops": [],
+	}

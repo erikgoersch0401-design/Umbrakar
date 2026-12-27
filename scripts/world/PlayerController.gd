@@ -23,6 +23,7 @@ signal player_damaged(amount: float, source_label: String)
 signal player_died(cause: String)
 signal status_message(msg: String)
 signal items_collected(drops: Array)
+signal world_drops_requested(drops: Array, world_pos: Vector3)
 signal hands_changed(right_item_id: String, left_item_id: String)
 
 const MAX_HP := 10.0
@@ -32,6 +33,8 @@ const INVULN_SECONDS := 0.45
 
 const MOVE_SPEED := 6.0
 const SPRINT_SPEED := 9.8
+const CROUCH_SPEED_MULT := 0.55
+const CLIMB_SPEED := 3.8
 const ICE_ACCEL := 4.8
 const ICE_DECEL := 1.65          # niedrige Reibung -> Spieler rutscht einige Meter weiter
 const THIN_ICE_BREAK_TIME := 0.55 # -5..0 Grad C: knacken/reissen vor Einbruch
@@ -42,6 +45,8 @@ const SLOPE_SLIDE_MAX_SPEED := 14.5
 
 var is_on_ice: bool = false
 var is_swimming: bool = false
+var is_crouching: bool = false
+var is_climbing: bool = false
 var ice_layer: String = TerrainGenerator.ICE_NONE
 var thin_ice_cracking: bool = false
 var ice_break_count: int = 0
@@ -852,6 +857,13 @@ func _physics_process(delta: float) -> void:
 		move_dir = move_dir.normalized()
 
 	var speed := SPRINT_SPEED if sprinting else MOVE_SPEED
+	is_crouching = is_on_floor() and not in_water and not standing_on_ice and _is_descend_pressed()
+	is_climbing = (not in_water) and (not standing_on_ice) and is_on_wall() and fwd_p and jump_held
+	if is_climbing:
+		is_crouching = false
+		velocity.y = CLIMB_SPEED
+	elif is_crouching:
+		speed *= CROUCH_SPEED_MULT
 	if in_water:
 		speed *= 0.68
 	if standing_on_ice:
@@ -865,7 +877,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_dir.x * speed
 		velocity.z = move_dir.z * speed
 
-	if is_on_steep_slope and not in_water and not standing_on_ice:
+	if is_on_steep_slope and not in_water and not standing_on_ice and not is_climbing:
 		var wants_jump := jump_held or jump_just
 		var slope_res := evaluate_slope_response(
 			_steep_slope_normal,
@@ -895,8 +907,8 @@ func _physics_process(delta: float) -> void:
 		global_position = chunk_manager.generator.find_spawn_position()
 		velocity = Vector3.ZERO
 
-	_target_fov = minf(115.0, _base_fov + 4.0) if (sprinting and move_dir.length_squared() > 0.01) else _base_fov
-	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting, is_swimming)
+	_target_fov = minf(115.0, _base_fov + 4.0) if (sprinting and not is_crouching and move_dir.length_squared() > 0.01) else _base_fov
+	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting and not is_crouching, is_swimming)
 	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
 	if run_ray_now:
 		_target_ray_accum = 0.0
@@ -906,6 +918,9 @@ func _physics_process(delta: float) -> void:
 
 func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool, swimming: bool = false) -> void:
 	_turn_bank = lerpf(_turn_bank, 0.0, 1.0 - exp(-8.0 * delta))
+	if _camera_pivot != null:
+		var target_cam_y := 1.24 if (is_crouching and not flying and not swimming) else 1.76
+		_camera_pivot.position.y = lerpf(_camera_pivot.position.y, target_cam_y, 1.0 - exp(-10.0 * delta))
 	if _camera != null:
 		_camera.fov = lerpf(_camera.fov, _target_fov, 1.0 - exp(-7.0 * delta))
 		if _ice_shake_amp > 0.001:
@@ -920,7 +935,7 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 			_fp_tool_rig.set_move_speed(h_vel.length())
 		if _fp_tool_rig_left != null:
 			_fp_tool_rig_left.set_move_speed(h_vel.length())
-		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming)
+		_avatar.update_motion(delta, h_vel, cur_vel.y, grounded, flying, sprinting, _pitch, _turn_bank, swimming, is_crouching, is_climbing)
 		if third_person and _camera != null and _camera_pivot != null:
 			var desired_d := THIRD_PERSON_ARM_LENGTH
 			if _spring_arm != null and is_inside_tree():
@@ -1176,6 +1191,11 @@ func _update_target_ray() -> void:
 	elif collider is Object and (collider as Object).has_meta("harvestable_stump"):
 		target_lbl = "[Stumpf] Baumstumpf · LMB Abbauen"
 		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+	# 3c) Einzelnes abbaubares Gebaeudebauteil (Modulares Bausystem v0.50.0)
+	elif collider is Object and (collider as Object).has_meta("modular_building_part"):
+		var mlbl := str((collider as Object).get_meta("module_label", "Bauteil"))
+		target_lbl = "[Bauteil] %s · LMB Abbauen" % mlbl
+		_set_ring_color(Color("#2E86DE"))
 	# 4) Geschuetzte Dorfstruktur / Gebaeude / Steg / Tuer
 	elif collider is Object and (collider as Object).has_meta("village_structure"):
 		var slbl := str((collider as Object).get_meta("structure_label", "Gebäude"))
@@ -1354,21 +1374,26 @@ func resolve_hand_for_action(action: String) -> Dictionary:
 			return _make_hand_result("right", r_id, true)
 
 
-func trigger_swing_visuals(hand: String = "right") -> void:
+func trigger_swing_visuals(hand: String = "right", action_kind: String = "chop") -> void:
 	if hand == "left":
 		if _fp_tool_rig_left != null:
 			_fp_tool_rig_left.trigger_swing()
 		if _avatar != null:
-			_avatar.trigger_swing("left")
+			_avatar.trigger_swing("left", action_kind)
 	else:
 		if _fp_tool_rig != null:
 			_fp_tool_rig.trigger_swing()
 		if _avatar != null:
-			_avatar.trigger_swing("right")
+			_avatar.trigger_swing("right", action_kind)
 
 
-func _grant_drops(drops: Array) -> void:
+func _grant_drops(drops: Array, world_pos: Vector3 = Vector3.INF) -> void:
 	if drops.is_empty():
+		return
+	# Wenn WorldScene physische 3D-Drops verwaltet, Gegenstaende als echte geformte 3D-GLBs droppen!
+	if world_pos != Vector3.INF and world_drops_requested.get_connections().size() > 0:
+		world_drops_requested.emit(drops, world_pos)
+		items_collected.emit(drops)
 		return
 	if inventory != null:
 		var labels: Array[String] = []
@@ -1405,7 +1430,7 @@ func _try_primary_action() -> void:
 		var max_r := ItemCatalog.get_attack_range(c_id) + 1.2
 		if global_position.distance_to(_current_fauna.global_position) <= max_r:
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(c_id)
-			trigger_swing_visuals(str(c_act["hand"]))
+			trigger_swing_visuals(str(c_act["hand"]), "chop")
 			var dmg := ItemCatalog.get_attack_damage(c_id)
 			var res := _current_fauna.take_damage(dmg, global_position, ItemCatalog.get_item_name(c_id))
 			_spawn_dust_at(_current_fauna.global_position + Vector3(0.0, 0.7, 0.0))
@@ -1415,7 +1440,7 @@ func _try_primary_action() -> void:
 				status_message.emit(str(res.get("message", "Dieses Wesen ist freundlich.")))
 			elif bool(res.get("killed", false)):
 				status_message.emit("%s besiegt!" % str(res.get("label", "Tier")))
-				_grant_drops(res.get("drops", []))
+				_grant_drops(res.get("drops", []), _current_fauna.global_position + Vector3(0.0, 0.6, 0.0))
 			else:
 				status_message.emit("Treffer %.1f auf %s (%.1f/%.0f LP)" % [dmg, str(res.get("label", "Tier")), float(res.get("hp", 0.0)), float(res.get("max_hp", 1.0))])
 			_update_target_ray()
@@ -1429,6 +1454,28 @@ func _try_primary_action() -> void:
 	if collider is Object and (collider as Object).has_meta("unbreakable_block"):
 		status_message.emit("Unzerstörbar — nur ein Superboss kann diesen Block durchbrechen.")
 		return
+
+	# 2a) Modulares Gebaeude-Bauteil -> EINZELN ABBAUBAR & droppt echte 3D-Gegenstaende!
+	if collider is Object and (collider as Object).has_meta("modular_building_part"):
+		var part_node = (collider as Object).get_meta("modular_part_node", null)
+		if part_node is Node3D and is_instance_valid(part_node):
+			var mb_act := resolve_hand_for_action("mine")
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(mb_act["item_id"]))
+			trigger_swing_visuals(str(mb_act["hand"]), "chop")
+			_spawn_dust_at(hp + hn * 0.14)
+			var dmg_pts := 2 if str(mb_act["tier"]) == "eisen" else 1
+			var m_res := ModularBuildingSystem.damage_module_part(part_node as Node3D, dmg_pts)
+			if bool(m_res.get("hit", false)):
+				var hud_m := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				if bool(m_res.get("broken", false)):
+					status_message.emit("Bauteil abgebaut: %s (3D-Drop erzeugt)" % str(m_res["label"]))
+					_grant_drops(m_res.get("drops", []), m_res.get("drop_pos", hp + Vector3(0.0, 0.5, 0.0)))
+				elif hud_m != null and hud_m.has_method("show_harvest_progress"):
+					var max_h := int(m_res.get("max_hp", 3))
+					var done_h := max_h - int(m_res.get("hp", 1))
+					hud_m.show_harvest_progress(str(m_res["label"]), done_h, max_h, "Abbau")
+			_update_target_ray()
+			return
 
 	# 2b) Dorfgebaeude / Strukturen sind geschuetzt (kein Loch hinter Waenden graben!)
 	if collider is Object and (collider as Object).has_meta("village_structure"):
@@ -1444,7 +1491,7 @@ func _try_primary_action() -> void:
 		var cur_st := int(s_col.get_meta("stump_hits", 0)) + 1
 		s_col.set_meta("stump_hits", cur_st)
 		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_st["item_id"]))
-		trigger_swing_visuals(str(ch_st["hand"]))
+		trigger_swing_visuals(str(ch_st["hand"]), "chop")
 		_spawn_dust_at(hp + hn * 0.12)
 		var hud_st := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 		if hud_st != null and hud_st.has_method("show_harvest_progress"):
@@ -1453,7 +1500,7 @@ func _try_primary_action() -> void:
 			var sn = s_col.get_meta("stump_node", null)
 			if sn != null and is_instance_valid(sn):
 				(sn as Node).queue_free()
-			_grant_drops([{"id": "holz", "count": 2}])
+			_grant_drops([{"id": "holz", "count": 2}], hp + Vector3(0.0, 0.45, 0.0))
 		_update_target_ray()
 		return
 
@@ -1463,14 +1510,14 @@ func _try_primary_action() -> void:
 		if ft != null and is_instance_valid(ft) and ft.has_method("take_chop_hit"):
 			var chop_f := resolve_hand_for_action("chop")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(chop_f["item_id"]))
-			trigger_swing_visuals(str(chop_f["hand"]))
+			trigger_swing_visuals(str(chop_f["hand"]), "chop")
 			var f_res: Dictionary = ft.take_chop_hit()
 			_spawn_dust_at(hp + hn * 0.12)
 			var hud_f := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 			if hud_f != null and hud_f.has_method("show_harvest_progress"):
 				hud_f.show_harvest_progress("Liegender Stamm", int(f_res["hits"]), int(f_res["max_hits"]), "Schnitt")
 			if bool(f_res.get("harvested", false)):
-				_grant_drops(f_res.get("drops", []))
+				_grant_drops(f_res.get("drops", []), hp + Vector3(0.0, 0.45, 0.0))
 			return
 
 	# 4) Individuelles Element abbauen/pfluecken (OHNE Erdloch!)
@@ -1484,35 +1531,35 @@ func _try_primary_action() -> void:
 		if etype == "rock":
 			var m_act := resolve_hand_for_action("mine")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(m_act["item_id"]))
-			trigger_swing_visuals(str(m_act["hand"]))
+			trigger_swing_visuals(str(m_act["hand"]), "chop")
 			var r_tier := str(m_act["tier"]) if str(m_act["tool_cat"]) == "pickaxe" else "hand"
 			var r_res := chunk_manager.hit_rock_record(cc, rec, r_tier)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(r_res["label"]), int(r_res["hits"]), int(r_res["max_hits"]), "Riss")
 			if bool(r_res.get("broken", false)):
-				_grant_drops(r_res.get("drops", []))
+				_grant_drops(r_res.get("drops", []), el_wp + Vector3(0.0, 0.45, 0.0))
 		elif etype == "ore" or etype == "crystal" or etype == "treasure":
 			var o_act := resolve_hand_for_action("mine")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(o_act["item_id"]))
-			trigger_swing_visuals(str(o_act["hand"]))
+			trigger_swing_visuals(str(o_act["hand"]), "chop")
 			var o_tier := str(o_act["tier"]) if str(o_act["tool_cat"]) == "pickaxe" else "hand"
 			var o_res := chunk_manager.hit_ore_or_crystal(cc, rec, etype, o_tier)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(o_res["label"]), int(o_res["hits"]), int(o_res["max_hits"]), "Abbau")
 			if bool(o_res.get("broken", false)):
-				_grant_drops(o_res.get("drops", []))
+				_grant_drops(o_res.get("drops", []), el_wp + Vector3(0.0, 0.45, 0.0))
 		elif etype == "poi":
 			var h_type := str(_current_element.get("harvest_type", "rock"))
 			var poi_act := resolve_hand_for_action("chop" if h_type == "tree" else "mine")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(poi_act["item_id"]))
-			trigger_swing_visuals(str(poi_act["hand"]))
+			trigger_swing_visuals(str(poi_act["hand"]), "chop")
 			var want_cat := "axe" if h_type == "tree" else "pickaxe"
 			var poi_tier := str(poi_act["tier"]) if str(poi_act["tool_cat"]) == want_cat else "hand"
 			var poi_res := chunk_manager.hit_poi_element(cc, rec, poi_tier)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(poi_res["label"]), int(poi_res["hits"]), int(poi_res["max_hits"]), "Abbau")
 			if bool(poi_res.get("broken", false)):
-				_grant_drops(poi_res.get("drops", []))
+				_grant_drops(poi_res.get("drops", []), el_wp + Vector3(0.0, 0.45, 0.0))
 		elif etype == "tree":
 			var t_sp := str(_current_element.get("kind", ""))
 			var is_pylon := (t_sp == "futuro_pylon")
@@ -1522,7 +1569,7 @@ func _try_primary_action() -> void:
 			var tr_res := chunk_manager.hit_tree_record(cc, rec, t_tier)
 			if bool(tr_res.get("hit", false)):
 				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(t_act["item_id"]))
-				trigger_swing_visuals(str(t_act["hand"]))
+				trigger_swing_visuals(str(t_act["hand"]), "chop")
 				if hud_e != null and hud_e.has_method("show_harvest_progress"):
 					hud_e.show_harvest_progress(str(tr_res["label"]), int(tr_res["hits"]), int(tr_res["max_hits"]), "Abbau" if is_pylon else "Kerbe")
 				if bool(tr_res.get("felled", false)):
@@ -1542,16 +1589,16 @@ func _try_primary_action() -> void:
 						te_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
 					elif absi(str(tr_res.get("obj_key", "")).hash()) % 2 == 0:
 						te_drops.append({"id": "harz", "count": 1})
-					_grant_drops(te_drops)
+					_grant_drops(te_drops, el_wp + Vector3(0.0, 0.55, 0.0))
 		else:
 			var p_act := resolve_hand_for_action("pick")
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(p_act["item_id"]))
-			trigger_swing_visuals(str(p_act["hand"]))
+			trigger_swing_visuals(str(p_act["hand"]), "chop")
 			var g_res := chunk_manager.pick_ground_element(cc, rec, str(p_act["tier"]))
 			if hud_e != null and hud_e.has_method("show_harvest_progress") and int(g_res["max_hits"]) > 1:
 				hud_e.show_harvest_progress(str(g_res["label"]), int(g_res["hits"]), int(g_res["max_hits"]), "Schnitt")
 			if bool(g_res.get("picked", false)):
-				_grant_drops(g_res.get("drops", []))
+				_grant_drops(g_res.get("drops", []), el_wp + Vector3(0.0, 0.35, 0.0))
 		_update_target_ray()
 		return
 
@@ -1568,7 +1615,7 @@ func _try_primary_action() -> void:
 			var hit_res := chunk_manager.hit_tree_at(hp, tree_tier, tree_radius)
 			if bool(hit_res.get("hit", false)):
 				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_act["item_id"]))
-				trigger_swing_visuals(str(ch_act["hand"]))
+				trigger_swing_visuals(str(ch_act["hand"]), "chop")
 				_spawn_dust_at(hp + hn * 0.12)
 				var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 				if hud_node != null and hud_node.has_method("show_harvest_progress"):
@@ -1591,7 +1638,7 @@ func _try_primary_action() -> void:
 						t_drops = [{"id": "holz", "count": 1}, {"id": "kohle", "count": 1}, {"id": "asche", "count": 2}]
 					elif absi(str(hit_res.get("obj_key", "")).hash()) % 2 == 0:
 						t_drops.append({"id": "harz", "count": 1})
-					_grant_drops(t_drops)
+					_grant_drops(t_drops, hp + Vector3(0.0, 0.55, 0.0))
 				_update_target_ray()
 				return
 
@@ -1602,7 +1649,8 @@ func _try_primary_action() -> void:
 			status_message.emit("Nimm Schaufel oder Spitzhacke in eine Hand (1–8 / F), um Erde/Boden zu graben.")
 			return
 		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(dig_act["item_id"]))
-		trigger_swing_visuals(str(dig_act["hand"]))
+		var dig_anim := "shovel" if str(dig_act["tool_cat"]) == "shovel" else "chop"
+		trigger_swing_visuals(str(dig_act["hand"]), dig_anim)
 		_try_sculpt(true)
 		return
 

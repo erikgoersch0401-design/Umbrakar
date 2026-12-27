@@ -59,6 +59,9 @@ var _ash_footprints_root: Node3D = null
 var _ash_footprints: Array[MeshInstance3D] = []
 var _ash_fp_idx: int = 0
 var _last_ash_step_pos: Vector3 = Vector3.INF
+var build_ghost: BuildGhostController = null
+var world_drops_root: Node3D = null
+var _world_drops: Array[WorldItemDrop] = []
 
 
 func _ready() -> void:
@@ -66,6 +69,12 @@ func _ready() -> void:
 	_ash_footprints_root = Node3D.new()
 	_ash_footprints_root.name = "HollowAshFootprints"
 	add_child(_ash_footprints_root)
+	world_drops_root = Node3D.new()
+	world_drops_root.name = "WorldDrops"
+	add_child(world_drops_root)
+	build_ghost = BuildGhostController.new()
+	build_ghost.name = "BuildGhostController"
+	add_child(build_ghost)
 	inventory = PlayerInventory.new()
 	fauna_manager = FaunaManager.new()
 	fauna_manager.name = "FaunaManager"
@@ -78,10 +87,14 @@ func _ready() -> void:
 	if ui_layer != null:
 		ui_layer.add_child(inventory_panel)
 		ui_layer.move_child(inventory_panel, 2)
+		build_ghost.attach_hud_to(ui_layer)
 	inventory_panel.bind_inventory(inventory)
 	inventory_panel.close_requested.connect(_close_inventory)
 	inventory_panel.slot_consume_requested.connect(_on_consume_slot)
+	inventory_panel.slot_drop_requested.connect(_on_drop_slot)
+	inventory_panel.build_mode_requested.connect(_on_build_mode_from_inventory)
 	inventory_panel.craft_requested.connect(_on_craft_recipe)
+	build_ghost.status_message.connect(func(msg: String): world_hud.show_status_toast(msg, 2.6))
 
 	day_night.setup(sun_moon_light, world_env)
 	tide_cycle.tide_changed.connect(_on_tide_changed)
@@ -99,6 +112,7 @@ func _ready() -> void:
 	player.player_damaged.connect(_on_player_damaged)
 	player.player_died.connect(_on_player_died)
 	player.status_message.connect(func(msg: String): world_hud.show_status_toast(msg, 2.3))
+	player.world_drops_requested.connect(spawn_world_drops)
 	world_hud.respawn_requested.connect(_respawn_player)
 	player.block_modified.connect(_on_block_modified)
 	player.tree_chopped.connect(_on_tree_chopped)
@@ -222,6 +236,10 @@ func _input(event: InputEvent) -> void:
 						_update_focus_banner()
 						get_viewport().set_input_as_handled()
 						return
+			if playable and mb.button_index == MOUSE_BUTTON_LEFT and build_ghost != null and build_ghost.active:
+				build_ghost.place_active_blueprint()
+				get_viewport().set_input_as_handled()
+				return
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
@@ -262,6 +280,21 @@ func _input(event: InputEvent) -> void:
 			player.toggle_camera_mode()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_B) and not _is_paused and build_ghost != null:
+			build_ghost.toggle_build_mode()
+			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_R) and not _is_paused and build_ghost != null and build_ghost.active:
+			build_ghost.rotate_90()
+			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_N) and not _is_paused and build_ghost != null and build_ghost.active:
+			build_ghost.cycle_blueprint(1)
+			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_X) and not _is_paused and build_ghost != null:
+			if build_ghost.cancel_nearest_site(player.global_position):
+				get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_Q) and not _is_paused:
+			if _on_drop_slot(player.selected_slot):
+				get_viewport().set_input_as_handled()
 		elif _key_matches(ke, KEY_F6):
 			tide_cycle.set_tide_phase(0.75) # Ebbe Y=62
 			_refresh_hud_meta()
@@ -594,6 +627,7 @@ func _process(delta: float) -> void:
 	_update_compass_bar()
 	_step_hollow_ash_footprints()
 	_step_structures_and_interactions(delta)
+	_step_world_drops_and_build_ghost(delta)
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
 		_hud_timer = 0.0
@@ -604,6 +638,78 @@ func _process(delta: float) -> void:
 		if _autosave_timer >= AUTOSAVE_INTERVAL:
 			_autosave_timer = 0.0
 			save_current_world()
+
+
+func spawn_world_drops(drops: Array, world_pos: Vector3) -> void:
+	if world_drops_root == null or drops.is_empty():
+		return
+	for i in drops.size():
+		var d: Dictionary = drops[i]
+		var iid := str(d.get("id", ""))
+		var cnt := int(d.get("count", 0))
+		if cnt <= 0 or not ItemCatalog.has_item(iid):
+			continue
+		var drop_node := WorldItemDrop.new()
+		var ang := float(i) * 1.9 + randf() * 0.6
+		var vel := Vector3(cos(ang) * 1.45, 3.1 + randf() * 0.6, sin(ang) * 1.45)
+		world_drops_root.add_child(drop_node)
+		drop_node.setup(iid, cnt, world_pos + Vector3(cos(ang) * 0.18, 0.12, sin(ang) * 0.18), vel)
+		_world_drops.append(drop_node)
+
+
+func _on_drop_slot(slot_idx: int) -> bool:
+	if inventory == null or player == null:
+		return false
+	var sl := inventory.get_slot(slot_idx)
+	if sl.is_empty():
+		return false
+	var iid := str(sl["id"])
+	if not inventory.remove_from_slot(slot_idx, 1):
+		return false
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+	var drop_pos := player.global_position + Vector3(0.0, 1.15, 0.0) + fwd * 1.35
+	var drop_node := WorldItemDrop.new()
+	world_drops_root.add_child(drop_node)
+	drop_node.setup(iid, 1, drop_pos, fwd * 2.8 + Vector3(0.0, 2.2, 0.0))
+	_world_drops.append(drop_node)
+	if world_hud != null:
+		world_hud.show_status_toast("Abgelegt (3D-Drop): %s" % ItemCatalog.get_item_name(iid), 1.8)
+	return true
+
+
+func _on_build_mode_from_inventory() -> void:
+	_close_inventory()
+	if build_ghost != null:
+		build_ghost.set_build_mode(true)
+
+
+func _step_world_drops_and_build_ghost(delta: float) -> void:
+	if player == null:
+		return
+	var gen := chunk_manager.generator if chunk_manager != null else null
+	if build_ghost != null and not _is_paused:
+		var look_dir := -player.global_transform.basis.z
+		if player._camera != null:
+			look_dir = -player._camera.global_transform.basis.z
+		build_ghost.update_preview(player.global_position, look_dir, gen)
+	if _world_drops.is_empty():
+		return
+	var i := _world_drops.size() - 1
+	while i >= 0:
+		var dn := _world_drops[i]
+		if dn == null or not is_instance_valid(dn):
+			_world_drops.remove_at(i)
+		elif dn.step_drop(delta, player.global_position, gen):
+			var added := inventory.add_item(dn.item_id, dn.count) if inventory != null else dn.count
+			if added > 0 and world_hud != null:
+				world_hud.show_status_toast("Aufgesammelt: +%d %s" % [added, ItemCatalog.get_item_name(dn.item_id)], 1.6)
+			dn.queue_free()
+			_world_drops.remove_at(i)
+		i -= 1
 
 
 func _step_hollow_ash_footprints() -> void:
@@ -672,6 +778,10 @@ func _force_dismount_boat() -> void:
 func _handle_interact_key() -> bool:
 	if player == null:
 		return false
+	if build_ghost != null:
+		var bg_res := build_ghost.advance_nearest_site(player.global_position, inventory, player.fly_mode)
+		if bool(bg_res.get("handled", false)):
+			return true
 	if fauna_manager != null:
 		var npc := fauna_manager.find_nearest_interactable_npc(player.global_position, 4.5)
 		if npc != null:

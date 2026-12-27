@@ -64,6 +64,7 @@ func _run_all() -> void:
 	await _test_v047_elements_villages_doors_and_piers()
 	await _test_v048_video_fixes_caves_and_tempzones()
 	await _test_v049_visual_and_structural_overhaul()
+	await _test_v050_modular_desert_drops_ghosts_and_rig_v2()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -514,7 +515,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and status_lbl.text.contains("Phase 4."), "E2E: Build-Banner zeigt %s und Phase 4" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and (status_lbl.text.contains("Phase 4.") or status_lbl.text.contains("Phase 5.")), "E2E: Build-Banner zeigt %s und Phase 4" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -2319,7 +2320,7 @@ func _test_v041_performance_optimizations() -> void:
 	p_dummy.queue_free()
 
 	# 6) Version check & v0.41.1 (kein 12-Chunks-Hinweis, ruhiger Aufbau, Fauna-Pause waehrend Preload)
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.41.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.41.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	_assert(ChunkManager.FAR_CHUNK_COMMIT_INTERVAL >= 0.03 and ChunkManager.NEAR_URGENT_RADIUS >= 4, "v0.41.1: ChunkManager nutzt ruhiges Distant-Commit-Pacing")
 	var ws_ui := (load("res://scenes/world/WorldScene.tscn") as PackedScene).instantiate()
 	root.add_child(ws_ui)
@@ -2340,7 +2341,7 @@ func _test_v041_performance_optimizations() -> void:
 
 func _test_v042_dual_hands() -> void:
 	print("-- Test v0.42.0: Symmetrisches Rechte-Hand- & Linke-Hand-System (Dual-Wield) --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.42.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.42.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 
 	# 1) Alle 3 gespiegelten Linke-Hand-GLBs existieren & instanziieren sauber
 	var lh_paths := [
@@ -2478,13 +2479,13 @@ func _test_v042_dual_hands() -> void:
 func _test_v043_full_cave_layers() -> void:
 	print("-- Test v0.43.0: 6-Ebenen-Hoehlensystem, lokalisierte Hoehlenteiche & Massiv-Untergrund --")
 	# 1) Version & build_info.json
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.43.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.43.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
 	_assert(bi_ok, "v0.43.0: build_info.json enthaelt v0.4x")
 
 	# 2) Alle 6 Ebenen + Weltboden (WORLD_MIN_Y = -56, unzerstoerbarer Bedrock <= -52)
@@ -2619,13 +2620,13 @@ func _test_v043_full_cave_layers() -> void:
 
 func _test_v044_biome_grounds_pbr() -> void:
 	print("-- Test v0.44.0: 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.44.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.44.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
 	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.4x")
 
 	var mp_f := FileAccess.open("res://assets/textures/biome_grounds/BIOME_GROUNDS_MAPPING.json", FileAccess.READ)
@@ -2698,13 +2699,13 @@ func _test_v044_biome_grounds_pbr() -> void:
 
 func _test_v0441_seamless_shore_water() -> void:
 	print("-- Test v0.44.1: Nahtloser Wasser-Nachfluss am Ufer (Seed 970462140, Chunk -2, -7) --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.44.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.44.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
 	_assert(bi_ok, "v0.44.1: build_info.json enthaelt v0.4x")
 
 	var ds := DeltaStorage.new("test_v0441_shore")
@@ -2806,13 +2807,13 @@ func _test_v0441_seamless_shore_water() -> void:
 
 func _test_v045_auto_updater_and_windows_release() -> void:
 	print("-- Test v0.45.0: Eigenstaendige Windows-App, Inno Setup & In-Game Auto-Updater --")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.45.0: GameConfig BUILD_VERSION ist v0.4.x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.45.0: GameConfig BUILD_VERSION ist v0.4.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and str(bi_d.get("version", "")).begins_with("v0.4")
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
 	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.4.x")
 
 	var updater := root.get_node_or_null("AutoUpdater")
@@ -2912,8 +2913,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.49.1.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.49.1: export_presets.cfg hat 0.49.1.0 & embed_pck=true"
+		ep_txt.contains("0.50.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.50.0: export_presets.cfg hat 0.50.0.0 & embed_pck=true"
 	)
 
 
@@ -3071,7 +3072,7 @@ func _test_v0451_movement_and_focus_fixes() -> void:
 
 func _test_v046_settings_and_multimonitor_focus() -> void:
 	print("--- Test v0.46.0: Umfangreiche Einstellungen (Schema v2) & Dual-Monitor-Fokus ---")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.4"), "v0.46.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.46.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var ss := root.get_node_or_null("SettingsStore")
 	_assert(ss != null, "v0.46.0: Autoload SettingsStore vorhanden")
 	if ss == null:
@@ -3521,7 +3522,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION == "v0.49.1", "v0.49.1: GameConfig BUILD_VERSION == v0.49.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.50.0", "v0.50.0: GameConfig BUILD_VERSION == v0.50.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3529,7 +3530,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.49.1", "v0.49.1: build_info.json version == v0.49.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.50.0", "v0.50.0: build_info.json version == v0.50.0 (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -3917,6 +3918,100 @@ func _test_v049_visual_and_structural_overhaul() -> void:
 				break
 	_assert(bw != null and bw._mesh_instances.size() >= 14 and bw_has_tex, "v0.49.0: bunker_wache ist skulpturierte PBR-Waechterfigur (meshes=%d, tex=%s)" % [bw._mesh_instances.size() if bw != null else 0, str(bw_has_tex)])
 	fm.queue_free()
+	await process_frame
+
+
+func _test_v050_modular_desert_drops_ghosts_and_rig_v2() -> void:
+	print("--- Phase 5.0 (v0.50.0): Modulare Gebaeude, Wuestenflora, 3D-Drops, Baurahmen & Charakter-Rig v2 ---")
+
+	# 1) Alle 24 modularen Gebaeude-GLBs vorhanden & ladbar
+	var mod_ids := ModularBuildingSystem.get_all_module_ids()
+	var mod_ok := 0
+	for mid in mod_ids:
+		if ModularBuildingSystem.has_module_asset(mid):
+			mod_ok += 1
+	_assert(mod_ids.size() == 24 and mod_ok == 24, "v0.50.0: Alle 24 modularen Gebaeude-GLBs vorhanden (%d/%d)" % [mod_ok, mod_ids.size()])
+
+	# 2) Strikte Biom-Regeln (Bauernhof NUR auf Wiese/Gras, NIEMALS in Wueste; Wuestentempel NUR in Wueste/Steppe!)
+	_assert(ModularBuildingSystem.is_building_allowed_in_biome("bauernhof_scheune", TerrainGenerator.BIOME_PLAINS), "v0.50.0: Bauernhof erlaubt in Wiesen/Hochland")
+	_assert(not ModularBuildingSystem.is_building_allowed_in_biome("bauernhof_scheune", TerrainGenerator.BIOME_SAND_MOUNTAIN), "v0.50.0: Bauernhof VERBOTEN im Sandgebirge (Wueste)")
+	_assert(not ModularBuildingSystem.is_building_allowed_in_biome("bauernhof_scheune", TerrainGenerator.BIOME_FROST_TUNDRA), "v0.50.0: Bauernhof VERBOTEN in Frosttundra")
+	_assert(ModularBuildingSystem.is_building_allowed_in_biome("wuestentempel", TerrainGenerator.BIOME_SAND_MOUNTAIN), "v0.50.0: Wuestentempel erlaubt im Sandgebirge")
+	_assert(not ModularBuildingSystem.is_building_allowed_in_biome("wuestentempel", TerrainGenerator.BIOME_PLAINS), "v0.50.0: Wuestentempel VERBOTEN auf Wiesen")
+
+	# 3) Gebaeude besteht aus vielen einzeln abbaubaren Teilen + droppt 3D-Items bei Zerstoerung
+	var temple := ModularBuildingSystem.build_modular_building("wuestentempel", true)
+	root.add_child(temple)
+	await process_frame
+	var part_count := temple.get_child_count()
+	_assert(part_count >= 20, "v0.50.0: Wuestentempel besteht aus %d einzeln abbaubaren Modulen (>= 20)" % part_count)
+	var first_part := temple.get_child(0) as Node3D
+	var hit_res := ModularBuildingSystem.damage_module_part(first_part, 99)
+	_assert(bool(hit_res.get("broken", false)) and (hit_res.get("drops", []) as Array).size() >= 1, "v0.50.0: Einzelnes Gebaeudemodul laesst sich abbauen und erzeugt Item-Drops")
+	temple.queue_free()
+	await process_frame
+
+	# 4) Alle 5 Wuestenflora-GLBs (Kakteen & vertrocknete Buesche)
+	var d_kinds := ["cactus_saguaro", "cactus_barrel", "cactus_prickly", "dry_bush_desert", "tumbleweed"]
+	var d_ok := 0
+	for dk in d_kinds:
+		if HollowFoliage.has_glb_desert_flora_asset(dk) and HollowFoliage.get_ground_mesh(dk) != null:
+			d_ok += 1
+	_assert(d_ok == 5, "v0.50.0: Alle 5 Wuestenflora-GLBs (3 Kakteen + 2 vertrocknete Buesche) ladbar (%d/5)" % d_ok)
+
+	# 5) Organische 3D-Item-Drops & neue Items im ItemCatalog
+	var drop_items := ["holz", "holzbretter", "stein", "sandstein", "schiefer", "reet", "eisen", "kristall", "wolle", "rohes_fleisch", "heiltrank", "kaktusfrucht"]
+	var dr_ok := 0
+	for di in drop_items:
+		if ItemCatalog.has_item(di) and WorldItemDrop.has_drop_glb(di):
+			dr_ok += 1
+	_assert(dr_ok == 12, "v0.50.0: Alle 12 organischen 3D-Item-Drops im Katalog & als GLB vorhanden (%d/12)" % dr_ok)
+
+	var test_drop := WorldItemDrop.new()
+	root.add_child(test_drop)
+	test_drop.setup("holzbretter", 3, Vector3(0.0, 2.0, 0.0))
+	var picked := false
+	for _s in 30:
+		if test_drop.step_drop(0.05, Vector3(0.0, 0.5, 0.0), null):
+			picked = true
+			break
+	_assert(picked, "v0.50.0: Physischer 3D-Item-Drop landet und wird bei Spielernaehe eingesammelt")
+	test_drop.queue_free()
+
+	# 6) Baurahmen-System (The Forest 2 Stil): Vorschau, Biom-Sperre, Platzieren & Teilbau-Fortschritt
+	var bg := BuildGhostController.new()
+	root.add_child(bg)
+	bg.select_blueprint_by_id("fachwerk_haus")
+	bg.set_build_mode(true)
+	var placed_r := bg.place_active_blueprint(Vector3(10.0, 70.0, 10.0), true)
+	_assert(bool(placed_r.get("placed", false)) and bg.build_sites.size() == 1, "v0.50.0: Baurahmen platziert offene Teilbau-Baustelle")
+	var adv_r := bg.advance_nearest_site(Vector3(10.0, 70.0, 11.0), null, true)
+	_assert(bool(adv_r.get("advanced", false)) and int(adv_r.get("built_count", 0)) == 1, "v0.50.0: [E] baut naechstes Ghost-Modul solide aus (1/%d)" % int(adv_r.get("total", 0)))
+	bg.queue_free()
+
+	# 7) Neues 24-Bone Charakter-Rig v2 mit allen 8 Animationen inkl. Brustschwimmen, Hocke, Springen, Klettern, Abbauen & Schaufeln!
+	var av2 := PlayerAvatar.new()
+	root.add_child(av2)
+	await process_frame
+	var anims := av2.get_available_animations()
+	var req_anims := ["Idle", "Walk_Run", "Brustschwimmen", "Hocke", "Springen", "Klettern", "Abbauen", "Schaufeln"]
+	var anims_ok := 0
+	for ra in req_anims:
+		if anims.has(ra):
+			anims_ok += 1
+	_assert(av2.is_loaded() and av2.get_bone_count() >= 23, "v0.50.0: Charakter-Rig v2 laedt 24-Bone-Humanoid-Skelett (ist=%d)" % av2.get_bone_count())
+	_assert(anims_ok == 8, "v0.50.0: Alle 8 Bewegungsmuster (inkl. Brustschwimmen, Hocke, Klettern & Schaufeln) im Rig (%d/8)" % anims_ok)
+
+	av2.update_motion(0.05, Vector3(0.0, 0.0, -3.0), 0.0, false, false, false, 0.0, 0.0, true, false, false)
+	_assert(av2.current_motion_state == "swim" and av2.get_current_animation_name() == "Brustschwimmen", "v0.50.0: Schwimmen nutzt echtes Brustschwimmen (%s)" % av2.get_current_animation_name())
+	av2.update_motion(0.05, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0, false, true, false)
+	_assert(av2.current_motion_state == "crouch" and av2.get_current_animation_name() == "Hocke", "v0.50.0: Hocke-Animation aktiv (%s)" % av2.get_current_animation_name())
+	av2.update_motion(0.05, Vector3.ZERO, 3.0, false, false, false, 0.0, 0.0, false, false, true)
+	_assert(av2.current_motion_state == "climb" and av2.get_current_animation_name() == "Klettern", "v0.50.0: Klettern-Animation aktiv (%s)" % av2.get_current_animation_name())
+	av2.trigger_swing("right", "shovel")
+	av2.update_motion(0.05, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0, false, false, false)
+	_assert(av2.current_motion_state == "shovel" and av2.get_current_animation_name() == "Schaufeln", "v0.50.0: Schaufeln-Animation aktiv (%s)" % av2.get_current_animation_name())
+	av2.queue_free()
 	await process_frame
 
 

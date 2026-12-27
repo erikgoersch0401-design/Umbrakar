@@ -1,0 +1,325 @@
+{
+  "schema_version": "1.0",
+  "project": "Umbrakar: Hollow",
+  "grid_size_m": 2.0,
+  "story_height_m": 3.0,
+  "harvestable_rule": "Jedes Gebaeude wird aus einzelnen .glb-Modulen zusammengesetzt; beim Abbauen eines Moduls wird das jeweilige 3D-Pickup-Item aus item_drops_v1 gedroppt.",
+  "modules": [
+    {
+      "id": "mod_fundament_stein",
+      "file": "01_module/mod_fundament_stein.glb",
+      "label": "Steinfundament (2x2m)",
+      "drop_item": "drop_steinbrocken",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_fundament_sandstein",
+      "file": "01_module/mod_fundament_sandstein.glb",
+      "label": "Sandstein-Sockel (2x2m)",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_boden_holzplanken",
+      "file": "01_module/mod_boden_holzplanken.glb",
+      "label": "Holzplanken-Boden (2x2m)",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_fachwerk",
+      "file": "01_module/mod_wand_fachwerk.glb",
+      "label": "Fachwerk-Wand",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_fachwerk_fenster",
+      "file": "01_module/mod_wand_fachwerk_fenster.glb",
+      "label": "Fachwerk-Fensterwand",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_fachwerk_tuer",
+      "file": "01_module/mod_wand_fachwerk_tuer.glb",
+      "label": "Fachwerk-Tuerrahmen",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 2
+    },
+    {
+      "id": "mod_wand_stein",
+      "file": "01_module/mod_wand_stein.glb",
+      "label": "Bruchstein-Wand",
+      "drop_item": "drop_steinbrocken",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_wand_stein_fenster",
+      "file": "01_module/mod_wand_stein_fenster.glb",
+      "label": "Stein-Bogenfenster",
+      "drop_item": "drop_steinbrocken",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_stein_tor",
+      "file": "01_module/mod_wand_stein_tor.glb",
+      "label": "Stein-Torbogen",
+      "drop_item": "drop_steinbrocken",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_blockholz",
+      "file": "01_module/mod_wand_blockholz.glb",
+      "label": "Blockholz-Wand",
+      "drop_item": "drop_holzstamm",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_wand_blockholz_fenster",
+      "file": "01_module/mod_wand_blockholz_fenster.glb",
+      "label": "Blockholz-Fensterwand",
+      "drop_item": "drop_holzstamm",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_wand_sandstein",
+      "file": "01_module/mod_wand_sandstein.glb",
+      "label": "Sandstein-Wand",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_wand_sandstein_relief",
+      "file": "01_module/mod_wand_sandstein_relief.glb",
+      "label": "Tempel-Reliefwand",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_saeule_sandstein",
+      "file": "01_module/mod_saeule_sandstein.glb",
+      "label": "Wuestentempel-Saeule",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_tempel_portal_sandstein",
+      "file": "01_module/mod_tempel_portal_sandstein.glb",
+      "label": "Wuestentempel-Portal",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 6
+    },
+    {
+      "id": "mod_dach_reet",
+      "file": "01_module/mod_dach_reet.glb",
+      "label": "Reetdach-Modul",
+      "drop_item": "drop_reetbuendel",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_dach_schiefer_blau",
+      "file": "01_module/mod_dach_schiefer_blau.glb",
+      "label": "Umbrakar-Schieferdach",
+      "drop_item": "drop_schieferplatten",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_dach_sandstein_flach",
+      "file": "01_module/mod_dach_sandstein_flach.glb",
+      "label": "Sandstein-Flachdach/Zinnen",
+      "drop_item": "drop_sandsteinblock",
+      "drop_count": 3
+    },
+    {
+      "id": "mod_treppe_holz",
+      "file": "01_module/mod_treppe_holz.glb",
+      "label": "Eichen-Treppe",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 4
+    },
+    {
+      "id": "mod_pfeiler_eiche",
+      "file": "01_module/mod_pfeiler_eiche.glb",
+      "label": "Eichen-Eckpfeiler",
+      "drop_item": "drop_holzstamm",
+      "drop_count": 2
+    },
+    {
+      "id": "mod_zaun_holz",
+      "file": "01_module/mod_zaun_holz.glb",
+      "label": "Weidezaun-Element",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 2
+    },
+    {
+      "id": "mod_tuer_eiche",
+      "file": "01_module/mod_tuer_eiche.glb",
+      "label": "Eichen-Tuer (Pivot links)",
+      "drop_item": "drop_holzbretter",
+      "drop_count": 2
+    },
+    {
+      "id": "mod_schmiede_esse",
+      "file": "01_module/mod_schmiede_esse.glb",
+      "label": "Schmiede-Esse (modular)",
+      "drop_item": "drop_steinbrocken",
+      "drop_count": 5
+    },
+    {
+      "id": "mod_altar_zwei_boegen",
+      "file": "01_module/mod_altar_zwei_boegen.glb",
+      "label": "Altar Zwei Boegen",
+      "drop_item": "drop_kristallsplitter",
+      "drop_count": 2
+    }
+  ],
+  "buildings": [
+    {
+      "id": "bauernhof_scheune",
+      "name": "Bauernhof mit Scheune & Gehege",
+      "allowed_biomes": [
+        1,
+        9,
+        16
+      ],
+      "allowed_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_ALPINE_MEADOW"
+      ],
+      "forbidden_note": "NIEMALS in Wueste/Sandgebirge/Frosttundra/Ascheforst!"
+    },
+    {
+      "id": "wuestentempel",
+      "name": "Wuestentempel (Sandstein-Heiligtum)",
+      "allowed_biomes": [
+        11,
+        17
+      ],
+      "allowed_consts": [
+        "BIOME_SAND_MOUNTAIN",
+        "BIOME_STEPPE"
+      ],
+      "forbidden_note": "Nur heisse/warme Sand- & Steppenbiome"
+    },
+    {
+      "id": "wuesten_karawanserei",
+      "name": "Wuesten-Karawanserei / Sandsteinhaus",
+      "allowed_biomes": [
+        11,
+        17
+      ],
+      "allowed_consts": [
+        "BIOME_SAND_MOUNTAIN",
+        "BIOME_STEPPE"
+      ]
+    },
+    {
+      "id": "windmuehle",
+      "name": "Windmuehle",
+      "allowed_biomes": [
+        1,
+        17,
+        16
+      ],
+      "allowed_consts": [
+        "BIOME_PLAINS",
+        "BIOME_STEPPE",
+        "BIOME_ALPINE_MEADOW"
+      ]
+    },
+    {
+      "id": "blockhaus_wald",
+      "name": "Holzfaeller-Blockhaus",
+      "allowed_biomes": [
+        2,
+        12,
+        15
+      ],
+      "allowed_consts": [
+        "BIOME_FOREST",
+        "BIOME_DWARF_FOREST",
+        "BIOME_FROST_TUNDRA"
+      ]
+    },
+    {
+      "id": "wachturm",
+      "name": "Stein-Wachturm",
+      "allowed_biomes": [
+        3,
+        16,
+        1,
+        17
+      ],
+      "allowed_consts": [
+        "BIOME_MOUNTAIN",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_PLAINS",
+        "BIOME_STEPPE"
+      ]
+    },
+    {
+      "id": "schmiede_modular",
+      "name": "Dorf-Schmiede (modular)",
+      "allowed_biomes": [
+        1,
+        2,
+        9,
+        3,
+        12
+      ],
+      "allowed_consts": [
+        "BIOME_PLAINS",
+        "BIOME_FOREST",
+        "BIOME_BEECH_FOREST",
+        "BIOME_MOUNTAIN",
+        "BIOME_DWARF_FOREST"
+      ]
+    },
+    {
+      "id": "zaubererturm_mod",
+      "name": "Zaubererturm (modular)",
+      "allowed_biomes": [
+        5,
+        9,
+        16
+      ],
+      "allowed_consts": [
+        "BIOME_GLIMMER",
+        "BIOME_BEECH_FOREST",
+        "BIOME_ALPINE_MEADOW"
+      ]
+    },
+    {
+      "id": "heiligtum_zwei_boegen",
+      "name": "Heiligtum Bund der Zwei Boegen (modular)",
+      "allowed_biomes": [
+        1,
+        9,
+        2,
+        16,
+        12
+      ],
+      "allowed_consts": [
+        "BIOME_PLAINS",
+        "BIOME_BEECH_FOREST",
+        "BIOME_FOREST",
+        "BIOME_ALPINE_MEADOW",
+        "BIOME_DWARF_FOREST"
+      ]
+    },
+    {
+      "id": "fischerhuette_mod",
+      "name": "Fischerhuette & Steg (modular)",
+      "allowed_biomes": [
+        0,
+        7
+      ],
+      "allowed_consts": [
+        "BIOME_SHORE",
+        "BIOME_CRYSTAL_SHORE"
+      ]
+    }
+  ]
+}
