@@ -707,7 +707,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.72, 0.81, 0.89, 0.88)
 theme_override_font_sizes/font_size = 11
-text = "Umbrakar: Hollow  ·  v0.53.1  ·  Godot 4.8"
+text = "Umbrakar: Hollow  ·  v0.54.0  ·  Godot 4.8"
 horizontal_alignment = 2
 
 [node name="CreateWorldDialog" parent="." instance=ExtResource("7_cwd")]

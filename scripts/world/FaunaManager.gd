@@ -342,22 +342,75 @@ func spawn_underground_mob(mob_id: String, world_pos: Vector3, zone_key: String 
 	return m
 
 
+func spawn_bunker_guard_post(post_id: String, label_text: String, world_pos: Vector3, facing_yaw: float, zone_key: String = "bunker_guard_posts") -> FaunaCreature:
+	_prune_invalid()
+	for existing in _ug_mobs:
+		if is_instance_valid(existing) and not existing.is_dead and existing.creature_id == "bunker_wache" and existing.guard_post_id == post_id:
+			return existing
+	if _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+		return null
+	var m := FaunaCreature.new()
+	add_child(m)
+	var spec: Dictionary = (UNDERGROUND_MOB_SPECS["bunker_wache"] as Dictionary).duplicate(true)
+	spec["label"] = label_text
+	spec["is_guard_post"] = true
+	spec["guard_post_id"] = post_id
+	spec["guard_facing_yaw"] = facing_yaw
+	spec["aggro_range"] = 9.5
+	if not m.setup_underground("bunker_wache", spec, world_pos, chunk_manager, player_ref, zone_key):
+		m.queue_free()
+		return null
+	m.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
+		creature_attacked_player.emit(dmg, src, kb)
+	)
+	m.died.connect(func(cr: FaunaCreature, drops: Array, wp: Vector3) -> void:
+		creature_died.emit(cr, drops, wp)
+	)
+	_ug_mobs.append(m)
+	return m
+
+
+func ensure_bunker_guards_spawned(bunker_slot: Vector3 = Vector3.ZERO) -> Array[FaunaCreature]:
+	_prune_invalid()
+	var posts: Array = []
+	if world_structures != null and world_structures.has_method("get_active_bunker_guard_posts"):
+		posts = world_structures.get_active_bunker_guard_posts()
+	if posts.is_empty():
+		var slot := bunker_slot
+		if slot == Vector3.ZERO and chunk_manager != null and chunk_manager.generator != null:
+			slot = chunk_manager.generator.get_active_bunker_slot()
+		if slot == Vector3.ZERO:
+			return []
+		posts = [
+			{"id": "guard_entry",  "label": "Bunker-Wache (Eingang)",  "pos": slot + Vector3(0.0, 0.05, 6.8), "yaw": PI},
+			{"id": "guard_switch", "label": "Bunker-Wache (Schalter)", "pos": slot + Vector3(6.8, 0.05, 3.2), "yaw": PI * 0.5},
+			{"id": "guard_vault",  "label": "Bunker-Wache (Tresor)",   "pos": slot + Vector3(0.0, 0.05, 1.8), "yaw": PI},
+		]
+	var out: Array[FaunaCreature] = []
+	for p in posts:
+		var g := spawn_bunker_guard_post(str(p["id"]), str(p.get("label", "Bunker-Wache")), p["pos"] as Vector3, float(p.get("yaw", PI)), "bunker_guard_posts")
+		if g != null:
+			out.append(g)
+	return out
+
+
 func alert_bunker_guards(vault_pos: Vector3) -> Array[FaunaCreature]:
 	_prune_invalid()
 	var guards: Array[FaunaCreature] = []
+	# Zuerst sicherstellen, dass alle 3 festen Bunker-Wachen gespawnt sind (Eingang, Schalter, Tresor)
+	if not _spawned_ug_zones.has("bunker_guard_posts"):
+		_spawned_ug_zones["bunker_guard_posts"] = true
+		var slot := vault_pos - Vector3(0.0, 1.2, 0.2)
+		if chunk_manager != null and chunk_manager.generator != null:
+			var gs := chunk_manager.generator.get_active_bunker_slot()
+			if gs != Vector3.ZERO:
+				slot = gs
+		ensure_bunker_guards_spawned(slot)
 	for m in _ug_mobs:
 		if is_instance_valid(m) and not m.is_dead and m.creature_id == "bunker_wache":
-			if m.global_position.distance_to(vault_pos) <= 28.0:
+			if m.global_position.distance_to(vault_pos) <= 32.0:
 				m.force_aggro_player()
 				guards.append(m)
-	var spawn_offsets := [Vector3(-1.5, -1.1, 3.6), Vector3(1.5, -1.1, 3.6)]
-	for off in spawn_offsets:
-		if guards.size() >= 2 or _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
-			break
-		var g := spawn_underground_mob("bunker_wache", vault_pos + off, "bunker_guard_alarm")
-		if g != null:
-			g.force_aggro_player()
-			guards.append(g)
 	return guards
 
 
@@ -387,6 +440,11 @@ func _populate_underground_around(center_pos: Vector3) -> void:
 	var sy := float(gen.get_column_info(int(floor(center_pos.x)), int(floor(center_pos.z)))["surface_y"])
 	if center_pos.y > sy - 9.0:
 		return
+	# v0.54.0: 3 feste Bunker-Wachen dauerhaft im aktiven Tiefenfels-Bunker spawnen (Eingang, Schalter, Tresor)
+	var b_slot := gen.get_active_bunker_slot()
+	if b_slot != Vector3.ZERO and not _spawned_ug_zones.has("bunker_guard_posts") and b_slot.distance_to(center_pos) <= 68.0:
+		_spawned_ug_zones["bunker_guard_posts"] = true
+		ensure_bunker_guards_spawned(b_slot)
 	var layer_id := UndergroundLayerSystem.get_layer_id_at(center_pos.y, sy)
 	if layer_id == "kristalltiefe":
 		var k_key := "ug_kristall_pack"

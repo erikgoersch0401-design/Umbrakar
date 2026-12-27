@@ -87,6 +87,18 @@ const BUILDING_ALLOWED_BIOMES := {
 	"einzel_wand": [], # ueberall baubar
 	"einzel_fundament": [],
 	"einzel_dach": [],
+	"einzel_pfeiler": [],
+	"einzel_wand_blockholz": [],
+	"einzel_wand_fenster": [],
+	"einzel_wand_tuer": [],
+	"einzel_wand_stein": [],
+	"einzel_wand_stein_fenster": [],
+	"einzel_wand_stein_tor": [],
+	"einzel_boden": [],
+	"einzel_dach_reet": [],
+	"einzel_treppe": [],
+	"einzel_zaun": [],
+	"einzel_tuer": [],
 }
 
 const BUILDING_LABELS := {
@@ -97,9 +109,21 @@ const BUILDING_LABELS := {
 	"windmuehle": "Windmühle (Wiese / Steppe)",
 	"blockhaus_wald": "Holzfäller-Blockhaus (Wald)",
 	"wachturm": "Stein-Wachturm",
-	"einzel_wand": "Einzelmodul: Fachwerk-Wand",
-	"einzel_fundament": "Einzelmodul: Steinfundament",
-	"einzel_dach": "Einzelmodul: Umbrakar-Schieferdach",
+	"einzel_wand": "Einzelteil: Fachwerk-Wand",
+	"einzel_fundament": "Einzelteil: Steinfundament",
+	"einzel_dach": "Einzelteil: Umbrakar-Schieferdach",
+	"einzel_pfeiler": "Einzelteil: Eichen-Eckpfeiler",
+	"einzel_wand_blockholz": "Einzelteil: Blockholz-Wand",
+	"einzel_wand_fenster": "Einzelteil: Fachwerk-Fensterwand",
+	"einzel_wand_tuer": "Einzelteil: Fachwerk-Türrahmen",
+	"einzel_wand_stein": "Einzelteil: Bruchstein-Wand",
+	"einzel_wand_stein_fenster": "Einzelteil: Stein-Bogenfenster",
+	"einzel_wand_stein_tor": "Einzelteil: Stein-Torbogen",
+	"einzel_boden": "Einzelteil: Holzplanken-Boden",
+	"einzel_dach_reet": "Einzelteil: Reetdach-Modul",
+	"einzel_treppe": "Einzelteil: Eichen-Treppe",
+	"einzel_zaun": "Einzelteil: Weidezaun-Element",
+	"einzel_tuer": "Einzelteil: Eichen-Tür",
 }
 
 const BUILDING_SHORT_NAMES := {
@@ -111,6 +135,10 @@ const BUILDING_SHORT_NAMES := {
 	"blockhaus_wald": "Holzfäller-Blockhaus",
 	"wachturm": "Stein-Wachturm",
 }
+
+
+static func is_single_piece_blueprint(building_id: String) -> bool:
+	return building_id.begins_with("einzel_")
 
 static var _packed_cache: Dictionary = {}
 static var _upgraded_mod_mat_cache: Dictionary = {}
@@ -344,6 +372,30 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 			return [{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
 		"einzel_dach":
 			return [{"mod": "mod_dach_schiefer_blau", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_pfeiler":
+			return [{"mod": "mod_pfeiler_eiche", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_blockholz":
+			return [{"mod": "mod_wand_blockholz", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_fenster":
+			return [{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_tuer":
+			return [{"mod": "mod_wand_fachwerk_tuer", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_stein":
+			return [{"mod": "mod_wand_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_stein_fenster":
+			return [{"mod": "mod_wand_stein_fenster", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_wand_stein_tor":
+			return [{"mod": "mod_wand_stein_tor", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_boden":
+			return [{"mod": "mod_boden_holzplanken", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_dach_reet":
+			return [{"mod": "mod_dach_reet", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_treppe":
+			return [{"mod": "mod_treppe_holz", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_zaun":
+			return [{"mod": "mod_zaun_holz", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
+		"einzel_tuer":
+			return [{"mod": "mod_tuer_eiche", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
 		_:
 			return [{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
 

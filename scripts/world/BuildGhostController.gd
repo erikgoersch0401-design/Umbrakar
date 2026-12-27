@@ -24,7 +24,20 @@ const BUILDABLE_ORDER := [
 	"einzel_fundament",
 	"einzel_wand",
 	"einzel_dach",
+	"einzel_pfeiler",
+	"einzel_wand_blockholz",
+	"einzel_wand_fenster",
+	"einzel_wand_tuer",
+	"einzel_wand_stein",
+	"einzel_wand_stein_fenster",
+	"einzel_wand_stein_tor",
+	"einzel_boden",
+	"einzel_dach_reet",
+	"einzel_treppe",
+	"einzel_zaun",
+	"einzel_tuer",
 ]
+const FIRST_SINGLE_PIECE_IDX := 6
 
 var active: bool = false
 var selected_idx: int = 0
@@ -32,7 +45,10 @@ var yaw_steps: int = 0
 var last_valid: bool = false
 var last_reason: String = ""
 var last_place_pos: Vector3 = Vector3.ZERO
+var last_snapped: bool = false
+var last_snap_label: String = ""
 var build_sites: Array[Dictionary] = [] # {"root": Node3D, "building_id": String, "parts": Array, "built_count": int, "pos": Vector3, "yaw": float}
+var placed_free_pieces: Array[Dictionary] = [] # {"node": Node3D, "building_id": String, "mod_id": String, "pos": Vector3, "yaw": float, "snap_kind": String}
 
 var _ghost_preview: Node3D = null
 var _ghost_valid_mat: StandardMaterial3D = null
@@ -178,6 +194,141 @@ func select_blueprint_by_id(building_id: String) -> void:
 			_rebuild_ghost_preview()
 
 
+func toggle_single_piece_mode() -> String:
+	if is_single_piece_selected():
+		selected_idx = 0
+	else:
+		selected_idx = FIRST_SINGLE_PIECE_IDX
+	if active:
+		_rebuild_ghost_preview()
+	var bid := get_selected_building_id()
+	blueprint_changed.emit(bid, active)
+	var mode_lbl := "Freies Einzelteil-Bauen" if is_single_piece_selected() else "Bauplan-Modus"
+	status_message.emit("%s: %s" % [mode_lbl, str(ModularBuildingSystem.BUILDING_LABELS.get(bid, bid))])
+	return bid
+
+
+func is_single_piece_selected() -> bool:
+	return ModularBuildingSystem.is_single_piece_blueprint(get_selected_building_id())
+
+
+func get_placed_free_piece_count() -> int:
+	var alive: Array[Dictionary] = []
+	for p in placed_free_pieces:
+		var n: Node = p.get("node", null)
+		if n != null and is_instance_valid(n):
+			alive.append(p)
+	placed_free_pieces = alive
+	return placed_free_pieces.size()
+
+
+func _snap_kind_for(building_id: String) -> String:
+	if building_id in ["einzel_fundament", "einzel_boden"]:
+		return "floor"
+	if building_id in ["einzel_dach", "einzel_dach_reet"]:
+		return "roof"
+	if building_id == "einzel_pfeiler":
+		return "pillar"
+	if building_id == "einzel_treppe":
+		return "stair"
+	return "wall"
+
+
+func _compute_piece_snap(raw_pos: Vector3, look_forward: Vector3, bid: String, fallback_y: float) -> Dictionary:
+	var my_kind := _snap_kind_for(bid)
+	var best_pos := Vector3(roundf(raw_pos.x / 2.0) * 2.0, fallback_y, roundf(raw_pos.z / 2.0) * 2.0)
+	var best_dist := 3.6
+	var snapped := false
+	var snap_lbl := ""
+
+	var anchors: Array[Dictionary] = []
+	for fp in placed_free_pieces:
+		var n: Node = fp.get("node", null)
+		if n != null and is_instance_valid(n):
+			anchors.append(fp)
+	for s in build_sites:
+		var sr: Node3D = s.get("root", null)
+		if sr == null or not is_instance_valid(sr):
+			continue
+		var s_bid := str(s.get("building_id", ""))
+		if ModularBuildingSystem.is_single_piece_blueprint(s_bid):
+			anchors.append({
+				"building_id": s_bid,
+				"pos": s["pos"] as Vector3,
+				"yaw": float(s["yaw"]),
+				"snap_kind": _snap_kind_for(s_bid),
+			})
+
+	for a in anchors:
+		var ap: Vector3 = a["pos"] as Vector3
+		var a_kind := str(a.get("snap_kind", "wall"))
+		var a_bid := str(a.get("building_id", ""))
+		var hdist := Vector2(raw_pos.x - ap.x, raw_pos.z - ap.z).length()
+		if hdist > 4.6:
+			continue
+
+		var candidates: Array[Vector3] = []
+		if my_kind == "floor":
+			# Nachbar-Fundamente / Boeden im exakten 2,0-m-Raster auf gleicher Hoehe
+			for off in [Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0), Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0)]:
+				candidates.append(ap + off)
+			if a_kind == "wall" and look_forward.y > 0.22:
+				candidates.append(ap + Vector3(0.0, 3.0, 0.0))
+		elif my_kind == "wall":
+			if a_kind == "floor":
+				var top_y := ap.y + (0.50 if a_bid == "einzel_fundament" else 0.16)
+				for off in [Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0)]:
+					candidates.append(Vector3(ap.x + off.x, top_y, ap.z + off.z))
+			elif a_kind == "wall":
+				for off in [Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0), Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0), Vector3(1.0, 0.0, 1.0), Vector3(-1.0, 0.0, 1.0), Vector3(1.0, 0.0, -1.0), Vector3(-1.0, 0.0, -1.0)]:
+					candidates.append(ap + off)
+				if look_forward.y > 0.24:
+					candidates.append(ap + Vector3(0.0, 3.0, 0.0))
+			elif a_kind == "pillar":
+				for off in [Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0)]:
+					candidates.append(ap + off)
+		elif my_kind == "pillar":
+			if a_kind == "floor":
+				var top_y := ap.y + (0.50 if a_bid == "einzel_fundament" else 0.16)
+				for off in [Vector3(1.0, 0.0, 1.0), Vector3(-1.0, 0.0, 1.0), Vector3(1.0, 0.0, -1.0), Vector3(-1.0, 0.0, -1.0)]:
+					candidates.append(Vector3(ap.x + off.x, top_y, ap.z + off.z))
+			elif a_kind == "wall":
+				for off in [Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0)]:
+					candidates.append(ap + off)
+			elif a_kind == "pillar":
+				for off in [Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0), Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0)]:
+					candidates.append(ap + off)
+				if look_forward.y > 0.24:
+					candidates.append(ap + Vector3(0.0, 3.0, 0.0))
+		elif my_kind == "roof":
+			if a_kind == "wall" or a_kind == "pillar":
+				candidates.append(ap + Vector3(0.0, 2.85, 0.0))
+			elif a_kind == "roof":
+				for off in [Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0), Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0)]:
+					candidates.append(ap + off)
+		else:
+			for off in [Vector3(2.0, 0.0, 0.0), Vector3(-2.0, 0.0, 0.0), Vector3(0.0, 0.0, 2.0), Vector3(0.0, 0.0, -2.0)]:
+				candidates.append(ap + off)
+
+		for cand in candidates:
+			var occupied := false
+			for ex in anchors:
+				var ep: Vector3 = ex["pos"] as Vector3
+				if ep.distance_to(cand) < 0.35 and str(ex.get("snap_kind", "")) == my_kind:
+					occupied = true
+					break
+			if occupied:
+				continue
+			var d := Vector2(raw_pos.x - cand.x, raw_pos.z - cand.z).length()
+			if d < best_dist:
+				best_dist = d
+				best_pos = cand
+				snapped = true
+				snap_lbl = str(ModularBuildingSystem.BUILDING_LABELS.get(a_bid, a_bid))
+
+	return {"pos": best_pos, "snapped": snapped, "label": snap_lbl}
+
+
 func rotate_90() -> void:
 	yaw_steps = (yaw_steps + 1) % 4
 
@@ -221,12 +372,15 @@ func _rebuild_ghost_preview() -> void:
 
 func update_preview(player_pos: Vector3, look_forward: Vector3, generator: TerrainGenerator) -> void:
 	if active and _ghost_preview != null and is_instance_valid(_ghost_preview):
+		var bid := get_selected_building_id()
+		var is_single := ModularBuildingSystem.is_single_piece_blueprint(bid)
 		var flat_fwd := Vector3(look_forward.x, 0.0, look_forward.z)
 		if flat_fwd.length_squared() < 0.001:
 			flat_fwd = Vector3(0, 0, -1)
 		flat_fwd = flat_fwd.normalized()
-		var raw_pos := player_pos + flat_fwd * 7.5
-		# Sauberes 2,0-m-Bauraster-Snapping
+		var reach := 5.2 if is_single else 7.5
+		var raw_pos := player_pos + flat_fwd * reach
+		# Sauberes 2,0-m-Bauraster-Snapping (+ direktes Bauteil-Einrasten im Einzelteil-Modus!)
 		var sx := roundf(raw_pos.x / 2.0) * 2.0
 		var sz := roundf(raw_pos.z / 2.0) * 2.0
 		var sy := player_pos.y
@@ -245,15 +399,26 @@ func update_preview(player_pos: Vector3, look_forward: Vector3, generator: Terra
 				h_max = maxf(h_max, hy)
 			slope_span = h_max - h_min
 
-		last_place_pos = Vector3(sx, sy, sz)
+		last_snapped = false
+		last_snap_label = ""
+		if is_single:
+			var snap_res := _compute_piece_snap(raw_pos, look_forward, bid, sy)
+			last_place_pos = snap_res["pos"] as Vector3
+			last_snapped = bool(snap_res["snapped"])
+			last_snap_label = str(snap_res["label"])
+			if not last_snapped and generator != null:
+				var c_s := generator.get_column_info(int(floor(last_place_pos.x)), int(floor(last_place_pos.z)))
+				last_place_pos.y = float(c_s.get("surface_y_f", sy))
+		else:
+			last_place_pos = Vector3(sx, sy, sz)
+
 		_ghost_preview.visible = true
 		_ghost_preview.global_position = last_place_pos
 		_ghost_preview.rotation_degrees.y = float(yaw_steps) * 90.0
 
-		var bid := get_selected_building_id()
 		var biome_ok := ModularBuildingSystem.is_building_allowed_in_biome(bid, biome_id)
-		var underwater := sy < float(TerrainGenerator.SEA_LEVEL) + 0.3
-		var too_steep := slope_span > 3.2
+		var underwater := last_place_pos.y < float(TerrainGenerator.SEA_LEVEL) + 0.3
+		var too_steep := (not last_snapped) and (slope_span > (4.5 if is_single else 3.2))
 		last_valid = biome_ok and (not underwater) and (not too_steep)
 		if not biome_ok:
 			last_reason = ModularBuildingSystem.get_biome_restriction_reason(bid, biome_id)
@@ -261,6 +426,8 @@ func update_preview(player_pos: Vector3, look_forward: Vector3, generator: Terra
 			last_reason = "Baurahmen nicht unter Wasser platzierbar!"
 		elif too_steep:
 			last_reason = "Hang zu steil für diesen Baurahmen!"
+		elif last_snapped:
+			last_reason = "Eingerastet an: %s (Snap aktiv)" % last_snap_label
 		else:
 			last_reason = "Gültiger Bauplatz (%s)" % TerrainGenerator.get_biome_name(biome_id)
 
@@ -283,12 +450,24 @@ func _update_hud_for_preview(bid: String) -> void:
 	if _hud_panel == null:
 		return
 	_hud_panel.visible = true
-	_hud_title.text = "BAURAHMEN: %s" % str(ModularBuildingSystem.BUILDING_LABELS.get(bid, bid)).to_upper()
+	var is_single := ModularBuildingSystem.is_single_piece_blueprint(bid)
+	_hud_title.text = ("FREIES BAUEN: %s" if is_single else "BAURAHMEN: %s") % str(ModularBuildingSystem.BUILDING_LABELS.get(bid, bid)).to_upper()
 	_hud_progress.text = last_reason
 	_hud_progress.add_theme_color_override("font_color", Color("#2BD478") if last_valid else Color("#F26464"))
 	var parts := ModularBuildingSystem.get_blueprint_parts(bid)
-	_hud_list.text = "Bauteile: %d einzeln abbaubare Module\nDrehung: %d°" % [parts.size(), yaw_steps * 90]
-	_hud_hint.text = "[LMB] Baurahmen setzen  |  [R] Drehen  |  [N] Bauplan  |  [B] Beenden"
+	if is_single and not parts.is_empty():
+		var mod_id := str(parts[0]["mod"])
+		var mdef: Dictionary = ModularBuildingSystem.MODULE_DEFS.get(mod_id, {})
+		var item_id := str(mdef.get("drop_id", "holz"))
+		var cost := maxi(1, int(mdef.get("drop_count", 2)) - 1)
+		_hud_list.text = "Material: %dx %s  |  Drehung: %d°\nSnap: %s" % [
+			cost, ItemCatalog.get_item_name(item_id), yaw_steps * 90,
+			("Eingerastet" if last_snapped else "2,0-m-Bauraster")
+		]
+		_hud_hint.text = "[RMB] Direkt bauen  |  [LMB] Rahmen  |  [R] Drehen  |  [N] Teil  |  [Tab] Modus"
+	else:
+		_hud_list.text = "Bauteile: %d einzeln abbaubare Module\nDrehung: %d°" % [parts.size(), yaw_steps * 90]
+		_hud_hint.text = "[LMB] Rahmen setzen  |  [R] Drehen  |  [N] Bauplan  |  [Tab] Einzelteile"
 
 
 func _update_hud_for_site(site: Dictionary) -> void:
@@ -327,6 +506,60 @@ func _get_next_unbuilt_part_req(site: Dictionary) -> Dictionary:
 				"cost": maxi(1, int(def.get("drop_count", 2)) - 1),
 			}
 	return {}
+
+
+## Platziert im Einzelteil-Modus das Bauteil direkt solide (mit Inventar-Abzug / Flugmodus) und haelt den Baumodus aktiv!
+## Falls Material fehlt oder ein kompletter Bauplan gewaehlt ist, wird ein offener Baurahmen gesetzt.
+func place_active_direct(inventory: PlayerInventory, free_build: bool = false, force_pos: Vector3 = Vector3.INF, force_valid: bool = false) -> Dictionary:
+	if not active and not force_valid:
+		return {"placed": false, "reason": "Baurahmen-Modus nicht aktiv."}
+	if not last_valid and not force_valid:
+		status_message.emit(last_reason)
+		return {"placed": false, "reason": last_reason}
+
+	var bid := get_selected_building_id()
+	if not ModularBuildingSystem.is_single_piece_blueprint(bid):
+		return place_active_blueprint(force_pos, force_valid)
+
+	var bp_parts := ModularBuildingSystem.get_blueprint_parts(bid)
+	if bp_parts.is_empty():
+		return {"placed": false, "reason": "Kein Bauteil definiert."}
+	var mod_id := str(bp_parts[0]["mod"])
+	var def: Dictionary = ModularBuildingSystem.MODULE_DEFS.get(mod_id, {})
+	var need_id := str(def.get("drop_id", "holz"))
+	var need_cnt := maxi(1, int(def.get("drop_count", 2)) - 1)
+	if not free_build and inventory != null:
+		if inventory.count_item(need_id) < need_cnt:
+			# Zu wenig Material -> offenen Ghost-Baurahmen setzen, der spaeter mit [E] befuellt werden kann!
+			var ghost_res := place_active_blueprint(force_pos, force_valid)
+			ghost_res["direct_solid"] = false
+			return ghost_res
+		inventory.remove_item(need_id, need_cnt)
+
+	var place_pos := force_pos if force_pos != Vector3.INF else last_place_pos
+	var yaw := float(yaw_steps) * 90.0
+	var solid := ModularBuildingSystem.instantiate_module(mod_id, true, null, bid)
+	solid.name = "FreeBuilt_%s_%d" % [mod_id, placed_free_pieces.size() + 1]
+	solid.position = place_pos
+	solid.rotation_degrees.y = yaw
+	solid.scale = bp_parts[0].get("scale", Vector3.ONE)
+	_sites_root.add_child(solid)
+
+	var entry := {
+		"node": solid,
+		"building_id": bid,
+		"mod_id": mod_id,
+		"pos": place_pos,
+		"yaw": yaw,
+		"snap_kind": _snap_kind_for(bid),
+		"snapped": last_snapped,
+	}
+	placed_free_pieces.append(entry)
+	status_message.emit("Bauteil gesetzt: %s%s" % [
+		str(def.get("label", mod_id)),
+		(" (eingerastet)" if last_snapped else "")
+	])
+	return {"placed": true, "direct_solid": true, "piece": entry}
 
 
 ## Platziert den aktiven Baurahmen als offene Teilbau-Baustelle in der Welt!

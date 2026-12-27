@@ -29,6 +29,9 @@ var is_flying: bool = false
 var is_dead: bool = false
 var is_tamed: bool = false
 var is_underground: bool = false
+var is_guard_post: bool = false
+var guard_post_id: String = ""
+var guard_facing_yaw: float = 0.0
 var chase_persistence_range: float = 0.0
 var floor_y_hint: float = 0.0
 var parent_creature: FaunaCreature = null
@@ -72,6 +75,9 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	move_speed = float(info.get("move_speed", 2.4))
 	run_speed = float(info.get("run_speed", 4.6))
 	is_flying = false
+	is_guard_post = bool(info.get("is_guard_post", false))
+	guard_post_id = str(info.get("guard_post_id", ""))
+	guard_facing_yaw = float(info.get("guard_facing_yaw", 0.0))
 	floor_y_hint = p_pos.y
 	chunk_manager = p_chunk_manager
 	player_ref = p_player
@@ -79,7 +85,7 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	spawn_cell_key = p_cell_key
 	spawn_origin = p_pos
 	_rng.seed = hash("ug_%s_%d_%d" % [p_id, int(round(p_pos.x * 10.0)), int(round(p_pos.z * 10.0))])
-	name = "UndergroundMob_%s" % p_id
+	name = "UndergroundMob_%s" % (guard_post_id if not guard_post_id.is_empty() else p_id)
 	collision_layer = FAUNA_COLLISION_LAYER
 	collision_mask = TERRAIN_COLLISION_MASK
 	set_meta("fauna_creature", self)
@@ -96,8 +102,12 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	col_s.position = Vector3(0.0, box.size.y * 0.5, 0.0)
 	add_child(col_s)
 	_build_hp_bar(maxf(0.95, sz.y + 0.35), clampf(sz.x * 1.15, 0.65, 1.35))
-	_set_state(AIState.WANDER, _rng.randf_range(1.5, 3.5))
-	rotation.y = _rng.randf_range(0.0, TAU)
+	if is_guard_post:
+		rotation.y = guard_facing_yaw
+		_set_state(AIState.IDLE, 4.0)
+	else:
+		_set_state(AIState.WANDER, _rng.randf_range(1.5, 3.5))
+		rotation.y = _rng.randf_range(0.0, TAU)
 	return true
 
 
@@ -163,6 +173,22 @@ static func _override_rig_material(node: Node, body_mat: Material, eye_mat: Mate
 					mi.set_surface_override_material(s, body_mat)
 	for ch in node.get_children():
 		_override_rig_material(ch, body_mat, eye_mat)
+
+
+static func _apply_armored_guard_pbr(node: Node, steel_dark: Material, steel_trim: Material, brass_mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			var base := mi.get_active_material(0)
+			var mn := base.resource_name.to_lower() if base != null else ""
+			if mn.contains("armorsteeldark"):
+				mi.material_override = steel_dark
+			elif mn.contains("armorsteeltrim") or mn.contains("weaponsteelblade"):
+				mi.material_override = steel_trim
+			elif mn.contains("armorbrass"):
+				mi.material_override = brass_mat
+	for ch in node.get_children():
+		_apply_armored_guard_pbr(ch, steel_dark, steel_trim, brass_mat)
 
 
 func _build_underground_mesh(mob_id: String) -> Node3D:
@@ -252,7 +278,56 @@ func _build_underground_mesh(mob_id: String) -> Node3D:
 			root.add_child(wolf)
 			return root
 
-	# bunker_wache: skulpturierter gepanzerter Industrie-Wachroboter mit PBR Stahl/Rost/Messing (null Roblox-Kloetze!)
+	# v0.54.0: bunker_wache nutzt geriggtes Vollruestungs-GLB auf Dorfbewohner-Proportionen (inkl. 15 Dark-Souls/Ganzkoerper-Animationen!)
+	if mob_id == "bunker_wache":
+		var guard_rig := _load_ug_glb("res://assets/models/npcs/bunker_wache_armored.glb")
+		if guard_rig != null:
+			guard_rig.scale = Vector3(1.04, 1.04, 1.04)
+			guard_rig.rotation.y = PI
+			var armor_steel_dark := _get_ug_pbr_mat(
+				"bw_armored_steel_dark",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_nor.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_rough.png",
+				Color(0.56, 0.64, 0.74), 0.34, 0.82, 2.2
+			)
+			var armor_steel_trim := _get_ug_pbr_mat(
+				"bw_armored_steel_trim",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_nor.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_rough.png",
+				Color(0.84, 0.89, 0.96), 0.26, 0.90, 2.4
+			)
+			var armor_brass := _get_ug_pbr_mat(
+				"bw_armored_brass",
+				"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_diff.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_nor.jpg",
+				"res://assets/models/structures/tresor_tuer_rahmen_temple_brass_rough.png",
+				Color(0.95, 0.80, 0.48), 0.30, 0.88, 2.2
+			)
+			_apply_armored_guard_pbr(guard_rig, armor_steel_dark, armor_steel_trim, armor_brass)
+			info["anims"] = {
+				"idle": "Schildblock",
+				"guard": "Schildblock",
+				"alert": "Idle",
+				"move": "Walk_Run",
+				"run": "Run",
+				"action": "Schwertschwung",
+				"combo": "Schwert_Kombo",
+				"axe": "Axtschwung",
+				"bow": "Bogen_Schiessen",
+				"shovel": "Schaufeln",
+				"jump": "Springen",
+				"climb": "Klettern",
+				"swim": "Brustschwimmen",
+				"crouch": "Hocke",
+				"hit": "Treffer",
+				"death": "Tod",
+			}
+			root.add_child(guard_rig)
+			return root
+
+	# Fallback falls bunker_wache_armored.glb nicht vorhanden ist: skulpturierte PBR-Waechterfigur
 	var steel_m := _get_ug_pbr_mat(
 		"bw_steel",
 		"res://assets/models/structures/tresor_tuer_rahmen_iron_vault_steel_diff.jpg",
@@ -460,7 +535,7 @@ func _collect_model_nodes(node: Node) -> void:
 func _prepare_animations() -> void:
 	if _anim_player == null:
 		return
-	var loop_names := ["idle", "walk", "fly", "slither", "crawl", "eat", "peck", "hover"]
+	var loop_names := ["idle", "walk", "run", "fly", "slither", "crawl", "eat", "peck", "hover", "schildblock", "brustschwimmen", "klettern", "hocke"]
 	for anim_name in _anim_player.get_animation_list():
 		var anim := _anim_player.get_animation(anim_name)
 		if anim == null:
@@ -470,6 +545,14 @@ func _prepare_animations() -> void:
 			if low.contains(ln):
 				anim.loop_mode = Animation.LOOP_LINEAR
 				break
+
+
+func play_named_animation(clip_name: String, speed_scale: float = 1.0) -> bool:
+	if _anim_player == null or not _anim_player.has_animation(clip_name):
+		return false
+	_current_clip = clip_name
+	_anim_player.play(clip_name, 0.14, speed_scale)
+	return true
 
 
 func _play_clip(role: String, speed_scale: float = 1.0) -> void:
@@ -635,11 +718,16 @@ func take_damage(amount: float, attacker_pos: Vector3, _source_name: String = ""
 		collision_layer = 0
 		if _hp_bar_root != null:
 			_hp_bar_root.visible = false
+		if _anim_player != null and info.has("anims") and (info["anims"] as Dictionary).has("death"):
+			_play_clip("death", 1.1)
 		var rolled_drops := _roll_drops()
 		died.emit(self, rolled_drops, global_position)
 		if is_inside_tree():
 			var tw := create_tween()
-			tw.tween_property(self, "rotation:z", PI * 0.48, 0.28)
+			if _anim_player == null or not info.has("anims") or not (info["anims"] as Dictionary).has("death"):
+				tw.tween_property(self, "rotation:z", PI * 0.48, 0.28)
+			else:
+				tw.tween_interval(0.55)
 			tw.tween_interval(0.35)
 			tw.tween_callback(queue_free)
 		return {"ok": true, "killed": true, "hp": 0.0, "max_hp": max_hp, "drops": rolled_drops, "label": label}
@@ -669,19 +757,21 @@ func _roll_drops() -> Array:
 func _set_state(new_state: int, duration: float) -> void:
 	_state = new_state
 	_state_timer = duration
+	var anims: Dictionary = info.get("anims", {})
 	match new_state:
 		AIState.IDLE:
-			_play_clip("idle", 1.0)
+			_play_clip("guard" if is_guard_post and anims.has("guard") else "idle", 1.0)
 		AIState.WANDER:
 			_play_clip("move", 1.0)
 		AIState.ACTION:
 			_play_clip("action", 1.0)
 		AIState.FLEE:
-			_play_clip("move", 1.65)
+			_play_clip("run" if anims.has("run") else "move", 1.25 if anims.has("run") else 1.65)
 		AIState.CHASE:
-			_play_clip("move", 1.45)
+			_play_clip("run" if anims.has("run") else "move", 1.15 if anims.has("run") else 1.45)
 		AIState.ATTACK:
-			_play_clip("action", 1.25)
+			var atk_role := "combo" if (anims.has("combo") and _rng.randf() < 0.35) else "action"
+			_play_clip(atk_role, 1.18)
 
 
 var paused: bool = false
@@ -772,7 +862,20 @@ func _physics_process(delta: float) -> void:
 	var desired_h := Vector3.ZERO
 	match _state:
 		AIState.IDLE, AIState.ACTION:
-			if _state_timer <= 0.0:
+			if is_guard_post and not _aggro_active:
+				# Fester Wachposten: Schildblock-/Wachhaltung am Posten halten, zurueckkehren falls verschoben
+				var back_home := spawn_origin - global_position
+				back_home.y = 0.0
+				if back_home.length() > 1.2:
+					_target_dir = back_home.normalized()
+					desired_h = _target_dir * (move_speed * 0.85)
+					_play_clip("move", 1.0)
+				else:
+					rotation.y = lerp_angle(rotation.y, guard_facing_yaw, minf(1.0, delta * 5.0))
+					if _state_timer <= 0.0:
+						_state_timer = 3.5
+						_play_clip("guard" if _rng.randf() < 0.72 else "alert", 1.0)
+			elif _state_timer <= 0.0:
 				var pick := _rng.randf()
 				if pick < 0.55 or (parent_creature != null and is_instance_valid(parent_creature)):
 					var ang := _rng.randf_range(0.0, TAU)

@@ -148,7 +148,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.86, 0.92, 0.97, 1)
 theme_override_font_sizes/font_size = 13
-text = "Installiert: v0.53.1  ·  Build local"
+text = "Installiert: v0.54.0  ·  Build local"
 
 [node name="RemoteVersionLabel" type="Label" parent="Center/Panel/VBox/VersionCard/VBox"]
 unique_name_in_owner = true

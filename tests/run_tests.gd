@@ -75,6 +75,7 @@ func _run_all() -> void:
 	await _test_v0525_sharp_pbr_and_synced_render_distance()
 	await _test_v053_streaming_optik_and_gameplay()
 	await _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents()
+	await _test_v054_guards_bunker_dwarves_and_freebuild()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4040,7 +4041,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.53.1", "v0.53.1: GameConfig BUILD_VERSION == v0.53.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.0", "v0.54.0: GameConfig BUILD_VERSION == v0.54.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4048,12 +4049,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.53.1", "v0.53.1: build_info.json version == v0.53.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.0", "v0.54.0: build_info.json version == v0.54.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.53.1.0\""), "v0.53.1: export_presets.cfg hat 0.53.1.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.0.0\""), "v0.54.0: export_presets.cfg hat 0.54.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4468,7 +4469,7 @@ func _test_v051_villages_residents_and_smart_harbor() -> void:
 		for r in residents:
 			if r.is_dwarf: dwarf_cnt += 1
 			else: human_cnt += 1
-		_assert(sp_cnt >= 5 and human_cnt == sp_cnt and dwarf_cnt == 0, "v0.53.1: FaunaManager spawnt >=5 menschliche VillageResidents & 0 Dorfzwerge (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
+		_assert(sp_cnt >= 5 and human_cnt == sp_cnt and dwarf_cnt == 0, "v0.53.1/v0.54.0: FaunaManager spawnt >=5 menschliche VillageResidents & 0 Dorfzwerge (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
 		if not residents.is_empty():
 			var r0 := residents[0]
 			var near_r := fm.find_nearest_resident(r0.global_position, 4.6)
@@ -5795,5 +5796,102 @@ func _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents() ->
 	cm_guard.free()
 	ws_d.free()
 	ws.free()
+
+
+func _test_v054_guards_bunker_dwarves_and_freebuild() -> void:
+	print("--- Test v0.54.0: Gepanzerter Waechter + 15 Animationen, 3 Bunker-Wachposten, Fels-Bunker, Zwergenbiom & Freies Snap-Bauen ---")
+
+	# 1) Gepanzerter Bunker-Waechter GLB auf Dorfbewohner-Proportionen + alle 15 Ganzkoerper-Animationen
+	var guard_path := "res://assets/models/npcs/bunker_wache_armored.glb"
+	_assert(ResourceLoader.exists(guard_path), "v0.54.0: bunker_wache_armored.glb existiert")
+	var fm := FaunaManager.new()
+	root.add_child(fm)
+	var bw := fm.spawn_bunker_guard_post("guard_test", "Bunker-Wache (Test)", Vector3(0.0, 18.0, 0.0), PI)
+	_assert(bw != null and bw._anim_player != null, "v0.54.0: bunker_wache nutzt geriggtes GLB mit AnimationPlayer")
+	var req_anims := [
+		"Idle", "Walk_Run", "Run", "Schwertschwung", "Schwert_Kombo", "Axtschwung",
+		"Schildblock", "Bogen_Schiessen", "Schaufeln", "Springen", "Klettern",
+		"Brustschwimmen", "Hocke", "Treffer", "Tod"
+	]
+	var missing_anims: Array[String] = []
+	if bw != null:
+		var got := bw.get_animation_names()
+		for an in req_anims:
+			if not (an in got):
+				missing_anims.append(an)
+	_assert(missing_anims.is_empty(), "v0.54.0: Alle 15 Ganzkoerper-Animationen im Waechter-GLB vorhanden (fehlend=%s)" % str(missing_anims))
+	_assert(bw != null and bw._mesh_instances.size() >= 30, "v0.54.0: Waechter besitzt vollstaendige 3D-Plattenruestung, Helm, Schwert & Schild (meshes=%d)" % (bw._mesh_instances.size() if bw != null else 0))
+	_assert(bw != null and bw.play_named_animation("Schildblock") and bw.play_named_animation("Bogen_Schiessen") and bw.play_named_animation("Klettern"), "v0.54.0: Dark-Souls Schildblock, Bogen & Klettern direkt abspielbar")
+	fm.queue_free()
+
+	# 2) Aktiver Tiefenfels-Bunker: Vergroesserter geschmueckter Flur, Fels-Einbettung & genau 3 feste Wachposten
+	var gen := TerrainGenerator.new("UMBRAKAR-V054-TEST")
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, Vector3(0.0, 68.0, 0.0), false)
+	var bunker_node := ws.get_node_or_null("Underground_Bunker")
+	_assert(bunker_node != null, "v0.54.0: Underground_Bunker vorhanden")
+	var has_rock_collar := bunker_node != null and bunker_node.get_node_or_null("BunkerFelsMantel_L") != null and bunker_node.get_node_or_null("BunkerFelsMantel_R") != null and bunker_node.get_node_or_null("BunkerFelsMantel_Oben") != null
+	var has_decor := bunker_node != null and bunker_node.get_node_or_null("Schott_Sturz") != null and bunker_node.get_node_or_null("Flur_Konsole_L") != null and bunker_node.get_node_or_null("Eingang_SectorLight") != null
+	_assert(has_rock_collar, "v0.54.0: Aktiver Bunker ist rund um die Front komplett im Fels-Mantel eingebettet")
+	_assert(has_decor, "v0.54.0: Vergroesserter Bunker-Flur enthaelt Schott-Rahmen, Konsole, Spinde & Sektor-Licht")
+
+	var posts := ws.get_active_bunker_guard_posts()
+	_assert(posts.size() == 3, "v0.54.0: Aktiver Bunker definiert genau 3 feste Wachposten (ist=%d)" % posts.size())
+	var post_ids: Array[String] = []
+	for p in posts:
+		post_ids.append(str(p.get("id", "")))
+	_assert(("guard_entry" in post_ids) and ("guard_switch" in post_ids) and ("guard_vault" in post_ids), "v0.54.0: Wachposten liegen an Eingang, Sicherheitsschalter & Tresortuer (%s)" % str(post_ids))
+
+	var fm_b := FaunaManager.new()
+	root.add_child(fm_b)
+	fm_b.world_structures = ws
+	var spawned_guards := fm_b.ensure_bunker_guards_spawned(gen.get_active_bunker_slot())
+	_assert(spawned_guards.size() == 3, "v0.54.0: FaunaManager spawnt alle 3 festen Bunker-Wachen dauerhaft (%d)" % spawned_guards.size())
+	var alerted := fm_b.alert_bunker_guards(ws._vault_door_world_pos)
+	_assert(alerted.size() == 3, "v0.54.0: Alarm koordiniert genau alle 3 Bunker-Wachen ohne Duplikate (%d)" % alerted.size())
+	fm_b.queue_free()
+
+	# 3) Strikte Zwergen-Regel: Zwerge NUR im Zwergenwald (BIOME_DWARF_FOREST) als Waldzwerg, 0 Dorfzwerge!
+	_assert("zwerg_dorf" in FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_DWARF_FOREST), "v0.54.0: zwerg_dorf spawnt im Zwergenwald")
+	_assert(not ("zwerg_dorf" in FaunaCatalog.get_species_for_biome(TerrainGenerator.BIOME_MOUNTAIN)), "v0.54.0: zwerg_dorf spawnt NICHT mehr im Gebirge")
+	_assert(not ("zwerg_dorf" in FaunaCatalog.get_village_species_for_biome(TerrainGenerator.BIOME_PLAINS)), "v0.54.0: Kein Dorfzwerg-Fallback in Wiesen-Doerfern")
+	_assert(not ("zwerg_dorf" in FaunaCatalog.get_village_species_for_biome(TerrainGenerator.BIOME_FROST_TUNDRA)), "v0.54.0: Kein Dorfzwerg-Fallback in Frosttundra-Doerfern")
+	var village_dwarves := 0
+	for plan in ws.village_resident_plans:
+		if bool(plan.get("is_dwarf", false)) or str(plan.get("role_id", "")) == "zwerg":
+			village_dwarves += 1
+	_assert(village_dwarves == 0, "v0.54.0: Null Zwergen-Dorfbewohner in allen Doerfern (ist=%d)" % village_dwarves)
+	var dwarf_biomes: Array = FaunaCatalog.CREATURES["zwerg_dorf"]["biomes"]
+	_assert(dwarf_biomes.size() == 1 and int(dwarf_biomes[0]) == TerrainGenerator.BIOME_DWARF_FOREST, "v0.54.0: Waldzwerg ist exklusiv an BIOME_DWARF_FOREST gebunden")
+	ws.queue_free()
+
+	# 4) Step 2: Freies Einzelteil-Bauen mit Snap-Vorschau & Direktbau per RMB
+	var single_cnt := 0
+	for bid in BuildGhostController.BUILDABLE_ORDER:
+		if ModularBuildingSystem.is_single_piece_blueprint(str(bid)):
+			single_cnt += 1
+	_assert(single_cnt >= 15, "v0.54.0: Mindestens 15 freie Einzelbauteile im Baukatalog (%d)" % single_cnt)
+
+	var bg := BuildGhostController.new()
+	root.add_child(bg)
+	var inv := PlayerInventory.new()
+	inv.add_item("stein", 40)
+	inv.add_item("holzbretter", 40)
+	inv.add_item("holz", 40)
+	bg.set_build_mode(true)
+	bg.toggle_single_piece_mode()
+	_assert(bg.is_single_piece_selected(), "v0.54.0: [Tab] wechselt sauber in den Einzelteil-Baumodus")
+	bg.select_blueprint_by_id("einzel_wand_stein")
+	var base_p := Vector3(12.0, 68.0, 12.0)
+	var r1 := bg.place_active_direct(inv, false, base_p, true)
+	_assert(bool(r1.get("placed", false)) and bool(r1.get("direct_solid", false)) and bg.active, "v0.54.0: Direktbau setzt solide Bruchstein-Wand, zieht Inventar ab & haelt Baumodus aktiv")
+	_assert(inv.count_item("stein") < 40, "v0.54.0: Inventar-Stein wurde beim Direktbau verbraucht (rest=%d)" % inv.count_item("stein"))
+	# Zweite Wand daneben anpeilen -> muss sauber im 2,0-m-Raster auf gleicher Hoehe einrasten!
+	bg.update_preview(Vector3(14.3, 68.0, 17.0), Vector3(0.0, 0.0, -1.0), gen)
+	_assert(bg.last_snapped and absf(bg.last_place_pos.y - base_p.y) < 0.01 and absf(bg.last_place_pos.x - (base_p.x + 2.0)) < 0.05, "v0.54.0: Zweite Wand rastet nahtlos (2,0 m / gleiche Y-Hoehe) an erster Wand ein (pos=%s)" % str(bg.last_place_pos))
+	var r2 := bg.place_active_direct(inv, false, bg.last_place_pos, true)
+	_assert(bool(r2.get("placed", false)) and bg.get_placed_free_piece_count() == 2, "v0.54.0: Zwei eingerastete Einzelteile direkt solide platziert (%d)" % bg.get_placed_free_piece_count())
+	bg.queue_free()
 
 

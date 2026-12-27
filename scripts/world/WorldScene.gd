@@ -254,10 +254,24 @@ func _input(event: InputEvent) -> void:
 						_update_focus_banner()
 						get_viewport().set_input_as_handled()
 						return
-			if playable and mb.button_index == MOUSE_BUTTON_LEFT and build_ghost != null and build_ghost.active:
-				build_ghost.place_active_blueprint()
-				get_viewport().set_input_as_handled()
-				return
+			if playable and build_ghost != null and build_ghost.active:
+				if mb.button_index == MOUSE_BUTTON_RIGHT:
+					build_ghost.place_active_direct(inventory, player.fly_mode)
+					_refresh_hud_meta()
+					get_viewport().set_input_as_handled()
+					return
+				elif mb.button_index == MOUSE_BUTTON_LEFT:
+					build_ghost.place_active_blueprint()
+					get_viewport().set_input_as_handled()
+					return
+				elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+					build_ghost.cycle_blueprint(1)
+					get_viewport().set_input_as_handled()
+					return
+				elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					build_ghost.cycle_blueprint(-1)
+					get_viewport().set_input_as_handled()
+					return
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
@@ -306,6 +320,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif _key_matches(ke, KEY_N) and not _is_paused and build_ghost != null and build_ghost.active:
 			build_ghost.cycle_blueprint(1)
+			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_TAB) and not _is_paused and build_ghost != null and build_ghost.active:
+			build_ghost.toggle_single_piece_mode()
 			get_viewport().set_input_as_handled()
 		elif _key_matches(ke, KEY_X) and not _is_paused and build_ghost != null:
 			if build_ghost.cancel_nearest_site(player.global_position):

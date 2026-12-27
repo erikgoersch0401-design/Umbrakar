@@ -52,6 +52,7 @@ var _active_bunker_purpose: String = "Forschung"
 var _active_bunker_locked: bool = true
 var _active_bunker_alarm: bool = false
 var _active_bunker_switch_pos: Vector3 = Vector3.ZERO
+var _active_bunker_guard_posts: Array[Dictionary] = []
 var _active_bunker_beacon_light: OmniLight3D = null
 var _active_bunker_beacon_mat: StandardMaterial3D = null
 var _security_camera_head: Node3D = null
@@ -279,6 +280,10 @@ func is_active_bunker_alarm_active() -> bool:
 
 func get_active_bunker_switch_pos() -> Vector3:
 	return _active_bunker_switch_pos
+
+
+func get_active_bunker_guard_posts() -> Array[Dictionary]:
+	return _active_bunker_guard_posts.duplicate(true)
 
 
 func get_abandoned_bunker_rooms() -> Array[String]:
@@ -4217,68 +4222,150 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	add_child(vault_root)
 	_register_cullable(vault_root, bx, bz, 440.0)
 
-	# 1) Vorraum (Z = +0.2 .. +4.6) mit PBR Beton/Basalt/Stahlrippen & Sockelleisten
-	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
-	_add_bunker_box(vault_root, "Vorraum_Runner", Vector3(1.85, 0.04, 4.3), Vector3(0.0, 0.015, 2.4), _bunker_metal_mat, false)
-	_add_bunker_box(vault_root, "Vorraum_Decke", Vector3(6.2, 0.4, 4.8), Vector3(0.0, 3.6, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Wand_L", Vector3(0.4, 3.8, 4.8), Vector3(-2.9, 1.7, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Rueck_L", Vector3(1.8, 3.8, 0.4), Vector3(-2.2, 1.7, 4.9), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Rueck_R", Vector3(1.8, 3.8, 0.4), Vector3(2.2, 1.7, 4.9), _bunker_mat)
-	_add_bunker_box(vault_root, "Vorraum_Rueck_Oben", Vector3(2.7, 1.2, 0.4), Vector3(0.0, 3.0, 4.9), _bunker_mat)
-	# Sockelleisten & vertikale Stahltraeger / Decken-Quertraeger im Vorraum
-	_add_bunker_box(vault_root, "Vor_BaseL", Vector3(0.14, 0.24, 4.6), Vector3(-2.66, 0.12, 2.5), _bunker_metal_mat, false)
-	for rz_v in [0.9, 2.5, 4.2]:
+	# 1) Großer, geschmückter Bunker-Flur & Vorraum (X = -4.2 .. +3.4, Z = +0.2 .. +8.4)
+	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(7.8, 0.4, 8.4), Vector3(-0.4, -0.2, 4.3), _bunker_floor_mat)
+	_add_bunker_box(vault_root, "Vorraum_Runner", Vector3(2.10, 0.04, 7.9), Vector3(0.0, 0.015, 4.25), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Vorraum_Decke", Vector3(7.8, 0.4, 8.4), Vector3(-0.4, 3.65, 4.3), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Wand_L", Vector3(0.45, 3.9, 8.4), Vector3(-4.2, 1.72, 4.3), _bunker_mat)
+	# Gepanzerter Eingangsrahmen in den Bunker-Flur (Z = +8.4, Durchgang X = -1.35 .. +1.35)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_L", Vector3(3.0, 3.9, 0.48), Vector3(-2.85, 1.72, 8.4), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_R", Vector3(2.2, 3.9, 0.48), Vector3(2.45, 1.72, 8.4), _bunker_mat)
+	_add_bunker_box(vault_root, "Vorraum_Rueck_Oben", Vector3(2.9, 1.25, 0.48), Vector3(0.0, 3.08, 8.4), _bunker_mat)
+	# Schwerer Stahl-Tuerrahmen am Bunkereingang + Umbrakar-Blau Sektor-Lichtbalken
+	_add_bunker_box(vault_root, "Eingang_FrameL", Vector3(0.30, 3.45, 0.62), Vector3(-1.38, 1.72, 8.42), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Eingang_FrameR", Vector3(0.30, 3.45, 0.62), Vector3(1.38, 1.72, 8.42), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Eingang_Lintel", Vector3(3.15, 0.34, 0.66), Vector3(0.0, 2.58, 8.44), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Eingang_Schwelle", Vector3(2.75, 0.06, 0.72), Vector3(0.0, 0.03, 8.42), _bunker_rust_mat, false)
+	var sector_blue_mat := StandardMaterial3D.new()
+	sector_blue_mat.albedo_color = Color("#2E86DE")
+	sector_blue_mat.emission_enabled = true
+	sector_blue_mat.emission = Color("#2E86DE")
+	sector_blue_mat.emission_energy_multiplier = 2.2
+	_add_bunker_box(vault_root, "Eingang_SectorLight", Vector3(1.85, 0.12, 0.10), Vector3(0.0, 2.74, 8.74), sector_blue_mat, false)
+
+	# Innerer Stahl-Schott-Rahmen bei Z = +5.4 (unterteilt Vorraum-Eingangszone & Tresor-Flur)
+	_add_bunker_box(vault_root, "Schott_PilasterL", Vector3(0.36, 3.45, 0.38), Vector3(-1.62, 1.72, 5.4), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Schott_PilasterR", Vector3(0.36, 3.45, 0.38), Vector3(1.62, 1.72, 5.4), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Schott_Sturz", Vector3(3.60, 0.34, 0.40), Vector3(0.0, 3.22, 5.4), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Schott_FluegelL", Vector3(2.35, 3.45, 0.24), Vector3(-2.90, 1.72, 5.4), _bunker_mat)
+	_add_bunker_box(vault_root, "Schott_WarnStreifenL", Vector3(0.14, 1.4, 0.42), Vector3(-1.42, 1.25, 5.4), _bunker_brass_mat, false)
+	_add_bunker_box(vault_root, "Schott_WarnStreifenR", Vector3(0.14, 1.4, 0.42), Vector3(1.42, 1.25, 5.4), _bunker_brass_mat, false)
+
+	# Sockelleisten, Stahlrippen & Decken-Quertraeger im grossen Flur
+	_add_bunker_box(vault_root, "Vor_BaseL", Vector3(0.16, 0.24, 8.1), Vector3(-3.92, 0.12, 4.3), _bunker_metal_mat, false)
+	for rz_v in [1.1, 3.2, 5.4, 7.5]:
 		var rz := float(rz_v)
-		_add_bunker_box(vault_root, "Vor_RibL", Vector3(0.24, 3.45, 0.28), Vector3(-2.62, 1.72, rz), _bunker_metal_mat, false)
-		_add_bunker_box(vault_root, "Vor_Girder", Vector3(5.6, 0.22, 0.26), Vector3(0.0, 3.30, rz), _bunker_metal_mat, false)
-	# Kabelrohre / Rohrleitungen an der linken Wand mit Messing-Schellen
-	for py_v in [2.62, 2.86]:
+		_add_bunker_box(vault_root, "Vor_RibL", Vector3(0.28, 3.48, 0.30), Vector3(-3.88, 1.74, rz), _bunker_metal_mat, false)
+		_add_bunker_box(vault_root, "Vor_Girder", Vector3(7.3, 0.24, 0.28), Vector3(-0.35, 3.34, rz), _bunker_metal_mat, false)
+	# Kabelrohre / Rohrleitungen an der linken Flurwand mit Messing-Schellen
+	for py_v in [2.62, 2.88]:
 		var pipe := MeshInstance3D.new()
 		var ppm := CylinderMesh.new()
-		ppm.top_radius = 0.055
-		ppm.bottom_radius = 0.055
-		ppm.height = 4.6
+		ppm.top_radius = 0.058
+		ppm.bottom_radius = 0.058
+		ppm.height = 8.0
 		pipe.mesh = ppm
 		pipe.material_override = _bunker_rust_mat
 		pipe.rotation_degrees.x = 90.0
-		pipe.position = Vector3(-2.58, float(py_v), 2.5)
+		pipe.position = Vector3(-3.82, float(py_v), 4.3)
 		vault_root.add_child(pipe)
-		for bz_v in [1.1, 2.5, 3.9]:
-			var clamp_m := _add_bunker_box(vault_root, "PipeClamp", Vector3(0.14, 0.15, 0.10), Vector3(-2.58, float(py_v), float(bz_v)), _bunker_brass_mat, false)
+		for bz_v in [1.1, 3.2, 5.4, 7.5]:
+			var clamp_m := _add_bunker_box(vault_root, "PipeClamp", Vector3(0.14, 0.15, 0.10), Vector3(-3.82, float(py_v), float(bz_v)), _bunker_brass_mat, false)
 			clamp_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# Sicherheits-Nebenraum rechts vom Vorraum (X = +3.0 .. +8.8, Z = +0.2 .. +4.8) mit Wartungsluke (Nebeneingang!)
-	_add_bunker_box(vault_root, "Sec_Boden", Vector3(6.0, 0.4, 4.8), Vector3(5.9, -0.2, 2.5), _bunker_floor_mat)
-	_add_bunker_box(vault_root, "Sec_Decke", Vector3(6.0, 0.4, 4.8), Vector3(5.9, 3.6, 2.5), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_Wand_R_V", Vector3(0.4, 3.8, 1.5), Vector3(8.7, 1.7, 0.85), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_Wand_R_H", Vector3(0.4, 3.8, 1.5), Vector3(8.7, 1.7, 4.15), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_Wand_R_Oben", Vector3(0.4, 1.3, 1.9), Vector3(8.7, 3.0, 2.5), _bunker_mat)
+	# Flur-Schmuck & Einrichtung: Wandschraenke, Schaltkonsole, Vorratskisten, Stahlfaesser, Warnstreifen
+	_add_bunker_box(vault_root, "Flur_Konsole_L", Vector3(0.75, 1.15, 2.10), Vector3(-3.55, 0.58, 2.2), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Flur_Konsole_LED", Vector3(0.08, 0.18, 1.65), Vector3(-3.16, 1.02, 2.2), sector_blue_mat, false)
+	_add_bunker_box(vault_root, "Flur_Spind_1", Vector3(0.72, 2.15, 0.85), Vector3(-3.56, 1.08, 6.7), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Flur_Spind_2", Vector3(0.72, 2.15, 0.85), Vector3(-3.56, 1.08, 7.62), _bunker_rust_mat)
+	_add_bunker_box(vault_root, "Flur_Kiste_1", Vector3(0.88, 0.78, 0.88), Vector3(-3.35, 0.39, 4.15), _bunker_crate_mat)
+	_add_bunker_box(vault_root, "Flur_Kiste_2", Vector3(0.78, 0.72, 0.78), Vector3(-3.35, 1.14, 4.18), _bunker_crate_mat)
+	_add_bunker_box(vault_root, "Flur_Kiste_R", Vector3(0.85, 0.78, 0.85), Vector3(2.45, 0.39, 7.35), _bunker_crate_mat)
+	for brl_p in [Vector3(-2.55, 0.48, 7.45), Vector3(-2.12, 0.48, 7.65), Vector3(2.65, 0.48, 6.35)]:
+		var brl := MeshInstance3D.new()
+		var bm_c := CylinderMesh.new()
+		bm_c.top_radius = 0.26
+		bm_c.bottom_radius = 0.26
+		bm_c.height = 0.96
+		bm_c.radial_segments = 12
+		brl.mesh = bm_c
+		brl.material_override = _bunker_rust_mat
+		brl.position = brl_p
+		vault_root.add_child(brl)
+
+	# Fels-Einbettungs-Kragen (BunkerFelsMantel) aussen rund um die Frontwand:
+	# Von der Hoehle aus sieht man NUR den gepanzerten Bunkereingang mitten im Tiefenfels — KEINE freien Beton-Aussenwaende!
+	var rock_collar_mat := StandardMaterial3D.new()
+	if ResourceLoader.exists("res://assets/textures/pbr/basalt_diff.jpg"):
+		rock_collar_mat.albedo_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_diff.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/basalt_nor.jpg"):
+		rock_collar_mat.normal_enabled = true
+		rock_collar_mat.normal_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_nor.jpg") as Texture2D
+	if ResourceLoader.exists("res://assets/textures/pbr/basalt_rough.jpg"):
+		rock_collar_mat.roughness_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_rough.jpg") as Texture2D
+	rock_collar_mat.albedo_color = Color(0.54, 0.56, 0.60)
+	rock_collar_mat.roughness = 0.88
+	rock_collar_mat.uv1_triplanar = true
+	rock_collar_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	_add_bunker_box(vault_root, "BunkerFelsMantel_L", Vector3(3.4, 4.6, 1.15), Vector3(-3.25, 1.9, 9.05), rock_collar_mat)
+	_add_bunker_box(vault_root, "BunkerFelsMantel_R", Vector3(3.4, 4.6, 1.15), Vector3(3.25, 1.9, 9.05), rock_collar_mat)
+	_add_bunker_box(vault_root, "BunkerFelsMantel_Oben", Vector3(9.8, 1.8, 1.35), Vector3(0.0, 3.85, 9.05), rock_collar_mat)
+	for rf_spec in [
+		{"id": "fels_basalt", "pos": Vector3(-2.35, -0.1, 9.45), "sc": Vector3(1.55, 2.25, 1.35), "yaw": 24.0},
+		{"id": "fels_schiefer", "pos": Vector3(2.40, -0.1, 9.45), "sc": Vector3(1.60, 2.30, 1.35), "yaw": -32.0},
+		{"id": "fels_basalt", "pos": Vector3(-3.65, 0.2, 8.95), "sc": Vector3(1.85, 2.65, 1.55), "yaw": 68.0},
+		{"id": "fels_basalt", "pos": Vector3(3.75, 0.2, 8.95), "sc": Vector3(1.85, 2.65, 1.55), "yaw": -58.0},
+		{"id": "fels_schiefer", "pos": Vector3(0.0, 3.35, 9.35), "sc": Vector3(2.8, 0.95, 1.30), "yaw": 12.0},
+	]:
+		var rp_path := "res://assets/models/rocks/%s.glb" % str(rf_spec["id"])
+		if ResourceLoader.exists(rp_path):
+			var rp_res := ResourceLoader.load(rp_path)
+			if rp_res is PackedScene:
+				var rock_prop := (rp_res as PackedScene).instantiate() as Node3D
+				if rock_prop != null:
+					rock_prop.name = "BunkerFels_" + str(rf_spec["id"])
+					rock_prop.position = rf_spec["pos"] as Vector3
+					rock_prop.scale = rf_spec["sc"] as Vector3
+					rock_prop.rotation_degrees.y = float(rf_spec["yaw"])
+					vault_root.add_child(rock_prop)
+
+	# Sicherheits-Nebenraum rechts vom Flur (X = +3.4 .. +10.0, Z = +0.2 .. +7.4) mit Wartungsluke (Nebeneingang!)
+	_add_bunker_box(vault_root, "Sec_Boden", Vector3(6.8, 0.4, 7.4), Vector3(6.7, -0.2, 3.8), _bunker_floor_mat)
+	_add_bunker_box(vault_root, "Sec_Decke", Vector3(6.8, 0.4, 7.4), Vector3(6.7, 3.65, 3.8), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_V", Vector3(0.45, 3.9, 2.2), Vector3(10.0, 1.72, 1.25), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_H", Vector3(0.45, 3.9, 3.3), Vector3(10.0, 1.72, 5.75), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_R_Oben", Vector3(0.45, 1.35, 2.0), Vector3(10.0, 3.02, 3.2), _bunker_mat)
 	var hatch_door := BuildingDoor.new()
 	hatch_door.name = "MaintenanceHatchDoor"
-	hatch_door.position = Vector3(8.7, 0.0, 2.5)
+	hatch_door.position = Vector3(10.0, 0.0, 3.2)
 	hatch_door.rotation_degrees.y = 90.0
 	hatch_door.setup("Wartungsluke (Nebeneingang)", 1.72, 2.30, false, 96.0, {"key": "bunker_hatch", "is_metal": true, "wood": Color(0.50, 0.56, 0.62), "trim": Color(0.84, 0.58, 0.18)})
 	vault_root.add_child(hatch_door)
 	building_doors.append(hatch_door)
-	_add_bunker_box(vault_root, "Sec_Wand_V", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 0.2), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_Wand_H", Vector3(6.0, 3.8, 0.4), Vector3(5.9, 1.7, 4.9), _bunker_mat)
-	_add_bunker_box(vault_root, "Sec_RibF", Vector3(0.26, 3.45, 0.28), Vector3(3.0, 1.72, 0.48), _bunker_metal_mat, false)
-	_add_bunker_box(vault_root, "Sec_RibB", Vector3(0.26, 3.45, 0.28), Vector3(3.0, 1.72, 4.62), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Sec_Wand_V", Vector3(6.8, 3.9, 0.45), Vector3(6.7, 1.72, 0.2), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_Wand_H", Vector3(6.8, 3.9, 0.45), Vector3(6.7, 1.72, 7.4), _bunker_mat)
+	_add_bunker_box(vault_root, "Sec_RibF", Vector3(0.28, 3.48, 0.30), Vector3(3.45, 1.74, 0.55), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Sec_RibB", Vector3(0.28, 3.48, 0.30), Vector3(3.45, 1.74, 7.05), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Sec_Girder", Vector3(6.4, 0.24, 0.28), Vector3(6.7, 3.34, 3.2), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Sec_ServerRack_1", Vector3(1.15, 2.25, 0.78), Vector3(5.6, 1.12, 0.78), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Sec_ServerLED_1", Vector3(0.88, 0.14, 0.06), Vector3(5.6, 1.85, 1.18), sector_blue_mat, false)
+	_add_bunker_box(vault_root, "Sec_Crate_1", Vector3(0.9, 0.8, 0.9), Vector3(8.8, 0.4, 6.2), _bunker_crate_mat)
+	_add_bunker_box(vault_root, "Sec_Crate_2", Vector3(0.9, 0.8, 0.9), Vector3(7.8, 0.4, 6.2), _bunker_crate_mat)
 	# Interaktiver Strom-/Sicherheitsschalter (E entriegelt Bunker & loescht Alarm!)
-	_add_bunker_box(vault_root, "Security_Panel", Vector3(0.82, 1.65, 0.72), Vector3(7.4, 0.82, 2.5), _bunker_metal_mat)
-	_add_bunker_box(vault_root, "Security_Trim", Vector3(0.88, 0.12, 0.78), Vector3(7.4, 1.68, 2.5), _bunker_brass_mat, false)
+	_add_bunker_box(vault_root, "Security_Panel", Vector3(0.86, 1.70, 0.78), Vector3(8.55, 0.85, 3.2), _bunker_metal_mat)
+	_add_bunker_box(vault_root, "Security_Trim", Vector3(0.92, 0.12, 0.84), Vector3(8.55, 1.73, 3.2), _bunker_brass_mat, false)
 	var sw_mat := StandardMaterial3D.new()
 	sw_mat.albedo_color = Color(0.98, 0.56, 0.14)
 	sw_mat.emission_enabled = true
 	sw_mat.emission = Color(1.0, 0.48, 0.10)
 	sw_mat.emission_energy_multiplier = 2.0
-	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.36, 0.36, 0.18), Vector3(6.95, 1.15, 2.5), sw_mat, false)
-	_active_bunker_switch_pos = Vector3(bx + 6.4, by + 1.1, bz + 2.5)
+	_add_bunker_box(vault_root, "Security_Lever", Vector3(0.36, 0.36, 0.18), Vector3(8.08, 1.18, 3.2), sw_mat, false)
+	_active_bunker_switch_pos = Vector3(bx + 7.5, by + 1.1, bz + 3.2)
 
 	# Schwenkende detaillierte Industrie-Sicherheitskamera (Flansch, Arm, Zylinder-Gehaeuse, Linse, winzige LED)
 	var cam_mount := Node3D.new()
 	cam_mount.name = "SecurityCameraMount"
-	cam_mount.position = Vector3(-2.45, 3.08, 0.65)
+	cam_mount.position = Vector3(-3.75, 3.12, 0.70)
 	vault_root.add_child(cam_mount)
 	var flange := MeshInstance3D.new()
 	var flm := CylinderMesh.new()
@@ -4336,13 +4423,13 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	_security_camera_head.add_child(led)
 
 	# Stirnwand mit Durchgang (Z = 0.0) rund um den Tresorrahmen + Stahl-Einfassung
-	_add_bunker_box(vault_root, "Stirn_L", Vector3(2.0, 3.8, 0.5), Vector3(-2.05, 1.7, 0.0), _bunker_mat)
-	_add_bunker_box(vault_root, "Stirn_R", Vector3(2.0, 3.8, 0.5), Vector3(2.05, 1.7, 0.0), _bunker_mat)
-	_add_bunker_box(vault_root, "Stirn_Oben", Vector3(2.3, 1.25, 0.5), Vector3(0.0, 3.05, 0.0), _bunker_mat)
-	_add_bunker_box(vault_root, "Stirn_BaseL", Vector3(1.85, 0.24, 0.14), Vector3(-2.05, 0.12, 0.30), _bunker_metal_mat, false)
-	_add_bunker_box(vault_root, "Stirn_BaseR", Vector3(1.85, 0.24, 0.14), Vector3(2.05, 0.12, 0.30), _bunker_metal_mat, false)
-	_add_bunker_box(vault_root, "Stirn_PilasterL", Vector3(0.24, 3.45, 0.24), Vector3(-1.32, 1.72, 0.30), _bunker_metal_mat, false)
-	_add_bunker_box(vault_root, "Stirn_PilasterR", Vector3(0.24, 3.45, 0.24), Vector3(1.32, 1.72, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_L", Vector3(3.15, 3.9, 0.5), Vector3(-2.65, 1.72, 0.0), _bunker_mat)
+	_add_bunker_box(vault_root, "Stirn_R", Vector3(2.35, 3.9, 0.5), Vector3(2.25, 1.72, 0.0), _bunker_mat)
+	_add_bunker_box(vault_root, "Stirn_Oben", Vector3(2.3, 1.30, 0.5), Vector3(0.0, 3.08, 0.0), _bunker_mat)
+	_add_bunker_box(vault_root, "Stirn_BaseL", Vector3(2.90, 0.24, 0.14), Vector3(-2.65, 0.12, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_BaseR", Vector3(2.10, 0.24, 0.14), Vector3(2.25, 0.12, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_PilasterL", Vector3(0.26, 3.48, 0.26), Vector3(-1.32, 1.74, 0.30), _bunker_metal_mat, false)
+	_add_bunker_box(vault_root, "Stirn_PilasterR", Vector3(0.26, 3.48, 0.26), Vector3(1.32, 1.74, 0.30), _bunker_metal_mat, false)
 
 	# 2) Begehbarer Bunker-Innenraum hinter der Tresortuer (Z = -0.2 .. -10.8)
 	_add_bunker_box(vault_root, "Innen_Boden", Vector3(9.4, 0.4, 11.0), Vector3(0.0, -0.2, -5.6), _bunker_floor_mat)
@@ -4408,12 +4495,15 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	vault_root.add_child(b_pl)
 	_active_bunker_beacon_light = b_pl
 
-	# Beleuchtung mit realen Decken-Kaefigleuchten (Vorraum + Sicherheitsnische + Innenraum)
-	_add_bunker_fixture(vault_root, Vector3(0.0, 3.34, 2.5), Color(0.86, 0.92, 1.0), 2.2, 10.0)
-	_add_bunker_fixture(vault_root, Vector3(5.9, 3.34, 2.5), Color(1.0, 0.72, 0.36), 1.9, 9.0)
+	# Beleuchtung mit realen Decken-Kaefigleuchten (Eingangs-Vorraum + Flur + Sicherheitsnische + Innenraum)
+	_add_bunker_fixture(vault_root, Vector3(0.0, 3.38, 6.9), Color(0.74, 0.88, 1.0), 2.3, 10.5)
+	_add_bunker_fixture(vault_root, Vector3(0.0, 3.38, 2.8), Color(0.86, 0.92, 1.0), 2.3, 10.5)
+	_add_bunker_fixture(vault_root, Vector3(6.8, 3.38, 3.4), Color(1.0, 0.72, 0.36), 2.1, 10.0)
 	_add_bunker_fixture(vault_root, Vector3(0.0, 3.52, -4.0), Color(0.76, 0.90, 1.0), 2.4, 12.0)
 	_add_bunker_fixture(vault_root, Vector3(0.0, 3.52, -8.5), Color(0.32, 0.80, 1.0), 2.1, 10.0)
 	_add_bunker_light(vault_root, Vector3(-3.8, 2.6, -9.8), Color(1.0, 0.30, 0.16), 1.3, 6.0)
+	# Aussenbeleuchtung direkt am Fels-Portal
+	_add_bunker_light(vault_root, Vector3(0.0, 2.75, 9.65), Color(0.35, 0.72, 1.0), 2.0, 9.5)
 
 	# 3) Interaktive Eisen-Tresortuer + physischer Lock-Collider (mit E-Taste oeffnen/schliessen!)
 	_vault_lock_collider = StaticBody3D.new()
@@ -4440,8 +4530,30 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 			_vault_door_node = door
 	_vault_door_world_pos = Vector3(bx, by + 1.2, bz + 0.18)
 
-	landmarks["tresor"] = Vector3(bx, by + 1.2, bz + 3.4)
-	landmarks["bunker_aktiv"] = Vector3(bx, by + 1.2, bz + 3.4)
+	# 4) 3 feste Bunker-Wachposten registrieren (1x Eingangsrahmen/Vorraum, 1x Sicherheitsschalter, 1x direkt vor Tresortuer!)
+	_active_bunker_guard_posts = [
+		{
+			"id": "guard_entry",
+			"label": "Bunker-Wache (Eingang)",
+			"pos": Vector3(bx + 0.0, by + 0.05, bz + 6.9),
+			"yaw": PI,
+		},
+		{
+			"id": "guard_switch",
+			"label": "Bunker-Wache (Schalter)",
+			"pos": Vector3(bx + 7.1, by + 0.05, bz + 3.2),
+			"yaw": PI * 0.5,
+		},
+		{
+			"id": "guard_vault",
+			"label": "Bunker-Wache (Tresortür)",
+			"pos": Vector3(bx + 0.0, by + 0.05, bz + 1.8),
+			"yaw": PI,
+		},
+	]
+
+	landmarks["tresor"] = Vector3(bx, by + 1.2, bz + 3.6)
+	landmarks["bunker_aktiv"] = Vector3(bx, by + 1.2, bz + 9.8)
 
 
 func _infer_bunker_part_meta(node_name: String, mat: Material) -> Dictionary:
