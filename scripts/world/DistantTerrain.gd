@@ -20,6 +20,15 @@ var _pending_result: Dictionary = {}
 var _mutex := Mutex.new()
 var _ready_flag: bool = false
 var _vertex_count: int = 0
+var paused: bool = false
+
+
+func set_paused(p: bool) -> void:
+	paused = p
+
+
+func is_paused() -> bool:
+	return paused
 
 
 func _ready() -> void:
@@ -37,6 +46,7 @@ func _exit_tree() -> void:
 
 func shutdown() -> void:
 	_shutting_down = true
+	paused = false
 	if _task_id >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task_id)
 		_task_id = -1
@@ -49,6 +59,7 @@ func shutdown() -> void:
 func setup(gen: TerrainGenerator, start_pos: Vector3, sync_initial: bool = false) -> void:
 	shutdown()
 	_shutting_down = false
+	paused = false
 	_generator = gen
 	_ready_flag = false
 	if _mesh_instance == null:
@@ -67,7 +78,7 @@ func setup(gen: TerrainGenerator, start_pos: Vector3, sync_initial: bool = false
 
 
 func update_player_position(pos: Vector3) -> void:
-	if _shutting_down or _generator == null:
+	if paused or _shutting_down or _generator == null:
 		return
 	_poll_async_result()
 	if _building:
@@ -81,6 +92,8 @@ func update_player_position(pos: Vector3) -> void:
 
 
 func _process(_delta: float) -> void:
+	if paused:
+		return
 	_poll_async_result()
 
 
@@ -186,10 +199,14 @@ static func _build_grid_data(center: Vector2, gen: TerrainGenerator) -> Dictiona
 			var info := gen.get_column_info(iw_x, iw_z)
 			var sy := float(info.get("surface_y_f", float(info["surface_y"])))
 			var dist_xz := sqrt(lx * lx + lz * lz)
-			var skirt := lerpf(0.35, 0.65, clampf((dist_xz - 180.0) / 360.0, 0.0, 1.0))
+			var skirt := lerpf(0.18, 0.42, clampf((dist_xz - 180.0) / 360.0, 0.0, 1.0))
+			var final_y := sy - skirt
+			var sea_f := float(TerrainGenerator.SEA_LEVEL)
+			if sy > sea_f + 0.15:
+				final_y = maxf(final_y, sea_f + 0.24)
 			var idx := row + gx
-			raw_h[idx] = sy - skirt
-			verts[idx] = Vector3(lx, sy - skirt, lz)
+			raw_h[idx] = final_y
+			verts[idx] = Vector3(lx, final_y, lz)
 
 			var bw := gen.get_biome_weights(wx, wz)
 			var w_ash := float(bw.get("ash_forest", 0.0))

@@ -25,6 +25,7 @@ uniform float u_cloud_speed = 1.0;
 uniform float u_star_intensity = 0.0;
 uniform float u_sky_time_angle = 0.0;
 uniform float u_lightning_flash = 0.0;
+uniform float u_anim_time = 0.0;
 
 void _basis_from_dir(vec3 d, out vec3 right_v, out vec3 up_v) {
 	vec3 ref_up = abs(d.y) > 0.96 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
@@ -60,7 +61,7 @@ void sky() {
 		vec3 star_s = texture(u_star_tex, star_uv).rgb;
 		float star_luma = dot(star_s, vec3(0.299, 0.587, 0.114));
 		float spark_mask = smoothstep(0.55, 0.92, star_luma);
-		float twinkle = 1.0 - spark_mask * (0.14 + 0.14 * sin(TIME * 2.4 + star_uv.x * 260.0 + star_uv.y * 180.0));
+		float twinkle = 1.0 - spark_mask * (0.14 + 0.14 * sin(u_anim_time * 2.4 + star_uv.x * 260.0 + star_uv.y * 180.0));
 		vec3 star_graded = pow(max(star_s, vec3(0.0)), vec3(1.28)) * 0.72;
 		float s_fade = smoothstep(0.02, 0.24, dir.y);
 		sky_col += star_graded * u_star_intensity * twinkle * s_fade;
@@ -106,7 +107,7 @@ void sky() {
 
 	// 5. Dynamische 3-Typen-Wolkentexturen (Schönwetter / Normal / Gewitter) mit 2 Parallax-Schichten
 	if (dir.y > 0.015) {
-		float drift_t = TIME * 0.0045 * max(0.15, u_cloud_speed);
+		float drift_t = u_anim_time * 0.0045 * max(0.15, u_cloud_speed);
 		vec2 dome_uv = dir.xz / (dir.y + 0.24);
 		vec2 uv_main = dome_uv * 0.38 + vec2(drift_t, drift_t * 0.48);
 		vec2 uv_det = dome_uv * 0.64 + vec2(-drift_t * 0.62 + 0.37, drift_t * 0.88 - 0.19);

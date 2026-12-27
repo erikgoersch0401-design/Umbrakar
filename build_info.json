@@ -1,6 +1,6 @@
 {
-	"version": "v0.50.0",
-	"phase": "Phase 5.0 · Modulare Gebäude, Wüstentempel & Flora, 3D-Drops, Baurahmen & Charakter-Rig v2",
+	"version": "v0.50.1",
+	"phase": "Phase 5.0.1 · Streaming-Stabilität, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-/Kaktus-Kollision",
 	"commit": "local",
-	"built_at": "2026-12-26"
+	"built_at": "2026-12-27"
 }

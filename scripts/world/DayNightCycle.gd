@@ -85,6 +85,11 @@ func set_sky_weather_profile(fair_w: float, normal_w: float, storm_w: float, den
 	_apply_lighting()
 
 
+func set_sky_anim_time(t: float) -> void:
+	if _sky_shader_mat != null:
+		_sky_shader_mat.set_shader_parameter("u_anim_time", t)
+
+
 func set_underwater(active: bool, depth: float = 0.0) -> void:
 	if is_underwater == active and absf(underwater_depth - depth) < 0.25:
 		return

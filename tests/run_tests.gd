@@ -65,6 +65,7 @@ func _run_all() -> void:
 	await _test_v048_video_fixes_caves_and_tempzones()
 	await _test_v049_visual_and_structural_overhaul()
 	await _test_v050_modular_desert_drops_ghosts_and_rig_v2()
+	await _test_v0501_streaming_pause_and_prop_collision()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2913,8 +2914,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("0.50.0.0") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.50.0: export_presets.cfg hat 0.50.0.0 & embed_pck=true"
+		ep_txt.contains("application/file_version=\"0.50.") and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.50.0: export_presets.cfg hat 0.50.x & embed_pck=true"
 	)
 
 
@@ -3522,7 +3523,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION == "v0.50.0", "v0.50.0: GameConfig BUILD_VERSION == v0.50.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.50."), "v0.50.0: GameConfig BUILD_VERSION == v0.50.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3530,7 +3531,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.50.0", "v0.50.0: build_info.json version == v0.50.0 (%s)" % bi_ver)
+	_assert(bi_ver.begins_with("v0.50."), "v0.50.0: build_info.json version == v0.50.x (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -4022,6 +4023,330 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 	for ch in node.get_children():
 		out.append_array(_collect_mesh_instances_recursive(ch))
 	return out
+
+func _test_v0501_streaming_pause_and_prop_collision() -> void:
+	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
+	# 0) Versionspruefung
+	_assert(GameConfig.BUILD_VERSION == "v0.50.1", "v0.50.1: GameConfig BUILD_VERSION == v0.50.1 (%s)" % GameConfig.BUILD_VERSION)
+	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
+	var bi_ver := ""
+	if bi_f != null:
+		var bi_d = JSON.parse_string(bi_f.get_as_text())
+		bi_f.close()
+		if typeof(bi_d) == TYPE_DICTIONARY:
+			bi_ver = str(bi_d.get("version", ""))
+	_assert(bi_ver == "v0.50.1", "v0.50.1: build_info.json version == v0.50.1 (%s)" % bi_ver)
+	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
+	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
+	if ep_f != null:
+		ep_f.close()
+	_assert(ep_txt.contains("application/file_version=\"0.50.1.0\""), "v0.50.1: export_presets.cfg hat 0.50.1.0")
+
+	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
+	var ss := root.get_node_or_null("SettingsStore")
+	var orig_preset := str(ss.performance_preset) if ss != null else "Hoch"
+	if ss != null:
+		ss.performance_preset = "Mittel"
+	var cm_t := ChunkManager.new()
+	root.add_child(cm_t)
+	cm_t.target_render_distance = 14
+	var cap_mittel := cm_t.get_max_cached_chunks()
+	var needed_mittel := ChunkManager._count_circle_chunks(14 + ChunkManager.KEEP_VISIBLE_MARGIN) + 300
+	_assert(cap_mittel >= needed_mittel, "v0.50.1: Cache-Limit Mittel bietet >=300 Reserve-Chunks (cap=%d, min=%d)" % [cap_mittel, needed_mittel])
+	if ss != null:
+		ss.performance_preset = orig_preset
+
+	# Strict 2-tier queue ordering: every visible circle chunk comes before any corridor chunk
+	cm_t._last_player_chunk = Vector2i.ZERO
+	cm_t._look_dir_xz = Vector2(0.0, -1.0)
+	cm_t._initialized = true
+	cm_t._refresh_chunk_targets(Vector2i.ZERO)
+	var q_snap: Array[Vector2i] = cm_t.get_pending_queue_snapshot()
+	var r_sq_f := float(14 * 14 + 2)
+	var seen_corridor := false
+	var tier_violation := false
+	var corridor_count := 0
+	for qc in q_snap:
+		var d2 := float(qc.x * qc.x + qc.y * qc.y)
+		if d2 > r_sq_f:
+			seen_corridor = true
+			corridor_count += 1
+		elif seen_corridor:
+			tier_violation = true
+	_assert(not tier_violation and corridor_count > 0, "v0.50.1: Warteschlange priorisiert 360-Grad-Kreis strikt vor Korridor (q=%d, corr=%d)" % [q_snap.size(), corridor_count])
+
+	# Visible-circle progress stays 100% / inactive even when corridor chunks are still pending
+	for qc in q_snap:
+		if float(qc.x * qc.x + qc.y * qc.y) <= r_sq_f:
+			cm_t._chunks[qc] = {"is_visible": true}
+	var sp_vis_done := cm_t.get_streaming_progress()
+	_assert(not bool(sp_vis_done.get("active", true)) and float(sp_vis_done.get("percent", 0.0)) >= 99.9, "v0.50.1: Streaming-HUD bleibt 100%% / ruhig bei offenem Hintergrund-Korridor")
+	cm_t._look_dir_xz = Vector2(1.0, 0.0)
+	cm_t._refresh_chunk_targets(Vector2i.ZERO)
+	var sp_after_turn := cm_t.get_streaming_progress()
+	_assert(not bool(sp_after_turn.get("active", true)) and float(sp_after_turn.get("percent", 0.0)) >= 99.9, "v0.50.1: Kameradrehung laesst sichtbaren Fortschritt nicht einbrechen")
+	_assert(cm_t.has_method("is_mask_dirty"), "v0.50.1: ChunkManager bietet is_mask_dirty() fuer Masken-Sync")
+	cm_t._chunks.clear()
+	cm_t.shutdown()
+	cm_t.queue_free()
+	await process_frame
+
+	# DistantTerrain dry-land clamp keeps dry sand above DistantOcean (SEA_LEVEL + 0.14)
+	var dt_gen := TerrainGenerator.new("676006215", "heiss")
+	var dt_sp := dt_gen.find_spawn_position()
+	var dt_data := DistantTerrain._build_grid_data(Vector2(dt_sp.x, dt_sp.z), dt_gen)
+	var dt_arrays: Array = dt_data.get("arrays", [])
+	var dt_verts: PackedVector3Array = dt_arrays[Mesh.ARRAY_VERTEX] if not dt_arrays.is_empty() else PackedVector3Array()
+	var dt_checked := 0
+	var dt_drowned := 0
+	var sea_f := float(TerrainGenerator.SEA_LEVEL)
+	for vi in dt_verts.size():
+		var vx := dt_sp.x + dt_verts[vi].x
+		var vz := dt_sp.z + dt_verts[vi].z
+		var info_dt := dt_gen.get_column_info(int(round(vx)), int(round(vz)))
+		var sy_dt := float(info_dt.get("surface_y_f", float(info_dt["surface_y"])))
+		if sy_dt > sea_f + 0.15 and sy_dt < sea_f + 2.5:
+			dt_checked += 1
+			if dt_verts[vi].y < sea_f + 0.239:
+				dt_drowned += 1
+	_assert(not dt_verts.is_empty() and dt_drowned == 0, "v0.50.1: DistantTerrain haelt trockene Niedrigduenen ueber DistantOcean (checked=%d, drowned=%d)" % [dt_checked, dt_drowned])
+
+	# 2) Bug 2: Vollstaendiger Pause-Freeze (SceneTree + alle Subsysteme + Shader u_anim_time + kein Pause-Leak!)
+	var shader_paths := [
+		"res://shaders/hollow_water.gdshader",
+		"res://shaders/hollow_sky.gdshader",
+		"res://shaders/hollow_terrain.gdshader",
+		"res://shaders/hollow_foliage.gdshader",
+		"res://shaders/hollow_foliage_card.gdshader"
+	]
+	var raw_time_re := RegEx.new()
+	raw_time_re.compile("\\bTIME\\b")
+	var shader_ok := true
+	for sp_path in shader_paths:
+		var sf := FileAccess.open(sp_path, FileAccess.READ)
+		var stxt := sf.get_as_text() if sf != null else ""
+		if sf != null:
+			sf.close()
+		if stxt.is_empty() or not stxt.contains("uniform float u_anim_time") or raw_time_re.search(stxt) != null:
+			shader_ok = false
+			break
+	_assert(shader_ok, "v0.50.1: Alle 5 Welt-Shader nutzen u_anim_time ohne rohes Godot-TIME")
+
+	var ws_packed := ResourceLoader.load("res://scenes/world/WorldScene.tscn") as PackedScene
+	_assert(ws_packed != null, "v0.50.1: WorldScene.tscn ladbar fuer Pause-Test")
+	if ws_packed != null:
+		var ws_p := ws_packed.instantiate()
+		ws_p._initialized = true
+		root.add_child(ws_p)
+		await process_frame
+		var tmp_dir := "user://tmp_v0501_test"
+		ws_p.load_world({
+			"id": "v0501-pause-test",
+			"name": "v0501 Pause Test",
+			"seed": "676006215",
+			"difficulty": "Normal",
+			"temperature_zone": "heiss"
+		}, tmp_dir, 4)
+		await process_frame
+		ws_p._finish_world_preload()
+		await process_frame
+		_assert(ws_p.pause_menu.process_mode == Node.PROCESS_MODE_ALWAYS and ws_p.settings_dialog.process_mode == Node.PROCESS_MODE_ALWAYS and ws_p.world_drops_root.process_mode == Node.PROCESS_MODE_PAUSABLE and ws_p.build_ghost.process_mode == Node.PROCESS_MODE_PAUSABLE, "v0.50.1: PauseMenu/Settings ALWAYS & WorldDrops/BuildGhost PAUSABLE")
+
+		ws_p._open_pause()
+		_assert(paused == true, "v0.50.1: get_tree().paused ist true im Pausemenue")
+		_assert(ws_p.chunk_manager.is_paused() and ws_p._distant_terrain.is_paused() and ws_p.weather_system.is_paused() and ws_p.fauna_manager.is_paused(), "v0.50.1: ChunkManager/DistantTerrain/WeatherSystem/FaunaManager pausiert")
+		_assert(ws_p.day_night.paused and ws_p.tide_cycle.paused and ws_p.player.paused, "v0.50.1: DayNight/TideCycle/Player pausiert")
+
+		var loaded_before: int = ws_p.chunk_manager.get_loaded_chunk_count()
+		var tod_before: float = ws_p.day_night.time_of_day
+		var tide_before: float = ws_p.tide_cycle.phase_normalized
+		var pos_before: Vector3 = ws_p.player.global_position
+		var anim_before: float = ws_p._world_anim_time
+		for _pf in 15:
+			await process_frame
+		_assert(ws_p.chunk_manager.get_loaded_chunk_count() == loaded_before, "v0.50.1: 0 neue Chunks waehrend 15 Pause-Frames (%d == %d)" % [ws_p.chunk_manager.get_loaded_chunk_count(), loaded_before])
+		_assert(is_equal_approx(ws_p.day_night.time_of_day, tod_before) and is_equal_approx(ws_p.tide_cycle.phase_normalized, tide_before) and ws_p.player.global_position.distance_to(pos_before) < 0.001, "v0.50.1: Zeit, Gezeiten & Spielerposition im Pausemenue voll eingefroren")
+		_assert(is_equal_approx(ws_p._world_anim_time, anim_before), "v0.50.1: Shader-Animationszeit (_world_anim_time) im Pausemenue eingefroren")
+
+		ws_p._resume_game()
+		_assert(paused == false and not ws_p.chunk_manager.is_paused() and not ws_p._distant_terrain.is_paused() and not ws_p.weather_system.is_paused() and not ws_p.fauna_manager.is_paused(), "v0.50.1: _resume_game hebt alle Pause-Flags sauber auf")
+		for _rf in 3:
+			await process_frame
+		_assert(ws_p._world_anim_time > anim_before, "v0.50.1: Shader-Animationszeit laeuft nach Weiter sauber weiter")
+
+		# Exit-Safety: Freigeben im Pause-Zustand darf get_tree().paused NICHT leaken!
+		ws_p._open_pause()
+		_assert(paused == true, "v0.50.1: Pause vor Exit-Leak-Test aktiv")
+		ws_p.queue_free()
+		await process_frame
+		_assert(paused == false, "v0.50.1: Freigeben von WorldScene waehrend Pause setzt get_tree().paused auf false")
+		_remove_dir_recursive(ProjectSettings.globalize_path(tmp_dir))
+
+	# 3a) Bug 3 (Sandgebirge Seed 676006215): Trockenstrauch (dry_shrub) hat BushColliders & deaktiviert beim Pfluecken
+	var cm_s := ChunkManager.new()
+	root.add_child(cm_s)
+	var ds_s := DeltaStorage.new("v0501-sand-col", "user://tmp_v0501_sand_col")
+	var sand_gen := TerrainGenerator.new("676006215", "heiss")
+	var s_res := sand_gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_SAND_MOUNTAIN, 8000)
+	var sand_pos: Vector3 = s_res.get("pos", sand_gen.find_spawn_position())
+	cm_s.initialize_world("676006215", ds_s, sand_pos, 3, false, sand_gen, "heiss")
+	var sand_cc := ChunkManager.world_to_chunk(sand_pos)
+	var shrub_coord := Vector2i.ZERO
+	var shrub_rec: Dictionary = {}
+	for dz in range(-5, 6):
+		for dx in range(-5, 6):
+			var cc := Vector2i(sand_cc.x + dx, sand_cc.y + dz)
+			cm_s.ensure_chunk_collision_sync(cc)
+			var crecord: Dictionary = cm_s._chunks.get(cc, {})
+			for gr in (crecord.get("ground_records", []) as Array):
+				var gd: Dictionary = gr
+				if str(gd.get("kind", "")) in ["cactus_saguaro", "cactus_barrel", "cactus_prickly", "dry_bush_desert", "tumbleweed", "dry_shrub"] and float(gd.get("col_radius", 0.0)) >= 0.30:
+					shrub_rec = gd
+					shrub_coord = cc
+					break
+			if not shrub_rec.is_empty():
+				break
+		if not shrub_rec.is_empty():
+			break
+	_assert(not shrub_rec.is_empty(), "v0.50.1: Sandgebirge-Wuestenflora (Kaktus/Busch/Strauch) mit col_radius >= 0.30 gefunden")
+	for _pw_s in 4:
+		await physics_frame
+	if not shrub_rec.is_empty():
+		var s_crec: Dictionary = cm_s._chunks[shrub_coord]
+		var s_pr: Node3D = s_crec["props_root"]
+		var s_body_node := s_pr.get_node_or_null("BushColliders") as StaticBody3D
+		_assert(s_body_node != null and s_body_node.get_child_count() > 0, "v0.50.1: BushColliders StaticBody3D fuer Trockenstrauch aktiv (%d Shapes)" % (s_body_node.get_child_count() if s_body_node != null else 0))
+		var s_center_w: Vector3 = Vector3(float(shrub_coord.x * ChunkManager.CHUNK_SIZE), 0.0, float(shrub_coord.y * ChunkManager.CHUNK_SIZE)) + (shrub_rec["col_center"] as Vector3)
+		var s_rad: float = float(shrub_rec["col_radius"])
+		var s_probe := CharacterBody3D.new()
+		var s_ps := CollisionShape3D.new()
+		var s_cap := SphereShape3D.new()
+		s_cap.radius = 0.34
+		s_ps.shape = s_cap
+		s_probe.add_child(s_ps)
+		root.add_child(s_probe)
+		s_probe.global_position = s_center_w + Vector3(s_rad + 0.70, 0.0, 0.0)
+		await physics_frame
+		var s_hit := s_probe.move_and_collide(Vector3(-(s_rad + 0.70), 0.0, 0.0))
+		_assert(s_hit != null and s_hit.get_collider() == s_body_node, "v0.50.1: Spieler-Kollisionsprobe wird vom Trockenstrauch (BushColliders) geblockt")
+		var s_pres: Dictionary = cm_s.pick_ground_element(shrub_coord, shrub_rec, "hand")
+		await physics_frame
+		var s_cs: CollisionShape3D = s_crec.get("prop_collider_by_key", {}).get(str(shrub_rec["obj_key"]), null)
+		_assert(bool(s_pres.get("picked", false)) and s_cs != null and s_cs.disabled, "v0.50.1: Gepflueckter Trockenstrauch deaktiviert seinen Collider sofort")
+		s_probe.global_position = s_center_w + Vector3(s_rad + 0.70, 0.0, 0.0)
+		var s_after := s_probe.move_and_collide(Vector3(-(s_rad + 0.70), 0.0, 0.0))
+		var s_hit_same_shape := false
+		var s_after_info := "none"
+		if s_after != null:
+			if s_after.get_collider() == s_body_node:
+				var s_shape_node := s_body_node.shape_owner_get_owner(s_body_node.shape_find_owner(s_after.get_collider_shape_index()))
+				s_hit_same_shape = (s_shape_node == s_cs)
+			s_after_info = "col=%s same=%s dist=%.2f r=%.2f pos=%s center=%s" % [str(s_after.get_collider().name if s_after.get_collider() != null else "null"), str(s_hit_same_shape), s_probe.global_position.distance_to(s_center_w), s_rad, str(s_probe.global_position), str(s_center_w)]
+		_assert(not s_hit_same_shape, "v0.50.1: Nach Strauch-Ernte laesst sich der Platz frei passieren (%s)" % s_after_info)
+		s_probe.queue_free()
+	cm_s.shutdown()
+	cm_s.queue_free()
+	await process_frame
+
+	# 3b) Bug 3 (Seed 42 Wald/Berg): herausragender Fels (RockColliders) & Wald-Busch (BushColliders) + Deaktivierung
+	var gen_42 := TerrainGenerator.new("42", "kuehl")
+	var f_res := gen_42.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_FOREST, 6000)
+	var pos_42: Vector3 = f_res.get("pos", gen_42.find_spawn_position())
+	var cm_42 := ChunkManager.new()
+	root.add_child(cm_42)
+	var ds_42 := DeltaStorage.new("v0501-col-42", "user://tmp_v0501_col42")
+	cm_42.initialize_world("42", ds_42, pos_42, 3, false, gen_42, "kuehl")
+	var cc_42 := ChunkManager.world_to_chunk(pos_42)
+	var rock_coord := Vector2i.ZERO
+	var rock_rec: Dictionary = {}
+	var bush_coord := Vector2i.ZERO
+	var bush_rec: Dictionary = {}
+	for dz_r in range(-6, 7):
+		for dx_r in range(-6, 7):
+			var rc := Vector2i(cc_42.x + dx_r, cc_42.y + dz_r)
+			cm_42.ensure_chunk_collision_sync(rc)
+			var crec42: Dictionary = cm_42._chunks.get(rc, {})
+			if rock_rec.is_empty():
+				for rk in (crec42.get("rock_records", []) as Array):
+					var rd: Dictionary = rk
+					if float(rd.get("col_radius", 0.0)) >= 0.28:
+						rock_rec = rd
+						rock_coord = rc
+						break
+			if bush_rec.is_empty():
+				for br in (crec42.get("bush_records", []) as Array):
+					var bd: Dictionary = br
+					if str(bd.get("kind", "")) == "bush" and float(bd.get("col_radius", 0.0)) >= 0.40:
+						bush_rec = bd
+						bush_coord = rc
+						break
+			if not rock_rec.is_empty() and not bush_rec.is_empty():
+				break
+		if not rock_rec.is_empty() and not bush_rec.is_empty():
+			break
+
+	_assert(not rock_rec.is_empty(), "v0.50.1: Seed-42 Fels mit col_radius >= 0.28 gefunden")
+	_assert(not bush_rec.is_empty(), "v0.50.1: Seed-42 Wald-Busch mit col_radius >= 0.40 gefunden")
+	for _pw_r in 4:
+		await physics_frame
+
+	if not rock_rec.is_empty():
+		var r_crec: Dictionary = cm_42._chunks[rock_coord]
+		var r_pr: Node3D = r_crec["props_root"]
+		var r_body_node := r_pr.get_node_or_null("RockColliders") as StaticBody3D
+		_assert(r_body_node != null and r_body_node.get_child_count() > 0, "v0.50.1: RockColliders StaticBody3D aktiv (%d Shapes)" % (r_body_node.get_child_count() if r_body_node != null else 0))
+		var r_center_w: Vector3 = Vector3(float(rock_coord.x * ChunkManager.CHUNK_SIZE), 0.0, float(rock_coord.y * ChunkManager.CHUNK_SIZE)) + (rock_rec["col_center"] as Vector3)
+		var r_rad: float = float(rock_rec["col_radius"])
+		var r_probe := CharacterBody3D.new()
+		var r_ps := CollisionShape3D.new()
+		var r_cap := SphereShape3D.new()
+		r_cap.radius = 0.34
+		r_ps.shape = r_cap
+		r_probe.add_child(r_ps)
+		root.add_child(r_probe)
+		r_probe.global_position = r_center_w + Vector3(r_rad + 1.6, 0.0, 0.0)
+		await physics_frame
+		var r_hit := r_probe.move_and_collide(Vector3(-(r_rad + 1.6), 0.0, 0.0))
+		_assert(r_hit != null and r_hit.get_collider() == r_body_node, "v0.50.1: Spieler-Kollisionsprobe wird vom Fels (RockColliders) physisch geblockt")
+		var r_broken := false
+		for _hi in 12:
+			var r_hres: Dictionary = cm_42.hit_rock_record(rock_coord, rock_rec, "stein")
+			if bool(r_hres.get("broken", false)):
+				r_broken = true
+				break
+		await physics_frame
+		var r_cs: CollisionShape3D = r_crec.get("prop_collider_by_key", {}).get(str(rock_rec["obj_key"]), null)
+		_assert(r_broken and r_cs != null and r_cs.disabled, "v0.50.1: Abgebauter Fels deaktiviert seinen Collider sofort")
+		r_probe.global_position = r_center_w + Vector3(r_rad + 0.70, 0.0, 0.0)
+		var r_after := r_probe.move_and_collide(Vector3(-(r_rad + 0.70), 0.0, 0.0))
+		_assert(r_after == null or r_after.get_collider() != r_body_node or r_probe.global_position.distance_to(r_center_w) < r_rad, "v0.50.1: Nach Fels-Abbau laesst sich der Platz frei passieren")
+		r_probe.queue_free()
+
+	if not bush_rec.is_empty():
+		var b_crec: Dictionary = cm_42._chunks[bush_coord]
+		var b_pr: Node3D = b_crec["props_root"]
+		var b_body_node := b_pr.get_node_or_null("BushColliders") as StaticBody3D
+		_assert(b_body_node != null and b_body_node.get_child_count() > 0, "v0.50.1: Seed-42 BushColliders StaticBody3D aktiv (%d Shapes)" % (b_body_node.get_child_count() if b_body_node != null else 0))
+		var b_center_w: Vector3 = Vector3(float(bush_coord.x * ChunkManager.CHUNK_SIZE), 0.0, float(bush_coord.y * ChunkManager.CHUNK_SIZE)) + (bush_rec["col_center"] as Vector3)
+		var b_rad: float = float(bush_rec["col_radius"])
+		var b_probe := CharacterBody3D.new()
+		var b_ps := CollisionShape3D.new()
+		var b_cap := SphereShape3D.new()
+		b_cap.radius = 0.34
+		b_ps.shape = b_cap
+		b_probe.add_child(b_ps)
+		root.add_child(b_probe)
+		b_probe.global_position = b_center_w + Vector3(b_rad + 0.70, 0.0, 0.0)
+		await physics_frame
+		var b_hit := b_probe.move_and_collide(Vector3(-(b_rad + 0.70), 0.0, 0.0))
+		_assert(b_hit != null and b_hit.get_collider() == b_body_node, "v0.50.1: Spieler-Kollisionsprobe wird vom Wald-Busch (BushColliders) geblockt")
+		b_probe.queue_free()
+
+	cm_42.shutdown()
+	cm_42.queue_free()
+	await process_frame
+	_remove_dir_recursive(ProjectSettings.globalize_path("user://tmp_v0501_sand_col"))
+	_remove_dir_recursive(ProjectSettings.globalize_path("user://tmp_v0501_col42"))
 
 
 func _remove_dir_recursive(abs_path: String) -> void:

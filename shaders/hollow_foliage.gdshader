@@ -5,6 +5,7 @@ uniform float u_wind_strength = 0.35;
 uniform float u_rain_wetness = 0.0;
 uniform float u_sway_scale = 0.16;
 uniform float u_height_bias = 1.5;
+uniform float u_anim_time = 0.0;
 
 varying vec3 v_col;
 varying float v_height;
@@ -13,7 +14,7 @@ void vertex() {
 	v_col = COLOR.rgb;
 	v_height = clamp((VERTEX.y - u_height_bias) * 0.25, 0.0, 1.0);
 	vec3 world_origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	float phase = TIME * (1.35 + u_wind_strength * 2.1) + world_origin.x * 0.37 + world_origin.z * 0.29;
+	float phase = u_anim_time * (1.35 + u_wind_strength * 2.1) + world_origin.x * 0.37 + world_origin.z * 0.29;
 	float sway = (sin(phase) * 0.7 + cos(phase * 1.7 + VERTEX.y * 0.6) * 0.3) * u_sway_scale * (0.35 + u_wind_strength);
 	VERTEX.x += sway * v_height;
 	VERTEX.z += sway * 0.55 * v_height;

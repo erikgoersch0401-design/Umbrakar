@@ -34,6 +34,7 @@ uniform vec2 u_mask_origin_chunk = vec2(0.0, 0.0);
 uniform float u_mask_size = 128.0;
 uniform vec2 u_distant_center = vec2(0.0, 0.0);
 uniform float u_distant_max_radius = 1140.0;
+uniform float u_anim_time = 0.0;
 
 // Exakte empfohlene Triplanar-Skalen aus BIOME_GROUNDS_MAPPING.json (Layer 0..16)
 const float BIOME_SCALES[17] = {
@@ -393,7 +394,7 @@ void fragment() {
 
 		if (w_l_hollow > 0.01) {
 			sample_biome_layer(16, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, hollow_ug, hollow_nor, hollow_rough, hollow_emis);
-			float pulse = 0.86 + 0.14 * sin(TIME * 1.45 + wp.x * 0.28 + wp.z * 0.24);
+			float pulse = 0.86 + 0.14 * sin(u_anim_time * 1.45 + wp.x * 0.28 + wp.z * 0.24);
 			hollow_emis *= pulse;
 			vec3 ash_floor = mix(vec3(0.26, 0.25, 0.25), vec3(0.42, 0.40, 0.39), n_patch);
 			if (wp.y < 0.0) {

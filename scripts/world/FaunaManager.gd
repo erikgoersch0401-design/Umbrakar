@@ -57,10 +57,26 @@ var _spawned_villages: Dictionary = {} # village_idx -> true
 var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
+var paused: bool = false
+
+
+func set_paused(p: bool) -> void:
+	paused = p
+	for c in _creatures:
+		if is_instance_valid(c):
+			c.set_paused(p)
+	for m in _ug_mobs:
+		if is_instance_valid(m):
+			m.set_paused(p)
+
+
+func is_paused() -> bool:
+	return paused
 
 
 func setup(p_chunk_manager: ChunkManager, p_player: Node3D, p_structures: WorldStructures, world_seed: String) -> void:
 	clear_all()
+	paused = false
 	chunk_manager = p_chunk_manager
 	player_ref = p_player
 	world_structures = p_structures
@@ -129,6 +145,8 @@ func _enqueue_spawn(creature_id: String, world_pos: Vector3, parent_ref: FaunaCr
 
 
 func _process(delta: float) -> void:
+	if paused:
+		return
 	if chunk_manager == null or chunk_manager.generator == null or player_ref == null or not is_instance_valid(player_ref):
 		return
 	# Verzoegertes Spawnen: GLB asynchron vorladen, dann max. 1 Tier pro Frame (kein Ruckel-Burst!)

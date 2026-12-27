@@ -665,12 +665,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if paused or is_dead or chunk_manager == null or chunk_manager.generator == null:
+		return
 	if _invuln_timer > 0.0:
 		_invuln_timer = maxf(0.0, _invuln_timer - delta)
 	if _attack_cooldown_timer > 0.0:
 		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
-	if paused or is_dead or chunk_manager == null or chunk_manager.generator == null:
-		return
 
 	_target_ray_accum += delta
 	var run_ray_now := _target_ray_dirty or (_target_ray_accum >= 0.065)

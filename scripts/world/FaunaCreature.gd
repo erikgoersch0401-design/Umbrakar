@@ -684,8 +684,24 @@ func _set_state(new_state: int, duration: float) -> void:
 			_play_clip("action", 1.25)
 
 
+var paused: bool = false
+var _anim_was_active_before_pause: bool = true
+
+
+func set_paused(p: bool) -> void:
+	if paused == p:
+		return
+	paused = p
+	if _anim_player != null:
+		if p:
+			_anim_was_active_before_pause = _anim_player.active
+			_anim_player.active = false
+		else:
+			_anim_player.active = _anim_was_active_before_pause
+
+
 func _physics_process(delta: float) -> void:
-	if is_dead:
+	if paused or is_dead:
 		return
 	var player_dist := 9999.0
 	var to_player := Vector3.ZERO

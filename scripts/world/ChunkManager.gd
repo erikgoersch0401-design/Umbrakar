@@ -19,12 +19,12 @@ const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
-const MAX_CONCURRENT_JOBS := 6
+const MAX_CONCURRENT_JOBS := 8
 const MAX_COMMITS_PER_FRAME := 1
 const PRELOAD_COMMITS_PER_FRAME := 8
-const COMMIT_TIME_BUDGET_USEC := 4000
-const FAR_CHUNK_COMMIT_INTERVAL := 0.045
-const NEAR_URGENT_RADIUS := 8
+const COMMIT_TIME_BUDGET_USEC := 5500
+const FAR_CHUNK_COMMIT_INTERVAL := 0.03
+const NEAR_URGENT_RADIUS := 14
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 2
@@ -54,6 +54,8 @@ var water_level_offset: float = 0.0
 var fluid_flow := FluidFlowSystem.new()
 var _player_flying: bool = false
 var _player_speed: float = 9.8
+var paused: bool = false
+var _refresh_needed_on_unpause: bool = false
 
 var _fluid_root: Node3D = null
 var _chunks: Dictionary = {}
@@ -85,6 +87,24 @@ var _mask_origin_chunk := Vector2i(-64, -64)
 var _mask_dirty: bool = true
 var _active_stream_loaded: int = 0
 var _active_stream_total: int = 1
+var _visible_circle_loaded: int = 0
+var _visible_circle_total: int = 1
+var _shared_cyl_shapes: Dictionary = {}
+
+
+func set_paused(p: bool) -> void:
+	paused = p
+	if not p and _refresh_needed_on_unpause and _initialized and not _shutting_down:
+		_refresh_needed_on_unpause = false
+		_refresh_chunk_targets(_last_player_chunk)
+
+
+func is_paused() -> bool:
+	return paused
+
+
+func is_mask_dirty() -> bool:
+	return _mask_dirty
 
 
 func _ready() -> void:
@@ -103,6 +123,8 @@ func _exit_tree() -> void:
 func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos: Vector3, custom_radius: int = -1, interactive_async: bool = false, existing_generator: TerrainGenerator = null, temperature_zone: String = "zufaellig") -> void:
 	shutdown()
 	_shutting_down = false
+	paused = false
+	_refresh_needed_on_unpause = false
 	_access_tick = 1
 	_evicted_count = 0
 	HollowMaterials.ensure_initialized()
@@ -185,6 +207,8 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 
 func shutdown() -> void:
 	_shutting_down = true
+	paused = false
+	_refresh_needed_on_unpause = false
 	for task_id in _inflight_tasks:
 		WorkerThreadPool.wait_for_task_completion(task_id)
 	_inflight_tasks.clear()
@@ -207,11 +231,13 @@ func shutdown() -> void:
 	_preload_complete = false
 	_far_commit_accum = 0.0
 	_min_radius_dirty = true
+	_visible_circle_loaded = 0
+	_visible_circle_total = 1
 	_initialized = false
 
 
 func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.ZERO, is_flying: bool = false, current_speed: float = 9.8) -> void:
-	if not _initialized or _shutting_down:
+	if paused or not _initialized or _shutting_down:
 		return
 	var mode_changed := (is_flying != _player_flying)
 	_player_flying = is_flying
@@ -238,7 +264,7 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 
 
 func _process(delta: float) -> void:
-	if not _initialized or _shutting_down:
+	if paused or not _initialized or _shutting_down:
 		return
 
 	_far_commit_accum = minf(_far_commit_accum + delta, 1.0)
@@ -268,52 +294,62 @@ func _process(delta: float) -> void:
 				c_rec["has_collision"] = true
 				c_rec["col_dirty"] = false
 				_attach_tree_colliders_if_missing(c_coord)
+				_attach_prop_colliders_if_missing(c_coord)
 				built_collision_this_frame = true
 
-	# Frame-Budget gegen Input-Freeze: nahe Chunks (<= NEAR_URGENT_RADIUS) bevorzugt & bis zu 3/Frame,
-	# ferne Horizont-Chunks ruhig takten (FAR_CHUNK_COMMIT_INTERVAL)!
+	# Sichtbarer 360-Grad-Kreis zuerst und ungedrosselt (bis 4 Commits/Frame im Zeitbudget);
+	# nur Korridor-Chunks ausserhalb der Sichtweite mit FAR_CHUNK_COMMIT_INTERVAL takten!
 	var t_start := Time.get_ticks_usec()
-	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else 3
+	var visible_commit_r := maxi(NEAR_URGENT_RADIUS, target_render_distance)
+	var vis_commit_sq := float(visible_commit_r * visible_commit_r + 2)
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (1 if built_collision_this_frame else 4)
 	var committed := 0
-	if not (_preload_complete and built_collision_this_frame):
-		while committed < max_commits:
-			if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
-				break
-			var item: Dictionary = {}
-			_results_mutex.lock()
-			if not _completed_results.is_empty():
-				var best_idx := 0
-				var best_d2 := 999999999.0
-				for ci in _completed_results.size():
-					var cc: Vector2i = _completed_results[ci]["coord"]
-					var ddx := float(cc.x - _last_player_chunk.x)
-					var ddz := float(cc.y - _last_player_chunk.y)
-					var d2 := ddx * ddx + ddz * ddz
-					if d2 < best_d2:
-						best_d2 = d2
-						best_idx = ci
-				var best_coord: Vector2i = _completed_results[best_idx]["coord"]
-				var is_near := _coord_in_range(best_coord, _last_player_chunk, NEAR_URGENT_RADIUS)
-				if _preload_complete and not is_near:
-					if committed >= 1 or _far_commit_accum < FAR_CHUNK_COMMIT_INTERVAL:
-						_results_mutex.unlock()
-						break
-					item = _completed_results[best_idx]
-					_completed_results.remove_at(best_idx)
-					_far_commit_accum = 0.0
-				else:
-					item = _completed_results[best_idx]
-					_completed_results.remove_at(best_idx)
-			_results_mutex.unlock()
-			if item.is_empty():
-				break
-			_load_phase = "Assets"
-			# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
-			_commit_chunk_result(item)
-			committed += 1
+	while committed < max_commits:
+		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
+			break
+		var item: Dictionary = {}
+		_results_mutex.lock()
+		if not _completed_results.is_empty():
+			var best_idx := 0
+			var best_score := 999999999.0
+			for ci in _completed_results.size():
+				var cc: Vector2i = _completed_results[ci]["coord"]
+				var ddx := float(cc.x - _last_player_chunk.x)
+				var ddz := float(cc.y - _last_player_chunk.y)
+				var d2 := ddx * ddx + ddz * ddz
+				var sc_c := d2 if d2 <= vis_commit_sq else (100000.0 + d2)
+				if sc_c < best_score:
+					best_score = sc_c
+					best_idx = ci
+			var best_coord: Vector2i = _completed_results[best_idx]["coord"]
+			var bdx := float(best_coord.x - _last_player_chunk.x)
+			var bdz := float(best_coord.y - _last_player_chunk.y)
+			var is_visible_urgent := (bdx * bdx + bdz * bdz) <= vis_commit_sq
+			if _preload_complete and not is_visible_urgent:
+				if committed >= 1 or _far_commit_accum < FAR_CHUNK_COMMIT_INTERVAL:
+					_results_mutex.unlock()
+					break
+				item = _completed_results[best_idx]
+				_completed_results.remove_at(best_idx)
+				_far_commit_accum = 0.0
+			else:
+				item = _completed_results[best_idx]
+				_completed_results.remove_at(best_idx)
+		_results_mutex.unlock()
+		if item.is_empty():
+			break
+		_load_phase = "Assets"
+		# Non-Deleting Cache: fertige Chunks werden NIE verworfen, ggf. warm unsichtbar gecacht!
+		_commit_chunk_result(item)
+		committed += 1
 
-	var near_urgent := (not _preload_complete) or ((not _pending_queue.is_empty()) and _coord_in_range(_pending_queue[0], _last_player_chunk, NEAR_URGENT_RADIUS))
-	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS if near_urgent else 4)
+	var vis_urgent := not _preload_complete
+	if not vis_urgent and not _pending_queue.is_empty():
+		var f_c := _pending_queue[0]
+		var fdx := float(f_c.x - _last_player_chunk.x)
+		var fdz := float(f_c.y - _last_player_chunk.y)
+		vis_urgent = (fdx * fdx + fdz * fdz) <= vis_commit_sq
+	var max_jobs := clampi(OS.get_processor_count() - 2, 2, MAX_CONCURRENT_JOBS if vis_urgent else 6)
 	# Neue Oberwelt-Chunks in Laufrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
 	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
@@ -598,6 +634,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 			"ore_id": oid,
 			"label": str(OreCatalogRef.get_ore_info(oid).get("name", oid)) + "-Erz",
 			"world_pos": o_rec.get("world_pos", node.position + (o_rec["pos"] as Vector3)),
+			"col_radius": float(o_rec.get("col_radius", 0.52)),
+			"col_height": float(o_rec.get("col_height", 1.10)),
+			"col_center": o_rec.get("col_center", o_rec["pos"]),
 			"mesh_node": omi,
 			"broken": false
 		})
@@ -687,6 +726,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"crystal_mmi": crystal_mmi,
 		"tree_collider_positions": t_cols,
 		"tree_collider_shapes": tree_collider_shapes,
+		"prop_collider_by_key": {},
 		"tree_records": t_recs,
 		"bush_records": mesh_data.get("bush_records", []),
 		"rock_records": mesh_data.get("rock_records", []),
@@ -697,6 +737,8 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"poi_records": poi_records,
 		"unbreakable_positions": unbreakable_positions
 	}
+	if want_col and is_vis:
+		_attach_prop_colliders_if_missing(coord)
 	_upgrade_queued_set.erase(coord)
 	_min_radius_dirty = true
 	_mask_dirty = true
@@ -969,6 +1011,8 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	var cz0 := center.y
 	var desired_total := 0
 	var desired_loaded := 0
+	var vis_total := 0
+	var vis_loaded := 0
 	for dz in range(min_dz, max_dz + 1):
 		var dfz := float(dz)
 		var dz2 := dfz * dfz
@@ -986,9 +1030,13 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				if perp > corr_hw:
 					continue
 			desired_total += 1
+			if inside:
+				vis_total += 1
 			var c := Vector2i(cx0 + dx, wz_c)
 			if _chunks.has(c):
 				desired_loaded += 1
+				if inside:
+					vis_loaded += 1
 				continue
 			if _queued_set.has(c):
 				continue
@@ -996,6 +1044,8 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			_pending_queue.append(c)
 	_active_stream_total = maxi(1, desired_total)
 	_active_stream_loaded = desired_loaded
+	_visible_circle_total = maxi(1, vis_total)
+	_visible_circle_loaded = vis_loaded
 
 	var fwd_norm := fwd.normalized() if fwd.length_squared() > 0.0001 else Vector2(0.0, -1.0)
 	var f_rx := -fwd_norm.y
@@ -1015,8 +1065,10 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			var lat := absf(rvx * f_rx + rvz * f_rz)
 			var dist := sqrt(d2)
 			var in_fov := (ahead >= -1.0) and (lat <= maxf(5.0, ahead * 1.15))
-			var mult := 0.65 if in_fov else (1.35 if ahead >= -2.0 else 2.60)
+			var mult := 0.65 if in_fov else (1.25 if ahead >= -2.0 else 2.10)
 			sc = 20.0 + dist * 10.0 * mult + lat * 0.8
+			if d2 > r_sq_f:
+				sc += 1000.0
 		scored[i] = [sc, qc]
 	scored.sort_custom(func(a: Array, b: Array) -> bool:
 		return float(a[0]) < float(b[0])
@@ -1070,33 +1122,63 @@ func get_preload_status() -> Dictionary:
 func get_max_cached_chunks() -> int:
 	var ss := get_node_or_null("/root/SettingsStore")
 	var preset := str(ss.performance_preset) if ss != null else "Hoch"
+	var base_cap := MAX_CACHED_CHUNKS_HOCH
 	match preset:
 		"Mittel":
-			return MAX_CACHED_CHUNKS_MITTEL
+			base_cap = MAX_CACHED_CHUNKS_MITTEL
 		"Ultra":
-			return MAX_CACHED_CHUNKS_ULTRA
-		_:
-			return MAX_CACHED_CHUNKS_HOCH
+			base_cap = MAX_CACHED_CHUNKS_ULTRA
+	var min_needed := _count_circle_chunks(target_render_distance + KEEP_VISIBLE_MARGIN) + 360
+	return maxi(base_cap, min_needed)
+
+
+func _get_visible_circle_counts() -> Vector2i:
+	var r := target_render_distance
+	var r_sq := float(r * r + 2)
+	var cx0 := _last_player_chunk.x
+	var cz0 := _last_player_chunk.y
+	var total := 0
+	var loaded := 0
+	for dz in range(-r, r + 1):
+		var dz2 := float(dz * dz)
+		var wz := cz0 + dz
+		for dx in range(-r, r + 1):
+			if float(dx * dx) + dz2 <= r_sq:
+				total += 1
+				if _chunks.has(Vector2i(cx0 + dx, wz)):
+					loaded += 1
+	return Vector2i(loaded, maxi(1, total))
 
 
 func get_streaming_progress() -> Dictionary:
-	var pending := get_pending_count()
-	if pending <= 0:
+	if not _initialized or get_pending_count() <= 0:
 		return {
 			"active": false,
-			"loaded": _active_stream_total,
+			"loaded": _visible_circle_total,
 			"pending": 0,
-			"total": _active_stream_total,
+			"total": _visible_circle_total,
 			"percent": 100.0
 		}
-	var total := maxi(pending, _active_stream_total)
-	var loaded := maxi(0, total - pending)
-	var pct := clampf(float(loaded) / float(maxi(1, total)) * 100.0, 0.0, 99.0)
+	var vis := _get_visible_circle_counts()
+	var vis_loaded := vis.x
+	var vis_total := vis.y
+	_visible_circle_loaded = vis_loaded
+	_visible_circle_total = vis_total
+	var vis_pending := maxi(0, vis_total - vis_loaded)
+	if vis_pending <= 0:
+		return {
+			"active": false,
+			"loaded": vis_total,
+			"pending": 0,
+			"total": vis_total,
+			"percent": 100.0
+		}
+	var pct := clampf(float(vis_loaded) / float(maxi(1, vis_total)) * 100.0, 0.0, 99.0)
 	return {
-		"active": pending > 8,
-		"loaded": loaded,
-		"pending": pending,
-		"total": total,
+		"active": vis_pending > 8,
+		"loaded": vis_loaded,
+		"pending": vis_pending,
+		"total": vis_total,
 		"percent": pct
 	}
 
@@ -1181,6 +1263,7 @@ func _update_collision_bubble(center: Vector2i) -> void:
 					rec["has_collision"] = true
 					rec["col_dirty"] = false
 					_attach_tree_colliders_if_missing(coord)
+					_attach_prop_colliders_if_missing(coord)
 				else:
 					rec["col_dirty"] = true
 					if not (coord in _pending_collision_queue):
@@ -1195,6 +1278,158 @@ func _update_collision_bubble(center: Vector2i) -> void:
 			col_shape.shape = null
 			rec["has_collision"] = false
 			rec["col_dirty"] = false
+			_detach_prop_colliders(rec)
+
+
+func _get_shared_cylinder_shape(radius: float, height: float) -> CylinderShape3D:
+	var qr := int(round(clampf(radius, 0.20, 3.0) * 20.0))
+	var qh := int(round(clampf(height, 0.40, 5.0) * 10.0))
+	var key := (qr << 12) | qh
+	if _shared_cyl_shapes.has(key):
+		return _shared_cyl_shapes[key]
+	var cyl := CylinderShape3D.new()
+	cyl.radius = float(qr) / 20.0
+	cyl.height = float(qh) / 10.0
+	_shared_cyl_shapes[key] = cyl
+	return cyl
+
+
+func _detach_prop_colliders(rec: Dictionary) -> void:
+	var props_root: Node3D = rec.get("props_root", null)
+	if props_root != null and is_instance_valid(props_root):
+		for node_name in ["RockColliders", "BushColliders"]:
+			var old_b := props_root.get_node_or_null(node_name)
+			if old_b != null:
+				props_root.remove_child(old_b)
+				old_b.queue_free()
+	var by_key: Dictionary = rec.get("prop_collider_by_key", {})
+	by_key.clear()
+	rec["prop_collider_by_key"] = by_key
+
+
+func _disable_prop_collider(chunk_rec: Dictionary, obj_key: String) -> void:
+	if chunk_rec.is_empty() or obj_key.is_empty():
+		return
+	var by_key: Dictionary = chunk_rec.get("prop_collider_by_key", {})
+	if not by_key.has(obj_key):
+		return
+	var cs = by_key[obj_key]
+	if cs != null and is_instance_valid(cs) and cs is CollisionShape3D:
+		(cs as CollisionShape3D).disabled = true
+
+
+func _attach_prop_colliders_if_missing(coord: Vector2i) -> void:
+	if not _chunks.has(coord):
+		return
+	var rec: Dictionary = _chunks[coord]
+	var props_root: Node3D = rec.get("props_root", null)
+	if props_root == null or not is_instance_valid(props_root):
+		return
+	var by_key: Dictionary = rec.get("prop_collider_by_key", {})
+
+	if props_root.get_node_or_null("RockColliders") == null:
+		var rock_body := StaticBody3D.new()
+		rock_body.name = "RockColliders"
+		rock_body.collision_layer = 1
+		rock_body.set_meta("rock_colliders", true)
+		var r_added := 0
+		for rk in (rec.get("rock_records", []) as Array):
+			var rd: Dictionary = rk
+			if bool(rd.get("broken", false)):
+				continue
+			var cr := float(rd.get("col_radius", 0.0))
+			var ch := float(rd.get("col_height", 0.0))
+			if cr <= 0.01 or ch <= 0.01:
+				continue
+			var cs := CollisionShape3D.new()
+			cs.shape = _get_shared_cylinder_shape(cr, ch)
+			cs.position = rd.get("col_center", Vector3.ZERO)
+			rock_body.add_child(cs)
+			var rk_key := str(rd.get("obj_key", ""))
+			if not rk_key.is_empty():
+				by_key[rk_key] = cs
+			r_added += 1
+		for cry in (rec.get("crystal_records", []) as Array):
+			var cd: Dictionary = cry
+			if bool(cd.get("broken", false)):
+				continue
+			var ccr := float(cd.get("col_radius", 0.0))
+			var cch := float(cd.get("col_height", 0.0))
+			if ccr <= 0.01 or cch <= 0.01:
+				continue
+			var ccs := CollisionShape3D.new()
+			ccs.shape = _get_shared_cylinder_shape(ccr, cch)
+			ccs.position = cd.get("col_center", Vector3.ZERO)
+			rock_body.add_child(ccs)
+			var cry_key := str(cd.get("obj_key", ""))
+			if not cry_key.is_empty():
+				by_key[cry_key] = ccs
+			r_added += 1
+		for ore in (rec.get("ore_records", []) as Array):
+			var od: Dictionary = ore
+			if bool(od.get("broken", false)):
+				continue
+			var ocr := float(od.get("col_radius", 0.0))
+			var och := float(od.get("col_height", 0.0))
+			if ocr <= 0.01 or och <= 0.01:
+				continue
+			var ocs := CollisionShape3D.new()
+			ocs.shape = _get_shared_cylinder_shape(ocr, och)
+			ocs.position = od.get("col_center", Vector3.ZERO)
+			rock_body.add_child(ocs)
+			var ore_key := str(od.get("obj_key", ""))
+			if not ore_key.is_empty():
+				by_key[ore_key] = ocs
+			r_added += 1
+		if r_added > 0:
+			props_root.add_child(rock_body)
+		else:
+			rock_body.free()
+
+	if props_root.get_node_or_null("BushColliders") == null:
+		var bush_body := StaticBody3D.new()
+		bush_body.name = "BushColliders"
+		bush_body.collision_layer = 1
+		bush_body.set_meta("bush_colliders", true)
+		var b_added := 0
+		for br in (rec.get("bush_records", []) as Array):
+			var bd: Dictionary = br
+			if bool(bd.get("picked", false)) or bool(bd.get("broken", false)):
+				continue
+			var bcr := float(bd.get("col_radius", 0.0))
+			var bch := float(bd.get("col_height", 0.0))
+			if bcr <= 0.01 or bch <= 0.01:
+				continue
+			var bcs := CollisionShape3D.new()
+			bcs.shape = _get_shared_cylinder_shape(bcr, bch)
+			bcs.position = bd.get("col_center", Vector3.ZERO)
+			bush_body.add_child(bcs)
+			var br_key := str(bd.get("obj_key", ""))
+			if not br_key.is_empty():
+				by_key[br_key] = bcs
+			b_added += 1
+		for gr in (rec.get("ground_records", []) as Array):
+			var gd: Dictionary = gr
+			if bool(gd.get("picked", false)):
+				continue
+			var gcr := float(gd.get("col_radius", 0.0))
+			var gch := float(gd.get("col_height", 0.0))
+			if gcr <= 0.01 or gch <= 0.01:
+				continue
+			var gcs := CollisionShape3D.new()
+			gcs.shape = _get_shared_cylinder_shape(gcr, gch)
+			gcs.position = gd.get("col_center", Vector3.ZERO)
+			bush_body.add_child(gcs)
+			var gr_key := str(gd.get("obj_key", ""))
+			if not gr_key.is_empty():
+				by_key[gr_key] = gcs
+			b_added += 1
+		if b_added > 0:
+			props_root.add_child(bush_body)
+		else:
+			bush_body.free()
+
+	rec["prop_collider_by_key"] = by_key
 
 
 func _attach_tree_colliders_if_missing(coord: Vector2i) -> void:
@@ -1271,6 +1506,7 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 	if not _chunks.has(coord):
 		var res := _generate_and_mesh_chunk(coord, true)
 		_commit_chunk_result(res)
+		_attach_prop_colliders_if_missing(coord)
 	else:
 		var rec: Dictionary = _chunks[coord]
 		var cs: CollisionShape3D = rec.get("col_shape", null) as CollisionShape3D
@@ -1284,8 +1520,13 @@ func ensure_chunk_collision_sync(coord: Vector2i) -> void:
 				rec["has_collision"] = true
 				rec["col_dirty"] = false
 				_attach_tree_colliders_if_missing(coord)
+				_attach_prop_colliders_if_missing(coord)
 			else:
 				_remesh_loaded_chunk(coord, true)
+				_attach_prop_colliders_if_missing(coord)
+		else:
+			_attach_tree_colliders_if_missing(coord)
+			_attach_prop_colliders_if_missing(coord)
 
 
 func _find_nearest_tree_record(world_pos: Vector3, max_dist: float = 2.4) -> Dictionary:
@@ -1697,6 +1938,7 @@ func hit_rock_record(coord: Vector2i, record: Dictionary, tool_tier: String = "s
 		record["broken"] = true
 		var chunk_rec: Dictionary = _chunks.get(coord, {})
 		if not chunk_rec.is_empty():
+			_disable_prop_collider(chunk_rec, obj_key)
 			var idx := int(record.get("inst_idx", -1))
 			if bool(record.get("legacy", false)):
 				var lmmis: Dictionary = chunk_rec.get("legacy_rock_mmis", {})
@@ -1739,6 +1981,7 @@ func hit_ore_or_crystal(coord: Vector2i, record: Dictionary, element_type: Strin
 	if bool(res.get("broken", false)):
 		record["broken"] = true
 		record["picked"] = true
+		_disable_prop_collider(chunk_rec, obj_key)
 		if element_type == "ore":
 			var onode: Node = record.get("mesh_node", null)
 			if onode != null and is_instance_valid(onode):
@@ -1774,6 +2017,7 @@ func pick_ground_element(coord: Vector2i, record: Dictionary, tool_tier: String 
 	record["picked"] = true
 	if delta_storage != null:
 		delta_storage.mark_prop_picked(obj_key)
+	_disable_prop_collider(chunk_rec, obj_key)
 	if not chunk_rec.is_empty():
 		var idx := int(record.get("inst_idx", -1))
 		if str(record.get("mmi_group", "ground")) == "tree":
@@ -1911,7 +2155,10 @@ func _on_settings_changed() -> void:
 		_apply_prop_visibility_to_loaded_chunks()
 		_mask_dirty = true
 		if _initialized:
-			_refresh_chunk_targets(_last_player_chunk)
+			if paused:
+				_refresh_needed_on_unpause = true
+			else:
+				_refresh_chunk_targets(_last_player_chunk)
 
 
 func set_water_level_offset(offset: float) -> void:

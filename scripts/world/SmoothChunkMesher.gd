@@ -172,14 +172,21 @@ static func build_smooth_chunk(
 						"chopped": false
 					})
 				else:
+					var b_r := clampf(0.62 * sc_xz, 0.40, 0.95) if species == "bush" else clampf(0.32 * sc_xz, 0.24, 0.55)
+					var b_h := clampf(1.25 * sc_y, 0.85, 1.80) if species == "bush" else clampf(2.20 * sc_y, 1.50, 3.00)
+					var b_cy := sy + (b_h * 0.42 if species == "bush" else b_h * 0.45)
 					bush_records.append({
 						"obj_key": obj_key,
+						"local_pos": Vector3(fx, sy - 0.55, fz),
 						"world_pos": Vector3(fwx, sy, fwz),
 						"kind": species,
 						"label": str(HollowFoliage.TREE_LABELS.get(species, species)),
 						"mmi_group": "tree",
 						"inst_idx": (trees_by_species[species] as Array).size() - 1,
 						"priority": 4,
+						"col_radius": b_r,
+						"col_height": b_h,
+						"col_center": Vector3(fx, b_cy, fz),
 						"picked": false
 					})
 
@@ -192,15 +199,21 @@ static func build_smooth_chunk(
 					if delta_storage == null or not delta_storage.is_rock_broken(cs_key):
 						var cyaw := float(r_hash % 360) * (PI / 180.0)
 						var csc := 0.78 + float(r_hash % 35) * 0.016
+						var cs_r := clampf(0.45 * csc, 0.32, 0.75)
+						var cs_h := clampf(2.40 * csc, 1.60, 3.40)
 						_append_tr(trees_by_species, "crystal_spire_shore", Transform3D(Basis(Vector3.UP, cyaw).scaled(Vector3.ONE * csc), Vector3(fx, sy - 0.72, fz)))
 						bush_records.append({
 							"obj_key": cs_key,
+							"local_pos": Vector3(fx, sy - 0.72, fz),
 							"world_pos": Vector3(fwx, sy, fwz),
 							"kind": "crystal_spire_shore",
 							"label": "Strand-Kristall",
 							"mmi_group": "tree",
 							"inst_idx": (trees_by_species["crystal_spire_shore"] as Array).size() - 1,
 							"priority": 2,
+							"col_radius": cs_r,
+							"col_height": cs_h,
+							"col_center": Vector3(fx, sy + cs_h * 0.45, fz),
 							"picked": false
 						})
 				elif (r_hash % 9) == 0:
@@ -222,15 +235,22 @@ static func build_smooth_chunk(
 					if delta_storage == null or not delta_storage.is_prop_picked(bs_key):
 						var bsc := 0.75 + float(r_hash % 42) * 0.016
 						var byaw := float(r_hash % 360) * (PI / 180.0)
+						var nb_r := clampf(0.62 * bsc, 0.40, 0.95) if b_sp == "bush" else clampf(0.32 * bsc, 0.24, 0.55)
+						var nb_h := clampf(1.25 * bsc, 0.85, 1.80) if b_sp == "bush" else clampf(2.20 * bsc, 1.50, 3.00)
+						var nb_cy := sy + (nb_h * 0.42 if b_sp == "bush" else nb_h * 0.45)
 						_append_tr(trees_by_species, b_sp, Transform3D(Basis(Vector3.UP, byaw).scaled(Vector3.ONE * bsc), Vector3(fx, sy - 0.42, fz)))
 						bush_records.append({
 							"obj_key": bs_key,
+							"local_pos": Vector3(fx, sy - 0.42, fz),
 							"world_pos": Vector3(fwx, sy, fwz),
 							"kind": b_sp,
 							"label": str(HollowFoliage.TREE_LABELS.get(b_sp, b_sp)),
 							"mmi_group": "tree",
 							"inst_idx": (trees_by_species[b_sp] as Array).size() - 1,
 							"priority": 4,
+							"col_radius": nb_r,
+							"col_height": nb_h,
+							"col_center": Vector3(fx, nb_cy, fz),
 							"picked": false
 						})
 
@@ -391,6 +411,9 @@ static func build_smooth_chunk(
 									"kind": "kristall",
 									"label": "Hollow-Kristall",
 									"inst_idx": c_idx,
+									"col_radius": 0.42,
+									"col_height": 1.65,
+									"col_center": Vector3(fx, cy_test - 0.35, fz),
 									"broken": false
 								})
 							var sub_rt := "nachtglanz" if cy_test > 40.0 else "glutader"
@@ -399,12 +422,16 @@ static func build_smooth_chunk(
 								_append_tr(rocks_by_type, sub_rt, Transform3D(Basis(Vector3.UP, float(ch % 360) * 0.017), Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8)))
 								rock_records.append({
 									"obj_key": lr_key,
+									"local_pos": Vector3(fx + 1.1, cy_test - 1.4, fz - 0.8),
 									"world_pos": Vector3(fwx + 1.1, cy_test - 1.0, fwz - 0.8),
 									"shape_key": sub_rt,
 									"inst_idx": (rocks_by_type[sub_rt] as Array).size() - 1,
 									"name": str(HollowRocks.ROCK_LABELS.get(sub_rt, "Höhlenstein")),
 									"radius": 0.90,
 									"height": 1.1,
+									"col_radius": 0.78,
+									"col_height": 1.15,
+									"col_center": Vector3(fx + 1.1, cy_test - 0.90, fz - 0.8),
 									"legacy": true,
 									"broken": false
 								})
@@ -440,6 +467,9 @@ static func build_smooth_chunk(
 										"obj_key": ore_key,
 										"pos": Vector3(fx, oy_t - 1.35, fz),
 										"world_pos": Vector3(fwx, oy_t - 0.85, fwz),
+										"col_radius": 0.52,
+										"col_height": 1.10,
+										"col_center": Vector3(fx, oy_t - 0.80, fz),
 										"yaw": float(ch % 360) * 0.017
 									})
 								if treasure_nodes.is_empty() and (ch % 7) == 0:
@@ -846,6 +876,34 @@ static func _append_ground_tracked(
 			"tumbleweed": lbl = "Steppenroller"
 			_: lbl = kind.capitalize()
 	var prio := 6 if kind == "grass_tuft" else (4 if kind == "fallen_leaves" or kind == "moss_patch" else 3)
+	var sc_g := tr.basis.get_scale().x
+	var col_radius := 0.0
+	var col_height := 0.0
+	var col_center := Vector3(tr.origin.x, world_pos.y, tr.origin.z)
+	if kind == "dry_shrub" or kind == "dry_bush_desert":
+		col_radius = clampf(0.48 * sc_g, 0.34, 0.72)
+		col_height = clampf(0.92 * sc_g, 0.72, 1.35)
+		col_center = Vector3(tr.origin.x, world_pos.y + col_height * 0.40, tr.origin.z)
+	elif kind == "cactus_saguaro":
+		col_radius = clampf(0.42 * sc_g, 0.32, 0.65)
+		col_height = clampf(2.60 * sc_g, 1.90, 3.60)
+		col_center = Vector3(tr.origin.x, world_pos.y + col_height * 0.45, tr.origin.z)
+	elif kind == "cactus_barrel":
+		col_radius = clampf(0.46 * sc_g, 0.34, 0.72)
+		col_height = clampf(0.95 * sc_g, 0.72, 1.35)
+		col_center = Vector3(tr.origin.x, world_pos.y + col_height * 0.40, tr.origin.z)
+	elif kind == "cactus_prickly":
+		col_radius = clampf(0.50 * sc_g, 0.36, 0.76)
+		col_height = clampf(1.25 * sc_g, 0.90, 1.75)
+		col_center = Vector3(tr.origin.x, world_pos.y + col_height * 0.42, tr.origin.z)
+	elif kind == "tumbleweed":
+		col_radius = clampf(0.40 * sc_g, 0.30, 0.62)
+		col_height = clampf(0.78 * sc_g, 0.60, 1.10)
+		col_center = Vector3(tr.origin.x, world_pos.y + col_height * 0.40, tr.origin.z)
+	elif kind == "driftwood":
+		col_radius = clampf(0.42 * sc_g, 0.30, 0.65)
+		col_height = 0.65
+		col_center = Vector3(tr.origin.x, world_pos.y + 0.22, tr.origin.z)
 	records.append({
 		"obj_key": obj_key,
 		"world_pos": world_pos,
@@ -854,6 +912,9 @@ static func _append_ground_tracked(
 		"mmi_group": "ground",
 		"inst_idx": idx,
 		"priority": prio,
+		"col_radius": col_radius,
+		"col_height": col_height,
+		"col_center": col_center,
 		"picked": false
 	})
 
@@ -892,14 +953,30 @@ static func _append_instanced_rock(
 		"obj_key": obj_key
 	})
 	if not obj_key.is_empty():
+		var ab := HollowRocks.get_collider_bounds(shape_key)
+		var vis_top_y := pos.y + float(ab["max_y"]) * sc_xyz.y * rsc
+		var ground_y := world_pos.y
+		var col_radius := 0.0
+		var col_height := 0.0
+		var col_center := Vector3(pos.x, ground_y, pos.z)
+		if vis_top_y > ground_y + 0.04:
+			col_radius = clampf(((float(ab["rx"]) * sc_xyz.x + float(ab["rz"]) * sc_xyz.z) * 0.5) * rsc * 0.72, 0.28, 2.20)
+			var col_top := maxf(vis_top_y, ground_y + 0.58)
+			var col_bot := ground_y - 0.15
+			col_height = clampf(col_top - col_bot, 0.65, 4.50)
+			col_center = Vector3(pos.x, (col_bot + col_top) * 0.5, pos.z)
 		rock_records.append({
 			"obj_key": obj_key,
+			"local_pos": pos,
 			"world_pos": world_pos,
 			"shape_key": shape_key,
 			"inst_idx": arr.size() - 1,
 			"name": str(rk["name"]),
 			"radius": clampf(maxf(sc_xyz.x, sc_xyz.z) * rsc * 0.85, 0.55, 1.65),
 			"height": clampf(sc_xyz.y * rsc * 1.4, 0.65, 3.2),
+			"col_radius": col_radius,
+			"col_height": col_height,
+			"col_center": col_center,
 			"legacy": false,
 			"broken": false
 		})

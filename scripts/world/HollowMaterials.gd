@@ -227,6 +227,7 @@ static func get_foliage_card_material(card_key: String, tint: Color = Color.WHIT
 	mat.set_shader_parameter("u_wind_strength", 0.35)
 	mat.set_shader_parameter("u_rain_wetness", 0.0)
 	mat.set_shader_parameter("u_sway_scale", sway_scale)
+	mat.set_shader_parameter("u_anim_time", _anim_time)
 	mat.set_shader_parameter("u_height_bias", height_bias)
 	mat.set_shader_parameter("u_alpha_cut", 0.40)
 	_card_mats[cache_key] = mat
@@ -370,6 +371,22 @@ static func set_water_level(water_level: float) -> void:
 	_terrain_mat.set_shader_parameter("u_water_level", water_level)
 	if _distant_terrain_mat != null:
 		_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
+
+
+static var _anim_time: float = 0.0
+
+
+static func set_anim_time(t: float) -> void:
+	_anim_time = t
+	if not _initialized:
+		return
+	for m in [_terrain_mat, _distant_terrain_mat, _water_mat, _cave_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
+		if m != null:
+			m.set_shader_parameter("u_anim_time", t)
+	for cm in _card_mats.values():
+		var m := cm as ShaderMaterial
+		if m != null:
+			m.set_shader_parameter("u_anim_time", t)
 
 
 static func set_water_sky_reflect(col: Color) -> void:

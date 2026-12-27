@@ -17,6 +17,7 @@ uniform float u_use_chunk_mask = 0.0;
 uniform sampler2D u_loaded_chunk_mask : filter_nearest, repeat_disable;
 uniform vec2 u_mask_origin_chunk = vec2(0.0, 0.0);
 uniform float u_mask_size = 128.0;
+uniform float u_anim_time = 0.0;
 
 varying vec3 v_world_pos;
 varying float v_depth;
@@ -34,8 +35,8 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_depth = mix(max(0.0, COLOR.r * 16.0), 16.0, u_is_distant);
 	float amp = mix(0.015, 0.055, clamp(u_wind_strength, 0.0, 1.0)) * (1.0 - u_is_distant * 0.5);
-	float w1 = sin(v_world_pos.x * 0.25 + TIME * 1.1) * cos(v_world_pos.z * 0.22 + TIME * 0.88);
-	float w2 = sin((v_world_pos.x * 0.16 - v_world_pos.z * 0.29) + TIME * 1.38);
+	float w1 = sin(v_world_pos.x * 0.25 + u_anim_time * 1.1) * cos(v_world_pos.z * 0.22 + u_anim_time * 0.88);
+	float w2 = sin((v_world_pos.x * 0.16 - v_world_pos.z * 0.29) + u_anim_time * 1.38);
 	VERTEX.y += (w1 * 0.65 + w2 * 0.35) * amp;
 }
 
@@ -65,15 +66,15 @@ void fragment() {
 	}
 
 	float wind_t = mix(0.65, 1.45, clamp(u_wind_strength, 0.0, 1.0));
-	vec2 uv_a = v_world_pos.xz * 0.036 + vec2(TIME * 0.015, TIME * 0.009) * wind_t;
-	vec2 uv_b = v_world_pos.xz * 0.068 + vec2(-TIME * 0.012, TIME * 0.018) * wind_t;
+	vec2 uv_a = v_world_pos.xz * 0.036 + vec2(u_anim_time * 0.015, u_anim_time * 0.009) * wind_t;
+	vec2 uv_b = v_world_pos.xz * 0.068 + vec2(-u_anim_time * 0.012, u_anim_time * 0.018) * wind_t;
 
 	vec3 n_a = texture(tex_normal_a, uv_a).rgb * 2.0 - 1.0;
 	vec3 n_b = texture(tex_normal_b, uv_b).rgb * 2.0 - 1.0;
 	vec3 n_blend = normalize(vec3((n_a.x + n_b.x) * 0.52, (n_a.y + n_b.y) * 0.52, 1.0));
 
-	vec2 uv_alb_a = v_world_pos.xz * 0.028 + vec2(TIME * 0.010, TIME * 0.006) * wind_t + n_b.xy * 0.018;
-	vec2 uv_alb_b = v_world_pos.xz * 0.052 + vec2(-TIME * 0.008, TIME * 0.011) * wind_t + n_a.xy * 0.014;
+	vec2 uv_alb_a = v_world_pos.xz * 0.028 + vec2(u_anim_time * 0.010, u_anim_time * 0.006) * wind_t + n_b.xy * 0.018;
+	vec2 uv_alb_b = v_world_pos.xz * 0.052 + vec2(-u_anim_time * 0.008, u_anim_time * 0.011) * wind_t + n_a.xy * 0.014;
 	vec3 alb_tex = mix(texture(tex_water_albedo, uv_alb_a).rgb, texture(tex_water_albedo, uv_alb_b).rgb, 0.45);
 
 	float cam_dist = length(VERTEX);

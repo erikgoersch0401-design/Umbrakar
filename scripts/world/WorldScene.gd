@@ -62,9 +62,11 @@ var _last_ash_step_pos: Vector3 = Vector3.INF
 var build_ghost: BuildGhostController = null
 var world_drops_root: Node3D = null
 var _world_drops: Array[WorldItemDrop] = []
+var _world_anim_time: float = 0.0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_distant_ocean()
 	_ash_footprints_root = Node3D.new()
 	_ash_footprints_root.name = "HollowAshFootprints"
@@ -81,13 +83,21 @@ func _ready() -> void:
 	add_child(fauna_manager)
 	fauna_manager.creature_attacked_player.connect(_on_creature_attacked_player)
 
+	for sim_node in [chunk_manager, fallen_trees_root, day_night, tide_cycle, weather_system, player, fauna_manager, _distant_ocean, _ash_footprints_root, world_drops_root, build_ghost, world_hud, debug_overlay]:
+		if sim_node != null:
+			sim_node.process_mode = Node.PROCESS_MODE_PAUSABLE
+
 	inventory_panel = InventoryPanel.new()
 	inventory_panel.name = "InventoryPanel"
 	var ui_layer := get_node_or_null("UILayer")
 	if ui_layer != null:
+		ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 		ui_layer.add_child(inventory_panel)
 		ui_layer.move_child(inventory_panel, 2)
 		build_ghost.attach_hud_to(ui_layer)
+	for modal_node in [pause_menu, settings_dialog, dev_console, inventory_panel, loading_overlay]:
+		if modal_node != null:
+			modal_node.process_mode = Node.PROCESS_MODE_ALWAYS
 	inventory_panel.bind_inventory(inventory)
 	inventory_panel.close_requested.connect(_close_inventory)
 	inventory_panel.slot_consume_requested.connect(_on_consume_slot)
@@ -215,6 +225,14 @@ func _input(event: InputEvent) -> void:
 	if _preloading_world or player.is_dead:
 		return
 	if settings_dialog != null and settings_dialog.visible:
+		if event is InputEventKey and event.pressed and not event.echo and _key_matches(event as InputEventKey, KEY_ESCAPE):
+			settings_dialog.close_dialog()
+			get_viewport().set_input_as_handled()
+		return
+	if _is_paused:
+		if event is InputEventKey and event.pressed and not event.echo and _key_matches(event as InputEventKey, KEY_ESCAPE):
+			_resume_game()
+			get_viewport().set_input_as_handled()
 		return
 
 	# Dual-Monitor-Fokus-Fang: Erster Klick ins inaktive/ungesperrte Spielfenster
@@ -321,11 +339,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _exit_tree() -> void:
+	_set_world_simulation_paused(false)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.shutdown()
 
 
 func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_render_radius: int = -1) -> void:
+	_set_world_simulation_paused(false)
 	world_data = p_world_data.duplicate(true)
 	var world_id := str(world_data.get("id", "hollow-initial-world"))
 	var world_seed := str(world_data.get("seed", "482917305"))
@@ -367,6 +387,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		old_ws.queue_free()
 	var ws_node := WorldStructures.new()
 	ws_node.name = "WorldStructures"
+	ws_node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(ws_node)
 	ws_node.populate(temp_gen, spawn_pos)
 	ws_node.bunker_alarm_triggered.connect(func(vp: Vector3):
@@ -385,6 +406,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		_distant_terrain = null
 	_distant_terrain = DistantTerrain.new()
 	_distant_terrain.name = "DistantTerrain"
+	_distant_terrain.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_distant_terrain)
 	_distant_terrain.setup(chunk_manager.generator, spawn_pos, DisplayServer.get_name() == "headless")
 
@@ -601,8 +623,14 @@ func _process(delta: float) -> void:
 			if (chunk_manager.is_preload_complete() and center_col_ok and dt_ready and col_done) or elapsed_sec >= 25.0:
 				_finish_world_preload()
 		return
+	if _is_paused:
+		return
+	_world_anim_time += delta
+	HollowMaterials.set_anim_time(_world_anim_time)
+	if day_night != null:
+		day_night.set_sky_anim_time(_world_anim_time)
 	_mask_sync_timer += delta
-	var force_mask := _mask_sync_timer >= 0.25
+	var force_mask := (_mask_sync_timer >= 0.25) or (chunk_manager != null and chunk_manager.is_mask_dirty())
 	if force_mask:
 		_mask_sync_timer = 0.0
 	_update_distant_ocean(force_mask)
@@ -1331,6 +1359,23 @@ func _respawn_player() -> void:
 	_refresh_hud_meta()
 
 
+func _set_world_simulation_paused(p: bool) -> void:
+	if day_night != null:
+		day_night.paused = p
+	if tide_cycle != null:
+		tide_cycle.paused = p
+	if chunk_manager != null:
+		chunk_manager.set_paused(p)
+	if _distant_terrain != null and is_instance_valid(_distant_terrain):
+		_distant_terrain.set_paused(p)
+	if weather_system != null:
+		weather_system.set_paused(p)
+	if fauna_manager != null:
+		fauna_manager.set_paused(p)
+	if get_tree() != null:
+		get_tree().paused = p
+
+
 func _open_pause() -> void:
 	if _console_open:
 		_console_open = false
@@ -1341,8 +1386,7 @@ func _open_pause() -> void:
 		if inventory_panel != null:
 			inventory_panel.close_panel()
 	_is_paused = true
-	day_night.paused = true
-	tide_cycle.paused = true
+	_set_world_simulation_paused(true)
 	_sync_player_pause_state()
 	pause_menu.open_menu(
 		str(world_data.get("seed", "482917305")),
@@ -1355,8 +1399,7 @@ func _resume_game() -> void:
 	_is_paused = false
 	settings_dialog.close_dialog()
 	pause_menu.close_menu()
-	day_night.paused = false
-	tide_cycle.paused = false
+	_set_world_simulation_paused(false)
 	_sync_player_pause_state()
 
 
@@ -1376,6 +1419,7 @@ func _save_and_return_to_menu() -> void:
 	if world_hud != null:
 		world_hud.show_status_toast("Welt wird gespeichert…", 1.5)
 	save_current_world()
+	_set_world_simulation_paused(false)
 	chunk_manager.shutdown()
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1467,8 +1511,7 @@ func _toggle_console() -> void:
 			_is_paused = false
 			settings_dialog.close_dialog()
 			pause_menu.close_menu()
-			day_night.paused = false
-			tide_cycle.paused = false
+			_set_world_simulation_paused(false)
 		_console_open = true
 		if dev_console != null:
 			dev_console.open_console()

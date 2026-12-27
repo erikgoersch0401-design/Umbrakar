@@ -23,12 +23,31 @@ const ROCK_LABELS := {
 	"glutader": "Glutader-Stein"
 }
 
+const ARCHETYPE_COLLIDER_BOUNDS := {
+	"boulder": {"rx": 1.25, "rz": 1.10, "min_y": -0.48, "max_y": 1.08},
+	"granite": {"rx": 1.45, "rz": 1.32, "min_y": -0.65, "max_y": 1.45},
+	"basalt": {"rx": 0.92, "rz": 0.92, "min_y": -0.35, "max_y": 1.35},
+	"sandstone": {"rx": 1.52, "rz": 1.14, "min_y": -0.46, "max_y": 1.12},
+	"slate": {"rx": 1.38, "rz": 1.02, "min_y": -0.24, "max_y": 0.82},
+	"pebble": {"rx": 0.82, "rz": 0.72, "min_y": -0.22, "max_y": 0.38},
+	"crystal_cluster": {"rx": 0.68, "rz": 0.68, "min_y": -0.28, "max_y": 2.00},
+	"monolith": {"rx": 0.88, "rz": 0.74, "min_y": -0.22, "max_y": 2.75},
+	"spire": {"rx": 0.88, "rz": 0.82, "min_y": -0.55, "max_y": 3.10},
+	"slab_flat": {"rx": 1.65, "rz": 1.28, "min_y": -0.30, "max_y": 0.42},
+	"nachtglanz": {"rx": 1.12, "rz": 1.04, "min_y": -0.50, "max_y": 1.05},
+	"glutader": {"rx": 1.16, "rz": 1.08, "min_y": -0.52, "max_y": 1.10}
+}
+
 static var _cache: Dictionary = {}
 
 
 static func clear_cache() -> void:
 	_cache.clear()
 	_arch_cache.clear()
+
+
+static func get_collider_bounds(shape_key: String) -> Dictionary:
+	return ARCHETYPE_COLLIDER_BOUNDS.get(shape_key, ARCHETYPE_COLLIDER_BOUNDS["boulder"])
 
 
 static func get_rock_mesh(rock_type: String) -> ArrayMesh:

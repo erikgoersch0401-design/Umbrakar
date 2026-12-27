@@ -205,6 +205,15 @@ var _auto_timer: float = 0.0
 var _blend_params: Dictionary = {}
 var _from_params: Dictionary = {}
 var _follow_target: Node3D = null
+var paused: bool = false
+
+
+func set_paused(p: bool) -> void:
+	paused = p
+
+
+func is_paused() -> bool:
+	return paused
 
 
 func _ready() -> void:
@@ -221,6 +230,8 @@ func set_follow_target(node: Node3D) -> void:
 
 
 func _process(delta: float) -> void:
+	if paused:
+		return
 	if _follow_target != null and is_instance_valid(_follow_target):
 		global_position = _follow_target.global_position + Vector3(0.0, 14.0, 0.0)
 
