@@ -74,6 +74,7 @@ func _run_all() -> void:
 	await _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming()
 	await _test_v0525_sharp_pbr_and_synced_render_distance()
 	await _test_v053_streaming_optik_and_gameplay()
+	await _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4039,7 +4040,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.53.0", "v0.53.0: GameConfig BUILD_VERSION == v0.53.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.53.1", "v0.53.1: GameConfig BUILD_VERSION == v0.53.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4047,12 +4048,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.53.0", "v0.53.0: build_info.json version == v0.53.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.53.1", "v0.53.1: build_info.json version == v0.53.1 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.53.0.0\""), "v0.53.0: export_presets.cfg hat 0.53.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.53.1.0\""), "v0.53.1: export_presets.cfg hat 0.53.1.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4467,7 +4468,7 @@ func _test_v051_villages_residents_and_smart_harbor() -> void:
 		for r in residents:
 			if r.is_dwarf: dwarf_cnt += 1
 			else: human_cnt += 1
-		_assert(sp_cnt >= 5 and human_cnt >= 1 and dwarf_cnt >= 1, "v0.51.0: FaunaManager spawnt >=5 VillageResidents inkl. Mensch & Zwerg (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
+		_assert(sp_cnt >= 5 and human_cnt == sp_cnt and dwarf_cnt == 0, "v0.53.1: FaunaManager spawnt >=5 menschliche VillageResidents & 0 Dorfzwerge (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
 		if not residents.is_empty():
 			var r0 := residents[0]
 			var near_r := fm.find_nearest_resident(r0.global_position, 4.6)
@@ -5553,4 +5554,246 @@ func _test_v0525_sharp_pbr_and_synced_render_distance() -> void:
 	var vis_default_far := grp.visible
 	_assert(vis_with_min and not vis_default_far, "v0.52.5: WorldStructures.update_visibility respektiert dynamischen min_radius_m")
 	ws_v.free()
+
+
+func _collect_static_bodies_recursive(node: Node) -> Array[StaticBody3D]:
+	var out: Array[StaticBody3D] = []
+	if node is StaticBody3D:
+		out.append(node as StaticBody3D)
+	for ch in node.get_children():
+		out.append_array(_collect_static_bodies_recursive(ch))
+	return out
+
+
+func _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents() -> void:
+	print("--- Test v0.53.1: Gebaeudenamen, echtes Brunnenwasser, keine Dorfzwerge, oeffenbare Marktkisten & ruhige Bewohner ---")
+	# A) Katalog-Invarianten & praezise Gebaeudenamen
+	_assert(StructureCatalog.get_all_ids().size() == 12, "v0.53.1: StructureCatalog Invariante 12 erhalten (%d)" % StructureCatalog.get_all_ids().size())
+	_assert(FaunaCatalog.get_all_ids().size() == 27, "v0.53.1: FaunaCatalog Invariante 27 erhalten (%d)" % FaunaCatalog.get_all_ids().size())
+	_assert(str(StructureCatalog.CATALOG["haus_schmied"]["label"]) == "Schmiede (begehbar)", "v0.53.1: Schmiede-Label korrekt")
+	_assert(str(StructureCatalog.CATALOG["haus_marktstand"]["label"]) == "Marktstand (Umbrakar-Blau)", "v0.53.1: Marktstand-Label korrekt")
+	_assert(str(StructureCatalog.CATALOG["haus_kirche_zwei_boegen"]["label"]) == "Kirche · Bund der Zwei Bögen", "v0.53.1: Kirche-Label korrekt")
+	_assert(WorldStructures.get_building_display_name("wuestentempel") == "Wüstentempel", "v0.53.1: DisplayName Wuestentempel")
+	_assert(WorldStructures.get_building_display_name("haus_schmied") == "Schmiede (begehbar)", "v0.53.1: DisplayName Schmiede")
+
+	var wt_b := ModularBuildingSystem.build_modular_building("wuestentempel", true)
+	var wt_prefixed := 0
+	for sb in _collect_static_bodies_recursive(wt_b):
+		if str(sb.get_meta("structure_label", "")).begins_with("Wüstentempel · "):
+			wt_prefixed += 1
+	_assert(wt_prefixed >= 5, "v0.53.1: Wuestentempel-Bauteile tragen Praefix 'Wüstentempel · ' (%d)" % wt_prefixed)
+	wt_b.free()
+
+	var wm_b := ModularBuildingSystem.build_modular_building("windmuehle", true)
+	var wm_prefixed := 0
+	var wm_sail_ok := false
+	for sb in _collect_static_bodies_recursive(wm_b):
+		var sl := str(sb.get_meta("structure_label", ""))
+		if sl.begins_with("Windmühle · "):
+			wm_prefixed += 1
+		if sl == "Windmühle · Windmühlenflügel":
+			wm_sail_ok = true
+	_assert(wm_prefixed >= 5 and wm_sail_ok, "v0.53.1: Windmuehle inkl. Fluegel korrekt benannt (parts=%d, sail=%s)" % [wm_prefixed, str(wm_sail_ok)])
+	wm_b.free()
+
+	# B) Starter-Welt + Dorfbrunnen (echtes Wasser, hohle Ringe, korrekte CW-Normalen)
+	var gen := TerrainGenerator.new("UMBRA-V050-TEST")
+	var spawn := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, spawn, true)
+	await process_frame
+
+	_assert(not ws.village_plaza_meta.is_empty(), "v0.53.1: Starter-Dorf erzeugt")
+	if not ws.village_plaza_meta.is_empty():
+		var vc: Vector3 = ws.village_plaza_meta[0]["center"]
+		_assert(ws.get_nearby_structure_name(vc) == "Dorfbrunnen", "v0.53.1: get_nearby_structure_name erkennt Dorfbrunnen (%s)" % ws.get_nearby_structure_name(vc))
+	if not ws.village_buildings_meta.is_empty():
+		var b0: Dictionary = ws.village_buildings_meta[0]
+		var expected_b_lbl := WorldStructures.get_building_display_name(str(b0.get("id", "")))
+		var got_b_lbl := ws.get_nearby_structure_name(b0["pos"] as Vector3)
+		_assert(got_b_lbl == expected_b_lbl, "v0.53.1: get_nearby_structure_name am Gebaeude == '%s' (got '%s')" % [expected_b_lbl, got_b_lbl])
+
+	var well_n := ws.get_node_or_null("Village_Starter/Dorfbrunnen") as Node3D
+	_assert(well_n != null, "v0.53.1: Village_Starter/Dorfbrunnen vorhanden")
+	if well_n != null:
+		var curb := well_n.get_node_or_null("WellCurb") as MeshInstance3D
+		var lip := well_n.get_node_or_null("WellLip") as MeshInstance3D
+		var basin := well_n.get_node_or_null("WellBasinFloor") as MeshInstance3D
+		var water := well_n.get_node_or_null("WellWater") as MeshInstance3D
+		_assert(curb != null and lip != null and basin != null and water != null, "v0.53.1: Brunnen hat WellCurb, WellLip, WellBasinFloor & WellWater")
+		if curb != null and lip != null:
+			var hollow_ok := true
+			var norms_ok := true
+			var outer_checks := 0
+			var top_checks := 0
+			for ring_pair in [[curb, 0.86, 1.18], [lip, 0.83, 1.29]]:
+				var r_mi: MeshInstance3D = ring_pair[0]
+				var r_in: float = float(ring_pair[1])
+				var r_out: float = float(ring_pair[2])
+				var arr := r_mi.mesh.surface_get_arrays(0)
+				var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+				for vi in verts.size():
+					var v := verts[vi]
+					var n := norms[vi]
+					var hr := Vector2(v.x, v.z).length()
+					if hr < 0.70:
+						hollow_ok = false
+					if n.y > 0.5:
+						top_checks += 1
+					elif absf(n.y) < 0.25:
+						var radial := Vector3(v.x, 0.0, v.z)
+						if hr > (r_in + r_out) * 0.5:
+							outer_checks += 1
+							if n.dot(radial) <= 0.0:
+								norms_ok = false
+						else:
+							if n.dot(radial) >= 0.0:
+								norms_ok = false
+			_assert(hollow_ok and norms_ok and outer_checks > 0 and top_checks > 0, "v0.53.1: WellCurb/WellLip sind echte hohle Ringe mit korrekten CW-Normalen (hollow=%s, norms=%s, outer=%d, top=%d)" % [str(hollow_ok), str(norms_ok), outer_checks, top_checks])
+			var c_mat := curb.material_override as StandardMaterial3D
+			_assert(c_mat != null and c_mat.albedo_texture != null, "v0.53.1: WellCurb behaelt PBR StandardMaterial3D mit Textur")
+		if water != null and lip != null and basin != null:
+			var w_mat := water.material_override as ShaderMaterial
+			var shader_ok := (w_mat != null and w_mat == HollowMaterials.get_well_water_material() and w_mat.shader != null and w_mat.shader.resource_path.ends_with("hollow_water.gdshader"))
+			var lip_top := lip.position.y + 0.075
+			var basin_top := basin.position.y + 0.05
+			var gap_below_lip := lip_top - water.position.y
+			var gap_above_floor := water.position.y - basin_top
+			_assert(shader_ok and gap_below_lip >= 0.25 and gap_above_floor >= 0.50, "v0.53.1: WellWater nutzt hollow_water.gdshader und liegt tief im Schacht (shader=%s, unter_lippe=%.2f, ueber_grund=%.2f)" % [str(shader_ok), gap_below_lip, gap_above_floor])
+
+	# C) Keine Dorfzwerge (0 % ausserhalb BIOME_DWARF_FOREST; nur Waldzwerg-Mob im Zwergenwald)
+	var dwarf_def: Dictionary = FaunaCatalog.CREATURES.get("zwerg_dorf", {})
+	_assert(
+		str(dwarf_def.get("label", "")) == "Waldzwerg"
+		and not bool(dwarf_def.get("village_farm", true))
+		and str(dwarf_def.get("behavior", "")) == "territorial"
+		and (dwarf_def.get("biomes", []) as Array) == [TerrainGenerator.BIOME_DWARF_FOREST],
+		"v0.53.1: zwerg_dorf ist exklusiv Waldzwerg-Mob im Zwergenwald"
+	)
+	var non_dwarf_ok := true
+	var village_sp_ok := true
+	for b_id in range(0, 20):
+		var sp_b := FaunaCatalog.get_species_for_biome(b_id)
+		if b_id == TerrainGenerator.BIOME_DWARF_FOREST:
+			if not ("zwerg_dorf" in sp_b):
+				non_dwarf_ok = false
+		else:
+			if "zwerg_dorf" in sp_b:
+				non_dwarf_ok = false
+		if "zwerg_dorf" in FaunaCatalog.get_village_species_for_biome(b_id):
+			village_sp_ok = false
+	_assert(non_dwarf_ok and village_sp_ok, "v0.53.1: zwerg_dorf spawnt nur im Zwergenwald und niemals in Dorf-Listen")
+
+	var plan_dwarfs := 0
+	for pl in ws.village_resident_plans:
+		if bool(pl.get("is_dwarf", false)) or str(pl.get("role_id", "")) == "zwerg":
+			plan_dwarfs += 1
+	_assert(not ws.village_resident_plans.is_empty() and plan_dwarfs == 0, "v0.53.1: Starter-Dorf plant 0 Dorfzwerge (%d Plaene, %d Zwerge)" % [ws.village_resident_plans.size(), plan_dwarfs])
+
+	var desert_gen := TerrainGenerator.new("676006215", "heiss")
+	var d_res := desert_gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_SAND_MOUNTAIN, 8000)
+	var d_pos: Vector3 = d_res.get("pos", desert_gen.find_spawn_position())
+	var ws_d := WorldStructures.new()
+	root.add_child(ws_d)
+	ws_d.populate(desert_gen, d_pos, true)
+	await process_frame
+	var d_plan_dwarfs := 0
+	for pl in ws_d.village_resident_plans:
+		if bool(pl.get("is_dwarf", false)) or str(pl.get("role_id", "")) == "zwerg":
+			d_plan_dwarfs += 1
+	_assert(not ws_d.village_resident_plans.is_empty() and d_plan_dwarfs == 0, "v0.53.1: Wuestendorf plant 0 Dorfzwerge (%d Plaene, %d Zwerge)" % [ws_d.village_resident_plans.size(), d_plan_dwarfs])
+
+	var cm_guard := ChunkManager.new()
+	cm_guard.generator = desert_gen
+	root.add_child(cm_guard)
+	var fm_guard := FaunaManager.new()
+	root.add_child(fm_guard)
+	fm_guard.chunk_manager = cm_guard
+	fm_guard.world_structures = ws
+	var blocked_dwarf := fm_guard.spawn_creature("zwerg_dorf", d_pos)
+	var blocked_res_dwarf := fm_guard.spawn_village_resident({"role_id": "zwerg", "is_dwarf": true, "pos": d_pos})
+	_assert(blocked_dwarf == null and blocked_res_dwarf == null, "v0.53.1: FaunaManager blockiert Zwerg in Wueste & als Dorfbewohner")
+
+	var df_gen := TerrainGenerator.new("UMBRA-V050-TEST")
+	var df_res := df_gen.find_nearest_biome(0.0, 0.0, TerrainGenerator.BIOME_DWARF_FOREST, 12000)
+	if bool(df_res.get("found", false)):
+		cm_guard.generator = df_gen
+		var df_pos: Vector3 = df_res["pos"]
+		var wald_zwerg := fm_guard.spawn_creature("zwerg_dorf", df_pos)
+		_assert(wald_zwerg != null and wald_zwerg.label == "Waldzwerg" and wald_zwerg.behavior == "territorial", "v0.53.1: Waldzwerg spawnt im Zwergenwald als territorialer Mob")
+		if wald_zwerg != null:
+			wald_zwerg.queue_free()
+
+	# D) Oeffenbare Markt- & Hafen-Kisten / Faesser
+	var found_labels := {}
+	var sample_crate: Dictionary = {}
+	var sample_barrel: Dictionary = {}
+	var all_colliders_ok := true
+	for ch in ws.village_loot_chests:
+		var lbl := str(ch.get("label", ""))
+		found_labels[lbl] = true
+		if lbl in ["Marktstand-Fass", "Marktstand-Kiste", "Marktkiste", "Marktfass", "Hafenkiste", "Hafenfass"]:
+			var col_n := ch.get("collider", null) as StaticBody3D
+			if col_n == null or not bool(col_n.get_meta("interactable_container", false)):
+				all_colliders_ok = false
+			var cpos := WorldStructures.get_container_world_pos(ch)
+			var nearest_c := ws.find_nearest_village_chest(cpos, 1.0)
+			if nearest_c.is_empty():
+				all_colliders_ok = false
+		if lbl == "Marktkiste" and sample_crate.is_empty():
+			sample_crate = ch
+		elif lbl == "Marktfass" and sample_barrel.is_empty():
+			sample_barrel = ch
+	var has_market_set := found_labels.has("Marktstand-Fass") and found_labels.has("Marktstand-Kiste") and found_labels.has("Marktkiste") and found_labels.has("Marktfass")
+	var has_harbor_set := (not ws.fisher_piers_meta.is_empty()) and (found_labels.has("Hafenkiste") and found_labels.has("Hafenfass"))
+	_assert(has_market_set and all_colliders_ok, "v0.53.1: Alle Markt-Kisten/Faesser vorhanden, kollidierbar & auffindbar (market=%s, harbor=%s, cols=%s)" % [str(has_market_set), str(has_harbor_set), str(all_colliders_ok)])
+	if not ws.fisher_piers_meta.is_empty():
+		_assert(has_harbor_set, "v0.53.1: Hafen-Kiste & Hafen-Fass registriert")
+
+	if not sample_crate.is_empty() and not sample_barrel.is_empty():
+		var inv_c := PlayerInventory.new()
+		var crate_lid := sample_crate.get("lid", null) as Node3D
+		var barrel_lid := sample_barrel.get("lid", null) as Node3D
+		var crate_hollow := sample_crate.get("hollow", null) as Node3D
+		var barrel_hollow := sample_barrel.get("hollow", null) as Node3D
+		var b_pos0 := barrel_lid.position if barrel_lid != null else Vector3.ZERO
+		var msg_c1 := ws.open_village_chest(sample_crate, inv_c)
+		var msg_c2 := ws.open_village_chest(sample_crate, inv_c)
+		var msg_b1 := ws.open_village_chest(sample_barrel, inv_c)
+		var msg_b2 := ws.open_village_chest(sample_barrel, inv_c)
+		var crate_ok := (not msg_c1.is_empty() and msg_c2.is_empty() and bool(sample_crate.get("opened", false)) and crate_lid != null and absf(crate_lid.rotation_degrees.x) > 45.0 and crate_hollow != null and crate_hollow.visible)
+		var barrel_ok := (not msg_b1.is_empty() and msg_b2.is_empty() and bool(sample_barrel.get("opened", false)) and barrel_lid != null and barrel_lid.position.distance_to(b_pos0) > 0.1 and barrel_hollow != null and barrel_hollow.visible)
+		_assert(crate_ok and barrel_ok and inv_c.count_item("holzbretter") > 0, "v0.53.1: Marktkiste & Marktfass oeffnen exakt 1x mit Deckel-Animation, Innenraum & Loot (crate=%s, barrel=%s, bretter=%d)" % [str(crate_ok), str(barrel_ok), inv_c.count_item("holzbretter")])
+
+	# E) Ruhige Dorfbewohner: kein Auto-Winken bei Spielernaehe, Gespraech nur per [E]
+	var sp_cnt := fm_guard.spawn_residents_near(ws.village_plaza_meta[0]["center"] as Vector3, 110.0)
+	var active_res := fm_guard.get_active_residents()
+	var any_dwarf := false
+	for r in active_res:
+		if r.is_dwarf:
+			any_dwarf = true
+	_assert(sp_cnt >= 5 and not any_dwarf, "v0.53.1: Gespawnte Dorfbewohner sind 100%% menschlich (cnt=%d, dwarf=%s)" % [sp_cnt, str(any_dwarf)])
+	if not active_res.is_empty():
+		var r0 := active_res[0]
+		var dummy_p := Node3D.new()
+		root.add_child(dummy_p)
+		dummy_p.global_position = r0.global_position + Vector3(2.0, 0.0, 0.0)
+		r0._player_ref = dummy_p
+		r0._pause_timer = 0.0
+		for _step in 10:
+			r0._physics_process(0.1)
+		_assert(not r0._is_waving and r0.get_current_anim_name() != "Wave", "v0.53.1: Dorfbewohner winkt bei Spielernaehe NICHT automatisch (anim=%s)" % r0.get_current_anim_name())
+		var talk_line := r0.interact_talk(dummy_p.global_position)
+		for _tstep in 3:
+			r0._physics_process(0.1)
+		_assert(not talk_line.is_empty() and r0._talk_timer > 0.0 and not r0._is_waving and r0.get_current_anim_name() == "Idle", "v0.53.1: Dorfbewohner spricht erst bei interact_talk und bleibt ruhig auf Idle (anim=%s)" % r0.get_current_anim_name())
+		dummy_p.free()
+
+	fm_guard.free()
+	cm_guard.free()
+	ws_d.free()
+	ws.free()
+
 

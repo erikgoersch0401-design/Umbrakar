@@ -1282,6 +1282,16 @@ func _update_target_ray() -> void:
 	elif collider is Object and (collider as Object).has_meta("harvestable_stump"):
 		target_lbl = "[Stumpf] Baumstumpf · LMB Abbauen"
 		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
+	# 3b2) Oeffenbare Markt-/Hafen-Kisten, Faesser & Truhen (v0.52.6)
+	elif collider is Object and (collider as Object).has_meta("interactable_container"):
+		var c_entry: Dictionary = (collider as Object).get_meta("container_entry", {})
+		var clbl := str(c_entry.get("label", (collider as Object).get_meta("structure_label", "Behälter")))
+		if bool(c_entry.get("opened", false)):
+			target_lbl = "[Behälter] %s (leer)" % clbl
+			_set_ring_color(Color(0.58, 0.62, 0.68, 0.72))
+		else:
+			target_lbl = "[Behälter] %s · [E] Öffnen" % clbl
+			_set_ring_color(Color(0.95, 0.76, 0.28, 0.90))
 	# 3c) Einzelnes abbaubares Gebaeudebauteil (Modulares Bausystem v0.50.0)
 	elif collider is Object and (collider as Object).has_meta("modular_building_part"):
 		var mlbl := str((collider as Object).get_meta("module_label", "Bauteil"))

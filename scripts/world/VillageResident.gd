@@ -1,14 +1,12 @@
 class_name VillageResident
 extends CharacterBody3D
 
-## Animierter, interaktiver Dorf- und Hafenbewohner (v0.50.0).
-## Laedt bewohner_dorf.glb (oder zwerg_dorf.glb), patrouilliert zwischen
-## Marktplatz-, Gebaeude- und Weg-Punkten, winkt Spielern in der Naehe zu
-## und liefert Rollen-Dialoge ueber [E]. Nicht in FaunaCatalog registriert,
-## damit der 27-Arten-Fauna-Bestand unveraendert bleibt.
+## Animierter, interaktiver Dorf- und Hafenbewohner (v0.52.6).
+## Laedt bewohner_dorf.glb, patrouilliert ruhig zwischen Marktplatz-, Gebaeude-
+## und Weg-Punkten und spricht erst auf [E] (kein automatisches Winken bei Naehe).
+## Zwerge spawnen niemals in Doerfern (nur im Zwergenwald als Waldzwerg-Mob).
 
 const VILLAGER_GLB := "res://assets/models/npcs/bewohner_dorf.glb"
-const DWARF_GLB := "res://assets/models/fauna/02_wildtiere_zwerge/zwerg_dorf.glb"
 
 const ROLE_CONFIG := {
 	"haendler": {
@@ -18,7 +16,11 @@ const ROLE_CONFIG := {
 		"hair": Color(0.36, 0.24, 0.14),
 		"skin": Color(0.92, 0.76, 0.64),
 		"speed": 1.35,
-		"dialogue": "Markthändler: „Frische Vorräte, Seile und Eisenwaren! Schau ruhig bei den beiden Ständen vorbei.“",
+		"dialogue": "Markthändler: „Frische Vorräte, Seile und Eisenwaren! Schau ruhig in die Kisten und Fässer an den Ständen.“",
+		"dialogues": [
+			"Markthändler: „Frische Vorräte, Seile und Eisenwaren! Schau ruhig in die Kisten und Fässer an den Ständen.“",
+			"Markthändler: „Gute Ware aus der Umgebung — bedien dich mit [E] an den Vorratskisten, wenn du etwas brauchst.“",
+		],
 	},
 	"schmied": {
 		"title": "Dorfschmied",
@@ -28,6 +30,10 @@ const ROLE_CONFIG := {
 		"skin": Color(0.84, 0.64, 0.50),
 		"speed": 1.20,
 		"dialogue": "Dorfschmied: „Ein ordentliches Schwert schützt dich im Untergrund. Mit [I] kannst du Werkzeuge craften!“",
+		"dialogues": [
+			"Dorfschmied: „Ein ordentliches Schwert schützt dich im Untergrund. Mit [I] kannst du Werkzeuge craften!“",
+			"Dorfschmied: „Eisenerz findest du in den tieferen Schichten — schmiede dir rechtzeitig eine Eisenaxt.“",
+		],
 	},
 	"hueter": {
 		"title": "Tempelhüter",
@@ -37,6 +43,10 @@ const ROLE_CONFIG := {
 		"skin": Color(0.94, 0.80, 0.68),
 		"speed": 1.15,
 		"dialogue": "Tempelhüter: „Der Bund der Zwei Bögen wacht über dieses Dorf. Die Wege führen zu jedem Haus und zum Brunnen.“",
+		"dialogues": [
+			"Tempelhüter: „Der Bund der Zwei Bögen wacht über dieses Dorf. Die Wege führen zu jedem Haus und zum Brunnen.“",
+			"Tempelhüter: „Das Wasser im Dorfbrunnen kommt tief aus der Quelle — ruhe dich hier ruhig kurz aus.“",
+		],
 	},
 	"bauer": {
 		"title": "Dorfbewohner",
@@ -46,6 +56,10 @@ const ROLE_CONFIG := {
 		"skin": Color(0.90, 0.74, 0.62),
 		"speed": 1.45,
 		"dialogue": "Dorfbewohner: „Endlich gepflasterte Wege und Laternen — nachts wirkt der Marktplatz richtig gemütlich!“",
+		"dialogues": [
+			"Dorfbewohner: „Endlich gepflasterte Wege und Laternen — nachts wirkt der Marktplatz richtig gemütlich!“",
+			"Dorfbewohner: „Hast du die Vorräte neben den Marktständen schon geöffnet? Darin liegt oft nützliches Material.“",
+		],
 	},
 	"fischer": {
 		"title": "Hafenfischer",
@@ -55,15 +69,23 @@ const ROLE_CONFIG := {
 		"skin": Color(0.82, 0.63, 0.48),
 		"speed": 1.30,
 		"dialogue": "Hafenfischer: „Die Treppe führt bei Ebbe und Flut bis ans Boot. Steig mit [E] ein und erkunde die Küste!“",
+		"dialogues": [
+			"Hafenfischer: „Die Treppe führt bei Ebbe und Flut bis ans Boot. Steig mit [E] ein und erkunde die Küste!“",
+			"Hafenfischer: „An den Hafen-Kisten und Fässern kannst du dir Seile und Proviant für die Fahrt mitnehmen.“",
+		],
 	},
-	"zwerg": {
-		"title": "Dorfzwerg",
-		"tunic": Color(0.46, 0.32, 0.22),
-		"accent": Color(0.78, 0.54, 0.18),
-		"hair": Color(0.56, 0.26, 0.12),
-		"skin": Color(0.88, 0.70, 0.56),
-		"speed": 1.22,
-		"dialogue": "Dorfzwerg: „Hüte dich in den Höhlen — crafte Heilverbände und Fackeln mit [I], bevor du hinabsteigst!“",
+	"handwerker": {
+		"title": "Dorfhandwerker",
+		"tunic": Color(0.56, 0.42, 0.28),
+		"accent": Color(0.28, 0.48, 0.64),
+		"hair": Color(0.40, 0.28, 0.18),
+		"skin": Color(0.88, 0.72, 0.58),
+		"speed": 1.28,
+		"dialogue": "Dorfhandwerker: „Jedes Haus im Dorf ist aus einzelnen Modulen gebaut — schau dich gern in Ruhe um!“",
+		"dialogues": [
+			"Dorfhandwerker: „Jedes Haus im Dorf ist aus einzelnen Modulen gebaut — schau dich gern in Ruhe um!“",
+			"Dorfhandwerker: „Man sagt, tief im Zwergenwald leben eigenwillige Waldzwerge — in unseren Dörfern sind sie jedenfalls nicht.“",
+		],
 	},
 }
 
@@ -86,6 +108,10 @@ var _pause_timer: float = 0.0
 var _move_speed: float = 1.35
 var _target_yaw: float = 0.0
 var _is_waving: bool = false
+var _talk_timer: float = 0.0
+var _talk_look_pos: Vector3 = Vector3.ZERO
+var _dialogue_idx: int = 0
+var _dialogues: Array[String] = []
 var _rng_phase: float = 0.0
 
 
@@ -127,20 +153,32 @@ func setup(
 	p_name: String,
 	p_home_pos: Vector3,
 	p_waypoints: Array,
-	p_is_dwarf: bool,
+	_p_is_dwarf: bool,
 	p_biome_style: Dictionary,
 	p_chunk_manager: ChunkManager,
 	p_player: Node3D,
 	p_village_key: String = "",
 	p_custom_dialogue: String = ""
 ) -> bool:
-	var cfg: Dictionary = ROLE_CONFIG.get(p_role_id, ROLE_CONFIG["bauer"])
-	role_id = p_role_id if ROLE_CONFIG.has(p_role_id) else "bauer"
-	is_dwarf = p_is_dwarf
+	var mapped_role := "handwerker" if p_role_id == "zwerg" else p_role_id
+	var cfg: Dictionary = ROLE_CONFIG.get(mapped_role, ROLE_CONFIG["bauer"])
+	role_id = mapped_role if ROLE_CONFIG.has(mapped_role) else "bauer"
+	is_dwarf = false
 	paused = false
 	village_key = p_village_key
-	display_name = p_name if not p_name.is_empty() else str(cfg.get("title", "Dorfbewohner"))
-	dialogue_text = p_custom_dialogue if not p_custom_dialogue.is_empty() else str(cfg.get("dialogue", ""))
+	display_name = p_name if (not p_name.is_empty() and p_role_id != "zwerg") else str(cfg.get("title", "Dorfbewohner"))
+	_dialogues.clear()
+	if not p_custom_dialogue.is_empty():
+		dialogue_text = p_custom_dialogue
+		_dialogues.append(p_custom_dialogue)
+	else:
+		var dl_arr: Array = cfg.get("dialogues", [])
+		for dl in dl_arr:
+			_dialogues.append(str(dl))
+		dialogue_text = _dialogues[0] if not _dialogues.is_empty() else str(cfg.get("dialogue", ""))
+	_dialogue_idx = 0
+	_talk_timer = 0.0
+	_is_waving = false
 	_move_speed = float(cfg.get("speed", 1.35))
 	_chunk_manager = p_chunk_manager
 	_player_ref = p_player
@@ -152,14 +190,13 @@ func setup(
 
 	var col_shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.30 if not is_dwarf else 0.32
-	cap.height = 1.72 if not is_dwarf else 1.28
+	cap.radius = 0.30
+	cap.height = 1.72
 	col_shape.shape = cap
 	col_shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	add_child(col_shape)
 
-	var model_path := DWARF_GLB if is_dwarf else VILLAGER_GLB
-	var sc := _load_glb_scene(model_path)
+	var sc := _load_glb_scene(VILLAGER_GLB)
 	if sc == null:
 		return false
 	_model_root = sc.instantiate() as Node3D
@@ -167,10 +204,8 @@ func setup(
 		return false
 	_model_root.name = "Model"
 	add_child(_model_root)
-	if not is_dwarf:
-		_apply_role_tints(_model_root, cfg, p_biome_style)
-	else:
-		_model_root.scale = Vector3.ONE * 1.0
+	_apply_role_tints(_model_root, cfg, p_biome_style)
+	HollowMaterials.harden_node_materials(_model_root, true)
 
 	_anim_player = _find_anim_player(_model_root)
 	_play_anim("Idle", true)
@@ -286,18 +321,35 @@ func get_dialogue_text() -> String:
 	return dialogue_text
 
 
+func interact_talk(player_pos: Vector3) -> String:
+	_talk_timer = 4.5
+	_talk_look_pos = player_pos
+	_is_waving = false
+	_play_anim("Idle")
+	if _dialogues.is_empty():
+		return dialogue_text
+	var line := _dialogues[_dialogue_idx % _dialogues.size()]
+	dialogue_text = line
+	_dialogue_idx = (_dialogue_idx + 1) % _dialogues.size()
+	return line
+
+
 func _physics_process(delta: float) -> void:
 	if paused or is_dead:
 		return
-	# Naher Spieler -> freundlich zuwenden und winken!
-	if _player_ref != null and is_instance_valid(_player_ref):
-		var to_p := _player_ref.global_position - global_position
-		var dist_xz := Vector2(to_p.x, to_p.z).length()
-		if dist_xz <= 5.5 and absf(to_p.y) <= 4.0:
-			_target_yaw = atan2(to_p.x, to_p.z)
-			rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 5.0))
-			_is_waving = true
-			_play_anim("Wave")
+	# Ruhige Bewohner: kein automatisches Winken bei Spielernaehe!
+	# Nur nach ausdruecklichem Gespraech [E] kurz zuwenden und zuhoeren (Idle).
+	if _talk_timer > 0.0:
+		_talk_timer -= delta
+		if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_to(global_position) > 6.5:
+			_talk_timer = 0.0
+		else:
+			var to_p := _talk_look_pos - global_position
+			if Vector2(to_p.x, to_p.z).length_squared() > 0.04:
+				_target_yaw = atan2(to_p.x, to_p.z)
+				rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 5.0))
+			_is_waving = false
+			_play_anim("Idle")
 			velocity = Vector3.ZERO
 			return
 

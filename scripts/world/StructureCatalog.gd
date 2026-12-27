@@ -9,7 +9,7 @@ extends RefCounted
 const CATALOG := {
 	"haus_kirche_zwei_boegen": {
 		"path": "res://assets/models/buildings/haus_kirche_zwei_boegen.glb",
-		"label": "Heiligtum · Bund der Zwei Boegen",
+		"label": "Kirche · Bund der Zwei Bögen",
 		"category": "village",
 		"size": Vector3(8.59, 12.87, 10.21),
 		"light_pos": Vector3(0.0, 2.2, 0.0),
@@ -104,7 +104,7 @@ const CATALOG := {
 	},
 	"tresor_tuer_blatt": {
 		"path": "res://assets/models/structures/tresor_tuer_blatt.glb",
-		"label": "Eisen-Tresor-Tuer (Scharnier)",
+		"label": "Eisen-Tresor-Tür (Scharnier)",
 		"category": "vault",
 		"size": Vector3(1.77, 2.22, 0.31),
 	},

@@ -102,6 +102,16 @@ const BUILDING_LABELS := {
 	"einzel_dach": "Einzelmodul: Umbrakar-Schieferdach",
 }
 
+const BUILDING_SHORT_NAMES := {
+	"fachwerk_haus": "Fachwerk-Wohnhaus",
+	"bauernhof_scheune": "Bauernhof & Scheune",
+	"wuestentempel": "Wüstentempel",
+	"wuesten_karawanserei": "Wüsten-Karawanserei",
+	"windmuehle": "Windmühle",
+	"blockhaus_wald": "Holzfäller-Blockhaus",
+	"wachturm": "Stein-Wachturm",
+}
+
 static var _packed_cache: Dictionary = {}
 static var _upgraded_mod_mat_cache: Dictionary = {}
 
@@ -417,10 +427,13 @@ static func instantiate_module(mod_id: String, add_collision: bool = true, ghost
 	if inst == null:
 		inst = Node3D.new()
 	var def: Dictionary = MODULE_DEFS.get(mod_id, {})
+	var base_lbl := str(def.get("label", mod_id))
+	var full_lbl := ("%s · %s" % [str(BUILDING_SHORT_NAMES[building_tag]), base_lbl]) if BUILDING_SHORT_NAMES.has(building_tag) else base_lbl
 	inst.name = mod_id
 	inst.set_meta("modular_part", true)
 	inst.set_meta("module_id", mod_id)
-	inst.set_meta("module_label", str(def.get("label", mod_id)))
+	inst.set_meta("module_label", full_lbl)
+	inst.set_meta("structure_label", full_lbl)
 	inst.set_meta("module_hp", int(def.get("hp", 3)))
 	inst.set_meta("module_max_hp", int(def.get("hp", 3)))
 	inst.set_meta("drop_id", str(def.get("drop_id", "holz")))
@@ -432,7 +445,7 @@ static func instantiate_module(mod_id: String, add_collision: bool = true, ghost
 	else:
 		_configure_module_visuals(inst)
 		if add_collision:
-			_attach_module_collision(inst, mod_id, def)
+			_attach_module_collision(inst, mod_id, def, full_lbl)
 	return inst
 
 
@@ -445,15 +458,16 @@ static func _apply_material_recursive(node: Node, mat: Material) -> void:
 		_apply_material_recursive(ch, mat)
 
 
-static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dictionary) -> void:
+static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dictionary, label_override: String = "") -> void:
+	var use_lbl := label_override if not label_override.is_empty() else str(def.get("label", mod_id))
 	var sb := StaticBody3D.new()
 	sb.name = "ModCollider"
 	sb.set_meta("modular_building_part", true)
 	sb.set_meta("modular_part_node", part_root)
 	sb.set_meta("module_id", mod_id)
-	sb.set_meta("module_label", str(def.get("label", mod_id)))
+	sb.set_meta("module_label", use_lbl)
 	sb.set_meta("village_structure", true)
-	sb.set_meta("structure_label", str(def.get("label", mod_id)))
+	sb.set_meta("structure_label", use_lbl)
 
 	var sz: Vector3 = def.get("size", Vector3(2.0, 2.5, 0.35))
 	if bool(def.get("is_doorway", false)):
@@ -523,6 +537,7 @@ static func _build_windmill_sails_node() -> Node3D:
 	sail_mat.uv1_scale = Vector3.ONE * 0.75
 	sail_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	HollowMaterials.harden_material_sharpness(sail_mat)
+	var sail_label := "Windmühle · Windmühlenflügel"
 	for deg in [18.0, 108.0, 198.0, 288.0]:
 		var arm := Node3D.new()
 		arm.rotation_degrees.z = deg
@@ -536,6 +551,16 @@ static func _build_windmill_sails_node() -> Node3D:
 		beam.visibility_range_end = 0.0
 		beam.visibility_range_end_margin = 0.0
 		beam.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		var b_sb := StaticBody3D.new()
+		b_sb.set_meta("village_structure", true)
+		b_sb.set_meta("structure_label", sail_label)
+		make_breakable_part(beam, b_sb, sail_label, 2, "holzbretter", 2)
+		var b_cs := CollisionShape3D.new()
+		var b_bx := BoxShape3D.new()
+		b_bx.size = bm.size
+		b_cs.shape = b_bx
+		b_sb.add_child(b_cs)
+		beam.add_child(b_sb)
 		arm.add_child(beam)
 		var cloth := MeshInstance3D.new()
 		var cm := BoxMesh.new()
@@ -547,6 +572,16 @@ static func _build_windmill_sails_node() -> Node3D:
 		cloth.visibility_range_end = 0.0
 		cloth.visibility_range_end_margin = 0.0
 		cloth.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		var c_sb := StaticBody3D.new()
+		c_sb.set_meta("village_structure", true)
+		c_sb.set_meta("structure_label", sail_label)
+		make_breakable_part(cloth, c_sb, sail_label, 2, "holzbretter", 2)
+		var c_cs := CollisionShape3D.new()
+		var c_bx := BoxShape3D.new()
+		c_bx.size = cm.size
+		c_cs.shape = c_bx
+		c_sb.add_child(c_cs)
+		cloth.add_child(c_sb)
 		arm.add_child(cloth)
 		hub.add_child(arm)
 	return hub

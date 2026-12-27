@@ -242,6 +242,8 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 	var pkey := str(plan.get("plan_key", ""))
 	if not pkey.is_empty() and _spawned_resident_keys.has(pkey):
 		return null
+	if bool(plan.get("is_dwarf", false)) or str(plan.get("role_id", "")) == "zwerg":
+		return null
 	var vr := VillageResident.new()
 	add_child(vr)
 	var style: Dictionary = plan.get("style", {})
@@ -296,6 +298,10 @@ func find_nearest_resident(pos: Vector3, max_dist: float = 4.6) -> VillageReside
 
 
 func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> FaunaCreature:
+	if creature_id == "zwerg_dorf" and chunk_manager != null and chunk_manager.generator != null:
+		var z_biome := int(chunk_manager.generator.get_column_info(int(floor(world_pos.x)), int(floor(world_pos.z)))["biome"])
+		if z_biome != TerrainGenerator.BIOME_DWARF_FOREST:
+			return null
 	var c := FaunaCreature.new()
 	add_child(c)
 	if not c.setup(creature_id, world_pos, chunk_manager, player_ref, parent_ref, cell_key):
@@ -504,9 +510,3 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 			var sy := chunk_manager.get_surface_height_world(sx, sz)
 			if sy >= float(TerrainGenerator.SEA_LEVEL) + 0.5:
 				_enqueue_spawn(cid, Vector3(sx, sy, sz), null, vkey)
-		# Dorfzwerg wird in v0.50.0 ueber village_resident_plans als VillageResident gespawnt;
-		# Fallback nur falls keine Resident-Plaene vorhanden sind.
-		if world_structures.village_resident_plans.is_empty() and not FaunaCatalog.get_info("zwerg_dorf").is_empty():
-			var zx := vc2.x + 2.5
-			var zz := vc2.y + 4.5
-			_enqueue_spawn("zwerg_dorf", Vector3(zx, chunk_manager.get_surface_height_world(zx, zz), zz), null, vkey)

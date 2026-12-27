@@ -815,15 +815,67 @@ func _handle_interact_key() -> bool:
 		var bg_res := build_ghost.advance_nearest_site(player.global_position, inventory, player.fly_mode)
 		if bool(bg_res.get("handled", false)):
 			return true
-	if fauna_manager != null:
-		var res_npc := fauna_manager.find_nearest_resident(player.global_position, 4.6)
-		if res_npc != null:
-			world_hud.show_status_toast(res_npc.get_dialogue_text(), 4.0)
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	var ppos := player.global_position
+	var near_res: VillageResident = fauna_manager.find_nearest_resident(ppos, 3.2) if fauna_manager != null else null
+	var near_door: BuildingDoor = ws_l.find_nearest_building_door(ppos, 3.4) if ws_l != null else null
+	var near_chest: Dictionary = ws_l.find_nearest_village_chest(ppos, 3.2) if ws_l != null else {}
+
+	var best_kind := ""
+	var best_dist := INF
+	if near_res != null:
+		var d_r := near_res.global_position.distance_to(ppos)
+		if d_r < best_dist:
+			best_dist = d_r
+			best_kind = "resident"
+	if near_door != null:
+		var d_d := near_door.get_interact_world_pos().distance_to(ppos)
+		if d_d < best_dist:
+			best_dist = d_d
+			best_kind = "door"
+	if not near_chest.is_empty():
+		var d_c := WorldStructures.get_container_world_pos(near_chest).distance_to(ppos)
+		if d_c < best_dist:
+			best_dist = d_c
+			best_kind = "chest"
+
+	if ws_l == null:
+		if near_res != null:
+			world_hud.show_status_toast(near_res.interact_talk(ppos), 4.0)
 			return true
-		var npc := fauna_manager.find_nearest_interactable_npc(player.global_position, 4.5)
+		return false
+	if _active_boat != null and is_instance_valid(_active_boat):
+		_force_dismount_boat()
+		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
+		return true
+	var ab_cp := ws_l.get_abandoned_bunker_console_pos()
+	if ab_cp != Vector3.ZERO and ppos.distance_to(ab_cp) <= 3.4:
+		var kc_res := ws_l.try_loot_abandoned_bunker_keycard(inventory)
+		if bool(kc_res.get("handled", false)):
+			world_hud.show_status_toast(str(kc_res.get("message", "")), 3.4)
+			return true
+	var has_kc := inventory != null and inventory.count_item("bunker_keycard") > 0
+	var b_int := ws_l.try_interact_underground_bunker(ppos, has_kc)
+	if bool(b_int.get("handled", false)):
+		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
+		return true
+	if best_kind == "chest":
+		var c_msg := ws_l.open_village_chest(near_chest, inventory)
+		if not c_msg.is_empty():
+			world_hud.show_status_toast(c_msg, 3.4)
+		return true
+	if best_kind == "door" and near_door != null:
+		var opened := near_door.toggle()
+		world_hud.show_status_toast("%s %s." % [near_door.door_label, "geöffnet" if opened else "geschlossen"], 2.0)
+		return true
+	if best_kind == "resident" and near_res != null:
+		world_hud.show_status_toast(near_res.interact_talk(ppos), 4.0)
+		return true
+	if fauna_manager != null:
+		var npc := fauna_manager.find_nearest_interactable_npc(ppos, 4.5)
 		if npc != null:
 			if npc.behavior == "friendly_npc":
-				world_hud.show_status_toast("Dorfzwerg: „Hüte dich vor Bären & Schlangen — crafte Heilverbände mit [I]!“", 3.6)
+				world_hud.show_status_toast("%s: „Hüte dich vor wilden Tieren — crafte Heilverbände mit [I]!“" % npc.label, 3.6)
 				return true
 			elif npc.behavior == "tameable_pack":
 				if npc.is_tamed:
@@ -834,46 +886,18 @@ func _handle_interact_key() -> bool:
 				else:
 					world_hud.show_status_toast("Husky: Gib ihm 1× Rohes Fleisch zum Zähmen.", 2.5)
 				return true
-	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
-	if ws_l == null:
-		return false
-	if _active_boat != null and is_instance_valid(_active_boat):
-		_force_dismount_boat()
-		world_hud.show_status_toast("Vom Fischerboot ausgestiegen.", 1.8)
-		return true
-	var ab_cp := ws_l.get_abandoned_bunker_console_pos()
-	if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
-		var kc_res := ws_l.try_loot_abandoned_bunker_keycard(inventory)
-		if bool(kc_res.get("handled", false)):
-			world_hud.show_status_toast(str(kc_res.get("message", "")), 3.4)
-			return true
-	var has_kc := inventory != null and inventory.count_item("bunker_keycard") > 0
-	var b_int := ws_l.try_interact_underground_bunker(player.global_position, has_kc)
-	if bool(b_int.get("handled", false)):
-		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
-		return true
-	var d_int := ws_l.try_interact_building_door(player.global_position, 3.6)
-	if bool(d_int.get("handled", false)):
-		world_hud.show_status_toast(str(d_int.get("message", "")), 2.0)
-		return true
-	var near_chest := ws_l.find_nearest_village_chest(player.global_position, 3.4)
-	if not near_chest.is_empty():
-		var c_msg := ws_l.open_village_chest(near_chest, inventory)
-		if not c_msg.is_empty():
-			world_hud.show_status_toast(c_msg, 3.4)
-		return true
-	var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
-	var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
+	var near_shaft := ws_l.find_nearest_shaft_interact(ppos, 2.0)
+	var near_ladder := ws_l.find_nearest_shaft_ladder(ppos, 2.3)
 	if not near_shaft.is_empty() or not near_ladder.is_empty():
 		var d_shaft := INF
 		if not near_shaft.is_empty():
-			d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, player.global_position)
+			d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, ppos)
 		var d_lad := INF
 		if not near_ladder.is_empty():
 			var lx := float(near_ladder.get("rung_x", 0.0))
 			var lz := float(near_ladder.get("climb_z", 0.0))
-			var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
-			d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
+			var ly := clampf(ppos.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
+			d_lad = Vector3(lx, ly, lz).distance_to(ppos)
 		if d_shaft <= d_lad and not near_shaft.is_empty():
 			var s_msg := ws_l.interact_shaft(near_shaft, player)
 			if not s_msg.is_empty():
@@ -883,7 +907,7 @@ func _handle_interact_key() -> bool:
 			player.mount_ladder(near_ladder)
 			world_hud.show_status_toast("Schachtleiter aktiv · W/Leertaste hoch · S/Strg runter · E lösen", 2.8)
 			return true
-	var boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+	var boat := ws_l.find_nearest_boat(ppos, 5.2)
 	if boat != null:
 		if boat.toggle_board(player):
 			_active_boat = boat
@@ -942,38 +966,51 @@ func _step_structures_and_interactions(delta: float) -> void:
 				if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
 					prompt_str = "[%s] Technik-Konsole untersuchen (Notiz / Schlüsselkarte)" % interact_key_lbl
 				else:
-					var near_res := fauna_manager.find_nearest_resident(player.global_position, 4.6) if fauna_manager != null else null
+					var p_cur := player.global_position
+					var near_res := fauna_manager.find_nearest_resident(p_cur, 3.2) if fauna_manager != null else null
+					var near_door := ws_l.find_nearest_building_door(p_cur, 3.4)
+					var near_chest := ws_l.find_nearest_village_chest(p_cur, 3.2)
+					var p_kind := ""
+					var p_dist := INF
 					if near_res != null:
+						var dr := near_res.global_position.distance_to(p_cur)
+						if dr < p_dist:
+							p_dist = dr; p_kind = "resident"
+					if near_door != null:
+						var dd := near_door.get_interact_world_pos().distance_to(p_cur)
+						if dd < p_dist:
+							p_dist = dd; p_kind = "door"
+					if not near_chest.is_empty():
+						var dc := WorldStructures.get_container_world_pos(near_chest).distance_to(p_cur)
+						if dc < p_dist:
+							p_dist = dc; p_kind = "chest"
+					if p_kind == "chest":
+						prompt_str = "[%s] %s öffnen" % [interact_key_lbl, str(near_chest.get("label", "Dorf-Vorratstruhe"))]
+					elif p_kind == "door" and near_door != null:
+						prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
+					elif p_kind == "resident" and near_res != null:
 						prompt_str = "[%s] %s ansprechen" % [interact_key_lbl, near_res.display_name]
 					else:
-						var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
-						if near_door != null:
-							prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
+						var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
+						var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
+						if not near_shaft.is_empty() or not near_ladder.is_empty():
+							var d_shaft := INF
+							if not near_shaft.is_empty():
+								d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, player.global_position)
+							var d_lad := INF
+							if not near_ladder.is_empty():
+								var lx := float(near_ladder.get("rung_x", 0.0))
+								var lz := float(near_ladder.get("climb_z", 0.0))
+								var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
+								d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
+							if d_shaft <= d_lad and not near_shaft.is_empty():
+								prompt_str = "%s  ·  [%s] Aufzug-Hebel %s" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl, "hochziehen (Korb hoch)" if bool(near_shaft.get("at_bottom", false)) else "runterziehen (Korb ab)"]
+							elif not near_ladder.is_empty():
+								prompt_str = "%s  ·  [%s] Schachtleiter benutzen" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl]
 						else:
-							var near_chest := ws_l.find_nearest_village_chest(player.global_position, 3.4)
-							if not near_chest.is_empty():
-								prompt_str = "[%s] Dorf-Vorratstruhe öffnen" % interact_key_lbl
-							else:
-								var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
-								var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
-								if not near_shaft.is_empty() or not near_ladder.is_empty():
-									var d_shaft := INF
-									if not near_shaft.is_empty():
-										d_shaft = ws_l.get_nearest_shaft_lever_dist(near_shaft, player.global_position)
-									var d_lad := INF
-									if not near_ladder.is_empty():
-										var lx := float(near_ladder.get("rung_x", 0.0))
-										var lz := float(near_ladder.get("climb_z", 0.0))
-										var ly := clampf(player.global_position.y, float(near_ladder.get("min_y", 0.0)), float(near_ladder.get("max_y", 0.0)) + 0.3)
-										d_lad = Vector3(lx, ly, lz).distance_to(player.global_position)
-									if d_shaft <= d_lad and not near_shaft.is_empty():
-										prompt_str = "%s  ·  [%s] Aufzug-Hebel %s" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl, "hochziehen (Korb hoch)" if bool(near_shaft.get("at_bottom", false)) else "runterziehen (Korb ab)"]
-									elif not near_ladder.is_empty():
-										prompt_str = "%s  ·  [%s] Schachtleiter benutzen" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl]
-								else:
-									var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
-									if near_boat != null:
-										prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
+							var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+							if near_boat != null:
+								prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
 		if prompt_str.is_empty():
 			var near_struct_lbl := ws_l.get_nearby_structure_name(player.global_position)
 			if not near_struct_lbl.is_empty():

@@ -312,6 +312,14 @@ func try_loot_abandoned_bunker_keycard(inventory: PlayerInventory) -> Dictionary
 	}
 
 
+static func get_building_display_name(building_id: String) -> String:
+	if ModularBuildingSystem.BUILDING_SHORT_NAMES.has(building_id):
+		return str(ModularBuildingSystem.BUILDING_SHORT_NAMES[building_id])
+	if StructureCatalog.CATALOG.has(building_id):
+		return str(StructureCatalog.CATALOG[building_id].get("label", building_id))
+	return building_id
+
+
 func get_nearby_structure_name(player_pos: Vector3) -> String:
 	var sh_root := get_node_or_null("Surface_Schachtkopf") as Node3D
 	if sh_root != null and is_instance_valid(sh_root):
@@ -328,7 +336,47 @@ func get_nearby_structure_name(player_pos: Vector3) -> String:
 		var mp := m_root.to_local(player_pos)
 		if mp.z >= -7.5 and mp.z <= 12.5 and absf(mp.x) <= 6.0 and absf(mp.y) <= 5.0:
 			return MINE_ENTRANCE_DISPLAY_NAME
-	return ""
+	var be_root := get_node_or_null("Surface_Bunkertuer") as Node3D
+	if be_root != null and is_instance_valid(be_root):
+		var bp := be_root.to_local(player_pos)
+		if Vector2(bp.x, bp.z).length() <= 7.5 and absf(bp.y) <= 4.5:
+			return "Oberbunker"
+	var ig_root := get_node_or_null("Cold_Igloo") as Node3D
+	if ig_root != null and is_instance_valid(ig_root):
+		var ip := ig_root.global_position
+		if Vector2(player_pos.x - ip.x, player_pos.z - ip.z).length() <= 6.5 and absf(player_pos.y - ip.y) <= 4.5:
+			return "Begehbares Iglu"
+
+	var best_lbl := ""
+	var best_d := INF
+	for b_rec in village_buildings_meta:
+		var bid := str(b_rec.get("id", ""))
+		var bpos: Vector3 = b_rec.get("pos", Vector3.ZERO)
+		if absf(player_pos.y - bpos.y) > 5.5:
+			continue
+		var sz := _get_building_footprint_size(bid)
+		var r_max := maxf(sz.x, sz.z) * 0.5 + 2.6
+		var d2 := Vector2(player_pos.x - bpos.x, player_pos.z - bpos.z).length()
+		if d2 <= r_max and d2 < best_d:
+			best_d = d2
+			best_lbl = get_building_display_name(bid)
+	for pm in village_plaza_meta:
+		var pc: Vector3 = pm.get("center", Vector3.ZERO)
+		if absf(player_pos.y - pc.y) > 4.5:
+			continue
+		var d_w := Vector2(player_pos.x - pc.x, player_pos.z - pc.z).length()
+		if d_w <= 3.2 and d_w < best_d:
+			best_d = d_w
+			best_lbl = "Dorfbrunnen"
+	for hp in fisher_piers_meta:
+		var hpos: Vector3 = hp.get("hut_pos", Vector3.ZERO)
+		if absf(player_pos.y - hpos.y) > 4.8:
+			continue
+		var d_h := Vector2(player_pos.x - hpos.x, player_pos.z - hpos.z).length()
+		if d_h <= 5.5 and d_h < best_d:
+			best_d = d_h
+			best_lbl = "Fischerhütte (Hafen)" if bool(hp.get("is_harbor", false)) else "Fischerhütte"
+	return best_lbl
 
 
 func toggle_vault_door() -> bool:
@@ -447,13 +495,20 @@ func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat
 	return best
 
 
+static func get_container_world_pos(entry: Dictionary) -> Vector3:
+	var node_c := entry.get("node", null) as Node3D
+	if node_c != null and is_instance_valid(node_c) and node_c.is_inside_tree():
+		return node_c.global_position
+	return entry.get("pos", Vector3.ZERO) as Vector3
+
+
 func find_nearest_village_chest(world_pos: Vector3, max_dist: float = 3.4) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d := max_dist
 	for ch in village_loot_chests:
 		if bool(ch.get("opened", false)):
 			continue
-		var p: Vector3 = ch.get("pos", Vector3.ZERO)
+		var p := get_container_world_pos(ch)
 		var d := p.distance_to(world_pos)
 		if d <= best_d:
 			best_d = d
@@ -465,25 +520,36 @@ func open_village_chest(entry: Dictionary, inventory: Variant) -> String:
 	if entry.is_empty() or bool(entry.get("opened", false)):
 		return ""
 	entry["opened"] = true
+	var ctype := str(entry.get("container_type", "truhe"))
+	var lbl := str(entry.get("label", "Dorf-Vorratstruhe"))
 	var lid := entry.get("lid", null) as Node3D
 	if lid != null and is_instance_valid(lid):
-		lid.rotation_degrees.x = -88.0
+		if ctype == "fass":
+			lid.position = Vector3(0.42, 0.30, 0.16)
+			lid.rotation_degrees = Vector3(0.0, -18.0, -78.0)
+		else:
+			lid.rotation_degrees.x = -102.0
+	var hollow := entry.get("hollow", null) as Node3D
+	if hollow != null and is_instance_valid(hollow):
+		hollow.visible = true
 	var granted_parts: Array[String] = []
-	var loot := [
+	var loot: Array = entry.get("loot", [
 		{"id": "heiltrank", "count": 2, "label": "2× Heiltrank"},
 		{"id": "eisen", "count": 4, "label": "4× Eisen"},
 		{"id": "holzbretter", "count": 6, "label": "6× Holzbretter"},
 		{"id": "beeren", "count": 5, "label": "5× Beeren"},
-	]
+	])
 	if inventory != null and inventory.has_method("add_item"):
 		for item in loot:
 			var iid := str(item["id"])
-			if ItemCatalog.has_item(iid):
-				inventory.add_item(iid, int(item["count"]))
-				granted_parts.append(str(item["label"]))
+			var cnt := int(item["count"])
+			if cnt > 0 and ItemCatalog.has_item(iid):
+				inventory.add_item(iid, cnt)
+				var ilbl := str(item.get("label", "%d× %s" % [cnt, ItemCatalog.get_item_name(iid)]))
+				granted_parts.append(ilbl)
 	if granted_parts.is_empty():
-		return "Dorf-Vorratstruhe geöffnet."
-	return "Dorf-Vorratstruhe geplündert: " + ", ".join(granted_parts)
+		return "%s geöffnet." % lbl
+	return "%s geöffnet: %s" % [lbl, ", ".join(granted_parts)]
 
 
 static func _add_cable_segment(parent: Node3D, node_name: String, p_a: Vector3, p_b: Vector3, radius: float, mat: Material) -> MeshInstance3D:
@@ -1418,18 +1484,40 @@ func _populate_village_props(
 	if _place_prop_glb(props_root, "res://assets/models/props/dorf_wegweiser.glb", "DorfWegweiser", Vector3(swx, swy, swz), rad_to_deg(-sp_ang) + 25.0, style, 1.0, 1.2) != null:
 		signpost_cnt += 1
 
-	# Kisten & Faesser neben Marktstaenden / Schmiede
+	# Kisten & Faesser neben JEDEM Marktstand + Schmiede (alle einzeln oeffenbar!)
+	var lm_key_props := str(style.get("key", "wiesen"))
 	for pb in placed_buildings:
 		var bid := str(pb.get("id", ""))
-		if crate_cnt < 3 and (bid == "haus_marktstand" or bid == "haus_schmied"):
-			var yaw_r := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
-			var right := Vector3(cos(yaw_r), 0.0, -sin(yaw_r))
-			var fwd := Vector3(sin(yaw_r), 0.0, cos(yaw_r))
-			var base_p: Vector3 = pb["pos"]
-			var cp := base_p + right * (2.9 if bid == "haus_marktstand" else 5.2) + fwd * (0.3 if bid == "haus_marktstand" else 1.8)
-			cp.y = generator.get_surface_height_smooth(cp.x, cp.z) - 0.02
-			if _place_prop_glb(props_root, "res://assets/models/props/hafen_kisten_faesser.glb", "DorfKisten_%d" % crate_cnt, cp, float(pb.get("yaw_deg", 0.0)) + 16.0, style, 1.0, 1.4) != null:
-				crate_cnt += 1
+		var yaw_deg_b := float(pb.get("yaw_deg", 0.0))
+		var yaw_r := deg_to_rad(yaw_deg_b)
+		var right := Vector3(cos(yaw_r), 0.0, -sin(yaw_r))
+		var fwd := Vector3(sin(yaw_r), 0.0, cos(yaw_r))
+		var base_p: Vector3 = pb["pos"]
+		if bid == "haus_marktstand":
+			# Direkt neben jedem Marktstand: 2 Paare (vorn & hinten) echt hohler, einzeln oeffenbarer Kisten & Faesser
+			var mk_p := base_p + right * 2.55 + fwd * 0.55
+			mk_p.y = generator.get_surface_height_smooth(mk_p.x, mk_p.z) - 0.02
+			_build_openable_crate(props_root, "Marktkiste_%d" % crate_cnt, "Marktkiste", "kiste", mk_p, yaw_deg_b + 8.0, style, lm_key_props)
+			var mf_p := base_p + right * 3.55 + fwd * 0.45
+			mf_p.y = generator.get_surface_height_smooth(mf_p.x, mf_p.z) - 0.02
+			_build_openable_barrel(props_root, "Marktfass_%d" % crate_cnt, "Marktfass", mf_p, yaw_deg_b + 4.0, style, lm_key_props)
+			var msk_p := base_p + right * 2.60 + fwd * -0.55
+			msk_p.y = generator.get_surface_height_smooth(msk_p.x, msk_p.z) - 0.02
+			_build_openable_crate(props_root, "MarktstandKiste_%d" % crate_cnt, "Marktstand-Kiste", "markt_vorrat", msk_p, yaw_deg_b - 6.0, style, lm_key_props)
+			var msf_p := base_p + right * 3.60 + fwd * -0.60
+			msf_p.y = generator.get_surface_height_smooth(msf_p.x, msf_p.z) - 0.02
+			_build_openable_barrel(props_root, "MarktstandFass_%d" % crate_cnt, "Marktstand-Fass", msf_p, yaw_deg_b + 12.0, style, lm_key_props)
+			StructureCatalog.register_clear_zone(mk_p.x + right.x * 0.5, mk_p.z + right.z * 0.5, 1.8)
+			crate_cnt += 1
+		elif bid == "haus_schmied" and crate_cnt < 4:
+			var sk_p := base_p + right * 5.0 + fwd * 1.8
+			sk_p.y = generator.get_surface_height_smooth(sk_p.x, sk_p.z) - 0.02
+			_build_openable_crate(props_root, "SchmiedeKiste_%d" % crate_cnt, "Marktkiste", "kiste", sk_p, yaw_deg_b + 14.0, style, lm_key_props)
+			var sf_p := base_p + right * 6.0 + fwd * 1.6
+			sf_p.y = generator.get_surface_height_smooth(sf_p.x, sf_p.z) - 0.02
+			_build_openable_barrel(props_root, "SchmiedeFass_%d" % crate_cnt, "Marktfass", sf_p, yaw_deg_b - 8.0, style, lm_key_props)
+			StructureCatalog.register_clear_zone(sk_p.x + right.x * 0.5, sk_p.z + right.z * 0.5, 1.4)
+			crate_cnt += 1
 		# Blumenzaun seitlich neben Wohn-/Hofgebaeuden (Tuerachse frei lassen!)
 		if bid in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "haus_bauer"]:
 			var yaw_r2 := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
@@ -1470,6 +1558,346 @@ func _populate_village_props(
 	}
 
 
+func _build_container_loot(container_type: String, style_key: String, salt: int) -> Array[Dictionary]:
+	var is_desert := (style_key == "sandgebirge" or style_key == "steppe")
+	var out: Array[Dictionary] = []
+	if container_type == "fass":
+		if is_desert:
+			out.append({"id": "kaktusfrucht", "count": 3, "label": "3× Kaktusfrucht"})
+		else:
+			out.append({"id": "beeren", "count": 4, "label": "4× Waldbeeren"})
+		out.append({"id": "heilkraeuter", "count": 2 + (salt % 2), "label": "%d× Heilkräuter" % (2 + (salt % 2))})
+		if (salt % 2) == 0:
+			out.append({"id": "heilverband", "count": 1, "label": "1× Heilverband"})
+		else:
+			out.append({"id": "gebratenes_fleisch", "count": 2, "label": "2× Gebratenes Fleisch"})
+	elif container_type == "markt_vorrat":
+		out.append({"id": "holzbretter", "count": 3, "label": "3× Eichen-Bretter"})
+		out.append({"id": "wolle", "count": 2, "label": "2× Wolle"})
+		out.append({"id": "harz", "count": 2, "label": "2× Harz"})
+		if (salt % 2) == 0:
+			out.append({"id": "heiltrank", "count": 1, "label": "1× Heiltrank"})
+		else:
+			out.append({"id": "beeren", "count": 3, "label": "3× Waldbeeren"})
+	else:
+		out.append({"id": "holzbretter", "count": 3 + (salt % 3), "label": "%d× Eichen-Bretter" % (3 + (salt % 3))})
+		out.append({"id": "eisen", "count": 2 + (salt % 2), "label": "%d× Eisenerz" % (2 + (salt % 2))})
+		out.append({"id": "fackel", "count": 2, "label": "2× Fackel"})
+		out.append({"id": "fasern", "count": 3 + (salt % 2), "label": "%d× Fasern" % (3 + (salt % 2))})
+		out.append({"id": "stein", "count": 2, "label": "2× Stein"})
+	return out
+
+
+static func _add_container_box(parent: Node3D, node_name: String, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	mi.lod_bias = 4.0
+	parent.add_child(mi)
+	return mi
+
+
+func _build_openable_crate(
+	parent: Node3D,
+	node_name: String,
+	label: String,
+	container_type: String,
+	local_pos: Vector3,
+	yaw_deg: float,
+	style: Dictionary,
+	lm_key: String
+) -> Dictionary:
+	var c_root := Node3D.new()
+	c_root.name = node_name
+	c_root.position = local_pos
+	c_root.rotation_degrees.y = yaw_deg
+	parent.add_child(c_root)
+
+	var sk := str(style.get("key", "default"))
+	var salt := absi((lm_key + "_" + node_name).hash())
+	var wood_m := _get_wood_planks_mat("container_" + sk, Color(0.68, 0.50, 0.34), 0.85)
+	var trim_m := _get_oak_timber_mat("container_trim_" + sk, Color(0.36, 0.25, 0.16), 0.88)
+	var dark_m := _get_oak_timber_mat("container_in_" + sk, Color(0.11, 0.08, 0.06), 0.95)
+	var iron_m := _bunker_rust_mat if _bunker_rust_mat != null else (_bunker_metal_mat if _bunker_metal_mat != null else trim_m)
+	var brass_m := _bunker_brass_mat if _bunker_brass_mat != null else iron_m
+
+	var w := 0.80 if container_type == "kiste" else 0.72
+	var h := 0.64 if container_type == "kiste" else 0.56
+	var d := 0.66 if container_type == "kiste" else 0.58
+	var wall_t := 0.06
+
+	# 4 echt hohle Holzwände + dunkler Boden + 4 Eckpfosten + 2 Eisenbänder
+	_add_container_box(c_root, "WallFront", Vector3(w, h, wall_t), Vector3(0.0, h * 0.5, d * 0.5 - wall_t * 0.5), wood_m)
+	_add_container_box(c_root, "WallBack", Vector3(w, h, wall_t), Vector3(0.0, h * 0.5, -d * 0.5 + wall_t * 0.5), wood_m)
+	_add_container_box(c_root, "WallLeft", Vector3(wall_t, h, d - wall_t * 2.0), Vector3(-w * 0.5 + wall_t * 0.5, h * 0.5, 0.0), wood_m)
+	_add_container_box(c_root, "WallRight", Vector3(wall_t, h, d - wall_t * 2.0), Vector3(w * 0.5 - wall_t * 0.5, h * 0.5, 0.0), wood_m)
+	_add_container_box(c_root, "FloorBottom", Vector3(w - wall_t, 0.08, d - wall_t), Vector3(0.0, 0.04, 0.0), dark_m)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_add_container_box(c_root, "CornerPost", Vector3(0.08, h, 0.08), Vector3(float(sx) * (w * 0.5 - 0.03), h * 0.5, float(sz) * (d * 0.5 - 0.03)), trim_m)
+	for bx_f in [-0.28, 0.28]:
+		_add_container_box(c_root, "IronStrapF", Vector3(0.055, h - 0.04, 0.02), Vector3(float(bx_f) * w, h * 0.5, d * 0.5 + 0.005), iron_m)
+		_add_container_box(c_root, "IronStrapB", Vector3(0.055, h - 0.04, 0.02), Vector3(float(bx_f) * w, h * 0.5, -d * 0.5 - 0.005), iron_m)
+
+	var hollow_mi := _add_container_box(c_root, "HollowInterior", Vector3(w - wall_t * 2.1, 0.02, d - wall_t * 2.1), Vector3(0.0, 0.09, 0.0), dark_m)
+	hollow_mi.visible = false
+
+	# Klappdeckel hinten angeschlagen (y = h, z = -d*0.5)
+	var lid_pivot := Node3D.new()
+	lid_pivot.name = "LidPivot"
+	lid_pivot.position = Vector3(0.0, h, -d * 0.5)
+	c_root.add_child(lid_pivot)
+	_add_container_box(lid_pivot, "CrateLid", Vector3(w + 0.02, 0.06, d + 0.02), Vector3(0.0, 0.03, d * 0.5), wood_m)
+	for bx_f in [-0.28, 0.28]:
+		_add_container_box(lid_pivot, "LidBatten", Vector3(0.075, 0.028, d + 0.03), Vector3(float(bx_f) * w, 0.068, d * 0.5), trim_m)
+	_add_container_box(lid_pivot, "BrassLatch", Vector3(0.10, 0.08, 0.03), Vector3(0.0, 0.01, d + 0.02), brass_m)
+
+	HollowMaterials.harden_node_materials(c_root, true)
+
+	var col_sb := StaticBody3D.new()
+	col_sb.name = "ContainerCollider"
+	col_sb.set_meta("interactable_container", true)
+	col_sb.set_meta("structure_label", label)
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(w + 0.08, h + 0.12, d + 0.08)
+	cs.shape = bx
+	cs.position = Vector3(0.0, h * 0.5, 0.0)
+	col_sb.add_child(cs)
+	c_root.add_child(col_sb)
+
+	var wpos := (c_root.global_position + Vector3(0.0, h * 0.5, 0.0)) if c_root.is_inside_tree() else (local_pos + Vector3(0.0, h * 0.5, 0.0))
+	var entry := {
+		"node": c_root,
+		"lid": lid_pivot,
+		"hollow": hollow_mi,
+		"collider": col_sb,
+		"pos": wpos,
+		"opened": false,
+		"label": label,
+		"container_type": container_type,
+		"loot": _build_container_loot(container_type, sk, salt),
+		"village_key": lm_key,
+	}
+	col_sb.set_meta("container_entry", entry)
+	village_loot_chests.append(entry)
+	return entry
+
+
+func _build_openable_barrel(
+	parent: Node3D,
+	node_name: String,
+	label: String,
+	local_pos: Vector3,
+	yaw_deg: float,
+	style: Dictionary,
+	lm_key: String
+) -> Dictionary:
+	var c_root := Node3D.new()
+	c_root.name = node_name
+	c_root.position = local_pos
+	c_root.rotation_degrees.y = yaw_deg
+	parent.add_child(c_root)
+
+	var sk := str(style.get("key", "default"))
+	var salt := absi((lm_key + "_" + node_name).hash())
+	var wood_m := _get_wood_planks_mat("container_barrel_" + sk, Color(0.64, 0.45, 0.29), 0.85)
+	var trim_m := _get_oak_timber_mat("container_btrim_" + sk, Color(0.36, 0.24, 0.15), 0.88)
+	var dark_m := _get_oak_timber_mat("container_bin_" + sk, Color(0.10, 0.07, 0.05), 0.96)
+	var iron_m := _bunker_rust_mat if _bunker_rust_mat != null else (_bunker_metal_mat if _bunker_metal_mat != null else trim_m)
+
+	# Echte hohle Fasswand (CW-Normalen, keine Deckelflaeche)
+	var wall_mi := MeshInstance3D.new()
+	wall_mi.name = "BarrelWall"
+	wall_mi.mesh = _build_hollow_ring_mesh(0.28, 0.34, 0.78, 16)
+	wall_mi.position = Vector3(0.0, 0.39, 0.0)
+	wall_mi.material_override = wood_m
+	wall_mi.lod_bias = 4.0
+	c_root.add_child(wall_mi)
+
+	# 3 Eisenreifen
+	var hoop_mesh := _build_hollow_ring_mesh(0.335, 0.358, 0.055, 16)
+	for hy in [0.14, 0.40, 0.66]:
+		var hoop_mi := MeshInstance3D.new()
+		hoop_mi.name = "IronHoop"
+		hoop_mi.mesh = hoop_mesh
+		hoop_mi.position = Vector3(0.0, float(hy), 0.0)
+		hoop_mi.material_override = iron_m
+		hoop_mi.lod_bias = 4.0
+		c_root.add_child(hoop_mi)
+
+	# Dunkler Fassboden
+	var bot_mi := MeshInstance3D.new()
+	bot_mi.name = "BarrelBottom"
+	var bot_cyl := CylinderMesh.new()
+	bot_cyl.top_radius = 0.285
+	bot_cyl.bottom_radius = 0.285
+	bot_cyl.height = 0.06
+	bot_cyl.radial_segments = 16
+	bot_mi.mesh = bot_cyl
+	bot_mi.position = Vector3(0.0, 0.06, 0.0)
+	bot_mi.material_override = dark_m
+	bot_mi.lod_bias = 4.0
+	c_root.add_child(bot_mi)
+
+	# Innenraum-Schattenscheibe (wird beim Oeffnen sichtbar)
+	var hollow_mi := MeshInstance3D.new()
+	hollow_mi.name = "HollowInterior"
+	var h_cyl := CylinderMesh.new()
+	h_cyl.top_radius = 0.275
+	h_cyl.bottom_radius = 0.275
+	h_cyl.height = 0.02
+	h_cyl.radial_segments = 16
+	hollow_mi.mesh = h_cyl
+	hollow_mi.position = Vector3(0.0, 0.10, 0.0)
+	hollow_mi.material_override = dark_m
+	hollow_mi.visible = false
+	hollow_mi.lod_bias = 4.0
+	c_root.add_child(hollow_mi)
+
+	# Eingelassener Deckel mit Holzgriff
+	var lid_pivot := Node3D.new()
+	lid_pivot.name = "LidPivot"
+	lid_pivot.position = Vector3(0.0, 0.75, 0.0)
+	c_root.add_child(lid_pivot)
+	var l_mi := MeshInstance3D.new()
+	l_mi.name = "BarrelLid"
+	var l_cyl := CylinderMesh.new()
+	l_cyl.top_radius = 0.292
+	l_cyl.bottom_radius = 0.292
+	l_cyl.height = 0.048
+	l_cyl.radial_segments = 16
+	l_mi.mesh = l_cyl
+	l_mi.material_override = wood_m
+	l_mi.lod_bias = 4.0
+	lid_pivot.add_child(l_mi)
+	_add_container_box(lid_pivot, "LidHandle", Vector3(0.36, 0.045, 0.06), Vector3(0.0, 0.04, 0.0), trim_m)
+
+	HollowMaterials.harden_node_materials(c_root, true)
+
+	var col_sb := StaticBody3D.new()
+	col_sb.name = "ContainerCollider"
+	col_sb.set_meta("interactable_container", true)
+	col_sb.set_meta("structure_label", label)
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(0.76, 0.84, 0.76)
+	cs.shape = bx
+	cs.position = Vector3(0.0, 0.42, 0.0)
+	col_sb.add_child(cs)
+	c_root.add_child(col_sb)
+
+	var wpos := (c_root.global_position + Vector3(0.0, 0.42, 0.0)) if c_root.is_inside_tree() else (local_pos + Vector3(0.0, 0.42, 0.0))
+	var entry := {
+		"node": c_root,
+		"lid": lid_pivot,
+		"hollow": hollow_mi,
+		"collider": col_sb,
+		"pos": wpos,
+		"opened": false,
+		"label": label,
+		"container_type": "fass",
+		"loot": _build_container_loot("fass", sk, salt),
+		"village_key": lm_key,
+	}
+	col_sb.set_meta("container_entry", entry)
+	village_loot_chests.append(entry)
+	return entry
+
+
+static func _build_hollow_ring_mesh(inner_r: float, outer_r: float, height: float, segs: int = 16) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hy := height * 0.5
+	for i in segs:
+		var a0 := float(i) * (TAU / float(segs))
+		var a1 := float(i + 1) * (TAU / float(segs))
+		var c0 := cos(a0); var s0 := sin(a0)
+		var c1 := cos(a1); var s1 := sin(a1)
+		var u0 := float(i) / float(segs) * 4.0
+		var u1 := float(i + 1) / float(segs) * 4.0
+
+		var ob0 := Vector3(c0 * outer_r, -hy, s0 * outer_r)
+		var ob1 := Vector3(c1 * outer_r, -hy, s1 * outer_r)
+		var ot0 := Vector3(c0 * outer_r, hy, s0 * outer_r)
+		var ot1 := Vector3(c1 * outer_r, hy, s1 * outer_r)
+		var ib0 := Vector3(c0 * inner_r, -hy, s0 * inner_r)
+		var ib1 := Vector3(c1 * inner_r, -hy, s1 * inner_r)
+		var it0 := Vector3(c0 * inner_r, hy, s0 * inner_r)
+		var it1 := Vector3(c1 * inner_r, hy, s1 * inner_r)
+
+		var no0 := Vector3(c0, 0.0, s0)
+		var no1 := Vector3(c1, 0.0, s1)
+		var ni0 := Vector3(-c0, 0.0, -s0)
+		var ni1 := Vector3(-c1, 0.0, -s1)
+
+		# Aussenwand (Godot CW-Frontface, Normale nach aussen)
+		st.set_normal(no0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(ob0)
+		st.set_normal(no1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(ot1)
+		st.set_normal(no0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(ot0)
+		st.set_normal(no0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(ob0)
+		st.set_normal(no1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(ob1)
+		st.set_normal(no1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(ot1)
+
+		# Innenwand (Godot CW-Frontface, Normale nach innen)
+		st.set_normal(ni0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(ib0)
+		st.set_normal(ni0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(it0)
+		st.set_normal(ni1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(it1)
+		st.set_normal(ni0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(ib0)
+		st.set_normal(ni1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(it1)
+		st.set_normal(ni1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(ib1)
+
+		# Oberer Ring-Deckel (Annulus, Godot CW-Frontface, Normale +Y)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(it0.x * 0.6, it0.z * 0.6)); st.add_vertex(it0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(ot0.x * 0.6, ot0.z * 0.6)); st.add_vertex(ot0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(ot1.x * 0.6, ot1.z * 0.6)); st.add_vertex(ot1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(it0.x * 0.6, it0.z * 0.6)); st.add_vertex(it0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(ot1.x * 0.6, ot1.z * 0.6)); st.add_vertex(ot1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(it1.x * 0.6, it1.z * 0.6)); st.add_vertex(it1)
+
+		# Unterer Ring-Deckel (Godot CW-Frontface, Normale -Y)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ib0.x * 0.6, ib0.z * 0.6)); st.add_vertex(ib0)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ob1.x * 0.6, ob1.z * 0.6)); st.add_vertex(ob1)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ob0.x * 0.6, ob0.z * 0.6)); st.add_vertex(ob0)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ib0.x * 0.6, ib0.z * 0.6)); st.add_vertex(ib0)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ib1.x * 0.6, ib1.z * 0.6)); st.add_vertex(ib1)
+		st.set_normal(Vector3.DOWN); st.set_uv(Vector2(ob1.x * 0.6, ob1.z * 0.6)); st.add_vertex(ob1)
+
+	return st.commit()
+
+
+static func _build_water_disc_mesh(radius: float, segs: int = 16, rings: int = 4) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col := Color(0.18, 0.18, 0.18, 1.0) # v_depth ~= 2.88 m in hollow_water.gdshader
+	for ri in rings:
+		var r0 := radius * (float(ri) / float(rings))
+		var r1 := radius * (float(ri + 1) / float(rings))
+		for si in segs:
+			var a0 := float(si) * (TAU / float(segs))
+			var a1 := float(si + 1) * (TAU / float(segs))
+			var p00 := Vector3(cos(a0) * r0, 0.0, sin(a0) * r0)
+			var p01 := Vector3(cos(a1) * r0, 0.0, sin(a1) * r0)
+			var p10 := Vector3(cos(a0) * r1, 0.0, sin(a0) * r1)
+			var p11 := Vector3(cos(a1) * r1, 0.0, sin(a1) * r1)
+			if ri == 0:
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+			else:
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p01.x, p01.z)); st.add_vertex(p01)
+	return st.commit()
+
+
 func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary) -> float:
 	var wy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) - 0.04
 	generator.register_terrain_pad(wx, wz, 2.5, 2.5, 0.0, wy, 4.5, 0.0, false)
@@ -1486,17 +1914,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	var plank_mat := _get_wood_planks_mat("well_bucket", Color(0.84, 0.70, 0.54), 1.1)
 	var roof_mat := _get_roof_mat(style, "well_roof", 0.62)
 	var iron_mat := _bunker_rust_mat if _bunker_rust_mat != null else _bunker_metal_mat
-
-	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.10, 0.30, 0.42)
-	if ResourceLoader.exists("res://assets/textures/water/water_surface_albedo.png"):
-		water_mat.albedo_texture = ResourceLoader.load("res://assets/textures/water/water_surface_albedo.png") as Texture2D
-	if ResourceLoader.exists("res://assets/textures/water/water_normal_primary.png"):
-		water_mat.normal_enabled = true
-		water_mat.normal_texture = ResourceLoader.load("res://assets/textures/water/water_normal_primary.png") as Texture2D
-	water_mat.roughness = 0.08
-	water_mat.metallic = 0.14
-	water_mat.uv1_scale = Vector3(2.0, 2.0, 1.0)
+	var basin_mat := _bunker_floor_mat if _bunker_floor_mat != null else stone_mat
 
 	# Pflasterstein-Sockelring rund um den Brunnen
 	var apron := MeshInstance3D.new()
@@ -1508,52 +1926,60 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	apm.radial_segments = 16
 	apron.mesh = apm
 	apron.material_override = coping_mat
+	apron.lod_bias = 4.0
 	apron.position = Vector3(0.0, -0.02, 0.0)
 	well.add_child(apron)
 
-	# Gemauerter Brunnenring (16 Segmente) + ueberstehender Decksteinrand
+	# Echter hohler Brunnenring (kein Z-Fighting mit Wasser!)
 	var rim := MeshInstance3D.new()
 	rim.name = "WellCurb"
-	var cm := CylinderMesh.new()
-	cm.top_radius = 1.12
-	cm.bottom_radius = 1.22
-	cm.height = 1.02
-	cm.radial_segments = 16
-	rim.mesh = cm
+	rim.mesh = _build_hollow_ring_mesh(0.86, 1.18, 1.00, 16)
 	rim.material_override = stone_mat
-	rim.position = Vector3(0.0, 0.46, 0.0)
-	_add_box_collider(rim, Vector3(2.25, 1.02, 2.25), true, "Dorfbrunnen")
+	rim.lod_bias = 4.0
+	rim.position = Vector3(0.0, 0.48, 0.0)
+	_add_box_collider(rim, Vector3(2.25, 1.00, 2.25), true, "Dorfbrunnen · Brunnenring")
 	well.add_child(rim)
 
+	# Ueberstehender hohler Decksteinrand (y = 0.93 .. 1.08)
 	var lip := MeshInstance3D.new()
-	var lm := CylinderMesh.new()
-	lm.top_radius = 1.28
-	lm.bottom_radius = 1.24
-	lm.height = 0.16
-	lm.radial_segments = 16
-	lip.mesh = lm
+	lip.name = "WellLip"
+	lip.mesh = _build_hollow_ring_mesh(0.83, 1.29, 0.15, 16)
 	lip.material_override = coping_mat
-	lip.position = Vector3(0.0, 0.96, 0.0)
+	lip.lod_bias = 4.0
+	lip.position = Vector3(0.0, 1.005, 0.0)
 	well.add_child(lip)
 
+	# Dunkler, nasser Brunnengrund (Oberkante y = 0.12)
+	var basin := MeshInstance3D.new()
+	basin.name = "WellBasinFloor"
+	var bfm := CylinderMesh.new()
+	bfm.top_radius = 0.87
+	bfm.bottom_radius = 0.87
+	bfm.height = 0.10
+	bfm.radial_segments = 16
+	basin.mesh = bfm
+	basin.material_override = basin_mat
+	basin.lod_bias = 4.0
+	basin.position = Vector3(0.0, 0.07, 0.0)
+	well.add_child(basin)
+
+	# Echtes animiertes Wasser (hollow_water.gdshader) tief im Schacht bei y = 0.74 (0.34 m unter Lippe!)
 	var water := MeshInstance3D.new()
-	var wm := CylinderMesh.new()
-	wm.top_radius = 0.88
-	wm.bottom_radius = 0.88
-	wm.height = 0.06
-	wm.radial_segments = 16
-	water.mesh = wm
-	water.material_override = water_mat
-	water.position = Vector3(0.0, 1.01, 0.0)
+	water.name = "WellWater"
+	water.mesh = _build_water_disc_mesh(0.855, 16, 4)
+	water.material_override = HollowMaterials.get_well_water_material()
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.lod_bias = 4.0
+	water.position = Vector3(0.0, 0.74, 0.0)
 	well.add_child(water)
 
 	# Eichen-Tragebalken + Kopfbänder + Winde + Seil + Eimer
 	for px_v in [-0.98, 0.98]:
 		var px := float(px_v)
-		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, false, "Dorfbrunnen")
-		var brace := _add_local_box(well, "WellBrace", Vector3(0.12, 0.62, 0.12), Vector3(px * 0.78, 2.55, 0.0), timber_mat, false, "Dorfbrunnen")
+		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, false, "Dorfbrunnen · Holzpfosten")
+		var brace := _add_local_box(well, "WellBrace", Vector3(0.12, 0.62, 0.12), Vector3(px * 0.78, 2.55, 0.0), timber_mat, false, "Dorfbrunnen · Kopfband")
 		brace.rotation.z = signf(px) * 0.72
-	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, false, "Dorfbrunnen")
+	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, false, "Dorfbrunnen · Firstbalken")
 
 	var drum := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
@@ -1566,9 +1992,9 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	drum.position = Vector3(0.0, 1.72, 0.0)
 	well.add_child(drum)
 
-	var crank := _add_local_box(well, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 1.84, 0.0), iron_mat, false, "Dorfbrunnen")
+	var crank := _add_local_box(well, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 1.84, 0.0), iron_mat, false, "Dorfbrunnen · Kurbel")
 	crank.rotation.z = 0.0
-	_add_local_box(well, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 1.99, 0.0), timber_mat, false, "Dorfbrunnen")
+	_add_local_box(well, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 1.99, 0.0), timber_mat, false, "Dorfbrunnen · Griff")
 
 	var rope := MeshInstance3D.new()
 	var rpm := CylinderMesh.new()
@@ -1636,6 +2062,8 @@ func _add_village_loot_chest(parent: Node3D, generator: TerrainGenerator, vc: Ve
 		"lid": lid_pivot,
 		"pos": Vector3(cx, cy + 0.45, cz),
 		"opened": false,
+		"label": "Dorf-Vorratstruhe",
+		"container_type": "truhe",
 		"village_key": lm_key,
 	})
 	return chest_root
@@ -1760,11 +2188,11 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 				path_segments.append({"start": a, "end": main_door_pts[best_j], "length": float(sp_res["length"]), "id": "spur"})
 				spur_idx += 1
 
-	# 4) Laternen, Baenke, Wegweiser, Kisten/Faesser, Blumenzaeune & Vorratstruhe
-	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
+	# 4) Vorratstruhe + Laternen, Baenke, Wegweiser, Kisten/Faesser & Blumenzaeune
 	_add_village_loot_chest(v_root, generator, vc, style, lm_key)
+	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
 
-	# 5) Animierte Dorfbewohner + Zwerg planen (werden von FaunaManager bei Spielernaehe gespawnt!)
+	# 5) Animierte menschliche Dorfbewohner planen (KEINE Dorfzwerge! Zwerge gibt es nur im Zwergenwald als Mobs)
 	var r_stall: Array[Vector3] = []
 	var smith_p := Vector3(vc.x + 6.0, well_y, vc.z + 3.0)
 	var church_p := Vector3(vc.x - 6.0, well_y, vc.z - 3.0)
@@ -1790,7 +2218,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		{"role": "schmied", "name": "Dorfschmied", "dwarf": false, "wps": [smith_p, well_front.lerp(smith_p, 0.45)]},
 		{"role": "hueter", "name": "Tempelhüter", "dwarf": false, "wps": [church_p, well_side]},
 		{"role": "bauer", "name": "Dorfbewohner", "dwarf": false, "wps": [farm_p, well_side, stall_b, well_front]},
-		{"role": "zwerg", "name": "Dorfzwerg", "dwarf": true, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)]},
+		{"role": "handwerker", "name": "Dorfhandwerker", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)]},
 	]
 	var planned_residents := 0
 	for ri in resident_defs.size():
@@ -2625,7 +3053,14 @@ func _build_fisherman_hut_and_pier(
 				if side_s < 0.0:
 					_place_prop_glb(parent, "res://assets/models/props/hafen_netzgestell.glb", "DorfHafenNetz", Vector3(rp.x, rgy - 0.03, rp.z), yaw_deg + 14.0, style, 1.0, 1.6)
 				else:
-					_place_prop_glb(parent, "res://assets/models/props/hafen_kisten_faesser.glb", "DorfHafenKisten", Vector3(rp.x, rgy - 0.02, rp.z), yaw_deg - 18.0, style, 1.0, 1.4)
+					var h_lm_key := str(style.get("key", "hafen"))
+					var hk_p := rp - right_v * 0.475
+					hk_p.y = generator.get_surface_height_smooth(hk_p.x, hk_p.z) - 0.02
+					var hf_p := rp + right_v * 0.475
+					hf_p.y = generator.get_surface_height_smooth(hf_p.x, hf_p.z) - 0.02
+					_build_openable_crate(parent, "DorfHafenkiste", "Hafenkiste", "kiste", hk_p, yaw_deg - 10.0, style, h_lm_key)
+					_build_openable_barrel(parent, "DorfHafenfass", "Hafenfass", hf_p, yaw_deg - 14.0, style, h_lm_key)
+					StructureCatalog.register_clear_zone(rp.x, rp.z, 1.4)
 
 	return hut
 
@@ -2720,9 +3155,16 @@ func _populate_harbor_outpost(
 		var c_cands := [[4.0, -2.2], [4.6, 0.8], [-4.2, -3.0], [3.5, -4.2]] if ci == 0 else [[-4.8, 1.5], [6.2, 2.0], [-6.2, -3.8], [0.5, -4.8]]
 		var cr := _find_dry_harbor_spot(generator, land_pos, wd, right_v, c_cands, min_dry_y, used, 1.1)
 		var cp: Vector3 = cr["pos"]
-		if _place_prop_glb(outpost, "res://assets/models/props/hafen_kisten_faesser.glb", "HafenKisten_%d" % ci, cp - Vector3(0.0, 0.02, 0.0), yaw_deg + (14.0 if ci == 0 else -28.0), style, 1.0, 1.3) != null:
-			crate_cnt += 1
-			used.append({"x": cp.x, "z": cp.z, "r": 1.1})
+		var h_lm_key := str(style.get("key", "hafen"))
+		var hk_p := cp - right_v * 0.475
+		hk_p.y = generator.get_surface_height_smooth(hk_p.x, hk_p.z) - 0.02
+		var hf_p := cp + right_v * 0.475
+		hf_p.y = generator.get_surface_height_smooth(hf_p.x, hf_p.z) - 0.02
+		_build_openable_crate(outpost, "Hafenkiste_%d" % ci, "Hafenkiste", "kiste", hk_p, yaw_deg + (10.0 if ci == 0 else -18.0), style, h_lm_key)
+		_build_openable_barrel(outpost, "Hafenfass_%d" % ci, "Hafenfass", hf_p, yaw_deg + (14.0 if ci == 0 else -22.0), style, h_lm_key)
+		StructureCatalog.register_clear_zone(cp.x, cp.z, 1.3)
+		crate_cnt += 1
+		used.append({"x": cp.x, "z": cp.z, "r": 1.1})
 
 	# 4) 2x Hafen-Laternen (nahe Huetten-Zugang & Unterstand)
 	var lan_cnt := 0

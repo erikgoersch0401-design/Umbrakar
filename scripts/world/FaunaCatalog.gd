@@ -268,16 +268,16 @@ const CREATURES := {
 		"drops": [{"id": "feder", "min": 2, "max": 4}, {"id": "gefluegel", "min": 1, "max": 1}],
 	},
 	"zwerg_dorf": {
-		"label": "Dorfzwerg",
+		"label": "Waldzwerg",
 		"path": "res://assets/models/fauna/02_wildtiere_zwerge/zwerg_dorf.glb",
-		"group": "zwerg_npc", "species": "zwerg", "variant": "npc",
-		"biomes": [BIOME_DWARF_FOREST, BIOME_MOUNTAIN],
-		"village_farm": true, "behavior": "friendly_npc", "herd_min": 1, "herd_max": 3,
-		"max_hp": 20.0, "attack_damage": 0.0, "aggro_range": 0.0,
-		"move_speed": 2.0, "run_speed": 3.2,
+		"group": "wildtier", "species": "zwerg", "variant": "wald",
+		"biomes": [BIOME_DWARF_FOREST],
+		"village_farm": false, "behavior": "territorial", "herd_min": 1, "herd_max": 2,
+		"max_hp": 7.5, "attack_damage": 1.4, "aggro_range": 10.5,
+		"move_speed": 2.1, "run_speed": 3.6,
 		"size": Vector3(1.11, 1.37, 0.39), "flying": false,
 		"anims": {"idle": "Idle", "move": "Walk", "action": "Wave"},
-		"drops": [],
+		"drops": [{"id": "eisen", "min": 1, "max": 2}, {"id": "stein", "min": 1, "max": 2}, {"id": "pilz", "min": 1, "max": 2}],
 	},
 	"hase_feld": {
 		"label": "Feldhase",
@@ -406,11 +406,11 @@ static func get_village_species_for_biome(biome_id: int) -> Array[String]:
 		if bool(info.get("village_farm", false)) and (biome_id in (info["biomes"] as Array)):
 			out.append(str(cid))
 	if out.is_empty():
-		# Fallback fuer Spezial-Biome ohne eigene Nutztiere: robuste Huehner / Schafe / Zwerg-NPCs
+		# Fallback fuer Spezial-Biome ohne eigene Nutztiere (KEINE Zwerge in Doerfern!)
 		if biome_id == BIOME_FROST_TUNDRA or biome_id == BIOME_GIGANT:
-			out = ["husky", "schaf_weiblich", "zwerg_dorf"]
+			out = ["husky", "schaf_weiblich"]
 		else:
-			out = ["huhn_hahn", "huhn_henne", "zwerg_dorf"]
+			out = ["huhn_hahn", "huhn_henne"]
 	out.sort()
 	return out
 

@@ -769,11 +769,6 @@ func _physics_process(delta: float) -> void:
 		_target_dir = (-to_player).normalized() if player_dist > 0.05 else Vector3.FORWARD
 		_set_state(AIState.FLEE, 3.2)
 
-	if behavior == "friendly_npc" and player_dist < 5.5 and _state != AIState.ACTION:
-		_set_state(AIState.ACTION, 2.4)
-		if player_dist > 0.2:
-			rotation.y = atan2(-to_player.x, -to_player.z)
-
 	var desired_h := Vector3.ZERO
 	match _state:
 		AIState.IDLE, AIState.ACTION:

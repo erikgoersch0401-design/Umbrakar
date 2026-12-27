@@ -45,6 +45,7 @@ static var _terrain_mat: ShaderMaterial = null
 static var _distant_terrain_mat: ShaderMaterial = null
 static var _water_mat: ShaderMaterial = null
 static var _cave_water_mat: ShaderMaterial = null
+static var _well_water_mat: ShaderMaterial = null
 static var _distant_water_mat: ShaderMaterial = null
 static var _dummy_mask_tex: ImageTexture = null
 static var _foliage_mat: ShaderMaterial = null
@@ -140,6 +141,20 @@ static func ensure_initialized() -> void:
 	_cave_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
 	_cave_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
+	_well_water_mat = ShaderMaterial.new()
+	_well_water_mat.shader = w_shader
+	_well_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
+	_well_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
+	_well_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
+	_well_water_mat.set_shader_parameter("u_shallow_color", Color(0.05, 0.34, 0.42))
+	_well_water_mat.set_shader_parameter("u_deep_color", Color(0.02, 0.14, 0.24))
+	_well_water_mat.set_shader_parameter("u_sky_reflect", Color(0.52, 0.72, 0.86))
+	_well_water_mat.set_shader_parameter("u_wind_strength", 0.14)
+	_well_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
+	_well_water_mat.set_shader_parameter("u_is_distant", 0.0)
+	_well_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
+	_well_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+
 	_distant_water_mat = ShaderMaterial.new()
 	_distant_water_mat.shader = w_shader
 	_distant_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
@@ -187,6 +202,11 @@ static func get_water_material() -> ShaderMaterial:
 static func get_cave_water_material() -> ShaderMaterial:
 	ensure_initialized()
 	return _cave_water_mat
+
+
+static func get_well_water_material() -> ShaderMaterial:
+	ensure_initialized()
+	return _well_water_mat
 
 
 static func get_distant_water_material() -> ShaderMaterial:
@@ -381,7 +401,7 @@ static func set_anim_time(t: float) -> void:
 	_anim_time = t
 	if not _initialized:
 		return
-	for m in [_terrain_mat, _distant_terrain_mat, _water_mat, _cave_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
+	for m in [_terrain_mat, _distant_terrain_mat, _water_mat, _cave_water_mat, _well_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
 		if m != null:
 			m.set_shader_parameter("u_anim_time", t)
 	for cm in _card_mats.values():
@@ -395,6 +415,8 @@ static func set_water_sky_reflect(col: Color) -> void:
 		return
 	if _water_mat != null:
 		_water_mat.set_shader_parameter("u_sky_reflect", col)
+	if _well_water_mat != null:
+		_well_water_mat.set_shader_parameter("u_sky_reflect", col)
 	if _distant_water_mat != null:
 		_distant_water_mat.set_shader_parameter("u_sky_reflect", col)
 
