@@ -1,6 +1,6 @@
 {
-	"version": "v0.50.1",
-	"phase": "Phase 5.0.1 · Streaming-Stabilität, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-/Kaktus-Kollision",
+	"version": "v0.51.0",
+	"phase": "Phase 5.1 · Lebendige Dörfer (Wege, Marktplatz, Laternen, Bewohner), Ufer-Hafen & Schienenkurve",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

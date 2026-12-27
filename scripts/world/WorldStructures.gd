@@ -19,11 +19,15 @@ var villages_by_cell: Dictionary = {} # "cx,cz" -> int
 var village_tier_counts: Dictionary = {0: 0, 1: 0, 2: 0}
 var village_metadata: Dictionary = {} # landmark_key -> {biome, size_tier, size_name, max_villages, cell_key}
 var village_buildings_meta: Array[Dictionary] = []
+var village_plaza_meta: Array[Dictionary] = []
+var village_resident_plans: Array[Dictionary] = []
+var harbor_props_meta: Dictionary = {}
 var fisher_piers_meta: Array[Dictionary] = []
 var building_doors: Array[BuildingDoor] = []
 var fisher_hut_count: int = 0
 var boats: Array[FishingBoat] = []
 var _avoid_spawn_pos: Vector3 = Vector3.INF
+var _prop_scene_cache: Dictionary = {}
 
 var _vault_door_node: Node3D = null
 var _vault_door_world_pos: Vector3 = Vector3.ZERO
@@ -68,6 +72,9 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	village_tier_counts = {0: 0, 1: 0, 2: 0}
 	village_metadata.clear()
 	village_buildings_meta.clear()
+	village_plaza_meta.clear()
+	village_resident_plans.clear()
+	harbor_props_meta.clear()
 	fisher_piers_meta.clear()
 	building_doors.clear()
 	boats.clear()
@@ -764,19 +771,24 @@ func _find_flat_building_site(
 	b_id: String,
 	placed_sites: Array[Dictionary],
 	biome_id: int,
-	seed_salt: int
+	seed_salt: int,
+	preferred_min_r: float = 11.5,
+	preferred_max_r: float = 56.0,
+	preferred_target_r: float = 18.0,
+	sep_pad: float = 5.8,
+	keep_face_center: bool = false
 ) -> Dictionary:
 	var sz := _get_building_footprint_size(b_id)
 	var r_this := maxf(sz.x, sz.z) * 0.5
-	var fp_hx := sz.x * 0.5 + 1.2
-	var fp_hz := sz.z * 0.5 + 1.2
+	var fp_hx := sz.x * 0.5 + 1.0
+	var fp_hz := sz.z * 0.5 + 1.0
 	var base_ang := float(posmod(WorldSeed.hash_2d(int(floor(vc.x)), int(floor(vc.z)), generator.world_seed.master_hash ^ seed_salt), 360)) * (PI / 180.0)
 	var sea_min := float(TerrainGenerator.SEA_LEVEL) + 2.2
 
 	var best := {
 		"found": false,
-		"wx": vc.x + cos(base_ang) * 20.0,
-		"wz": vc.z + sin(base_ang) * 20.0,
+		"wx": vc.x + cos(base_ang) * preferred_target_r,
+		"wz": vc.z + sin(base_ang) * preferred_target_r,
 		"base_y": vc.y,
 		"yaw_deg": rad_to_deg(atan2(-cos(base_ang), -sin(base_ang))),
 		"slope_diff": 999.0,
@@ -786,15 +798,15 @@ func _find_flat_building_site(
 	}
 
 	for pass_idx in 3:
-		var max_r := 56.0 if pass_idx == 0 else (88.0 if pass_idx == 1 else 156.0)
-		var step_r := 8.0
-		var max_slope := 1.10 if pass_idx == 0 else (1.90 if pass_idx == 1 else 4.20)
+		var max_r := preferred_max_r if pass_idx == 0 else (maxf(preferred_max_r + 24.0, 72.0) if pass_idx == 1 else 136.0)
+		var step_r := 3.0 if (pass_idx == 0 and preferred_max_r <= 20.0) else 5.0
+		var max_slope := 1.15 if pass_idx == 0 else (2.00 if pass_idx == 1 else 4.20)
 		var require_same_biome := (pass_idx == 0)
 		var min_y_req := sea_min if pass_idx < 2 else (float(TerrainGenerator.SEA_LEVEL) + 1.1)
-		var r := 12.0
+		var r := preferred_min_r if pass_idx == 0 else 11.5
 		while r <= max_r:
-			for i in 12:
-				var ang := base_ang + float(i) * (TAU / 12.0)
+			for i in 16:
+				var ang := base_ang + float(i) * (TAU / 16.0)
 				var wx := vc.x + cos(ang) * r
 				var wz := vc.z + sin(ang) * r
 				if _avoid_spawn_pos != Vector3.INF:
@@ -804,7 +816,8 @@ func _find_flat_building_site(
 				var sep_ok := true
 				for ps in placed_sites:
 					var d_p := Vector2(wx - float(ps["wx"]), wz - float(ps["wz"])).length()
-					if d_p < r_this + float(ps["r"]) + 11.0:
+					var extra_pad := 1.8 if (bool(ps.get("is_well", false)) and b_id == "haus_marktstand") else sep_pad
+					if d_p < r_this + float(ps["r"]) + extra_pad:
 						sep_ok = false
 						break
 				if not sep_ok:
@@ -822,12 +835,12 @@ func _find_flat_building_site(
 				var slope := float(ev["slope_diff"])
 				if float(ev["min_y"]) < min_y_req or slope > max_slope:
 					continue
-				var ev_outer := _eval_oriented_footprint(generator, wx, wz, fp_hx + 2.5, fp_hz + 2.5, yaw_to_vc, c_y)
+				var ev_outer := _eval_oriented_footprint(generator, wx, wz, fp_hx + 2.0, fp_hz + 2.0, yaw_to_vc, c_y)
 				var min_y := minf(float(ev["min_y"]), float(ev_outer["min_y"]))
 				var outer_slope := float(ev_outer["slope_diff"])
 				if min_y < min_y_req or outer_slope > max_slope + 1.4:
 					continue
-				var score := slope * 14.0 + outer_slope * 6.0 + absf(r - 24.0) * 0.25 + (0.0 if same_biome else 6.0)
+				var score := slope * 14.0 + outer_slope * 5.0 + absf(r - preferred_target_r) * 0.85 + (0.0 if same_biome else 6.0)
 				if score < float(best["score"]):
 					var base_y := float(ev["avg_y"]) - 0.04
 					best = {
@@ -841,21 +854,306 @@ func _find_flat_building_site(
 						"r": r_this,
 						"sz": sz,
 					}
-					if pass_idx == 0 and same_biome and slope <= 0.78 and r <= 42.0:
-						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+					if pass_idx == 0 and same_biome and slope <= 0.72 and r <= preferred_target_r + 3.5:
+						if not keep_face_center:
+							best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
-					if pass_idx == 1 and slope <= 1.40:
-						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+					if pass_idx == 1 and slope <= 1.35:
+						if not keep_face_center:
+							best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
 					if pass_idx == 2 and slope <= 2.4:
-						best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
+						if not keep_face_center:
+							best["yaw_deg"] = _pick_best_apron_yaw(generator, wx, wz, base_y, yaw_to_vc, sz.z)
 						return best
 			r += step_r
 		if bool(best["found"]):
-			best["yaw_deg"] = _pick_best_apron_yaw(generator, float(best["wx"]), float(best["wz"]), float(best["base_y"]), float(best["yaw_deg"]), sz.z)
+			if not keep_face_center:
+				best["yaw_deg"] = _pick_best_apron_yaw(generator, float(best["wx"]), float(best["wz"]), float(best["base_y"]), float(best["yaw_deg"]), sz.z)
 			return best
 	best["base_y"] = float(generator.get_column_info(int(floor(float(best["wx"]))), int(floor(float(best["wz"]))))["surface_y_f"]) - 0.04
 	return best
+
+
+func _load_prop_scene(res_path: String) -> PackedScene:
+	if _prop_scene_cache.has(res_path):
+		return _prop_scene_cache[res_path] as PackedScene
+	if not ResourceLoader.exists(res_path):
+		return null
+	var sc := ResourceLoader.load(res_path) as PackedScene
+	if sc != null:
+		_prop_scene_cache[res_path] = sc
+	return sc
+
+
+func _place_prop_glb(parent: Node3D, res_path: String, node_name: String, pos: Vector3, yaw_deg: float, style: Dictionary = {}, scale_f: float = 1.0, register_clear_r: float = 0.0) -> Node3D:
+	var sc := _load_prop_scene(res_path)
+	if sc == null:
+		return null
+	var inst := sc.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.name = node_name
+	inst.position = pos
+	inst.rotation_degrees.y = yaw_deg
+	inst.scale = Vector3.ONE * scale_f
+	if not style.is_empty():
+		VillageBiomeStyles.apply_tint_recursive(inst, style)
+	parent.add_child(inst)
+	if register_clear_r > 0.0:
+		StructureCatalog.register_clear_zone(pos.x, pos.z, register_clear_r)
+	return inst
+
+
+func _place_street_lantern(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, style: Dictionary) -> Node3D:
+	var lan := _place_prop_glb(parent, "res://assets/models/props/dorf_laterne.glb", node_name, pos, yaw_deg, style, 1.0, 1.2)
+	if lan == null:
+		return null
+	var pl := OmniLight3D.new()
+	pl.name = "LanternLight"
+	pl.position = Vector3(0.0, 2.04, 0.60)
+	pl.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+	pl.light_energy = 1.9
+	pl.omni_range = 11.5
+	pl.shadow_enabled = false
+	pl.distance_fade_enabled = true
+	pl.distance_fade_begin = 42.0
+	pl.distance_fade_length = 12.0
+	lan.add_child(pl)
+	return lan
+
+
+func _get_cobble_path_mat(style: Dictionary, suffix: String) -> StandardMaterial3D:
+	var use_sand := bool(style.get("use_sandstone", false))
+	var sk := str(style.get("key", "default")) + "_" + suffix
+	var pc: Color = Color(0.84, 0.66, 0.44) if use_sand else style.get("plaza_color", Color(0.55, 0.52, 0.46)).lerp(Color.WHITE, 0.52)
+	var m := _make_pbr_mat(
+		("cobble_sand_" if use_sand else "cobble_stone_") + sk,
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_rough.png",
+		pc, 0.91, 0.0, 1.0
+	)
+	m.uv1_triplanar = false
+	m.uv1_scale = Vector3.ONE
+	return m
+
+
+func _emit_up_tri(st: SurfaceTool, a: Vector3, ua: Vector2, b: Vector3, ub: Vector2, c: Vector3, uc: Vector2) -> void:
+	# Godot 4 front-face winding ist im Uhrzeigersinn (CW von +Y aus betrachtet -> Cross-Produkt (b-a)x(c-a) hat y < 0)!
+	var n := (b - a).cross(c - a)
+	if n.y > 0.0:
+		st.set_uv(ua); st.add_vertex(a)
+		st.set_uv(uc); st.add_vertex(c)
+		st.set_uv(ub); st.add_vertex(b)
+	else:
+		st.set_uv(ua); st.add_vertex(a)
+		st.set_uv(ub); st.add_vertex(b)
+		st.set_uv(uc); st.add_vertex(c)
+
+
+func _build_market_plaza(parent: Node3D, generator: TerrainGenerator, vc: Vector3, radius: float, style: Dictionary) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 24
+	var r_stops := [0.0, 2.2, 4.6, 6.8, radius]
+	var y_offs := [0.075, 0.072, 0.062, 0.038, -0.025]
+	var rings: Array = []
+	for ri in r_stops.size():
+		var rv := float(r_stops[ri])
+		var yo := float(y_offs[ri])
+		var ring: Array[Vector3] = []
+		for si in segs:
+			var ang := float(si) * (TAU / float(segs))
+			var vx := vc.x + cos(ang) * rv
+			var vz := vc.z + sin(ang) * rv
+			var gy := generator.get_surface_height_smooth(vx, vz)
+			ring.append(Vector3(vx, gy + yo, vz))
+		rings.append(ring)
+
+	for ri in r_stops.size() - 1:
+		var r0: Array = rings[ri]
+		var r1: Array = rings[ri + 1]
+		for si in segs:
+			var sn := (si + 1) % segs
+			var a: Vector3 = r0[si]
+			var b: Vector3 = r1[si]
+			var c: Vector3 = r1[sn]
+			var d: Vector3 = r0[sn]
+			if ri == 0:
+				_emit_up_tri(st, a, Vector2(a.x * 0.28, a.z * 0.28), b, Vector2(b.x * 0.28, b.z * 0.28), c, Vector2(c.x * 0.28, c.z * 0.28))
+			else:
+				_emit_up_tri(st, a, Vector2(a.x * 0.28, a.z * 0.28), b, Vector2(b.x * 0.28, b.z * 0.28), c, Vector2(c.x * 0.28, c.z * 0.28))
+				_emit_up_tri(st, a, Vector2(a.x * 0.28, a.z * 0.28), c, Vector2(c.x * 0.28, c.z * 0.28), d, Vector2(d.x * 0.28, d.z * 0.28))
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "Marktplatz_Pflaster"
+	mi.mesh = st.commit()
+	mi.material_override = _get_cobble_path_mat(style, "plaza")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	StructureCatalog.register_clear_zone(vc.x, vc.z, 10.5)
+	return mi
+
+
+func _build_terrain_path(parent: Node3D, generator: TerrainGenerator, node_name: String, p_start: Vector2, p_end: Vector2, width: float, mat: Material) -> Dictionary:
+	var delta_v := p_end - p_start
+	var dist := delta_v.length()
+	if dist < 1.2:
+		return {"node": null, "length": 0.0, "max_vert_delta": 0.0}
+	var fwd := delta_v / dist
+	var right := Vector2(-fwd.y, fwd.x)
+	var steps := maxi(2, int(ceil(dist / 1.2)))
+	var lat_fracs := [-0.50, -0.22, 0.22, 0.50]
+	var y_offs := [-0.020, 0.068, 0.068, -0.020]
+	var rows: Array = []
+	var max_v_delta := 0.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		var c := p_start.lerp(p_end, t)
+		var row: Array[Vector3] = []
+		for j in 4:
+			var pt := c + right * (width * float(lat_fracs[j]))
+			var gy := generator.get_surface_height_smooth(pt.x, pt.y)
+			var vy := gy + float(y_offs[j])
+			max_v_delta = maxf(max_v_delta, absf(vy - gy))
+			row.append(Vector3(pt.x, vy, pt.y))
+		rows.append(row)
+
+	for i in steps:
+		var r0: Array = rows[i]
+		var r1: Array = rows[i + 1]
+		var v0 := float(i) * (dist / float(steps)) * 0.34
+		var v1 := float(i + 1) * (dist / float(steps)) * 0.34
+		for j in 3:
+			var u0 := (float(lat_fracs[j]) + 0.5) * width * 0.36
+			var u1 := (float(lat_fracs[j + 1]) + 0.5) * width * 0.36
+			var a: Vector3 = r0[j]
+			var b: Vector3 = r0[j + 1]
+			var c: Vector3 = r1[j + 1]
+			var d: Vector3 = r1[j]
+			_emit_up_tri(st, a, Vector2(u0, v0), d, Vector2(u0, v1), c, Vector2(u1, v1))
+			_emit_up_tri(st, a, Vector2(u0, v0), c, Vector2(u1, v1), b, Vector2(u1, v0))
+
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+	var cd := 0.0
+	while cd <= dist:
+		var cp := p_start + fwd * cd
+		StructureCatalog.register_clear_zone(cp.x, cp.y, 2.0)
+		cd += 2.0
+	StructureCatalog.register_clear_zone(p_end.x, p_end.y, 2.0)
+	return {"node": mi, "length": dist, "max_vert_delta": max_v_delta}
+
+
+func _populate_village_props(
+	parent: Node3D,
+	generator: TerrainGenerator,
+	vc: Vector3,
+	style: Dictionary,
+	path_segments: Array[Dictionary],
+	placed_buildings: Array[Dictionary]
+) -> Dictionary:
+	var props_root := Node3D.new()
+	props_root.name = "Dorf_Ausstattung"
+	parent.add_child(props_root)
+
+	var lantern_cnt := 0
+	var bench_cnt := 0
+	var signpost_cnt := 0
+	var fence_cnt := 0
+	var crate_cnt := 0
+
+	# 4 Laternen rund um den Marktplatz (Arm zeigt zur Platzmitte!)
+	for li in 4:
+		var ang := float(li) * (TAU / 4.0) + 0.39
+		var lx := vc.x + cos(ang) * 8.75
+		var lz := vc.z + sin(ang) * 8.75
+		var ly := generator.get_surface_height_smooth(lx, lz) - 0.03
+		var yaw := rad_to_deg(atan2(vc.x - lx, vc.z - lz))
+		if _place_street_lantern(props_root, "PlatzLaterne_%d" % li, Vector3(lx, ly, lz), yaw, style) != null:
+			lantern_cnt += 1
+
+	# 2 Baenke gegenueber am Brunnen-Rand (Blick Richtung Brunnen)
+	for bi in 2:
+		var bang := float(bi) * PI + 1.18
+		var bx := vc.x + cos(bang) * 6.0
+		var bz := vc.z + sin(bang) * 6.0
+		var by := generator.get_surface_height_smooth(bx, bz) - 0.02
+		var byaw := rad_to_deg(atan2(vc.x - bx, vc.z - bz))
+		if _place_prop_glb(props_root, "res://assets/models/props/dorf_bank.glb", "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, 1.0, 1.2) != null:
+			bench_cnt += 1
+
+	# 1 Wegweiser am Hauptzugang des Marktplatzes
+	var sp_ang := 0.0
+	if not path_segments.is_empty():
+		var first_end: Vector2 = path_segments[0]["end"]
+		sp_ang = atan2(first_end.y - vc.z, first_end.x - vc.x) + 0.32
+	var swx := vc.x + cos(sp_ang) * 8.55
+	var swz := vc.z + sin(sp_ang) * 8.55
+	var swy := generator.get_surface_height_smooth(swx, swz) - 0.03
+	if _place_prop_glb(props_root, "res://assets/models/props/dorf_wegweiser.glb", "DorfWegweiser", Vector3(swx, swy, swz), rad_to_deg(-sp_ang) + 25.0, style, 1.0, 1.2) != null:
+		signpost_cnt += 1
+
+	# Kisten & Faesser neben Marktstaenden / Schmiede
+	for pb in placed_buildings:
+		var bid := str(pb.get("id", ""))
+		if crate_cnt < 3 and (bid == "haus_marktstand" or bid == "haus_schmied"):
+			var yaw_r := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
+			var right := Vector3(cos(yaw_r), 0.0, -sin(yaw_r))
+			var fwd := Vector3(sin(yaw_r), 0.0, cos(yaw_r))
+			var base_p: Vector3 = pb["pos"]
+			var cp := base_p + right * (2.9 if bid == "haus_marktstand" else 5.2) + fwd * (0.3 if bid == "haus_marktstand" else 1.8)
+			cp.y = generator.get_surface_height_smooth(cp.x, cp.z) - 0.02
+			if _place_prop_glb(props_root, "res://assets/models/props/hafen_kisten_faesser.glb", "DorfKisten_%d" % crate_cnt, cp, float(pb.get("yaw_deg", 0.0)) + 16.0, style, 1.0, 1.4) != null:
+				crate_cnt += 1
+		# Blumenzaun seitlich neben Wohn-/Hofgebaeuden (Tuerachse frei lassen!)
+		if bid in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "haus_bauer"]:
+			var yaw_r2 := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
+			var right2 := Vector3(cos(yaw_r2), 0.0, -sin(yaw_r2))
+			var fwd2 := Vector3(sin(yaw_r2), 0.0, cos(yaw_r2))
+			var bp: Vector3 = pb["pos"]
+			for s_idx in 2:
+				var side_s := -1.0 if s_idx == 0 else 1.0
+				var fp := bp + right2 * (side_s * 3.1) + fwd2 * 4.25
+				fp.y = generator.get_surface_height_smooth(fp.x, fp.z) - 0.03
+				if _place_prop_glb(props_root, "res://assets/models/props/dorf_zaun_blumen.glb", "Blumenzaun_%d_%d" % [fence_cnt, s_idx], fp, float(pb.get("yaw_deg", 0.0)), style, 1.0, 1.6) != null:
+					fence_cnt += 1
+
+	# Strassenlaternen entlang laengerer Dorfwege (>= 10 m)
+	for pi in path_segments.size():
+		var seg: Dictionary = path_segments[pi]
+		var seg_len := float(seg.get("length", 0.0))
+		if seg_len < 10.0:
+			continue
+		var p0: Vector2 = seg["start"]
+		var p1: Vector2 = seg["end"]
+		var dir2 := (p1 - p0) / seg_len
+		var side2 := Vector2(-dir2.y, dir2.x)
+		var side_sign := 1.0 if (pi % 2) == 0 else -1.0
+		var lp2 := p0.lerp(p1, 0.56) + side2 * (2.05 * side_sign)
+		var ly2 := generator.get_surface_height_smooth(lp2.x, lp2.y) - 0.03
+		var lyaw := rad_to_deg(atan2(-side2.x * side_sign, -side2.y * side_sign))
+		if _place_street_lantern(props_root, "WegLaterne_%d" % pi, Vector3(lp2.x, ly2, lp2.y), lyaw, style) != null:
+			lantern_cnt += 1
+
+	return {
+		"lantern_count": lantern_cnt,
+		"bench_count": bench_cnt,
+		"signpost_count": signpost_cnt,
+		"fence_count": fence_cnt,
+		"crate_count": crate_cnt,
+		"prop_count": lantern_cnt + bench_cnt + signpost_cnt + fence_cnt + crate_cnt,
+	}
 
 
 func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary) -> float:
@@ -997,32 +1295,42 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	add_child(v_root)
 	_register_cullable(v_root, vc.x, vc.z, 460.0)
 
-	# Natuerlicher Dorfbrunnen auf gewachsenem Boden statt Kasten-Podest!
+	# 1) Natuerlicher Dorfbrunnen + Marktplatz-Gelaendepad ZUERST registrieren!
 	var well_y := _build_village_well(v_root, generator, vc.x, vc.z, style)
+	generator.register_terrain_pad(vc.x, vc.z, 7.6, 7.6, 0.0, well_y, 7.0, 0.0, false)
 
 	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
 	var building_ids: Array[String] = []
 	if biome_id == TerrainGenerator.BIOME_FROST_TUNDRA and not is_starter:
-		building_ids = ["iglu_begehbar", "iglu_begehbar", "haus_marktstand", "wachturm", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "iglu_begehbar", "iglu_begehbar", "wachturm", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_SAND_MOUNTAIN or biome_id == TerrainGenerator.BIOME_STEPPE:
-		# Strikte Biom-Regel (v0.50.0): KEIN Bauernhof in der Wueste/Steppe! Stattdessen Wuestentempel & Karawanserei (modular abbaubar).
-		building_ids = ["wuestentempel", "wuesten_karawanserei", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+		# Strikte Biom-Regel (v0.50.0+): KEIN Bauernhof in der Wueste/Steppe! Stattdessen Wuestentempel & Karawanserei.
+		building_ids = ["haus_marktstand", "haus_marktstand", "wuestentempel", "wuesten_karawanserei", "haus_schmied", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_PLAINS or biome_id == TerrainGenerator.BIOME_ALPINE_MEADOW:
 		# Wiesen & Bergwiese: Modularer Bauernhof + Scheune + Windmuehle!
-		building_ids = ["haus_kirche_zwei_boegen", "bauernhof_scheune", "windmuehle", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "bauernhof_scheune", "windmuehle", "haus_schmied", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_FOREST or biome_id == TerrainGenerator.BIOME_BEECH_FOREST or biome_id == TerrainGenerator.BIOME_DWARF_FOREST:
-		# Wald-Biome: Modulares Holzfaeller-Blockhaus (+ Bauernhof nur im Buchenwald-Uebergang, sonst Fachwerk).
-		building_ids = ["haus_kirche_zwei_boegen", "blockhaus_wald", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "blockhaus_wald", "haus_schmied", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_MOUNTAIN:
-		building_ids = ["haus_kirche_zwei_boegen", "wachturm", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "wachturm", "haus_schmied", "haus_zauberer"]
 	else:
-		# Uebrige Biome (Kueste, Glimmer, Futuro, Asche): kein Bauernhof, sondern modulares Fachwerk/Wachturm.
-		building_ids = ["haus_kirche_zwei_boegen", "fachwerk_haus", "haus_marktstand", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "fachwerk_haus", "haus_schmied", "haus_zauberer"]
 
-	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4}]
+	# 2) Alle Gebaeude-Standorte finden, Pads registrieren und Gebaeude buendig setzen
+	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4, "is_well": true}]
+	var placed_buildings: Array[Dictionary] = []
 	var salt := 0x101
+	var stall_count := 0
 	for b_id in building_ids:
-		var site := _find_flat_building_site(generator, vc, b_id, placed_sites, biome_id, salt)
+		var is_stall := (b_id == "haus_marktstand")
+		var site := _find_flat_building_site(
+			generator, vc, b_id, placed_sites, biome_id, salt,
+			8.4 if is_stall else 13.5,
+			14.5 if is_stall else 54.0,
+			10.6 if is_stall else 18.5,
+			3.4 if is_stall else 5.2,
+			is_stall
+		)
 		salt += 0x137
 		var wx := float(site["wx"])
 		var wz := float(site["wz"])
@@ -1032,20 +1340,135 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var r_this := float(site.get("r", maxf(sz.x, sz.z) * 0.5))
 
 		# Sanfte Gelaende-Anpassung (Pad) ohne Podest oder Kasten!
-		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 1.5, sz.z * 0.5 + 1.5, yaw_deg, base_y, 8.0, 2.8, false)
+		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 1.5, sz.z * 0.5 + 1.5, yaw_deg, base_y, 7.5, 2.8, false)
 		var b_node := _place_grounded_building(v_root, b_id, wx, wz, yaw_deg, base_y, 0.0, null, style)
 		placed_sites.append({"wx": wx, "wz": wz, "r": r_this})
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
-		village_buildings_meta.append({
+		var door_cfg: Dictionary = StructureCatalog.get_info(b_id).get("door", {})
+		var door_local := Vector3(float(door_cfg.get("x", 0.0)), 0.0, float(door_cfg.get("z", sz.z * 0.5)) + 1.8) if not door_cfg.is_empty() else Vector3(0.0, 0.0, sz.z * 0.5 + 1.1)
+		var door_world := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz)) * door_local
+		var b_rec := {
 			"village_key": lm_key,
 			"biome": biome_id,
 			"id": b_id,
 			"modular": ModularBuildingSystem.BUILDING_ALLOWED_BIOMES.has(b_id),
 			"pos": Vector3(wx, base_y, wz),
+			"door_front": door_world,
 			"yaw_deg": yaw_deg,
 			"slope_diff": float(site.get("slope_diff", 0.0)),
 			"has_door": has_door,
+		}
+		village_buildings_meta.append(b_rec)
+		placed_buildings.append(b_rec)
+		if is_stall:
+			stall_count += 1
+
+	# 3) NACHDEM alle Pads registriert sind: Marktplatz-Pflaster & gelaendetreue Dorfwege!
+	_build_market_plaza(v_root, generator, vc, 8.6, style)
+	var path_mat := _get_cobble_path_mat(style, "road")
+	var path_segments: Array[Dictionary] = []
+	var max_path_delta := 0.0
+	var paths_root := Node3D.new()
+	paths_root.name = "Dorfwege"
+	v_root.add_child(paths_root)
+	var main_door_pts: Array[Vector2] = []
+	for bi in placed_buildings.size():
+		var pb: Dictionary = placed_buildings[bi]
+		var bid := str(pb["id"])
+		var df: Vector3 = pb["door_front"]
+		var df2 := Vector2(df.x, df.z)
+		var vc2 := Vector2(vc.x, vc.z)
+		var to_d := df2 - vc2
+		var d_len := to_d.length()
+		if d_len > 7.8:
+			var rim2 := vc2 + (to_d / d_len) * 7.6
+			var p_res := _build_terrain_path(paths_root, generator, "Dorfweg_%s_%d" % [bid, bi], rim2, df2, 2.0 if bid == "haus_marktstand" else 2.5, path_mat)
+			if p_res["node"] != null:
+				max_path_delta = maxf(max_path_delta, float(p_res["max_vert_delta"]))
+				path_segments.append({"start": rim2, "end": df2, "length": float(p_res["length"]), "id": bid})
+		if bid != "haus_marktstand":
+			main_door_pts.append(df2)
+	# Verbindende Ring-/Querverbindung zwischen benachbarten Hauptgebaeuden (< 28 m)
+	var spur_idx := 0
+	for i in main_door_pts.size():
+		var a := main_door_pts[i]
+		var best_j := -1
+		var best_d := 28.0
+		for j in range(i + 1, main_door_pts.size()):
+			var d_ab := a.distance_to(main_door_pts[j])
+			if d_ab >= 6.0 and d_ab < best_d:
+				best_d = d_ab
+				best_j = j
+		if best_j >= 0:
+			var sp_res := _build_terrain_path(paths_root, generator, "Dorfweg_Spur_%d" % spur_idx, a, main_door_pts[best_j], 2.1, path_mat)
+			if sp_res["node"] != null:
+				max_path_delta = maxf(max_path_delta, float(sp_res["max_vert_delta"]))
+				path_segments.append({"start": a, "end": main_door_pts[best_j], "length": float(sp_res["length"]), "id": "spur"})
+				spur_idx += 1
+
+	# 4) Laternen, Baenke, Wegweiser, Kisten/Faesser & Blumenzaeune
+	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
+
+	# 5) Animierte Dorfbewohner + Zwerg planen (werden von FaunaManager bei Spielernaehe gespawnt!)
+	var r_stall: Array[Vector3] = []
+	var smith_p := Vector3(vc.x + 6.0, well_y, vc.z + 3.0)
+	var church_p := Vector3(vc.x - 6.0, well_y, vc.z - 3.0)
+	var farm_p := Vector3(vc.x + 4.0, well_y, vc.z - 7.0)
+	for pb in placed_buildings:
+		var b_id := str(pb["id"])
+		var dfp: Vector3 = pb["door_front"]
+		if b_id == "haus_marktstand":
+			r_stall.append(Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z))
+		elif b_id == "haus_schmied":
+			smith_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+		elif b_id in ["haus_kirche_zwei_boegen", "wuestentempel"]:
+			church_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+		elif b_id in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "wuesten_karawanserei", "haus_bauer"]:
+			farm_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+	var well_front := Vector3(vc.x + 2.8, generator.get_surface_height_smooth(vc.x + 2.8, vc.z + 2.8), vc.z + 2.8)
+	var well_side := Vector3(vc.x - 3.6, generator.get_surface_height_smooth(vc.x - 3.6, vc.z + 2.0), vc.z + 2.0)
+	var stall_a := r_stall[0] if r_stall.size() > 0 else Vector3(vc.x + 5.0, well_y, vc.z + 4.2)
+	var stall_b := r_stall[1] if r_stall.size() > 1 else Vector3(vc.x - 5.0, well_y, vc.z + 4.2)
+	var resident_defs := [
+		{"role": "haendler", "name": "Markthändler", "dwarf": false, "wps": [stall_a, well_front, stall_b]},
+		{"role": "haendler", "name": "Krämerin", "dwarf": false, "wps": [stall_b, Vector3(vc.x, well_y, vc.z + 5.2), stall_a]},
+		{"role": "schmied", "name": "Dorfschmied", "dwarf": false, "wps": [smith_p, well_front.lerp(smith_p, 0.45)]},
+		{"role": "hueter", "name": "Tempelhüter", "dwarf": false, "wps": [church_p, well_side]},
+		{"role": "bauer", "name": "Dorfbewohner", "dwarf": false, "wps": [farm_p, well_side, stall_b, well_front]},
+		{"role": "zwerg", "name": "Dorfzwerg", "dwarf": true, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)]},
+	]
+	var planned_residents := 0
+	for ri in resident_defs.size():
+		var rd: Dictionary = resident_defs[ri]
+		var wps: Array = rd["wps"]
+		var hp: Vector3 = wps[0]
+		village_resident_plans.append({
+			"plan_key": "%s_res_%d" % [lm_key, ri],
+			"village_key": lm_key,
+			"role_id": str(rd["role"]),
+			"display_name": str(rd["name"]),
+			"home_pos": hp,
+			"waypoints": wps,
+			"is_dwarf": bool(rd["dwarf"]),
+			"style": style,
 		})
+		planned_residents += 1
+
+	village_plaza_meta.append({
+		"village_key": lm_key,
+		"center": vc,
+		"radius": 8.6,
+		"stall_count": stall_count,
+		"path_count": path_segments.size(),
+		"max_path_vert_delta": max_path_delta,
+		"lantern_count": int(prop_stats["lantern_count"]),
+		"bench_count": int(prop_stats["bench_count"]),
+		"signpost_count": int(prop_stats["signpost_count"]),
+		"fence_count": int(prop_stats["fence_count"]),
+		"crate_count": int(prop_stats["crate_count"]),
+		"prop_count": int(prop_stats["prop_count"]),
+		"resident_plan_count": planned_residents,
+	})
 
 	village_centers.append(Vector2(vc.x, vc.z))
 	village_count += 1
@@ -1070,7 +1493,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	# Automatische Fischerhuette + Steg, wenn ein echtes Gewaesser in der Naehe ist!
 	var water_spot := _find_waterfront_pier_site(generator, vc.x, vc.z, 24.0, 104.0, 12.0, 14.0)
 	if bool(water_spot.get("found", false)):
-		_build_fisherman_hut_and_pier(v_root, generator, water_spot["land_pos"], water_spot["water_dir"], style, 12.0, false)
+		_build_fisherman_hut_and_pier(v_root, generator, water_spot["land_pos"], water_spot["water_dir"], style, 12.0, false, water_spot.get("shore_profile", {}))
 	return lm_key
 
 
@@ -1188,6 +1611,43 @@ func _place_all_biome_villages(generator: TerrainGenerator, spawn_pos: Vector3) 
 		_place_extra_villages_in_cell(generator, cell, 0, max_v)
 
 
+func _analyze_shore_profile(generator: TerrainGenerator, wx: float, wz: float, wd: Vector3, max_d: float = 28.0) -> Dictionary:
+	var d_flut := max_d
+	var d_mid := max_d
+	var d_ebbe := max_d
+	var d_deep := max_d
+	var got_flut := false
+	var got_mid := false
+	var got_ebbe := false
+	var got_deep := false
+	var d := 0.0
+	while d <= max_d + 0.01:
+		var px := wx + wd.x * d
+		var pz := wz + wd.z * d
+		var py := float(generator.get_column_info(int(floor(px)), int(floor(pz)))["surface_y_f"])
+		if not got_flut and py < 66.0:
+			d_flut = d
+			got_flut = true
+		if not got_mid and py < 64.0:
+			d_mid = d
+			got_mid = true
+		if not got_ebbe and py < 62.0:
+			d_ebbe = d
+			got_ebbe = true
+		if not got_deep and py <= 60.8:
+			d_deep = d
+			got_deep = true
+		d += 1.0
+	var shore_type := "bank" if d_mid <= 6.5 else "beach"
+	return {
+		"d_flut": d_flut,
+		"d_mid": d_mid,
+		"d_ebbe": d_ebbe,
+		"d_deep": d_deep,
+		"shore_type": shore_type,
+	}
+
+
 func _find_waterfront_pier_site(
 	generator: TerrainGenerator,
 	origin_x: float,
@@ -1262,7 +1722,11 @@ func _find_waterfront_pier_site(
 				if not pier_ok or tip_y > sea - 1.4:
 					continue
 
-				var score := (h_max - h_min) * 5.0 + maxf(0.0, pier_y - PIER_MIN_DECK_Y) * 2.5 + r * 0.015 + (tip_y - (sea - 4.0)) * 0.4
+				# 3) Uferprofil analysieren -> kompakte Uferkante (Wasser direkt unter Veranda) stark bevorzugen!
+				var profile := _analyze_shore_profile(generator, wx, wz, wd, 28.0)
+				var d_mid := float(profile["d_mid"])
+				var bank_bonus := -22.0 if d_mid <= 6.5 else maxf(0.0, d_mid - 6.5) * 1.6
+				var score := (h_max - h_min) * 5.0 + maxf(0.0, pier_y - PIER_MIN_DECK_Y) * 2.5 + r * 0.015 + (tip_y - (sea - 4.0)) * 0.4 + bank_bonus
 				if score < float(best["score"]):
 					best = {
 						"found": true,
@@ -1272,8 +1736,9 @@ func _find_waterfront_pier_site(
 						"pier_y": pier_y,
 						"tip_seabed_y": tip_y,
 						"score": score,
+						"shore_profile": profile,
 					}
-					if (h_max - h_min) <= 1.4 and tip_y <= sea - 1.6 and pier_y <= PIER_MIN_DECK_Y + 0.90:
+					if str(profile["shore_type"]) == "bank" and (h_max - h_min) <= 1.4 and tip_y <= sea - 1.6 and pier_y <= PIER_MIN_DECK_Y + 0.90:
 						return best
 		r += step_r
 	return best
@@ -1357,7 +1822,8 @@ func _build_fisherman_hut_and_pier(
 	water_dir: Vector3,
 	style: Dictionary,
 	pier_len: float = 14.0,
-	with_boat: bool = false
+	with_boat: bool = false,
+	shore_profile: Dictionary = {}
 ) -> Node3D:
 	var wd := Vector3(water_dir.x, 0.0, water_dir.z)
 	if wd.length() < 0.01:
@@ -1746,6 +2212,8 @@ func _build_fisherman_hut_and_pier(
 		"stair_top_world_pos": pier_mid + wd * (z_ramp1_start - 0.75) + side_vec * absf(dock_lx),
 	})
 
+	var resolved_profile := shore_profile if not shore_profile.is_empty() else _analyze_shore_profile(generator, land_pos.x, land_pos.z, wd, 28.0)
+
 	if with_boat:
 		# Boot liegt direkt neben dem unteren Bootsanleger (local_x = -4.25 -> +side_vec * 4.25!)
 		var boat_pos := pier_mid + wd * low_mid_z + side_vec * 4.25
@@ -1764,7 +2232,239 @@ func _build_fisherman_hut_and_pier(
 		landmarks["steg"] = lm
 		landmarks["boot"] = low_dock_world_pos
 
+		_populate_harbor_outpost(parent, generator, land_pos, wd, pier_mid, pier_y, pier_len, style, resolved_profile)
+	else:
+		# Kompakte Dorf-Fischerhuetten bekommen 1 Netzgestell & 1 Kisten-/Fass-Gruppe an Land
+		var right_v := Vector3(wd.z, 0.0, -wd.x)
+		for side_s in [-1.0, 1.0]:
+			var rp := land_pos + right_v * (float(side_s) * 4.4) - wd * 0.5
+			var rgy := generator.get_surface_height_smooth(rp.x, rp.z)
+			if rgy >= float(TerrainGenerator.SEA_LEVEL) + 0.45:
+				if side_s < 0.0:
+					_place_prop_glb(parent, "res://assets/models/props/hafen_netzgestell.glb", "DorfHafenNetz", Vector3(rp.x, rgy - 0.03, rp.z), yaw_deg + 14.0, style, 1.0, 1.6)
+				else:
+					_place_prop_glb(parent, "res://assets/models/props/hafen_kisten_faesser.glb", "DorfHafenKisten", Vector3(rp.x, rgy - 0.02, rp.z), yaw_deg - 18.0, style, 1.0, 1.4)
+
 	return hut
+
+
+func _find_dry_harbor_spot(generator: TerrainGenerator, land_pos: Vector3, wd: Vector3, right_v: Vector3, candidates: Array, min_y: float, used: Array[Dictionary], min_sep: float) -> Dictionary:
+	for cand in candidates:
+		var lat := float(cand[0])
+		var fwd := float(cand[1])
+		var p := land_pos + right_v * lat + wd * fwd
+		var gy := generator.get_surface_height_smooth(p.x, p.z)
+		if gy < min_y:
+			continue
+		var too_close := false
+		for u in used:
+			if Vector2(p.x - float(u["x"]), p.z - float(u["z"])).length() < min_sep + float(u["r"]):
+				too_close = true
+				break
+		if too_close:
+			continue
+		return {"found": true, "pos": Vector3(p.x, gy, p.z)}
+	var fb_p := land_pos + right_v * float(candidates[0][0]) + wd * float(candidates[0][1])
+	return {"found": false, "pos": Vector3(fb_p.x, maxf(min_y, generator.get_surface_height_smooth(fb_p.x, fb_p.z)), fb_p.z)}
+
+
+func _populate_harbor_outpost(
+	parent: Node3D,
+	generator: TerrainGenerator,
+	land_pos: Vector3,
+	wd: Vector3,
+	pier_mid: Vector3,
+	pier_y: float,
+	pier_len: float,
+	style: Dictionary,
+	shore_profile: Dictionary
+) -> void:
+	var outpost := Node3D.new()
+	outpost.name = "Hafen_Ausstattung"
+	parent.add_child(outpost)
+
+	var right_v := Vector3(wd.z, 0.0, -wd.x)
+	var yaw_deg := rad_to_deg(atan2(wd.x, wd.z))
+	var sea := float(TerrainGenerator.SEA_LEVEL)
+	var min_dry_y := sea + 0.38
+	var shore_type := str(shore_profile.get("shore_type", "bank"))
+
+	# Vorbelegter Huetten- & Steg-Bereich
+	var used: Array[Dictionary] = [{"x": land_pos.x, "z": land_pos.z, "r": 4.4}]
+	var has_boardwalk := false
+
+	# 1) Hafen-Unterstand (material "roof_slate_blue" -> automatischer Reetdach-Tausch in Wueste!)
+	var sh_res := _find_dry_harbor_spot(generator, land_pos, wd, right_v, [[7.8, -1.2], [-7.8, -1.2], [8.5, -4.0], [-8.5, -4.0], [5.8, -6.5], [-5.8, -6.5]], min_dry_y + 0.15, used, 2.4)
+	var sh_pos: Vector3 = sh_res["pos"]
+	var sh_yaw := yaw_deg + (-18.0 if sh_pos.dot(right_v) > land_pos.dot(right_v) else 18.0)
+	generator.register_terrain_pad(sh_pos.x, sh_pos.z, 2.6, 1.9, sh_yaw, sh_pos.y - 0.03, 4.0, 0.0, false)
+	var has_shelter := _place_prop_glb(outpost, "res://assets/models/props/hafen_unterstand.glb", "HafenUnterstand", sh_pos - Vector3(0.0, 0.03, 0.0), sh_yaw, style, 1.0, 3.6) != null
+	used.append({"x": sh_pos.x, "z": sh_pos.z, "r": 2.9})
+	if has_shelter:
+		var sh_l := OmniLight3D.new()
+		sh_l.position = sh_pos + Vector3(0.0, 1.85, 0.0)
+		sh_l.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+		sh_l.light_energy = 1.6
+		sh_l.omni_range = 8.5
+		sh_l.shadow_enabled = false
+		sh_l.distance_fade_enabled = true
+		sh_l.distance_fade_begin = 38.0
+		sh_l.distance_fade_length = 10.0
+		outpost.add_child(sh_l)
+
+	# Gelaendetreuer Strandbohlenweg zwischen Landzugang der Huette und Unterstand / Strand (kein Schweben!)
+	if shore_type == "beach":
+		var bw_mat := _get_wood_planks_mat("harbor_bw_" + str(style.get("key", "def")), Color(0.84, 0.72, 0.56), 1.0)
+		bw_mat.uv1_triplanar = false
+		bw_mat.uv1_scale = Vector3.ONE
+		var bw_start3 := land_pos + (right_v * 3.4 if sh_pos.dot(right_v) > land_pos.dot(right_v) else -right_v * 3.4) - wd * 0.4
+		var bw_end3 := sh_pos + wd * 1.4
+		var bw_res := _build_terrain_path(outpost, generator, "Strandbohlenweg", Vector2(bw_start3.x, bw_start3.z), Vector2(bw_end3.x, bw_end3.z), 1.85, bw_mat)
+		has_boardwalk = (bw_res["node"] != null)
+
+	# 2) 2x Fischernetz-Trockengestelle
+	var net_cnt := 0
+	for ni in 2:
+		var n_cands := [[-5.6, -1.6], [-6.8, 0.8], [5.4, 1.2], [-4.8, -5.2]] if ni == 0 else [[5.8, -4.4], [-9.2, -2.5], [9.8, -3.5], [4.5, -6.2]]
+		var nr := _find_dry_harbor_spot(generator, land_pos, wd, right_v, n_cands, min_dry_y, used, 1.8)
+		var np: Vector3 = nr["pos"]
+		if _place_prop_glb(outpost, "res://assets/models/props/hafen_netzgestell.glb", "HafenNetz_%d" % ni, np - Vector3(0.0, 0.03, 0.0), yaw_deg + (22.0 if ni == 0 else -16.0), style, 1.0, 1.8) != null:
+			net_cnt += 1
+			used.append({"x": np.x, "z": np.z, "r": 1.7})
+
+	# 3) 2x Kisten- & Faesser-Cluster
+	var crate_cnt := 0
+	for ci in 2:
+		var c_cands := [[4.0, -2.2], [4.6, 0.8], [-4.2, -3.0], [3.5, -4.2]] if ci == 0 else [[-4.8, 1.5], [6.2, 2.0], [-6.2, -3.8], [0.5, -4.8]]
+		var cr := _find_dry_harbor_spot(generator, land_pos, wd, right_v, c_cands, min_dry_y, used, 1.1)
+		var cp: Vector3 = cr["pos"]
+		if _place_prop_glb(outpost, "res://assets/models/props/hafen_kisten_faesser.glb", "HafenKisten_%d" % ci, cp - Vector3(0.0, 0.02, 0.0), yaw_deg + (14.0 if ci == 0 else -28.0), style, 1.0, 1.3) != null:
+			crate_cnt += 1
+			used.append({"x": cp.x, "z": cp.z, "r": 1.1})
+
+	# 4) 2x Hafen-Laternen (nahe Huetten-Zugang & Unterstand)
+	var lan_cnt := 0
+	for li in 2:
+		var l_cands := [[3.4, 2.2], [4.2, 0.4], [3.8, -1.0]] if li == 0 else [[-4.0, 2.2], [-4.8, -0.4], [-3.2, -4.0]]
+		var lr := _find_dry_harbor_spot(generator, land_pos, wd, right_v, l_cands, min_dry_y, used, 0.9)
+		var lp: Vector3 = lr["pos"]
+		if _place_street_lantern(outpost, "HafenLaterne_%d" % li, lp - Vector3(0.0, 0.03, 0.0), yaw_deg + (90.0 if li == 0 else -90.0), style) != null:
+			lan_cnt += 1
+			used.append({"x": lp.x, "z": lp.z, "r": 0.9})
+
+	# 5) 1x Holzbank mit Blick aufs Meer
+	var br := _find_dry_harbor_spot(generator, land_pos, wd, right_v, [[-3.8, -2.0], [3.8, -4.8], [-6.2, -1.0], [6.4, -0.6]], min_dry_y, used, 1.2)
+	var has_bench := _place_prop_glb(outpost, "res://assets/models/props/dorf_bank.glb", "HafenBank", (br["pos"] as Vector3) - Vector3(0.0, 0.02, 0.0), yaw_deg, style, 1.0, 1.2) != null
+	if has_bench:
+		used.append({"x": (br["pos"] as Vector3).x, "z": (br["pos"] as Vector3).z, "r": 1.2})
+
+	# 6) Steinkreis-Lagerfeuer mit Glut & warmem Licht
+	var fr := _find_dry_harbor_spot(generator, land_pos, wd, right_v, [[4.8, -0.8], [-5.4, -3.4], [0.8, -5.6], [-2.5, -5.2]], min_dry_y, used, 1.3)
+	var fp: Vector3 = fr["pos"]
+	var fire_root := Node3D.new()
+	fire_root.name = "HafenLagerfeuer"
+	fire_root.position = fp
+	outpost.add_child(fire_root)
+	var stone_m := _get_stone_mat(style, "fire_stone", 0.9)
+	for si in 7:
+		var sa := float(si) * (TAU / 7.0)
+		var rock := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		rm.size = Vector3(0.28, 0.18, 0.24)
+		rock.mesh = rm
+		rock.material_override = stone_m
+		rock.position = Vector3(cos(sa) * 0.52, 0.07, sin(sa) * 0.52)
+		rock.rotation_degrees.y = rad_to_deg(-sa) + 18.0
+		fire_root.add_child(rock)
+	var log_m := _get_bark_pile_mat()
+	for li_f in 3:
+		var lg := MeshInstance3D.new()
+		var lm := CylinderMesh.new()
+		lm.top_radius = 0.06
+		lm.bottom_radius = 0.07
+		lm.height = 0.72
+		lg.mesh = lm
+		lg.material_override = log_m
+		lg.rotation_degrees = Vector3(68.0, float(li_f) * 60.0, 0.0)
+		lg.position = Vector3(0.0, 0.14, 0.0)
+		fire_root.add_child(lg)
+	var ember_m := StandardMaterial3D.new()
+	ember_m.albedo_color = Color(0.95, 0.36, 0.08)
+	ember_m.emission_enabled = true
+	ember_m.emission = Color(1.0, 0.44, 0.10)
+	ember_m.emission_energy_multiplier = 2.8
+	var emb := MeshInstance3D.new()
+	var ebm := SphereMesh.new()
+	ebm.radius = 0.24
+	ebm.height = 0.22
+	emb.mesh = ebm
+	emb.material_override = ember_m
+	emb.position = Vector3(0.0, 0.10, 0.0)
+	fire_root.add_child(emb)
+	var fl := OmniLight3D.new()
+	fl.position = Vector3(0.0, 0.65, 0.0)
+	fl.light_color = Color(1.0, 0.58, 0.22)
+	fl.light_energy = 2.2
+	fl.omni_range = 10.5
+	fl.shadow_enabled = false
+	fl.distance_fade_enabled = true
+	fl.distance_fade_begin = 38.0
+	fl.distance_fade_length = 12.0
+	fire_root.add_child(fl)
+	StructureCatalog.register_clear_zone(fp.x, fp.z, 2.2)
+	used.append({"x": fp.x, "z": fp.z, "r": 1.4})
+
+	# 7) 3 Ufer-Felsbrocken (Sandstein in Wueste, sonst Basalt) mit Abstand >= 2.4 m zu allen Props
+	var boulder_glb := "res://assets/models/rocks/fels_sandstein.glb" if bool(style.get("use_sandstone", false)) else "res://assets/models/rocks/fels_basalt.glb"
+	var boulder_cnt := 0
+	var b_offsets := [[-9.8, 3.0, 0.62], [9.8, 2.4, 0.72], [-11.8, -1.6, 0.80]]
+	for bi in b_offsets.size():
+		var bo: Array = b_offsets[bi]
+		var bp := land_pos + right_v * float(bo[0]) + wd * float(bo[1])
+		var clear_ok := true
+		for u in used:
+			if Vector2(bp.x - float(u["x"]), bp.z - float(u["z"])).length() < 2.4 + float(u["r"]):
+				clear_ok = false
+				break
+		if not clear_ok:
+			bp = land_pos + right_v * (signf(float(bo[0])) * (absf(float(bo[0])) + 2.8)) + wd * float(bo[1])
+		var bgy := generator.get_surface_height_smooth(bp.x, bp.z)
+		if _place_prop_glb(outpost, boulder_glb, "UferFels_%d" % bi, Vector3(bp.x, bgy - 0.18, bp.z), yaw_deg + float(bi) * 67.0, {}, float(bo[2]), 1.4) != null:
+			boulder_cnt += 1
+
+	# 8) Animierter Hafenfischer gut sichtbar auf dem offenen Steg (deck Y = pier_y!)
+	var p_pier_land := Vector3(land_pos.x, pier_y, land_pos.z) + wd * 4.2
+	var p_pier_mid := Vector3(pier_mid.x, pier_y, pier_mid.z)
+	var p_pier_tip := pier_mid + wd * (pier_len * 0.5 - 2.6)
+	p_pier_tip.y = pier_y
+	village_resident_plans.append({
+		"plan_key": "harbor_fischer_0",
+		"village_key": "hafen",
+		"role_id": "fischer",
+		"display_name": "Hafenfischer",
+		"home_pos": p_pier_mid,
+		"waypoints": [p_pier_mid, p_pier_tip, p_pier_land],
+		"is_dwarf": false,
+		"style": style,
+	})
+
+	harbor_props_meta = {
+		"shore_type": shore_type,
+		"land_biome_key": str(style.get("key", "meer")),
+		"d_flut": float(shore_profile.get("d_flut", 0.0)),
+		"d_mid": float(shore_profile.get("d_mid", 0.0)),
+		"d_ebbe": float(shore_profile.get("d_ebbe", 0.0)),
+		"d_deep": float(shore_profile.get("d_deep", 0.0)),
+		"has_shelter": has_shelter,
+		"net_rack_count": net_cnt,
+		"crate_count": crate_cnt,
+		"lantern_count": lan_cnt,
+		"has_bench": has_bench,
+		"has_campfire": true,
+		"boulder_count": boulder_cnt,
+		"has_boardwalk": has_boardwalk,
+		"has_fisher": true,
+	}
 
 
 func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
@@ -1811,8 +2511,15 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	add_child(harbor_root)
 	_register_cullable(harbor_root, land_p.x, land_p.z, 460.0)
 
-	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_OCEAN)
-	_build_fisherman_hut_and_pier(harbor_root, generator, land_p, water_dir, style, pier_len, true)
+	# Echtes Land-Biom an der Kueste bestimmen (Wuestenkuesten -> Sandstein/Reetdach statt blauem Schiefer!)
+	var land_col := generator.get_column_info(int(floor(land_p.x)), int(floor(land_p.z)))
+	var land_bid := int(land_col["biome"])
+	if land_bid == TerrainGenerator.BIOME_OCEAN:
+		land_bid = TerrainGenerator.BIOME_SHORE
+	var style := VillageBiomeStyles.get_style(land_bid)
+	harbor_props_meta["biome_id"] = land_bid
+	_build_fisherman_hut_and_pier(harbor_root, generator, land_p, water_dir, style, pier_len, true, coast.get("shore_profile", {}))
+	harbor_props_meta["biome_id"] = land_bid
 
 
 func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
@@ -1912,13 +2619,13 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 					r_inst.rotation_degrees.y = float(rs["yaw"])
 					r_inst.scale = Vector3.ONE * float(rs["sc"])
 					m_root.add_child(r_inst)
-	# 3 gerade Schienen (je 2.0 m) entlang +Z
+	# 3 gerade Schienen (je 2.0 m) entlang +Z -> Endpunkt exakt (0.00, 8.20)
 	for i in 3:
 		_place_grounded_building(m_root, "schiene_gerade", 0.0, 3.2 + float(i) * 2.0, 0.0, 0.0, 0.0, null)
-	# 90°-Kurve sauber tangential ausgerichtet (-90° Drehung -> biegt von +Z nach +X)
-	_place_grounded_building(m_root, "schiene_kurve_90", 1.15, 9.15, 90.0, 0.0, 0.0, null)
-	# Prellbock exakt am Ende des Bogens
-	_place_grounded_building(m_root, "schiene_prellbock", 3.15, 10.30, 90.0, 0.0, 0.0, null)
+	# 90°-Kurve (R=2.50 m, Enden (+1.25,+1.25) & (-1.25,-1.25)): rot=180° bei (1.25, 9.45) -> Anschluss (0.00, 8.20), Ausgang (2.50, 10.70) nach +X!
+	_place_grounded_building(m_root, "schiene_kurve_90", 1.25, 9.45, 180.0, 0.0, 0.0, null)
+	# Prellbock (z=[-0.75,+0.75], Stahlpuffer zeigt zu +Z_local): rot=-90° bei (3.25, 10.70) -> buendig an (2.50, 10.70), Puffer weist gegen -X!
+	_place_grounded_building(m_root, "schiene_prellbock", 3.25, 10.70, -90.0, 0.0, 0.0, null)
 
 	var lm_local := Vector3(0.0, 1.8, 8.5)
 	landmarks["mine"] = Transform3D(Basis(Vector3.UP, deg_to_rad(best_yaw)), mine_pos) * lm_local

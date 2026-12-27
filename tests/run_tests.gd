@@ -66,6 +66,7 @@ func _run_all() -> void:
 	await _test_v049_visual_and_structural_overhaul()
 	await _test_v050_modular_desert_drops_ghosts_and_rig_v2()
 	await _test_v0501_streaming_pause_and_prop_collision()
+	await _test_v051_villages_residents_and_smart_harbor()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2914,8 +2915,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("application/file_version=\"0.50.") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.50.0: export_presets.cfg hat 0.50.x & embed_pck=true"
+		(ep_txt.contains("application/file_version=\"0.50.") or ep_txt.contains("application/file_version=\"0.51.")) and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.50.0: export_presets.cfg hat 0.5x & embed_pck=true"
 	)
 
 
@@ -3523,7 +3524,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.50."), "v0.50.0: GameConfig BUILD_VERSION == v0.50.x (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.5"), "v0.50.0: GameConfig BUILD_VERSION == v0.5x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3531,7 +3532,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver.begins_with("v0.50."), "v0.50.0: build_info.json version == v0.50.x (%s)" % bi_ver)
+	_assert(bi_ver.begins_with("v0.5"), "v0.50.0: build_info.json version == v0.5x (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -3899,7 +3900,7 @@ func _test_v049_visual_and_structural_overhaul() -> void:
 	if mine_n != null:
 		var m_portal_y := mine_n.position.y
 		var m_terrain_portal := float(gen.get_column_info(int(floor(mine_n.position.x)), int(floor(mine_n.position.z)))["surface_y_f"])
-		var rail_end_w := mine_n.global_transform * Vector3(3.15, 0.0, 10.30)
+		var rail_end_w := mine_n.global_transform * Vector3(3.25, 0.0, 10.70)
 		var m_terrain_end := float(gen.get_column_info(int(floor(rail_end_w.x)), int(floor(rail_end_w.z)))["surface_y_f"])
 		_assert(absf(m_portal_y - m_terrain_portal) <= 0.60 and absf(rail_end_w.y - m_terrain_end) <= 0.60, "v0.49.1: Mine_Entrance Portal & Schienenende buendig auf Gelaende-Pad (d_portal=%.2f, d_end=%.2f)" % [absf(m_portal_y - m_terrain_portal), absf(rail_end_w.y - m_terrain_end)])
 	ws.queue_free()
@@ -4027,7 +4028,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.50.1", "v0.50.1: GameConfig BUILD_VERSION == v0.50.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.51.0", "v0.51.0: GameConfig BUILD_VERSION == v0.51.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4035,12 +4036,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.50.1", "v0.50.1: build_info.json version == v0.50.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.51.0", "v0.51.0: build_info.json version == v0.51.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.50.1.0\""), "v0.50.1: export_presets.cfg hat 0.50.1.0")
+	_assert(ep_txt.contains("application/file_version=\"0.51.0.0\""), "v0.51.0: export_presets.cfg hat 0.51.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4367,3 +4368,138 @@ func _remove_dir_recursive(abs_path: String) -> void:
 		entry = dir.get_next()
 	dir.list_dir_end()
 	DirAccess.remove_absolute(abs_path)
+
+
+func _find_first_node_of_class(node: Node, target_class: String) -> Node:
+	if node.get_class() == target_class:
+		return node
+	for ch in node.get_children():
+		var f := _find_first_node_of_class(ch, target_class)
+		if f != null:
+			return f
+	return null
+
+
+func _test_v051_villages_residents_and_smart_harbor() -> void:
+	print("--- Test v0.51.0: Lebendige Doerfer (Wege, Marktplatz, Laternen, Bewohner), Ufer-Hafen & Schienenkurve ---")
+	# 1) Alle 8 neuen GLB-Assets vorhanden & ladbar
+	var v051_glbs := [
+		"res://assets/models/props/dorf_laterne.glb",
+		"res://assets/models/props/dorf_bank.glb",
+		"res://assets/models/props/dorf_wegweiser.glb",
+		"res://assets/models/props/dorf_zaun_blumen.glb",
+		"res://assets/models/props/hafen_netzgestell.glb",
+		"res://assets/models/props/hafen_kisten_faesser.glb",
+		"res://assets/models/props/hafen_unterstand.glb",
+		"res://assets/models/npcs/bewohner_dorf.glb",
+	]
+	var missing_v051 := 0
+	for gp in v051_glbs:
+		if not ResourceLoader.exists(gp) or ResourceLoader.load(gp) == null:
+			missing_v051 += 1
+			printerr("[v0.51] Missing/unloadable GLB: " + gp)
+	_assert(missing_v051 == 0, "v0.51.0: Alle 8 neuen Dorf-/Hafen-/Bewohner-GLBs ladbar (%d fehlend)" % missing_v051)
+
+	# 2) bewohner_dorf.glb enthaelt Skeleton3D + AnimationPlayer mit Idle/Walk/Wave
+	var v_scene := ResourceLoader.load("res://assets/models/npcs/bewohner_dorf.glb") as PackedScene
+	var has_skel := false
+	var anims_ok := false
+	if v_scene != null:
+		var v_inst := v_scene.instantiate()
+		has_skel = _find_first_node_of_class(v_inst, "Skeleton3D") != null
+		var ap := _find_first_node_of_class(v_inst, "AnimationPlayer") as AnimationPlayer
+		if ap != null:
+			var alist := ap.get_animation_list()
+			var got_i := false; var got_w := false; var got_v := false
+			for an in alist:
+				var al := str(an).to_lower()
+				if al.begins_with("idle"): got_i = true
+				elif al.begins_with("walk"): got_w = true
+				elif al.begins_with("wave"): got_v = true
+			anims_ok = got_i and got_w and got_v
+		v_inst.queue_free()
+	_assert(has_skel and anims_ok, "v0.51.0: bewohner_dorf.glb hat Skeleton3D & Animationen Idle/Walk/Wave (skel=%s, anims=%s)" % [str(has_skel), str(anims_ok)])
+
+	# 3) Katalog-Invarianten unveraendert (12 Strukturen, 27 Fauna-Arten)
+	_assert(StructureCatalog.get_all_ids().size() == 12, "v0.51.0: StructureCatalog Invariante 12 erhalten (%d)" % StructureCatalog.get_all_ids().size())
+	_assert(FaunaCatalog.get_all_ids().size() == 27, "v0.51.0: FaunaCatalog Invariante 27 erhalten (%d)" % FaunaCatalog.get_all_ids().size())
+
+	# 4) Weltgenerierung & Dorf-Infrastruktur
+	var gen := TerrainGenerator.new("UMBRA-V050-TEST")
+	var spawn := Vector3(0.0, float(gen.get_column_info(0, 0)["surface_y"]), 0.0)
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	ws.populate(gen, spawn)
+	await process_frame
+
+	_assert(not ws.village_plaza_meta.is_empty(), "v0.51.0: Mindestens 1 Dorf-Marktplatz erzeugt (%d)" % ws.village_plaza_meta.size())
+	if not ws.village_plaza_meta.is_empty():
+		var pm: Dictionary = ws.village_plaza_meta[0]
+		var vc: Vector3 = pm["center"]
+		var starter_plaza := ws.get_node_or_null("Village_Starter/Marktplatz_Pflaster")
+		_assert(starter_plaza != null, "v0.51.0: Startdorf hat gelaendetreues Marktplatz_Pflaster")
+		_assert(int(pm.get("stall_count", 0)) >= 2, "v0.51.0: Startdorf hat >=2 Marktstaende (%d)" % int(pm.get("stall_count", 0)))
+		_assert(int(pm.get("path_count", 0)) >= 5, "v0.51.0: Startdorf hat >=5 Dorfwege (%d)" % int(pm.get("path_count", 0)))
+		_assert(float(pm.get("max_path_vert_delta", 99.0)) <= 0.20, "v0.51.0: Dorfwege liegen buendig am Gelaende (max_delta=%.3f)" % float(pm.get("max_path_vert_delta", 99.0)))
+		_assert(int(pm.get("lantern_count", 0)) >= 4, "v0.51.0: Startdorf hat >=4 Laternen (%d)" % int(pm.get("lantern_count", 0)))
+		_assert(int(pm.get("bench_count", 0)) >= 2 and int(pm.get("signpost_count", 0)) >= 1, "v0.51.0: Startdorf hat Baenke & Wegweiser (baenke=%d, wegweiser=%d)" % [int(pm.get("bench_count", 0)), int(pm.get("signpost_count", 0))])
+		_assert(int(pm.get("resident_plan_count", 0)) >= 5, "v0.51.0: Startdorf plant >=5 Bewohner (%d)" % int(pm.get("resident_plan_count", 0)))
+
+		# 5) VillageResident Spawn, Interaktion, Pause-Freeze & Patrouillen-Bewegung
+		var fm := FaunaManager.new()
+		root.add_child(fm)
+		fm.world_structures = ws
+		var sp_cnt := fm.spawn_residents_near(vc, 110.0)
+		var residents := fm.get_active_residents()
+		var human_cnt := 0
+		var dwarf_cnt := 0
+		for r in residents:
+			if r.is_dwarf: dwarf_cnt += 1
+			else: human_cnt += 1
+		_assert(sp_cnt >= 5 and human_cnt >= 1 and dwarf_cnt >= 1, "v0.51.0: FaunaManager spawnt >=5 VillageResidents inkl. Mensch & Zwerg (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
+		if not residents.is_empty():
+			var r0 := residents[0]
+			var near_r := fm.find_nearest_resident(r0.global_position, 4.6)
+			_assert(near_r != null and near_r.is_interactable_npc() and not near_r.get_target_hud_text().is_empty() and not near_r.get_dialogue_text().is_empty(), "v0.51.0: VillageResident ist per [E] ansprechbar mit HUD & Dialog")
+			var p_start := r0.global_position
+			r0._pause_timer = 0.0
+			r0._wp_idx = 1 if r0.waypoints.size() > 1 else 0
+			r0.set_paused(true)
+			for _ps in 6:
+				r0._physics_process(0.1)
+			_assert(r0.global_position.distance_to(p_start) < 0.001, "v0.51.0: VillageResident friert bei set_paused(true) ein")
+			r0.set_paused(false)
+			for _st in 12:
+				r0._physics_process(0.1)
+			_assert(r0.global_position.distance_to(p_start) > 0.05, "v0.51.0: VillageResident bewegt sich nach set_paused(false) entlang Wegpunkten (dist=%.2f)" % r0.global_position.distance_to(p_start))
+		fm.queue_free()
+		await process_frame
+
+	# 6) Smarter Ufer-Hafen & Ausstattung
+	var hm := ws.harbor_props_meta
+	_assert(not hm.is_empty(), "v0.51.0: harbor_props_meta befuellt")
+	if not hm.is_empty():
+		var st_t := str(hm.get("shore_type", ""))
+		_assert(bool(hm.get("has_shelter", false)), "v0.51.0: Hafen hat hafen_unterstand.glb")
+		_assert(int(hm.get("net_rack_count", 0)) >= 2 and int(hm.get("crate_count", 0)) >= 2 and int(hm.get("lantern_count", 0)) >= 2, "v0.51.0: Hafen hat >=2 Netze, Kisten & Laternen (net=%d, crate=%d, lan=%d)" % [int(hm.get("net_rack_count", 0)), int(hm.get("crate_count", 0)), int(hm.get("lantern_count", 0))])
+		_assert(bool(hm.get("has_bench", false)) and bool(hm.get("has_campfire", false)) and bool(hm.get("has_fisher", false)), "v0.51.0: Hafen hat Bank, Lagerfeuer & Hafenfischer")
+		_assert((st_t == "bank" or st_t == "beach") and str(hm.get("land_biome_key", "meer")) != "meer", "v0.51.0: Hafen erkennt Uferprofil & Land-Biom (type=%s, biom=%s)" % [st_t, str(hm.get("land_biome_key", ""))])
+
+	# 7) Mine_Entrance 90°-Schienenkurve & Prellbock buendig ausgerichtet
+	var mine_n := ws.get_node_or_null("Mine_Entrance") as Node3D
+	_assert(mine_n != null, "v0.51.0: Mine_Entrance vorhanden")
+	if mine_n != null:
+		var curve_n: Node3D = null
+		var buf_n: Node3D = null
+		for ch in mine_n.get_children():
+			if ch is Node3D:
+				if ch.name.contains("schiene_kurve_90") or (ch.position.distance_to(Vector3(1.25, 0.0, 9.45)) < 0.05 and absf(wrapf(ch.rotation_degrees.y - 180.0, -180.0, 180.0)) < 1.0):
+					curve_n = ch as Node3D
+				elif ch.name.contains("schiene_prellbock") or (ch.position.distance_to(Vector3(3.25, 0.0, 10.70)) < 0.05 and absf(wrapf(ch.rotation_degrees.y - (-90.0), -180.0, 180.0)) < 1.0):
+					buf_n = ch as Node3D
+		_assert(curve_n != null and curve_n.position.distance_to(Vector3(1.25, 0.0, 9.45)) <= 0.02 and absf(wrapf(curve_n.rotation_degrees.y - 180.0, -180.0, 180.0)) <= 0.5, "v0.51.0: schiene_kurve_90 exakt an (1.25, 0, 9.45) mit yaw=180°")
+		_assert(buf_n != null and buf_n.position.distance_to(Vector3(3.25, 0.0, 10.70)) <= 0.02 and absf(wrapf(buf_n.rotation_degrees.y - (-90.0), -180.0, 180.0)) <= 0.5, "v0.51.0: schiene_prellbock exakt an (3.25, 0, 10.70) mit yaw=-90°")
+
+	ws.queue_free()
+	await process_frame
+

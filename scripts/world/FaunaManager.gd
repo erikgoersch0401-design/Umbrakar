@@ -10,6 +10,7 @@ signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
 
 const CELL_SIZE := 48.0
 const MAX_ACTIVE_CREATURES := 24
+const MAX_ACTIVE_RESIDENTS := 14
 const MAX_UNDERGROUND_MOBS := 12
 const MAX_SPAWNS_PER_FRAME := 1
 const MAX_QUEUE_LEN := 12
@@ -50,10 +51,12 @@ var player_ref: Node3D = null
 var world_structures: WorldStructures = null
 
 var _creatures: Array[FaunaCreature] = []
+var _residents: Array[VillageResident] = []
 var _ug_mobs: Array[FaunaCreature] = []
 var _spawn_queue: Array[Dictionary] = []
 var _spawned_cells: Dictionary = {} # cell_key -> true
 var _spawned_villages: Dictionary = {} # village_idx -> true
+var _spawned_resident_keys: Dictionary = {} # plan_key -> true
 var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
@@ -65,6 +68,9 @@ func set_paused(p: bool) -> void:
 	for c in _creatures:
 		if is_instance_valid(c):
 			c.set_paused(p)
+	for r in _residents:
+		if is_instance_valid(r):
+			r.set_paused(p)
 	for m in _ug_mobs:
 		if is_instance_valid(m):
 			m.set_paused(p)
@@ -91,6 +97,10 @@ func clear_all() -> void:
 		if is_instance_valid(c):
 			c.queue_free()
 	_creatures.clear()
+	for r in _residents:
+		if is_instance_valid(r):
+			r.queue_free()
+	_residents.clear()
 	for m in _ug_mobs:
 		if is_instance_valid(m):
 			m.queue_free()
@@ -98,12 +108,23 @@ func clear_all() -> void:
 	_spawn_queue.clear()
 	_spawned_cells.clear()
 	_spawned_villages.clear()
+	_spawned_resident_keys.clear()
 	_spawned_ug_zones.clear()
 
 
 func get_active_count() -> int:
 	_prune_invalid()
 	return _creatures.size()
+
+
+func get_active_resident_count() -> int:
+	_prune_invalid()
+	return _residents.size()
+
+
+func get_active_residents() -> Array[VillageResident]:
+	_prune_invalid()
+	return _residents.duplicate()
 
 
 func get_underground_mob_count() -> int:
@@ -126,6 +147,11 @@ func _prune_invalid() -> void:
 		if is_instance_valid(c) and not c.is_dead:
 			alive.append(c)
 	_creatures = alive
+	var alive_r: Array[VillageResident] = []
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead:
+			alive_r.append(r)
+	_residents = alive_r
 	var alive_ug: Array[FaunaCreature] = []
 	for m in _ug_mobs:
 		if is_instance_valid(m) and not m.is_dead:
@@ -185,6 +211,17 @@ func _despawn_far(player_pos: Vector3) -> void:
 		else:
 			kept.append(c)
 	_creatures = kept
+	var kept_r: Array[VillageResident] = []
+	for r in _residents:
+		if not is_instance_valid(r) or r.is_dead:
+			continue
+		if r.global_position.distance_to(player_pos) > DESPAWN_DIST + 20.0:
+			if r.has_meta("plan_key"):
+				_spawned_resident_keys.erase(str(r.get_meta("plan_key")))
+			r.queue_free()
+		else:
+			kept_r.append(r)
+	_residents = kept_r
 	var kept_ug: Array[FaunaCreature] = []
 	for m in _ug_mobs:
 		if not is_instance_valid(m) or m.is_dead:
@@ -196,6 +233,66 @@ func _despawn_far(player_pos: Vector3) -> void:
 		else:
 			kept_ug.append(m)
 	_ug_mobs = kept_ug
+
+
+func spawn_village_resident(plan: Dictionary) -> VillageResident:
+	_prune_invalid()
+	if _residents.size() >= MAX_ACTIVE_RESIDENTS:
+		return null
+	var pkey := str(plan.get("plan_key", ""))
+	if not pkey.is_empty() and _spawned_resident_keys.has(pkey):
+		return null
+	var vr := VillageResident.new()
+	add_child(vr)
+	var style: Dictionary = plan.get("style", {})
+	var ok := vr.setup(
+		str(plan.get("role_id", "bauer")),
+		str(plan.get("display_name", "")),
+		plan.get("home_pos", Vector3.ZERO) as Vector3,
+		plan.get("waypoints", []),
+		bool(plan.get("is_dwarf", false)),
+		style,
+		chunk_manager,
+		player_ref,
+		str(plan.get("village_key", "")),
+		str(plan.get("dialogue", ""))
+	)
+	if not ok:
+		vr.queue_free()
+		return null
+	if not pkey.is_empty():
+		vr.set_meta("plan_key", pkey)
+		_spawned_resident_keys[pkey] = true
+	_residents.append(vr)
+	return vr
+
+
+func spawn_residents_near(center_pos: Vector3, max_dist: float = 110.0) -> int:
+	if world_structures == null:
+		return 0
+	_prune_invalid()
+	var spawned := 0
+	for plan in world_structures.village_resident_plans:
+		if _residents.size() >= MAX_ACTIVE_RESIDENTS:
+			break
+		var hp: Vector3 = plan.get("home_pos", Vector3.ZERO) as Vector3
+		if Vector2(hp.x - center_pos.x, hp.z - center_pos.z).length() > max_dist:
+			continue
+		if spawn_village_resident(plan) != null:
+			spawned += 1
+	return spawned
+
+
+func find_nearest_resident(pos: Vector3, max_dist: float = 4.6) -> VillageResident:
+	var best: VillageResident = null
+	var best_d := max_dist
+	for r in _residents:
+		if is_instance_valid(r) and r.is_interactable_npc():
+			var d := r.global_position.distance_to(pos)
+			if d <= best_d:
+				best_d = d
+				best = r
+	return best
 
 
 func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> FaunaCreature:
@@ -384,6 +481,7 @@ func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) 
 func _populate_nearby_villages(center_pos: Vector3) -> void:
 	if world_structures == null or chunk_manager == null:
 		return
+	spawn_residents_near(center_pos, 105.0)
 	for idx in world_structures.village_centers.size():
 		if _spawned_villages.has(idx) or (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
 			continue
@@ -406,8 +504,9 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 			var sy := chunk_manager.get_surface_height_world(sx, sz)
 			if sy >= float(TerrainGenerator.SEA_LEVEL) + 0.5:
 				_enqueue_spawn(cid, Vector3(sx, sy, sz), null, vkey)
-		# Dorfzwerg im Zwergenwald/Gebirge oder Starter-Dorf als Begleiter-NPC
-		if not FaunaCatalog.get_info("zwerg_dorf").is_empty():
+		# Dorfzwerg wird in v0.50.0 ueber village_resident_plans als VillageResident gespawnt;
+		# Fallback nur falls keine Resident-Plaene vorhanden sind.
+		if world_structures.village_resident_plans.is_empty() and not FaunaCatalog.get_info("zwerg_dorf").is_empty():
 			var zx := vc2.x + 2.5
 			var zz := vc2.y + 4.5
 			_enqueue_spawn("zwerg_dorf", Vector3(zx, chunk_manager.get_surface_height_world(zx, zz), zz), null, vkey)

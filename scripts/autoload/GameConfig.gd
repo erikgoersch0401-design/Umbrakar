@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.50.1"
-const BUILD_PHASE := "Phase 5.0.1 · Streaming-Stabilität, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-/Kaktus-Kollision"
+const BUILD_VERSION := "v0.51.0"
+const BUILD_PHASE := "Phase 5.1 · Lebendige Dörfer (Wege, Marktplatz, Laternen, Bewohner), Ufer-Hafen & Schienenkurve"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

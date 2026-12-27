@@ -811,6 +811,10 @@ func _handle_interact_key() -> bool:
 		if bool(bg_res.get("handled", false)):
 			return true
 	if fauna_manager != null:
+		var res_npc := fauna_manager.find_nearest_resident(player.global_position, 4.6)
+		if res_npc != null:
+			world_hud.show_status_toast(res_npc.get_dialogue_text(), 4.0)
+			return true
 		var npc := fauna_manager.find_nearest_interactable_npc(player.global_position, 4.5)
 		if npc != null:
 			if npc.behavior == "friendly_npc":
@@ -902,13 +906,17 @@ func _step_structures_and_interactions(delta: float) -> void:
 				if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
 					prompt_str = "[%s] Technik-Konsole untersuchen (Notiz / Schlüsselkarte)" % interact_key_lbl
 				else:
-					var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
-					if near_door != null:
-						prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
+					var near_res := fauna_manager.find_nearest_resident(player.global_position, 4.6) if fauna_manager != null else null
+					if near_res != null:
+						prompt_str = "[%s] %s ansprechen" % [interact_key_lbl, near_res.display_name]
 					else:
-						var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
-						if near_boat != null:
-							prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
+						var near_door := ws_l.find_nearest_building_door(player.global_position, 3.6)
+						if near_door != null:
+							prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
+						else:
+							var near_boat := ws_l.find_nearest_boat(player.global_position, 5.2)
+							if near_boat != null:
+								prompt_str = "[%s] Fischerboot fahren" % interact_key_lbl
 		world_hud.set_interaction_prompt(prompt_str)
 
 
