@@ -116,6 +116,7 @@ const CLEAR_ZONE_CELL_SIZE := 64.0
 
 static var _packed_cache: Dictionary = {}
 static var _trimesh_shape_cache: Dictionary = {} # key -> ConcavePolygonShape3D
+static var _split_surface_cache: Dictionary = {} # mesh_rid -> Array[Dictionary] ({mesh, mat_name})
 static var clear_zones: Array[Vector3] = [] # (world_x, world_z, radius_m)
 static var _clear_zone_grid: Dictionary = {} # Vector2i -> Array[Vector3]
 
@@ -285,6 +286,7 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 	bridge_sb.collision_layer = 1
 	bridge_sb.set_meta("village_structure", true)
 	bridge_sb.set_meta("structure_label", building_label)
+	ModularBuildingSystem.make_breakable_part(bridge_sb, bridge_sb, "%s · Schwelle" % building_label, 4, "stein", 1)
 	var b_cs := CollisionShape3D.new()
 	var b_box := BoxShape3D.new()
 	b_box.size = Vector3(dw + 0.22, 0.12, bridge_depth)
@@ -324,29 +326,32 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 		ramp_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		ramp_mat.roughness = 0.94
 
+		var ramp_grp := Node3D.new()
+		ramp_grp.name = "EntryRampGroup"
+		ramp_grp.position = center_pos
+		ramp_grp.rotation.x = tilt
+		inst.add_child(ramp_grp)
+
 		var ramp_mi := MeshInstance3D.new()
 		ramp_mi.name = "EntryRampMesh"
 		var rm := BoxMesh.new()
 		rm.size = Vector3(dw + 0.24, thick, slope_len)
 		ramp_mi.mesh = rm
 		ramp_mi.material_override = ramp_mat
-		ramp_mi.position = center_pos
-		ramp_mi.rotation.x = tilt
-		inst.add_child(ramp_mi)
+		ramp_grp.add_child(ramp_mi)
 
 		var ramp_sb := StaticBody3D.new()
 		ramp_sb.name = "EntryRampCollider"
 		ramp_sb.collision_layer = 1
-		ramp_sb.position = center_pos
-		ramp_sb.rotation.x = tilt
 		ramp_sb.set_meta("village_structure", true)
 		ramp_sb.set_meta("structure_label", building_label)
+		ModularBuildingSystem.make_breakable_part(ramp_grp, ramp_sb, "%s · Rampe" % building_label, 4, "stein", 2)
 		var r_cs := CollisionShape3D.new()
 		var r_box := BoxShape3D.new()
 		r_box.size = rm.size
 		r_cs.shape = r_box
 		ramp_sb.add_child(r_cs)
-		inst.add_child(ramp_sb)
+		ramp_grp.add_child(ramp_sb)
 
 	# Interaktive E-Tuer einsetzen
 	var door := BuildingDoor.new()
@@ -357,7 +362,56 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 	inst.set_meta("building_door", door)
 
 
+static func _classify_surface_part(mat_name: String, struct_label: String, surf_idx: int) -> Dictionary:
+	var mn := mat_name.to_lower()
+	if mn.contains("roof") or mn.contains("thatch") or mn.contains("shingle") or mn.contains("tile") or mn.contains("dach") or mn.contains("slate"):
+		return {"label": "%s · Dach" % struct_label, "hp": 4, "drop_id": "schiefer", "drop_count": 2}
+	if mn.contains("wood") or mn.contains("timber") or mn.contains("plank") or mn.contains("beam") or mn.contains("oak") or mn.contains("log") or mn.contains("holz"):
+		return {"label": "%s · Holzteil" % struct_label, "hp": 3, "drop_id": "holzbretter", "drop_count": 2}
+	if mn.contains("stone") or mn.contains("brick") or mn.contains("cobble") or mn.contains("plinth") or mn.contains("foundation") or mn.contains("temple") or mn.contains("stein"):
+		return {"label": "%s · Mauerwerk" % struct_label, "hp": 5, "drop_id": "stein", "drop_count": 2}
+	if mn.contains("plaster") or mn.contains("stucco") or mn.contains("wall") or mn.contains("wand"):
+		return {"label": "%s · Wand" % struct_label, "hp": 4, "drop_id": "stein", "drop_count": 2}
+	if mn.contains("iron") or mn.contains("steel") or mn.contains("metal") or mn.contains("brass") or mn.contains("anvil") or mn.contains("rail") or mn.contains("vault"):
+		return {"label": "%s · Metallteil" % struct_label, "hp": 6, "drop_id": "eisen", "drop_count": 2}
+	if mn.contains("ice") or mn.contains("snow") or mn.contains("iglu"):
+		return {"label": "%s · Eisblock" % struct_label, "hp": 3, "drop_id": "stein", "drop_count": 1}
+	if mn.contains("window") or mn.contains("glass") or mn.contains("lantern") or mn.contains("glow"):
+		return {"label": "%s · Fenster" % struct_label, "hp": 2, "drop_id": "stein", "drop_count": 1}
+	if mn.contains("cloth") or mn.contains("awning") or mn.contains("fabric") or mn.contains("tent"):
+		return {"label": "%s · Markise" % struct_label, "hp": 2, "drop_id": "holz", "drop_count": 1}
+	return {"label": "%s · Bauteil %d" % [struct_label, surf_idx + 1], "hp": 4, "drop_id": "stein", "drop_count": 2}
+
+
+static func _get_split_surfaces(src_mesh: Mesh) -> Array:
+	var m_id := src_mesh.get_rid().get_id()
+	if _split_surface_cache.has(m_id):
+		return _split_surface_cache[m_id]
+	var parts: Array = []
+	if src_mesh is ArrayMesh:
+		var am := src_mesh as ArrayMesh
+		var sc := am.get_surface_count()
+		for s in sc:
+			var arr := am.surface_get_arrays(s)
+			if arr.is_empty():
+				continue
+			var sub := ArrayMesh.new()
+			var ptype := am.surface_get_primitive_type(s)
+			sub.add_surface_from_arrays(ptype, arr)
+			var mat := am.surface_get_material(s)
+			var mat_name := ""
+			if mat != null:
+				sub.surface_set_material(0, mat)
+				mat_name = mat.resource_name
+			if mat_name.is_empty():
+				mat_name = am.surface_get_name(s)
+			parts.append({"mesh": sub, "mat_name": mat_name, "surf_idx": s})
+	_split_surface_cache[m_id] = parts
+	return parts
+
+
 static func _configure_structure_meshes(node: Node, add_collision: bool, struct_id: String, struct_label: String, door_cfg: Dictionary) -> void:
+	var orig_children := node.get_children()
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -366,25 +420,78 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 			if add_collision:
 				var has_door := not door_cfg.is_empty()
-				var m_key := ("%d_%s" % [mi.mesh.get_rid().get_id(), struct_id]) if has_door else str(mi.mesh.get_rid().get_id())
-				var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
-				if shape == null:
-					if has_door:
-						shape = _build_filtered_door_trimesh(mi.mesh, door_cfg)
-					else:
-						shape = mi.mesh.create_trimesh_shape()
+				var orig_rid_id := mi.mesh.get_rid().get_id()
+				var orig_mat_override := mi.material_override
+				var split_parts := _get_split_surfaces(mi.mesh)
+				if split_parts.size() >= 1:
+					var orig_surf_overrides: Array = []
+					for s_i in mi.mesh.get_surface_count():
+						orig_surf_overrides.append(mi.get_surface_override_material(s_i))
+					mi.mesh = null
+					for p_dict in split_parts:
+						var sub_mesh: Mesh = p_dict["mesh"]
+						var s_idx := int(p_dict["surf_idx"])
+						var mat_name := str(p_dict["mat_name"])
+						var part_mi := MeshInstance3D.new()
+						part_mi.name = "Part_%d" % s_idx
+						part_mi.mesh = sub_mesh
+						part_mi.visibility_range_end = 360.0
+						part_mi.visibility_range_end_margin = 40.0
+						part_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+						if orig_mat_override != null:
+							part_mi.material_override = orig_mat_override
+						elif s_idx < orig_surf_overrides.size() and orig_surf_overrides[s_idx] != null:
+							part_mi.set_surface_override_material(0, orig_surf_overrides[s_idx])
+						mi.add_child(part_mi)
+
+						var m_key := ("%d_%s_s%d" % [orig_rid_id, struct_id, s_idx]) if has_door else ("%d_s%d" % [orig_rid_id, s_idx])
+						var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
+						if shape == null:
+							if has_door:
+								shape = _build_filtered_door_trimesh(sub_mesh, door_cfg)
+							else:
+								shape = sub_mesh.create_trimesh_shape()
+							if shape != null:
+								_trimesh_shape_cache[m_key] = shape
+						if shape != null:
+							var pinfo := _classify_surface_part(mat_name, struct_label, s_idx)
+							var sb := StaticBody3D.new()
+							sb.name = "CachedCollider"
+							sb.set_meta("village_structure", true)
+							sb.set_meta("structure_label", struct_label)
+							ModularBuildingSystem.make_breakable_part(
+								part_mi,
+								sb,
+								str(pinfo["label"]),
+								int(pinfo["hp"]),
+								str(pinfo["drop_id"]),
+								int(pinfo["drop_count"])
+							)
+							var cs := CollisionShape3D.new()
+							cs.shape = shape
+							sb.add_child(cs)
+							part_mi.add_child(sb)
+				else:
+					var m_key := ("%d_%s" % [orig_rid_id, struct_id]) if has_door else str(orig_rid_id)
+					var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
+					if shape == null:
+						if has_door:
+							shape = _build_filtered_door_trimesh(mi.mesh, door_cfg)
+						else:
+							shape = mi.mesh.create_trimesh_shape()
+						if shape != null:
+							_trimesh_shape_cache[m_key] = shape
 					if shape != null:
-						_trimesh_shape_cache[m_key] = shape
-				if shape != null:
-					var sb := StaticBody3D.new()
-					sb.name = "CachedCollider"
-					sb.set_meta("village_structure", true)
-					sb.set_meta("structure_label", struct_label)
-					var cs := CollisionShape3D.new()
-					cs.shape = shape
-					sb.add_child(cs)
-					mi.add_child(sb)
-	for ch in node.get_children():
+						var sb := StaticBody3D.new()
+						sb.name = "CachedCollider"
+						sb.set_meta("village_structure", true)
+						sb.set_meta("structure_label", struct_label)
+						ModularBuildingSystem.make_breakable_part(sb, sb, struct_label, 5, "stein", 2)
+						var cs := CollisionShape3D.new()
+						cs.shape = shape
+						sb.add_child(cs)
+						mi.add_child(sb)
+	for ch in orig_children:
 		_configure_structure_meshes(ch, add_collision, struct_id, struct_label, door_cfg)
 
 

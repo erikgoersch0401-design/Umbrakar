@@ -430,6 +430,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	world_hud.hide_death_screen()
 
 	day_night.set_time_state(tod, day_num)
+	ws_node.update_day_night_lights(day_night.time_of_day)
 	tide_cycle.set_tide_phase(tide_phase)
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
 	world_hud.set_world_header(world_name, world_seed)
@@ -897,6 +898,8 @@ func _step_structures_and_interactions(delta: float) -> void:
 		return
 	ws_l.step_animations(delta)
 	ws_l.step_shaft_lifts(delta, player)
+	if day_night != null:
+		ws_l.update_day_night_lights(day_night.time_of_day)
 	var fwd_in := 0.0
 	var turn_in := 0.0
 	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not player.is_dead:
@@ -923,10 +926,9 @@ func _step_structures_and_interactions(delta: float) -> void:
 			prompt_str = "Schachtleiter  ·  W/Leertaste Hoch  ·  S/Strg Runter  ·  [%s] Lösen" % interact_key_lbl
 		else:
 			var swp := ws_l.get_active_bunker_switch_pos()
-			var vp := ws_l.get_vault_door_pos()
 			if swp != Vector3.ZERO and player.global_position.distance_to(swp) <= 3.6:
 				prompt_str = "[%s] Sicherheitssystem %s" % [interact_key_lbl, "deaktivieren (entriegeln)" if ws_l.is_active_bunker_locked() else "(bereits aus)"]
-			elif vp != Vector3.ZERO and player.global_position.distance_to(vp) <= 4.5:
+			elif ws_l.can_interact_vault_door(player.global_position, 4.5):
 				if ws_l.is_active_bunker_locked():
 					var has_kc := inventory != null and inventory.count_item("bunker_keycard") > 0
 					if has_kc:
@@ -2025,6 +2027,9 @@ func execute_console_command(cmd_line: String) -> String:
 				"nacht", "mitternacht": h = 23.5
 				_: h = clampf(float(parts[1]), 0.0, 23.99)
 			day_night.set_time_state(h / 24.0, day_night.day_count)
+			var ws_z := get_node_or_null("WorldStructures") as WorldStructures
+			if ws_z != null:
+				ws_z.update_day_night_lights(day_night.time_of_day)
 			_refresh_hud_meta()
 			return _log_con("Tageszeit gesetzt auf %.2f Uhr (%s)" % [h, day_night.get_period_label()])
 		"gezeiten", "flut", "tide":

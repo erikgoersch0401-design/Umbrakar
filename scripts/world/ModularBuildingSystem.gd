@@ -467,6 +467,28 @@ static func _build_windmill_sails_node() -> Node3D:
 	return hub
 
 
+## Markiert ein beliebiges Gebaeude- oder Bunkerelement als einzeln abbaubares Bauteil (inkl. village_structure-Kompatibilitaet).
+static func make_breakable_part(
+	part_node: Node3D,
+	collider_sb: StaticBody3D,
+	label: String,
+	hp: int = 4,
+	drop_id: String = "stein",
+	drop_count: int = 2
+) -> void:
+	if part_node == null or collider_sb == null:
+		return
+	part_node.set_meta("modular_part", true)
+	part_node.set_meta("module_hp", hp)
+	part_node.set_meta("module_max_hp", hp)
+	part_node.set_meta("module_label", label)
+	part_node.set_meta("drop_id", drop_id)
+	part_node.set_meta("drop_count", drop_count)
+	collider_sb.set_meta("modular_building_part", true)
+	collider_sb.set_meta("modular_part_node", part_node)
+	collider_sb.set_meta("module_label", label)
+
+
 ## Verarbeitet einen Treffer auf ein einzelnes Gebaeudemodul -> gibt bei Zerstoerung die 3D-Drops zurueck!
 static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 	if part_node == null or not is_instance_valid(part_node) or not part_node.has_meta("modular_part"):
@@ -474,7 +496,14 @@ static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 	var hp := int(part_node.get_meta("module_hp", 3)) - maxi(1, dmg)
 	var max_hp := int(part_node.get_meta("module_max_hp", 3))
 	var label := str(part_node.get_meta("module_label", "Bauteil"))
-	var drop_pos := part_node.global_position + Vector3(0.0, 0.9, 0.0)
+	var drop_pos: Vector3
+	if part_node.is_inside_tree():
+		if part_node is MeshInstance3D and (part_node as MeshInstance3D).mesh != null:
+			drop_pos = part_node.to_global((part_node as MeshInstance3D).get_aabb().get_center())
+		else:
+			drop_pos = part_node.global_position + Vector3(0.0, 0.9, 0.0)
+	else:
+		drop_pos = part_node.position + Vector3(0.0, 0.9, 0.0)
 	if hp <= 0:
 		var drop_id := str(part_node.get_meta("drop_id", "holz"))
 		var drop_cnt := int(part_node.get_meta("drop_count", 2))

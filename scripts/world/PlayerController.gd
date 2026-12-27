@@ -1287,9 +1287,10 @@ func _update_target_ray() -> void:
 		var mlbl := str((collider as Object).get_meta("module_label", "Bauteil"))
 		var pnode = (collider as Object).get_meta("modular_part_node", null)
 		var mp_prog := ""
-		if pnode is Node3D and is_instance_valid(pnode) and pnode.has_meta("hp") and pnode.has_meta("max_hp"):
-			var p_max := int(pnode.get_meta("max_hp", 3))
-			var p_done := p_max - int(pnode.get_meta("hp", p_max))
+		if pnode is Node3D and is_instance_valid(pnode) and (pnode.has_meta("module_hp") or pnode.has_meta("hp")):
+			var p_max := int(pnode.get_meta("module_max_hp", pnode.get_meta("max_hp", 3)))
+			var p_cur := int(pnode.get_meta("module_hp", pnode.get_meta("hp", p_max)))
+			var p_done := clampi(p_max - p_cur, 0, p_max)
 			if p_done > 0:
 				mp_prog = " (%d/%d)" % [p_done, p_max]
 				var hud_mp := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null

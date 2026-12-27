@@ -128,6 +128,18 @@ var _active_bunker_slot: Vector3 = Vector3.ZERO
 var _surface_shaft_pos: Vector3 = Vector3.ZERO
 var _surface_bunker_entry_pos: Vector3 = Vector3.ZERO
 var _surface_mine_tunnel_reg: Dictionary = {}
+const STARTER_SURFACE_SHAFT_CHANCE_PERCENT := 20
+const STARTER_SURFACE_BUNKER_CHANCE_PERCENT := 20
+var has_starter_surface_shaft: bool = false
+var has_starter_surface_bunker: bool = false
+
+
+static func should_spawn_starter_surface_shaft(seed_str: String) -> bool:
+	return posmod(WorldSeed.fnv1a_32("%s::starter_surface_shaft_20pct" % seed_str), 100) < STARTER_SURFACE_SHAFT_CHANCE_PERCENT
+
+
+static func should_spawn_starter_surface_bunker(seed_str: String) -> bool:
+	return posmod(WorldSeed.fnv1a_32("%s::starter_surface_bunker_20pct" % seed_str), 100) < STARTER_SURFACE_BUNKER_CHANCE_PERCENT
 
 const TERRAIN_PAD_CELL := 32.0
 var _terrain_pads: Array[Dictionary] = []
@@ -621,21 +633,47 @@ func _build_showcase_cavities() -> void:
 		"showcase": true,
 	})
 
-	# 5) Oberboden-Zugang 2: Schachtkopf (trockener Standort >= SEA_LEVEL + 3.0 innerhalb 34 m um ent)
-	var dry_search := func(avoid_pt: Vector2, min_avoid_dist: float, fallback_off: Vector2) -> Vector2:
+	# 5) Oberboden-Zugaenge mit 20-%-Wahrscheinlichkeit in der Startregion (sonst trocken weit draussen!)
+	has_starter_surface_shaft = should_spawn_starter_surface_shaft(world_seed.seed_string)
+	has_starter_surface_bunker = should_spawn_starter_surface_bunker(world_seed.seed_string)
+	var tp_c_est := Vector2(_hollow_entrance_wx + 172.0, _hollow_entrance_wz - 124.0)
+	var fire_c_est := Vector2(156.0, 12.0)
+
+	var dry_search := func(
+		avoid_pt: Vector2,
+		min_avoid_dist: float,
+		fallback_off: Vector2,
+		radii_list: Array,
+		angle_steps: int,
+		check_shaft_constraints: bool
+	) -> Vector2:
 		var best_pt := Vector2(_hollow_entrance_wx + fallback_off.x, _hollow_entrance_wz + fallback_off.y)
 		var best_score := 999999.0
 		var best_fb_pt := best_pt
 		var best_fb_y := -9999.0
 		var min_dry_y := float(SEA_LEVEL) + 3.0
-		for rad_v in [16.0, 20.0, 22.0, 26.0, 29.0]:
+		var ab_2 := Vector2(_abandoned_bunker_slot.x, _abandoned_bunker_slot.z)
+		var ak_2 := Vector2(_active_bunker_slot.x, _active_bunker_slot.z)
+		var ent_2 := Vector2(_hollow_entrance_wx, _hollow_entrance_wz)
+		var fp_start := Vector2(fp_cx + 2.0, fp_cz + 8.0)
+		var is_distant := float(radii_list[0]) >= 100.0
+		for rad_v in radii_list:
 			var rad := float(rad_v)
-			for ai in 16:
-				var ang := float(ai) * (TAU / 16.0) + 0.3
+			for ai in angle_steps:
+				var ang := float(ai) * (TAU / float(angle_steps)) + 0.3
 				var tx := _hollow_entrance_wx + cos(ang) * rad
 				var tz := _hollow_entrance_wz + sin(ang) * rad
-				if min_avoid_dist > 0.0 and Vector2(tx - avoid_pt.x, tz - avoid_pt.y).length() < min_avoid_dist:
+				var p2 := Vector2(tx, tz)
+				if min_avoid_dist > 0.0 and p2.distance_to(avoid_pt) < min_avoid_dist:
 					continue
+				if is_distant:
+					if p2.distance_to(fire_c_est) < 44.0 or p2.distance_to(ab_2) < 28.0 or p2.distance_to(ak_2) < 28.0 or p2.distance_to(ent_2) < 80.0 or p2.distance_to(tp_c_est) < 28.0:
+						continue
+				if check_shaft_constraints:
+					var d_tp := (tp_c_est - p2).normalized()
+					var d_ak := (ak_2 - p2).normalized()
+					if (d_tp.x > 0.72 and absf(d_tp.y) < 0.48) or (d_ak.x > 0.72 and absf(d_ak.y) < 0.48):
+						continue
 				var c_sy := float(get_column_info(int(round(tx)), int(round(tz)))["surface_y"])
 				var min_c := c_sy
 				var max_c := c_sy
@@ -644,21 +682,51 @@ func _build_showcase_cavities() -> void:
 						var cy_c := float(get_column_info(int(round(tx + float(dx_c))), int(round(tz + float(dz_c))))["surface_y"])
 						min_c = minf(min_c, cy_c)
 						max_c = maxf(max_c, cy_c)
-				if min_c >= min_dry_y and min_c > best_fb_y:
+				if min_c < min_dry_y:
+					continue
+				if check_shaft_constraints:
+					if max_c > 82.0:
+						continue
+					var gal_ok := true
+					for gx_c in [8.0, 14.0, 19.6]:
+						if float(get_column_info(int(round(tx + float(gx_c))), int(round(tz)))["surface_y"]) > 90.0:
+							gal_ok = false
+							break
+					if not gal_ok:
+						continue
+					if get_cave_type_at(tx, c_sy - 44.0, tz) != "tiefenfels":
+						continue
+				var path_ok := true
+				if is_distant and check_shaft_constraints:
+					for tt in [0.15, 0.5, 0.85]:
+						var mid_fp := fp_start.lerp(p2, float(tt))
+						if float(get_column_info(int(round(mid_fp.x)), int(round(mid_fp.y)))["surface_y"]) < 54.0:
+							path_ok = false
+							break
+				if min_c > best_fb_y:
 					best_fb_y = min_c
-					best_fb_pt = Vector2(tx, tz)
-				if min_c >= min_dry_y and (max_c - min_c) <= 3.8:
+					best_fb_pt = p2
+				if path_ok and (max_c - min_c) <= (5.5 if is_distant else 3.8):
 					var sc := (max_c - min_c) * 4.0 + rad * 0.25
 					if sc < best_score:
 						best_score = sc
-						best_pt = Vector2(tx, tz)
+						best_pt = p2
 			if best_score < 999999.0:
 				return best_pt
 		if best_fb_y >= min_dry_y:
 			return best_fb_pt
 		return best_pt
 
-	var sh_pt: Vector2 = dry_search.call(Vector2.ZERO, 0.0, Vector2(-16.0, 20.0))
+	var starter_radii := [16.0, 20.0, 22.0, 26.0, 29.0]
+	var distant_radii := [190.0, 220.0, 255.0, 295.0, 335.0]
+	var sh_pt: Vector2 = dry_search.call(
+		Vector2.ZERO,
+		0.0,
+		Vector2(-16.0, 20.0) if has_starter_surface_shaft else Vector2(-210.0, 120.0),
+		starter_radii if has_starter_surface_shaft else distant_radii,
+		16 if has_starter_surface_shaft else 24,
+		not has_starter_surface_shaft
+	)
 	var sh_wx := sh_pt.x
 	var sh_wz := sh_pt.y
 	var sh_sy := float(get_column_info(int(round(sh_wx)), int(round(sh_wz)))["surface_y"])
@@ -692,34 +760,56 @@ func _build_showcase_cavities() -> void:
 		"showcase": true,
 	})
 
-	# Oberboden-Zugang 3: Bunkertuer + Treppengang in den verlassenen 4-Raum-Fels-Bunker (trocken, >= 12 m von Schachtkopf!)
-	var be_pt: Vector2 = dry_search.call(Vector2(sh_wx, sh_wz), 12.0, Vector2(16.0, 22.0))
+	# Oberboden-Zugang 3: Oberbunker + geschlossene Beton-Treppenwende bis Y=43.0 (20 % in Startregion, sonst weit draussen!)
+	var be_pt: Vector2 = dry_search.call(
+		Vector2(sh_wx, sh_wz),
+		12.0 if has_starter_surface_bunker else 28.0,
+		Vector2(16.0, 22.0) if has_starter_surface_bunker else Vector2(215.0, 145.0),
+		starter_radii if has_starter_surface_bunker else distant_radii,
+		16 if has_starter_surface_bunker else 24,
+		false
+	)
 	var be_wx := be_pt.x
 	var be_wz := be_pt.y
 	var be_sy := float(get_column_info(int(round(be_wx)), int(round(be_wz)))["surface_y"])
 	_surface_bunker_entry_pos = Vector3(roundf(be_wx), be_sy, roundf(be_wz))
-	var to_ent := Vector2(_hollow_entrance_wx - be_wx, _hollow_entrance_wz - be_wz)
-	to_ent = to_ent.normalized() if to_ent.length_squared() > 0.01 else Vector2(0.0, -1.0)
-	var be_mid := Vector3(roundf(be_wx) + to_ent.x * 8.0, 44.0, roundf(be_wz) + to_ent.y * 8.0)
+	# Rechteckiger Treppenschacht strikt INNERHALB der Beton-Aussenwaende von Surface_Bunkertuer (kein offenes Erdloch aussen!)
 	_showcase_cavities.append({
 		"id": "bunker_surface_stair",
-		"kind": "tunnel",
+		"kind": "bunker_box",
+		"bunker_kind": "bunker_stairwell",
 		"layer_id": "erdschicht",
-		"p0": Vector3(roundf(be_wx), be_sy + 1.0, roundf(be_wz)),
-		"p1": be_mid,
-		"radius": 2.8,
-		"min_y": 40.5, "max_y": be_sy + 3.0,
-		"floor_y": 44.0,
+		"center": Vector3(roundf(be_wx), (be_sy + 43.0) * 0.5, roundf(be_wz) - 0.35),
+		"box_min": Vector3(roundf(be_wx) - 2.82, 42.5, roundf(be_wz) - 2.95),
+		"box_max": Vector3(roundf(be_wx) + 2.82, be_sy + 2.6, roundf(be_wz) + 1.92),
+		"rx": 2.6, "ry": maxf(6.0, (be_sy - 42.5) * 0.5), "rz": 2.3,
+		"min_y": 42.5, "max_y": be_sy + 2.8,
+		"floor_y": 43.0,
 		"surface_entry": true,
 		"diggable_rim": false,
 		"showcase": true,
 	})
-	# Fels-Verbindung: Bunkertuer-Absatz -> Verlassener Bunker (Vorderwand Z=+4.8)
+	# Flacher unterer Ausgangsstollen hinter der Treppenwende (-Z) -> Verlassener Bunker (Vorderwand Z=+4.8)
+	var be_exit_p0 := Vector3(roundf(be_wx), 44.5, roundf(be_wz) - 2.4)
+	var be_exit_p1 := Vector3(roundf(be_wx), 44.5, roundf(be_wz) - 7.8)
+	_showcase_cavities.append({
+		"id": "bunker_stair_bottom_exit",
+		"kind": "tunnel",
+		"layer_id": "fels",
+		"p0": be_exit_p0,
+		"p1": be_exit_p1,
+		"radius": 2.5,
+		"min_y": 42.2, "max_y": 47.8,
+		"floor_y": 43.0,
+		"flat_floor": true,
+		"diggable_rim": false,
+		"showcase": true,
+	})
 	_showcase_cavities.append({
 		"id": "bunker_entry_to_abandoned",
 		"kind": "tunnel",
 		"layer_id": "fels",
-		"p0": be_mid,
+		"p0": be_exit_p1,
 		"p1": _abandoned_bunker_slot + Vector3(0.0, 1.8, 5.2),
 		"radius": 3.2,
 		"min_y": minf(38.0, _abandoned_bunker_slot.y - 0.5),
@@ -728,16 +818,16 @@ func _build_showcase_cavities() -> void:
 		"diggable_rim": true,
 		"showcase": true,
 	})
-	# Fels-Verbindung: Fels-Hoehlenteich <-> Schachtkopf (Zwischenebene Y=43) <-> Verlassener Bunker
+	# Fels-Verbindung: Fels-Hoehlenteich <-> Schachtkopf (Zwischenebene Y=38.5) <-> Verlassener Bunker
 	_showcase_cavities.append({
 		"id": "fels_pool_to_shaft",
 		"kind": "tunnel",
 		"layer_id": "fels",
-		"p0": Vector3(fp_cx + 2.0, 42.5, fp_cz + 8.0),
-		"p1": Vector3(roundf(sh_wx), 42.5, roundf(sh_wz)),
+		"p0": Vector3(fp_cx + 2.0, 38.5, fp_cz + 8.0),
+		"p1": Vector3(roundf(sh_wx), 38.5, roundf(sh_wz)),
 		"radius": 3.2,
-		"min_y": 38.0, "max_y": 48.0,
-		"floor_y": 41.0,
+		"min_y": 35.0, "max_y": 44.5,
+		"floor_y": 37.0,
 		"diggable_rim": true,
 		"showcase": true,
 	})

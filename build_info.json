@@ -1,6 +1,6 @@
 {
-	"version": "v0.52.2",
-	"phase": "Phase 5.2 · Aufzug-Schienen, Volltiefgang bis Sohle (Y=18,5) & ausgerichtete Untergrund-Schienen",
+	"version": "v0.52.3",
+	"phase": "Phase 5.2 · Bunker-Vollschluss, Treppenwende, Nachtlampe, 20-%-Startregion & abbaubare Bauteile",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

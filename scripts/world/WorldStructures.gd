@@ -26,6 +26,8 @@ var fisher_piers_meta: Array[Dictionary] = []
 var building_doors: Array[BuildingDoor] = []
 var fisher_hut_count: int = 0
 var has_starter_village: bool = false
+var has_starter_surface_shaft: bool = false
+var has_starter_surface_bunker: bool = false
 var village_loot_chests: Array[Dictionary] = []
 var shaft_lifts: Array[Dictionary] = []
 var shaft_ladders: Array[Dictionary] = []
@@ -56,6 +58,8 @@ var _cam_scan_accum: float = 0.0
 var _alarm_blink_accum: float = 0.0
 var _mine_is_rock_face: bool = false
 var _cullable_groups: Array[Dictionary] = []
+var _night_only_lamps: Array[Dictionary] = []
+var _last_lamp_time_of_day: float = 0.5
 
 var _bunker_mat: StandardMaterial3D = null
 var _bunker_floor_mat: StandardMaterial3D = null
@@ -92,9 +96,12 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	shaft_ladders.clear()
 	boats.clear()
 	_cullable_groups.clear()
+	_night_only_lamps.clear()
 	village_count = 0
 	fisher_hut_count = 0
 	has_starter_village = false
+	has_starter_surface_shaft = false
+	has_starter_surface_bunker = false
 	_avoid_spawn_pos = spawn_pos
 	_vault_door_node = null
 	_vault_lock_collider = null
@@ -116,6 +123,8 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	StructureCatalog.clear_all_zones()
 	if generator == null:
 		return
+	has_starter_surface_shaft = generator.has_starter_surface_shaft
+	has_starter_surface_bunker = generator.has_starter_surface_bunker
 	generator.clear_terrain_pads()
 
 	_ensure_shared_mats()
@@ -126,7 +135,43 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	_place_abandoned_fels_bunker(generator)
 	_place_underground_bunker(generator, spawn_pos)
 	_place_cold_igloo(generator, spawn_pos)
+	update_day_night_lights(_last_lamp_time_of_day)
 	update_visibility(spawn_pos)
+
+
+static func is_night_lamp_time(time_of_day: float) -> bool:
+	var hour := fposmod(time_of_day * 24.0, 24.0)
+	return hour >= 18.0 or hour < 6.0
+
+
+func update_day_night_lights(time_of_day: float) -> void:
+	_last_lamp_time_of_day = time_of_day
+	var is_on := is_night_lamp_time(time_of_day)
+	for entry in _night_only_lamps:
+		var pl := entry.get("light", null) as OmniLight3D
+		if pl != null and is_instance_valid(pl):
+			pl.visible = is_on
+			pl.light_energy = float(entry.get("on_energy", 2.2)) if is_on else 0.0
+		var dm := entry.get("diff_mat", null) as StandardMaterial3D
+		if dm != null:
+			var on_col: Color = entry.get("on_color", Color(1.0, 0.66, 0.30))
+			dm.emission_enabled = is_on
+			dm.emission_energy_multiplier = 1.55 if is_on else 0.0
+			dm.albedo_color = on_col.lerp(Color.WHITE, 0.25) if is_on else Color(0.28, 0.30, 0.32)
+
+
+func get_night_only_lamp_states() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry in _night_only_lamps:
+		var pl := entry.get("light", null) as OmniLight3D
+		var dm := entry.get("diff_mat", null) as StandardMaterial3D
+		out.append({
+			"name": str(entry.get("name", "")),
+			"light_visible": pl != null and is_instance_valid(pl) and pl.visible,
+			"light_energy": pl.light_energy if (pl != null and is_instance_valid(pl)) else 0.0,
+			"emission_enabled": dm != null and dm.emission_enabled,
+		})
+	return out
 
 
 func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 440.0) -> void:
@@ -148,17 +193,29 @@ func update_visibility(player_pos: Vector3) -> void:
 				gn.visible = vis
 
 
-static func _add_box_collider(mi: MeshInstance3D, sz: Vector3, is_struct: bool = true, label: String = "Dorfstruktur") -> void:
+static func _add_box_collider(
+	mi: MeshInstance3D,
+	sz: Vector3,
+	is_struct: bool = true,
+	label: String = "Dorfstruktur",
+	breakable: bool = true,
+	hp: int = 4,
+	drop_id: String = "stein",
+	drop_count: int = 2
+) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	if is_struct:
 		sb.set_meta("village_structure", true)
 		sb.set_meta("structure_label", label)
+		if breakable:
+			ModularBuildingSystem.make_breakable_part(mi, sb, label, hp, drop_id, drop_count)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = sz
 	cs.shape = shape
 	sb.add_child(cs)
 	mi.add_child(sb)
+	return sb
 
 
 func get_landmark(key: String) -> Vector3:
@@ -274,13 +331,22 @@ func unlock_active_bunker() -> void:
 	_set_beacon_state(true, false)
 
 
+func can_interact_vault_door(player_pos: Vector3, max_dist: float = 4.5) -> bool:
+	if _vault_door_world_pos == Vector3.ZERO:
+		return false
+	if player_pos.distance_to(_vault_door_world_pos) > max_dist:
+		return false
+	var dv := player_pos - _vault_door_world_pos
+	return dv.z >= -0.05 and dv.z <= 3.6 and absf(dv.x) <= 2.1 and absf(dv.y) <= 2.4
+
+
 func try_interact_underground_bunker(player_pos: Vector3, has_keycard: bool = false) -> Dictionary:
 	if _active_bunker_switch_pos != Vector3.ZERO and player_pos.distance_to(_active_bunker_switch_pos) <= 3.6:
 		if _active_bunker_locked:
 			unlock_active_bunker()
 			return {"handled": true, "message": "Sicherheitsschalter deaktiviert! Alarm aus — Tresortür des %s-Bunkers entriegelt." % _active_bunker_purpose}
 		return {"handled": true, "message": "Sicherheitssystem ist bereits abgeschaltet (Bunker entriegelt)."}
-	if _vault_door_world_pos != Vector3.ZERO and player_pos.distance_to(_vault_door_world_pos) <= 4.5:
+	if can_interact_vault_door(player_pos, 4.5):
 		if _active_bunker_locked:
 			if has_keycard:
 				unlock_active_bunker()
@@ -300,6 +366,8 @@ func find_nearest_building_door(world_pos: Vector3, max_dist: float = 3.6) -> Bu
 	var best_d := max_dist
 	for d in building_doors:
 		if d != null and is_instance_valid(d):
+			if not d.can_interact_from(world_pos, max_dist):
+				continue
 			var dist := d.get_interact_world_pos().distance_to(world_pos)
 			if dist <= best_d:
 				best_d = dist
@@ -2033,6 +2101,10 @@ func _add_pier_stair_flight(
 	var thick := 0.14
 	var top_mid := Vector3(local_x, (y_start + y_end) * 0.5, (z_start + z_end) * 0.5)
 	var c_pos := top_mid - Vector3(0.0, cos(tilt_x), sin(tilt_x)) * (thick * 0.5)
+	var flight_grp := Node3D.new()
+	flight_grp.name = node_prefix + "_Group"
+	pier_node.add_child(flight_grp)
+
 	# Unsichtbarer glatter Rampen-Collider -> kein Hängenbleiben an Stufen!
 	var col_sb := StaticBody3D.new()
 	col_sb.name = node_prefix + "_RampCollider"
@@ -2040,17 +2112,18 @@ func _add_pier_stair_flight(
 	col_sb.rotation.x = tilt_x
 	col_sb.set_meta("village_structure", true)
 	col_sb.set_meta("structure_label", "Bootssteg-Treppe")
+	ModularBuildingSystem.make_breakable_part(flight_grp, col_sb, "Bootssteg-Treppe", 3, "holzbretter", 2)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(width, thick, slope_l)
 	cs.shape = bs
 	col_sb.add_child(cs)
-	pier_node.add_child(col_sb)
+	flight_grp.add_child(col_sb)
 
 	# Sichtbare Treppenwangen (Stringers)
 	for sx_v in [-width * 0.46, width * 0.46]:
 		var sx := float(sx_v)
-		var st := _add_local_box(pier_node, node_prefix + "_Stringer", Vector3(0.11, 0.20, slope_l + 0.12), c_pos + Vector3(sx, -0.02, 0.0), timber_mat, false, "Holzsteg")
+		var st := _add_local_box(flight_grp, node_prefix + "_Stringer", Vector3(0.11, 0.20, slope_l + 0.12), c_pos + Vector3(sx, -0.02, 0.0), timber_mat, false, "Holzsteg")
 		st.rotation.x = tilt_x
 
 	# Sichtbare Holzstufen entlang der Rampe
@@ -2059,15 +2132,15 @@ func _add_pier_stair_flight(
 		var t := (float(i) + 0.5) / float(step_cnt)
 		var sz_p := lerpf(z_start, z_end, t)
 		var sy_p := lerpf(y_start, y_end, t) - 0.06
-		_add_local_box(pier_node, node_prefix + "_Step", Vector3(width - 0.08, 0.08, (absf(run) / float(step_cnt)) + 0.08), Vector3(local_x, sy_p, sz_p), deck_mat, false, "Holzsteg")
+		_add_local_box(flight_grp, node_prefix + "_Step", Vector3(width - 0.08, 0.08, (absf(run) / float(step_cnt)) + 0.08), Vector3(local_x, sy_p, sz_p), deck_mat, false, "Holzsteg")
 
 	# Ausseres Handlauf-Gelaender an der Treppe
 	var rail_x := local_x - width * 0.46
 	var hr_mid := top_mid + Vector3(rail_x - local_x, 0.90, 0.0)
-	var hr := _add_local_box(pier_node, node_prefix + "_Handrail", Vector3(0.08, 0.08, slope_l + 0.14), hr_mid, timber_mat, false, "Holzsteg")
+	var hr := _add_local_box(flight_grp, node_prefix + "_Handrail", Vector3(0.08, 0.08, slope_l + 0.14), hr_mid, timber_mat, false, "Holzsteg")
 	hr.rotation.x = tilt_x
-	_add_local_box(pier_node, node_prefix + "_PostStart", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_start + 0.45, z_start + 0.08), timber_mat, false, "Holzsteg")
-	_add_local_box(pier_node, node_prefix + "_PostEnd", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_end + 0.45, z_end - 0.08), timber_mat, false, "Holzsteg")
+	_add_local_box(flight_grp, node_prefix + "_PostStart", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_start + 0.45, z_start + 0.08), timber_mat, false, "Holzsteg")
+	_add_local_box(flight_grp, node_prefix + "_PostEnd", Vector3(0.10, 0.98, 0.10), Vector3(rail_x, y_end + 0.45, z_end - 0.08), timber_mat, false, "Holzsteg")
 
 
 func _build_fisherman_hut_and_pier(
@@ -3233,7 +3306,7 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		landmarks["schachtkopf"] = sh_p + Vector3(7.0, 1.8, 0.0)
 		landmarks["schachtkopf_unten"] = sh_p + Vector3(7.0, shaft_floor_local_y + 1.5, 0.0)
 
-	# 2) Oberboden-Bunkertuer: massiv in den Hang eingebettetes Stahlbeton-Bunkerportal!
+	# 2) Oberboden-Bunkertuer: 4-seitig komplett geschlossener Stahlbeton-Bunker + Beton-Treppenwende bis Y=43.0!
 	var be_p := generator.get_surface_bunker_entry_pos()
 	if be_p != Vector3.ZERO:
 		var be_col := generator.get_column_info(int(floor(be_p.x)), int(floor(be_p.z)))
@@ -3249,8 +3322,8 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		var rust_m := _bunker_rust_mat
 		var trim_m := _bunker_brass_mat
 
-		# Sanfte Hang-Einbettung -> kein scharfkantiges Sandloch um das Portal!
-		generator.register_terrain_pad(be_p.x, be_p.z, 4.4, 3.8, 0.0, be_p.y, 8.5, 0.0, false)
+		# Sanfte Hang-Einbettung -> kein scharfkantiges Loch um das Portal!
+		generator.register_terrain_pad(be_p.x, be_p.z, 4.4, 4.0, 0.0, be_p.y, 8.5, 0.0, false)
 
 		var be_root := Node3D.new()
 		be_root.name = "Surface_Bunkertuer"
@@ -3259,51 +3332,230 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		_register_cullable(be_root, be_p.x, be_p.z, 420.0)
 		StructureCatalog.register_clear_zone(be_p.x, be_p.z, 8.5)
 
-		# Tief verankerte Beton-Hauptwaende & abgeschrägte Stuetzmauern (-2.4 m tief gegen Spalten!)
-		_add_bunker_box(be_root, "EntryWallL", Vector3(1.85, 5.4, 4.8), Vector3(-2.10, 0.45, -0.2), wall_m)
-		_add_bunker_box(be_root, "EntryWallR", Vector3(1.85, 5.4, 4.8), Vector3(2.10, 0.45, -0.2), wall_m)
-		_add_bunker_box(be_root, "EntryBackLintel", Vector3(2.6, 2.2, 1.4), Vector3(0.0, 3.25, 1.5), wall_m)
-		# Seitliche abgeschrägte Fluegelmauern rahmen den Eingang sauber ein
+		# Seitenwaende in einzeln abbaubaren Segmenten + tiefe Hang-Sockelschuerzen (bis y=-3.0)
+		_add_bunker_box(be_root, "EntryWallL_Front", Vector3(0.70, 3.60, 2.75), Vector3(-2.75, 1.40, 0.865), wall_m, true, "Bunker-Seitenwand", 6)
+		_add_bunker_box(be_root, "EntryWallL_Back", Vector3(0.70, 3.60, 2.74), Vector3(-2.75, 1.40, -1.88), wall_m, true, "Bunker-Seitenwand", 6)
+		_add_bunker_box(be_root, "EntrySkirtL", Vector3(0.72, 2.60, 5.52), Vector3(-2.75, -1.70, -0.50), wall_m, true, "Bunker-Sockelwand", 6)
+		_add_bunker_box(be_root, "EntryWallR_Front", Vector3(0.70, 3.60, 2.75), Vector3(2.75, 1.40, 0.865), wall_m, true, "Bunker-Seitenwand", 6)
+		_add_bunker_box(be_root, "EntryWallR_Back", Vector3(0.70, 3.60, 2.74), Vector3(2.75, 1.40, -1.88), wall_m, true, "Bunker-Seitenwand", 6)
+		_add_bunker_box(be_root, "EntrySkirtR", Vector3(0.72, 2.60, 5.52), Vector3(2.75, -1.70, -0.50), wall_m, true, "Bunker-Sockelwand", 6)
+
+		# RUECKWAND KOMPLETT GESCHLOSSEN (einzige Sicht/Zugang ohne Abbau ist die Vordertuer!)
+		_add_bunker_box(be_root, "EntryBackWall_L", Vector3(3.10, 3.60, 0.70), Vector3(-1.55, 1.40, -2.90), wall_m, true, "Bunker-Rückwand", 6)
+		_add_bunker_box(be_root, "EntryBackWall_R", Vector3(3.10, 3.60, 0.70), Vector3(1.55, 1.40, -2.90), wall_m, true, "Bunker-Rückwand", 6)
+		_add_bunker_box(be_root, "EntrySkirtBack", Vector3(6.24, 2.60, 0.72), Vector3(0.0, -1.70, -2.90), wall_m, true, "Bunker-Sockelwand", 6)
+		_add_bunker_box(be_root, "EntryBackButtressL", Vector3(0.58, 3.40, 0.50), Vector3(-1.65, 1.35, -3.32), wall_m, true, "Bunker-Strebepfeiler", 5)
+		_add_bunker_box(be_root, "EntryBackButtressR", Vector3(0.58, 3.40, 0.50), Vector3(1.65, 1.35, -3.32), wall_m, true, "Bunker-Strebepfeiler", 5)
+
+		# FRONTWAND + Sturz STRIKT oberhalb y=2.82 (KEINE sichtbare Steinkante mehr ueber der Tuer!)
+		_add_bunker_box(be_root, "EntryFrontWallL", Vector3(1.94, 3.60, 0.52), Vector3(-2.13, 1.40, 1.98), wall_m, true, "Bunker-Frontwand", 6)
+		_add_bunker_box(be_root, "EntryFrontWallR", Vector3(1.94, 3.60, 0.52), Vector3(2.13, 1.40, 1.98), wall_m, true, "Bunker-Frontwand", 6)
+		_add_bunker_box(be_root, "EntryFrontLintel", Vector3(2.60, 0.44, 0.56), Vector3(0.0, 3.04, 1.98), wall_m, true, "Bunker-Frontsturz", 6)
+
+		# Seitliche abgeschrägte Fluegelmauern & Strebepfeiler ausserhalb des Stahlrahmens
 		for side_v in [-1.0, 1.0]:
 			var s := float(side_v)
-			var wing := _add_bunker_box(be_root, "EntryWing", Vector3(0.85, 3.8, 3.2), Vector3(s * 2.95, 0.15, 2.45), wall_m)
+			var side_lbl := "L" if s < 0.0 else "R"
+			var wing := _add_bunker_box(be_root, "EntryWing" + side_lbl, Vector3(0.85, 3.60, 2.80), Vector3(s * 3.25, 0.10, 2.45), wall_m, true, "Bunker-Flügelmauer", 5)
 			wing.rotation_degrees.y = -s * 22.0
-			var butt := _add_bunker_box(be_root, "EntryButtress", Vector3(0.65, 3.4, 1.15), Vector3(s * 1.48, 1.25, 2.25), wall_m)
-			butt.rotation_degrees.x = -12.0
-		# Schweres ueberstehendes Stahlbetondach + Bruestung + Lueftungsanlage
-		_add_bunker_box(be_root, "EntryRoof", Vector3(6.8, 0.72, 5.4), Vector3(0.0, 3.25, 0.0), wall_m)
-		_add_bunker_box(be_root, "EntryParapetF", Vector3(6.95, 0.42, 0.42), Vector3(0.0, 3.74, 2.52), wall_m, false)
-		_add_bunker_box(be_root, "EntryParapetL", Vector3(0.42, 0.42, 5.4), Vector3(-3.26, 3.74, 0.0), wall_m, false)
-		_add_bunker_box(be_root, "EntryParapetR", Vector3(0.42, 0.42, 5.4), Vector3(3.26, 3.74, 0.0), wall_m, false)
-		_add_bunker_box(be_root, "VentBox", Vector3(1.55, 0.65, 1.15), Vector3(-1.35, 3.92, -0.8), rust_m, false)
+			var butt := _add_bunker_box(be_root, "EntryButtress" + side_lbl, Vector3(0.56, 3.20, 0.92), Vector3(s * 1.58, 1.25, 2.34), wall_m, true, "Bunker-Strebepfeiler", 5)
+			butt.rotation_degrees.x = -10.0
+
+		# Schweres Stahlbetondach (2 abbaubare Haelften) + 4-seitige Bruestung + Lueftung
+		_add_bunker_box(be_root, "EntryRoof_L", Vector3(3.45, 0.62, 6.05), Vector3(-1.725, 3.25, -0.475), wall_m, true, "Bunker-Dachplatte", 6)
+		_add_bunker_box(be_root, "EntryRoof_R", Vector3(3.45, 0.62, 6.05), Vector3(1.725, 3.25, -0.475), wall_m, true, "Bunker-Dachplatte", 6)
+		_add_bunker_box(be_root, "EntryParapetF", Vector3(6.95, 0.42, 0.42), Vector3(0.0, 3.74, 2.34), wall_m, true, "Bunker-Brüstung", 4)
+		_add_bunker_box(be_root, "EntryParapetB", Vector3(6.95, 0.42, 0.42), Vector3(0.0, 3.74, -3.29), wall_m, true, "Bunker-Brüstung", 4)
+		_add_bunker_box(be_root, "EntryParapetL", Vector3(0.42, 0.42, 6.05), Vector3(-3.26, 3.74, -0.475), wall_m, true, "Bunker-Brüstung", 4)
+		_add_bunker_box(be_root, "EntryParapetR", Vector3(0.42, 0.42, 6.05), Vector3(3.26, 3.74, -0.475), wall_m, true, "Bunker-Brüstung", 4)
+		_add_bunker_box(be_root, "VentBox", Vector3(1.55, 0.65, 1.15), Vector3(-1.35, 3.92, -0.80), rust_m, true, "Bunker-Belüftung", 4, "eisen")
 		var pipe := MeshInstance3D.new()
+		pipe.name = "VentPipe"
 		var pm := CylinderMesh.new()
 		pm.top_radius = 0.18
 		pm.bottom_radius = 0.18
 		pm.height = 1.25
 		pipe.mesh = pm
 		pipe.material_override = rust_m
-		pipe.position = Vector3(1.55, 4.18, -0.8)
+		pipe.position = Vector3(1.55, 4.18, -0.80)
+		_add_box_collider(pipe, Vector3(0.42, 1.25, 0.42), true, "Bunker-Abluftrohr", true, 3, "eisen", 1)
 		be_root.add_child(pipe)
-		# Gepanzerter Stahl-Tuerrahmen + Regendach + Steinstufen vor der Tuer
-		_add_bunker_box(be_root, "SteelFrameL", Vector3(0.28, 2.68, 0.48), Vector3(-1.06, 1.32, 1.98), steel_m, false)
-		_add_bunker_box(be_root, "SteelFrameR", Vector3(0.28, 2.68, 0.48), Vector3(1.06, 1.32, 1.98), steel_m, false)
-		_add_bunker_box(be_root, "SteelFrameTop", Vector3(2.40, 0.30, 0.56), Vector3(0.0, 2.55, 1.98), steel_m, false)
-		var hood := _add_bunker_box(be_root, "SteelRainHood", Vector3(2.65, 0.14, 0.95), Vector3(0.0, 2.74, 2.38), rust_m, false)
+
+		# Komplett geschlossener 4-seitiger Panzerstahl-Tuerrahmen (y=2.36..2.86 lueckenlos geschlossen!)
+		_add_bunker_box(be_root, "SteelFrameL", Vector3(0.30, 2.88, 0.64), Vector3(-1.075, 1.42, 1.98), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+		_add_bunker_box(be_root, "SteelFrameR", Vector3(0.30, 2.88, 0.64), Vector3(1.075, 1.42, 1.98), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+		_add_bunker_box(be_root, "SteelFrameTop", Vector3(2.46, 0.50, 0.68), Vector3(0.0, 2.61, 1.98), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+		var hood := _add_bunker_box(be_root, "SteelRainHood", Vector3(2.65, 0.14, 0.95), Vector3(0.0, 2.84, 2.50), rust_m, true, "Bunker-Regendach", 4, "eisen")
 		hood.rotation_degrees.x = 14.0
-		_add_bunker_box(be_root, "EntryApronPad", Vector3(3.4, 0.45, 2.6), Vector3(0.0, -0.22, 3.15), wall_m, true)
-		_add_bunker_box(be_root, "EntryThreshold", Vector3(2.2, 0.14, 0.9), Vector3(0.0, -0.02, 2.02), steel_m, true)
-		_add_bunker_box(be_root, "BrassBadge", Vector3(0.92, 0.22, 0.08), Vector3(0.0, 2.56, 2.28), trim_m, false)
+		_add_bunker_box(be_root, "EntryApronPad", Vector3(3.40, 0.45, 2.60), Vector3(0.0, -0.225, 3.15), wall_m, true, "Bunker-Vorplatz", 5)
+		_add_bunker_box(be_root, "EntryThreshold", Vector3(2.46, 0.16, 0.92), Vector3(0.0, -0.08, 2.02), steel_m, true, "Bunker-Stahlschwelle", 5, "eisen")
+		_add_bunker_box(be_root, "BrassBadge", Vector3(0.92, 0.22, 0.08), Vector3(0.0, 2.62, 2.34), trim_m, true, "Bunker-Plakette", 2, "eisen")
 
 		var b_style := {"key": "bunker_surface", "is_metal": true, "wood": Color(0.56, 0.60, 0.64), "trim": Color(0.72, 0.56, 0.30)}
 		var b_door := BuildingDoor.new()
 		b_door.name = "SurfaceBunkerDoor"
-		b_door.position = Vector3(0.0, 0.0, 1.96)
-		b_door.setup("Oberboden-Bunkertür", 1.85, 2.38, false, 96.0, b_style)
+		b_door.position = Vector3(0.0, 0.0, 1.98)
+		b_door.front_only = true
+		b_door.setup("Oberboden-Bunkertür", 1.90, 2.38, false, -96.0, b_style)
 		be_root.add_child(b_door)
 		building_doors.append(b_door)
-		_add_bunker_fixture(be_root, Vector3(0.0, 2.94, 2.48), Color(1.0, 0.66, 0.30), 2.2, 12.0)
+
+		# Aussen-Tuerlampe: leuchtet NUR in der Daemmerung/Nacht (18:00-06:00 Uhr)!
+		_add_bunker_fixture(be_root, Vector3(0.0, 3.04, 2.66), Color(1.0, 0.66, 0.30), 2.3, 13.0, true, "SurfaceBunkerDoorLamp")
+
+		# Geschlossenes Beton-Treppenhaus mit 180°-Treppenwende bis Fels-Sohle Y=43.0
+		_build_surface_bunker_stairwell(be_root, be_p.y, wall_m, _bunker_floor_mat, steel_m, rust_m)
 		landmarks["bunkertuer_oben"] = be_p + Vector3(0.0, 1.8, 5.2)
+
+
+func _build_surface_bunker_stairwell(
+	be_root: Node3D,
+	be_y: float,
+	wall_m: Material,
+	_floor_m: Material,
+	steel_m: Material,
+	rust_m: Material
+) -> void:
+	var stair_root := Node3D.new()
+	stair_root.name = "BunkerStairwell"
+	be_root.add_child(stair_root)
+
+	var stair_step_m := _make_pbr_mat(
+		"bunker_stair_concrete",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_diff.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_nor.jpg",
+		"res://assets/models/buildings/haus_schmied_stone_wall_medieval_rough.png",
+		Color(0.62, 0.64, 0.68), 0.90, 0.04, 0.55
+	)
+
+	var bottom_local_y := 43.0 - be_y
+	var total_drop := maxf(6.0, be_y - 43.0)
+	# Ungerade Laufzahl >= 3 -> angenehme Steigung (~32-36°) + letzter Lauf endet links hinten am Ausgang!
+	var num_flights := maxi(3, 2 * int(floor(total_drop / 3.0)) + 1)
+	var step_drop := total_drop / float(num_flights)
+
+	# Oberes Einstiegs-Podest hinter der Tuer (schliesst buendig an EntryThreshold an!)
+	_add_bunker_box(stair_root, "EntryInteriorFloor", Vector3(4.80, 0.26, 1.24), Vector3(0.0, -0.13, 1.37), stair_step_m, true, "Bunker-Einstiegspodest", 6)
+	# Absturzsicherung rechts oben -> leitet sauber nach links auf Lauf 0
+	_add_bunker_box(stair_root, "EntryGuardRailTop", Vector3(2.26, 0.08, 0.08), Vector3(1.27, 0.94, 0.78), rust_m, true, "Bunker-Geländer", 3, "eisen")
+	_add_bunker_box(stair_root, "EntryGuardRailMid", Vector3(2.26, 0.05, 0.05), Vector3(1.27, 0.50, 0.78), rust_m, true, "Bunker-Geländer", 3, "eisen")
+	_add_bunker_box(stair_root, "EntryGuardPostL", Vector3(0.08, 0.98, 0.08), Vector3(0.18, 0.49, 0.78), steel_m, true, "Bunker-Geländer", 3, "eisen")
+	_add_bunker_box(stair_root, "EntryGuardPostR", Vector3(0.08, 0.98, 0.08), Vector3(2.36, 0.49, 0.78), steel_m, true, "Bunker-Geländer", 3, "eisen")
+	_add_bunker_fixture(stair_root, Vector3(0.0, 2.86, 0.25), Color(0.95, 0.86, 0.68), 1.8, 10.0, false, "StairTopLamp")
+
+	# Geschlossene modulare Beton-Schachtwaende & Mittelwand bis zur Sohle Y=43.0
+	var wall_top_side := -3.00
+	var seg_idx := 0
+	var cur_top := wall_top_side
+	while cur_top > bottom_local_y + 0.05:
+		var seg_bot := maxf(bottom_local_y - 0.30, cur_top - 3.0)
+		var seg_h := cur_top - seg_bot
+		var seg_cy := (cur_top + seg_bot) * 0.5
+		_add_bunker_box(stair_root, "StairWallL_%d" % seg_idx, Vector3(0.50, seg_h, 5.10), Vector3(-2.65, seg_cy, -0.35), wall_m, true, "Bunker-Schachtwand", 6)
+		_add_bunker_box(stair_root, "StairWallR_%d" % seg_idx, Vector3(0.50, seg_h, 5.10), Vector3(2.65, seg_cy, -0.35), wall_m, true, "Bunker-Schachtwand", 6)
+		# Rueckwand oben komplett zu; unten bei [bottom_local_y, bottom_local_y + 2.75] 2.50 m breite Ausgangsoeffnung!
+		var exit_top := bottom_local_y + 2.75
+		if seg_bot >= exit_top - 0.01:
+			_add_bunker_box(stair_root, "StairWallB_%d" % seg_idx, Vector3(5.80, seg_h, 0.50), Vector3(0.0, seg_cy, -2.80), wall_m, true, "Bunker-Schachtwand", 6)
+		else:
+			if cur_top > exit_top:
+				var lint_h := cur_top - exit_top
+				_add_bunker_box(stair_root, "StairExitLintel_%d" % seg_idx, Vector3(5.80, lint_h, 0.50), Vector3(0.0, (cur_top + exit_top) * 0.5, -2.80), wall_m, true, "Bunker-Ausgangssturz", 6)
+			var low_top := minf(cur_top, exit_top)
+			var low_h := low_top - seg_bot
+			var low_cy := (low_top + seg_bot) * 0.5
+			_add_bunker_box(stair_root, "StairExitWallL_%d" % seg_idx, Vector3(1.05, low_h, 0.50), Vector3(-2.375, low_cy, -2.80), wall_m, true, "Bunker-Ausgangswand", 6)
+			_add_bunker_box(stair_root, "StairExitWallR_%d" % seg_idx, Vector3(2.25, low_h, 0.50), Vector3(1.775, low_cy, -2.80), wall_m, true, "Bunker-Ausgangswand", 6)
+		cur_top = seg_bot
+		seg_idx += 1
+
+	# Vordere Schachtwand & Mittel-Kernwand von direkt unter dem Einstiegspodest bis Sohle
+	var core_idx := 0
+	var f_top := -0.26
+	while f_top > bottom_local_y + 0.05:
+		var f_bot := maxf(bottom_local_y, f_top - 3.0)
+		var f_h := f_top - f_bot
+		var f_cy := (f_top + f_bot) * 0.5
+		_add_bunker_box(stair_root, "StairWallF_%d" % core_idx, Vector3(5.80, f_h, 0.35), Vector3(0.0, f_cy, 2.025), wall_m, true, "Bunker-Schachtwand", 6)
+		_add_bunker_box(stair_root, "StairCore_%d" % core_idx, Vector3(0.34, f_h, 2.15), Vector3(0.0, f_cy, -0.325), wall_m, true, "Bunker-Mittelwand", 6)
+		f_top = f_bot
+		core_idx += 1
+
+	# Unterer Stahlrahmen am Ausgang in den Bunker-Stollen + Bodenplatte
+	_add_bunker_box(stair_root, "StairExitFrameL", Vector3(0.20, 2.75, 0.54), Vector3(-1.82, bottom_local_y + 1.375, -2.80), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+	_add_bunker_box(stair_root, "StairExitFrameR", Vector3(0.20, 2.75, 0.54), Vector3(0.62, bottom_local_y + 1.375, -2.80), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+	_add_bunker_box(stair_root, "StairExitFrameTop", Vector3(2.64, 0.24, 0.58), Vector3(-0.60, bottom_local_y + 2.66, -2.80), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+	_add_bunker_box(stair_root, "StairBottomFloor", Vector3(5.40, 0.40, 5.10), Vector3(0.0, bottom_local_y - 0.20, -0.35), stair_step_m, true, "Bunker-Bodenplatte", 6)
+
+	# Wechselnde Treppenlaeufe mit 180°-Wende-Podesten ("Treppenwende")
+	var run_len := 2.15
+	var slope_len := sqrt(run_len * run_len + step_drop * step_drop)
+	var thick := 0.18
+	for fi in num_flights:
+		var is_even := (fi % 2 == 0)
+		var lane_x := -1.28 if is_even else 1.28
+		var lane_w := 2.14
+		var z_start := 0.75 if is_even else -1.40
+		var z_end := -1.40 if is_even else 0.75
+		var y_top := -float(fi) * step_drop
+		var y_bot := -float(fi + 1) * step_drop
+		var tilt_x := -atan2(step_drop, run_len) if is_even else atan2(step_drop, run_len)
+		var top_mid := Vector3(lane_x, (y_top + y_bot) * 0.5, (z_start + z_end) * 0.5)
+		var c_pos := top_mid - Vector3(0.0, cos(tilt_x), sin(tilt_x)) * (thick * 0.5)
+
+		var flight_grp := Node3D.new()
+		flight_grp.name = "StairFlight_%d" % fi
+		stair_root.add_child(flight_grp)
+
+		var ramp_sb := StaticBody3D.new()
+		ramp_sb.name = "StairRampCollider_%d" % fi
+		ramp_sb.position = c_pos
+		ramp_sb.rotation.x = tilt_x
+		ramp_sb.collision_layer = 1
+		ramp_sb.set_meta("village_structure", true)
+		ramp_sb.set_meta("structure_label", "Bunker-Treppe")
+		ModularBuildingSystem.make_breakable_part(flight_grp, ramp_sb, "Bunker-Treppe", 5, "stein", 2)
+		var r_cs := CollisionShape3D.new()
+		var r_bs := BoxShape3D.new()
+		r_bs.size = Vector3(lane_w, thick, slope_len)
+		r_cs.shape = r_bs
+		ramp_sb.add_child(r_cs)
+		flight_grp.add_child(ramp_sb)
+
+		# Sichtbare Beton-Unterplatte & 7 Stufen (ohne Einzel-Collider -> fliessendes Gehen!)
+		var soffit := _add_bunker_box(flight_grp, "StairSoffit_%d" % fi, Vector3(lane_w, thick, slope_len), c_pos, wall_m, false)
+		soffit.rotation.x = tilt_x
+		var step_cnt := 7
+		var step_d := run_len / float(step_cnt)
+		var step_h := step_drop / float(step_cnt)
+		for si in step_cnt:
+			var t := (float(si) + 0.5) / float(step_cnt)
+			var sz_p := lerpf(z_start, z_end, t)
+			var sy_p := lerpf(y_top, y_bot, t) - step_h * 0.5
+			_add_bunker_box(flight_grp, "StairStep_%d_%d" % [fi, si], Vector3(lane_w - 0.04, step_h + 0.08, step_d + 0.06), Vector3(lane_x, sy_p, sz_p), stair_step_m, false)
+
+		# Stahlgelaender an der Mittelwand-Seite
+		var rail_x := -0.24 if is_even else 0.24
+		var rail_bar := _add_bunker_box(flight_grp, "StairRail_%d" % fi, Vector3(0.06, 0.06, slope_len + 0.12), top_mid + Vector3(rail_x - lane_x, 0.88, 0.0), rust_m, false)
+		rail_bar.rotation.x = tilt_x
+		_add_bunker_box(flight_grp, "StairRailPostT_%d" % fi, Vector3(0.07, 0.94, 0.07), Vector3(rail_x, y_top + 0.44, z_start), steel_m, false)
+		_add_bunker_box(flight_grp, "StairRailPostB_%d" % fi, Vector3(0.07, 0.94, 0.07), Vector3(rail_x, y_bot + 0.44, z_end), steel_m, false)
+
+		# 180°-Wende-Podest ("Treppenwende")
+		if fi < num_flights - 1:
+			var land_z := -1.975 if is_even else 1.325
+			_add_bunker_box(stair_root, "StairLanding_%d" % fi, Vector3(4.80, 0.24, 1.15), Vector3(0.0, y_bot - 0.12, land_z), stair_step_m, true, "Bunker-Treppenpodest", 6)
+			if fi >= 1 and fi % 2 == 1:
+				var light_z := 1.30
+				var ceil_y_l := (-0.26 if fi == 1 else (y_bot + 2.0 * step_drop - 0.24)) - 0.08
+				_add_bunker_fixture(stair_root, Vector3(0.0, ceil_y_l, light_z), Color(0.96, 0.82, 0.56), 1.9, 9.5, false, "StairTurnLamp_%d" % fi)
+			elif fi >= 2 and fi % 2 == 0:
+				var light_z := -1.95
+				var ceil_y_l := (y_bot + 2.0 * step_drop - 0.24) - 0.08
+				_add_bunker_fixture(stair_root, Vector3(0.0, ceil_y_l, light_z), Color(0.96, 0.82, 0.56), 1.9, 9.5, false, "StairTurnLamp_%d" % fi)
+
+	# Ausgangsleuchte direkt vor dem unteren Stollen-Durchgang
+	_add_bunker_fixture(stair_root, Vector3(-0.60, bottom_local_y + 2.45, -2.05), Color(0.96, 0.78, 0.46), 2.1, 10.5, false, "StairBottomLamp")
 
 
 func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
@@ -3352,6 +3604,7 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	var ab_door := BuildingDoor.new()
 	ab_door.name = "AbandonedBunkerDoor"
 	ab_door.position = Vector3(0.0, 0.0, 4.8)
+	ab_door.front_only = true
 	ab_door.setup("Verlassene Bunkertür", 2.25, 2.38, false, 98.0, {"key": "bunker_ab", "is_metal": true, "wood": Color(0.54, 0.48, 0.44), "trim": Color(0.68, 0.54, 0.32)})
 	ab_root.add_child(ab_door)
 	building_doors.append(ab_door)
@@ -3619,7 +3872,58 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	landmarks["bunker_aktiv"] = Vector3(bx, by + 1.2, bz + 3.4)
 
 
-func _add_bunker_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector3, mat: Material, with_col: bool = true) -> MeshInstance3D:
+func _infer_bunker_part_meta(node_name: String, mat: Material) -> Dictionary:
+	var nl := node_name.to_lower()
+	if mat == _bunker_metal_mat or mat == _bunker_rust_mat or mat == _bunker_brass_mat \
+		or nl.contains("steel") or nl.contains("iron") or nl.contains("metal") \
+		or nl.contains("rail") or nl.contains("vent") or nl.contains("pipe") \
+		or nl.contains("badge") or nl.contains("frame") or nl.contains("hood") \
+		or nl.contains("rib") or nl.contains("girder") or nl.contains("fixture") \
+		or nl.contains("cage") or nl.contains("pult") or nl.contains("terminal") \
+		or nl.contains("regal") or nl.contains("werkbank") or nl.contains("security"):
+		var hp_m := 3 if (nl.contains("badge") or nl.contains("fixture") or nl.contains("rail") or nl.contains("cage")) else 5
+		var lbl_m := "Bunker-Stahlteil"
+		if nl.contains("frame"): lbl_m = "Bunker-Stahlrahmen"
+		elif nl.contains("rail"): lbl_m = "Bunker-Geländer"
+		elif nl.contains("vent") or nl.contains("pipe"): lbl_m = "Bunker-Belüftung"
+		elif nl.contains("fixture"): lbl_m = "Bunker-Lampe"
+		elif nl.contains("pult") or nl.contains("terminal") or nl.contains("regal") or nl.contains("werkbank") or nl.contains("security"): lbl_m = "Bunker-Einrichtung"
+		return {"label": lbl_m, "hp": hp_m, "drop_id": "eisen", "drop_count": 1 if hp_m <= 3 else 2}
+	if mat == _bunker_crate_mat or nl.contains("crate") or nl.contains("kiste") or nl.contains("wood") \
+		or nl.contains("plank") or nl.contains("timber") or nl.contains("post") \
+		or nl.contains("beam") or nl.contains("ladder") or nl.contains("steg") \
+		or nl.contains("dock") or nl.contains("boot") or nl.contains("bett"):
+		return {"label": "Bunkerkiste" if (nl.contains("crate") or nl.contains("kiste")) else "Holzbauteil", "hp": 3, "drop_id": "holzbretter", "drop_count": 2}
+	var drop_s := "stein"
+	if mat is StandardMaterial3D and str((mat as StandardMaterial3D).resource_name).to_lower().contains("sand"):
+		drop_s = "sandstein"
+	var lbl_s := "Bunker-Betonwand"
+	var hp_s := 6
+	if nl.contains("backwall"): lbl_s = "Bunker-Rückwand"
+	elif nl.contains("walll") or nl.contains("wallr"): lbl_s = "Bunker-Seitenwand"
+	elif nl.contains("front"): lbl_s = "Bunker-Frontwand"
+	elif nl.contains("roof") or nl.contains("decke"): lbl_s = "Bunker-Dachplatte"
+	elif nl.contains("parapet"):
+		lbl_s = "Bunker-Brüstung"
+		hp_s = 4
+	elif nl.contains("buttress") or nl.contains("wing"):
+		lbl_s = "Bunker-Stütze"
+		hp_s = 5
+	elif nl.contains("landing") or nl.contains("podest"): lbl_s = "Bunker-Treppenpodest"
+	return {"label": lbl_s, "hp": hp_s, "drop_id": drop_s, "drop_count": 2}
+
+
+func _add_bunker_box(
+	parent: Node3D,
+	node_name: String,
+	sz: Vector3,
+	pos: Vector3,
+	mat: Material,
+	with_col: bool = true,
+	custom_label: String = "",
+	custom_hp: int = 0,
+	custom_drop: String = ""
+) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = node_name
 	var bm := BoxMesh.new()
@@ -3628,25 +3932,53 @@ func _add_bunker_box(parent: Node3D, node_name: String, sz: Vector3, pos: Vector
 	mi.material_override = mat
 	mi.position = pos
 	if with_col:
-		_add_box_collider(mi, sz)
+		var meta := _infer_bunker_part_meta(node_name, mat)
+		var p_lbl := custom_label if not custom_label.is_empty() else str(meta["label"])
+		var p_hp := custom_hp if custom_hp > 0 else int(meta["hp"])
+		var p_drop := custom_drop if not custom_drop.is_empty() else str(meta["drop_id"])
+		var p_cnt := int(meta["drop_count"])
+		_add_box_collider(mi, sz, true, p_lbl, true, p_hp, p_drop, p_cnt)
 	parent.add_child(mi)
 	return mi
 
 
-func _add_bunker_fixture(parent: Node3D, pos: Vector3, col: Color, energy: float, rng: float) -> void:
-	_add_bunker_box(parent, "FixtureFrame", Vector3(0.92, 0.10, 0.34), pos + Vector3(0.0, 0.04, 0.0), _bunker_metal_mat, false)
+func _add_bunker_fixture(
+	parent: Node3D,
+	pos: Vector3,
+	col: Color,
+	energy: float,
+	rng: float,
+	night_only: bool = false,
+	fixture_name: String = "BunkerLampe"
+) -> void:
+	_add_bunker_box(parent, fixture_name + "_Frame", Vector3(0.92, 0.10, 0.34), pos + Vector3(0.0, 0.04, 0.0), _bunker_metal_mat, true, "Bunker-Lampe", 2, "eisen")
 	var diff_m := StandardMaterial3D.new()
 	diff_m.albedo_color = col.lerp(Color.WHITE, 0.25)
 	diff_m.emission_enabled = true
 	diff_m.emission = col
 	diff_m.emission_energy_multiplier = 1.35
-	_add_bunker_box(parent, "FixtureDiffuser", Vector3(0.76, 0.06, 0.22), pos + Vector3(0.0, -0.02, 0.0), diff_m, false)
+	_add_bunker_box(parent, fixture_name + "_Diffuser", Vector3(0.76, 0.06, 0.22), pos + Vector3(0.0, -0.02, 0.0), diff_m, false)
 	for cx_v in [-0.26, 0.0, 0.26]:
-		_add_bunker_box(parent, "FixtureBar", Vector3(0.03, 0.08, 0.26), pos + Vector3(float(cx_v), -0.03, 0.0), _bunker_rust_mat, false)
-	_add_bunker_light(parent, pos + Vector3(0.0, -0.18, 0.0), col, energy, rng)
+		_add_bunker_box(parent, fixture_name + "_Bar", Vector3(0.03, 0.08, 0.26), pos + Vector3(float(cx_v), -0.03, 0.0), _bunker_rust_mat, false)
+	var pl := _add_bunker_light(parent, pos + Vector3(0.0, -0.18, 0.0), col, energy, rng)
+	pl.name = fixture_name + "_Light"
+	if night_only:
+		_night_only_lamps.append({
+			"name": fixture_name,
+			"light": pl,
+			"diff_mat": diff_m,
+			"on_color": col,
+			"on_energy": energy,
+		})
+		var is_on := is_night_lamp_time(_last_lamp_time_of_day)
+		pl.visible = is_on
+		pl.light_energy = energy if is_on else 0.0
+		diff_m.emission_enabled = is_on
+		diff_m.emission_energy_multiplier = 1.55 if is_on else 0.0
+		diff_m.albedo_color = col.lerp(Color.WHITE, 0.25) if is_on else Color(0.28, 0.30, 0.32)
 
 
-func _add_bunker_light(parent: Node3D, pos: Vector3, col: Color, energy: float, rng: float) -> void:
+func _add_bunker_light(parent: Node3D, pos: Vector3, col: Color, energy: float, rng: float) -> OmniLight3D:
 	var pl := OmniLight3D.new()
 	pl.position = pos
 	pl.light_color = col
@@ -3657,6 +3989,7 @@ func _add_bunker_light(parent: Node3D, pos: Vector3, col: Color, energy: float, 
 	pl.distance_fade_begin = 38.0
 	pl.distance_fade_length = 12.0
 	parent.add_child(pl)
+	return pl
 
 
 func _place_cold_igloo(generator: TerrainGenerator, spawn_pos: Vector3) -> void:

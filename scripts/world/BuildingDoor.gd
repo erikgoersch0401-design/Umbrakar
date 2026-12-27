@@ -11,11 +11,15 @@ var door_label: String = "Tür"
 var is_open: bool = false
 var double_leaf: bool = false
 var open_angle_deg: float = 98.0
+var front_only: bool = false
+var max_front_dist: float = 2.8
+var max_side_offset: float = 1.45
 
 var _cur_angle_deg: float = 0.0
 var _target_angle_deg: float = 0.0
 var _door_width: float = 1.2
 var _door_height: float = 2.1
+var _is_metal: bool = false
 var _pivot_left: Node3D = null
 var _pivot_right: Node3D = null
 var _col_shapes: Array[CollisionShape3D] = []
@@ -69,6 +73,7 @@ func setup(
 	_target_angle_deg = 0.0
 
 	var is_metal := bool(style.get("is_metal", false))
+	_is_metal = is_metal
 	var base_wood: Color = style.get("hut_wood", Color(0.72, 0.56, 0.42))
 	var style_key := str(style.get("key", "default")) + ("_m" if is_metal else "_w")
 	var wood_mat: StandardMaterial3D
@@ -203,6 +208,14 @@ func _build_leaf(
 	sb.collision_layer = 1
 	sb.set_meta("village_structure", true)
 	sb.set_meta("structure_label", door_label)
+	ModularBuildingSystem.make_breakable_part(
+		self,
+		sb,
+		door_label,
+		6 if _is_metal else 3,
+		"eisen" if _is_metal else "holzbretter",
+		2
+	)
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(leaf_w, leaf_h, thick + 0.02)
@@ -243,6 +256,16 @@ func _apply_rotation() -> void:
 		_pivot_left.rotation_degrees.y = _cur_angle_deg
 	if _pivot_right != null and is_instance_valid(_pivot_right):
 		_pivot_right.rotation_degrees.y = -_cur_angle_deg
+
+
+func can_interact_from(world_pos: Vector3, max_dist: float = 3.6) -> bool:
+	var ipos := get_interact_world_pos()
+	if ipos.distance_to(world_pos) > max_dist:
+		return false
+	if not front_only:
+		return true
+	var lp := to_local(world_pos) if is_inside_tree() else (world_pos - position)
+	return lp.z >= -0.05 and lp.z <= max_front_dist and absf(lp.x) <= max_side_offset and lp.y >= -0.8 and lp.y <= _door_height + 0.8
 
 
 func get_interact_world_pos() -> Vector3:
