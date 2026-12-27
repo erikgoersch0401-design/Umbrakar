@@ -577,6 +577,17 @@ func heal(amount: float) -> float:
 	return gained
 
 
+func restore_stamina(amount: float) -> float:
+	if is_dead or amount <= 0.0:
+		return 0.0
+	var before := stamina
+	stamina = minf(MAX_STAMINA, stamina + amount)
+	var gained := stamina - before
+	if gained > 0.0:
+		stamina_changed.emit(stamina, MAX_STAMINA)
+	return gained
+
+
 func set_health_direct(val: float) -> void:
 	current_hp = clampf(val, 0.0, MAX_HP)
 	is_dead = (current_hp <= 0.0)
@@ -1310,6 +1321,10 @@ func _update_target_ray() -> void:
 		else:
 			target_lbl = "[Behälter] %s · [E] Öffnen" % clbl
 			_set_ring_color(Color(0.95, 0.76, 0.28, 0.90))
+	# 3b3) Interaktiver Dorfbrunnen (v0.54.2)
+	elif collider is Object and (collider as Object).has_meta("interactable_well"):
+		target_lbl = "[Brunnen] Dorfbrunnen · [E] Quellwasser schöpfen"
+		_set_ring_color(Color(0.24, 0.74, 0.98, 0.92))
 	# 3c) Einzelnes abbaubares Gebaeudebauteil (Modulares Bausystem v0.50.0)
 	elif collider is Object and (collider as Object).has_meta("modular_building_part"):
 		var mlbl := str((collider as Object).get_meta("module_label", "Bauteil"))
@@ -1882,24 +1897,40 @@ func _try_secondary_action() -> void:
 	var r_id := get_right_equipped_item_id()
 	var l_id := get_left_equipped_item_id()
 	if not r_id.is_empty() and ItemCatalog.is_consumable(r_id) and inventory != null:
-		if current_hp >= MAX_HP:
-			status_message.emit("Du hast bereits volle 10/10 LP.")
+		var r_need_hp := ItemCatalog.get_heal_amount(r_id) > 0.0 and current_hp < MAX_HP
+		var r_need_st := ItemCatalog.get_stamina_amount(r_id) > 0.0 and stamina < MAX_STAMINA
+		if not r_need_hp and not r_need_st:
+			status_message.emit("Du hast bereits volle 10/10 LP und volle Ausdauer." if ItemCatalog.get_stamina_amount(r_id) > 0.0 else "Du hast bereits volle 10/10 LP.")
 			return
 		var c_res := inventory.consume_slot(selected_slot)
 		if bool(c_res.get("ok", false)):
 			trigger_swing_visuals("right")
 			var gained := heal(float(c_res.get("heal", 0.0)))
-			status_message.emit("%s genutzt (+%.1f LP)" % [str(c_res.get("name", "")), gained])
+			var st_gained := restore_stamina(float(c_res.get("stamina", 0.0)))
+			var c_parts: Array[String] = []
+			if gained > 0.0:
+				c_parts.append("+%.1f LP" % gained)
+			if st_gained > 0.0:
+				c_parts.append("+%d Ausdauer" % int(round(st_gained)))
+			status_message.emit("%s genutzt (%s)" % [str(c_res.get("name", "")), " · ".join(c_parts) if not c_parts.is_empty() else "erfrischt"])
 			return
 	elif not l_id.is_empty() and ItemCatalog.is_consumable(l_id) and inventory != null:
-		if current_hp >= MAX_HP:
-			status_message.emit("Du hast bereits volle 10/10 LP.")
+		var l_need_hp := ItemCatalog.get_heal_amount(l_id) > 0.0 and current_hp < MAX_HP
+		var l_need_st := ItemCatalog.get_stamina_amount(l_id) > 0.0 and stamina < MAX_STAMINA
+		if not l_need_hp and not l_need_st:
+			status_message.emit("Du hast bereits volle 10/10 LP und volle Ausdauer." if ItemCatalog.get_stamina_amount(l_id) > 0.0 else "Du hast bereits volle 10/10 LP.")
 			return
 		var cl_res := inventory.consume_left_hand()
 		if bool(cl_res.get("ok", false)):
 			trigger_swing_visuals("left")
 			var gained_l := heal(float(cl_res.get("heal", 0.0)))
-			status_message.emit("%s genutzt (+%.1f LP)" % [str(cl_res.get("name", "")), gained_l])
+			var st_gained_l := restore_stamina(float(cl_res.get("stamina", 0.0)))
+			var cl_parts: Array[String] = []
+			if gained_l > 0.0:
+				cl_parts.append("+%.1f LP" % gained_l)
+			if st_gained_l > 0.0:
+				cl_parts.append("+%d Ausdauer" % int(round(st_gained_l)))
+			status_message.emit("%s genutzt (%s)" % [str(cl_res.get("name", "")), " · ".join(cl_parts) if not cl_parts.is_empty() else "erfrischt"])
 			return
 	if not fly_mode and inventory != null:
 		if inventory.has_item("erde", 1):

@@ -31,6 +31,7 @@ var has_starter_village: bool = false
 var has_starter_surface_shaft: bool = false
 var has_starter_surface_bunker: bool = false
 var village_loot_chests: Array[Dictionary] = []
+var village_wells: Array[Dictionary] = []
 var shaft_lifts: Array[Dictionary] = []
 var shaft_ladders: Array[Dictionary] = []
 var boats: Array[FishingBoat] = []
@@ -95,6 +96,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	fisher_piers_meta.clear()
 	building_doors.clear()
 	village_loot_chests.clear()
+	village_wells.clear()
 	shaft_lifts.clear()
 	shaft_ladders.clear()
 	boats.clear()
@@ -486,6 +488,73 @@ func step_animations(delta: float) -> void:
 	for d in building_doors:
 		if d != null and is_instance_valid(d):
 			d.step_animation(delta)
+	for we in village_wells:
+		var dt_rem := float(we.get("draw_anim_t", 0.0))
+		var bucket := we.get("bucket", null) as Node3D
+		var rope := we.get("rope", null) as Node3D
+		var winch := we.get("winch_pivot", null) as Node3D
+		if dt_rem > 0.0:
+			dt_rem = maxf(0.0, dt_rem - delta)
+			we["draw_anim_t"] = dt_rem
+			var t := 1.0 - (dt_rem / 2.4)
+			var dip := sin(t * PI)
+			if bucket != null and is_instance_valid(bucket):
+				bucket.position.y = lerpf(1.12, 0.62, dip)
+			if rope != null and is_instance_valid(rope):
+				rope.scale.y = lerpf(1.0, 1.80, dip)
+				rope.position.y = lerpf(1.40, 1.15, dip)
+			if winch != null and is_instance_valid(winch):
+				winch.rotation.x = sin(t * PI) * 4.2
+			if dt_rem <= 0.0:
+				if bucket != null and is_instance_valid(bucket):
+					bucket.position.y = 1.12
+				if rope != null and is_instance_valid(rope):
+					rope.scale.y = 1.0
+					rope.position.y = 1.40
+				if winch != null and is_instance_valid(winch):
+					winch.rotation.x = 0.0
+
+
+func find_nearest_village_well(world_pos: Vector3, max_dist: float = 3.6) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for we in village_wells:
+		var wp: Vector3 = we.get("pos", Vector3.ZERO) as Vector3
+		var wn := we.get("node", null) as Node3D
+		if wn != null and is_instance_valid(wn) and wn.is_inside_tree():
+			wp = wn.global_position
+		var d := wp.distance_to(world_pos)
+		if d <= best_d:
+			best_d = d
+			best = we
+	return best
+
+
+func get_well_for_village(v_key: String) -> Dictionary:
+	for we in village_wells:
+		if str(we.get("village_key", "")) == v_key:
+			return we
+	return {}
+
+
+func trigger_well_draw_animation(well_entry: Dictionary, user_name: String = "Spieler") -> void:
+	if well_entry.is_empty():
+		return
+	well_entry["draw_anim_t"] = 2.4
+	well_entry["draw_count"] = int(well_entry.get("draw_count", 0)) + 1
+	well_entry["last_user"] = user_name
+
+
+func interact_village_well(well_entry: Dictionary, inventory: Variant) -> Dictionary:
+	if well_entry.is_empty():
+		return {"ok": false, "added": 0, "message": ""}
+	trigger_well_draw_animation(well_entry, "Spieler")
+	var added := 0
+	if inventory != null and inventory.has_method("add_item"):
+		added = int(inventory.add_item("wasser", 1))
+	if added > 0:
+		return {"ok": true, "added": added, "message": "Frisches Quellwasser aus dem Dorfbrunnen geschöpft (+1× Quellwasser)."}
+	return {"ok": false, "added": 0, "message": "Dein Inventar ist voll — Quellwasser konnte nicht aufgenommen werden."}
 
 
 func find_nearest_boat(world_pos: Vector3, max_dist: float = 5.2) -> FishingBoat:
@@ -1904,7 +1973,7 @@ static func _build_water_disc_mesh(radius: float, segs: int = 16, rings: int = 4
 	return st.commit()
 
 
-func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary) -> float:
+func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary, village_key: String = "") -> float:
 	var wy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) - 0.04
 	generator.register_terrain_pad(wx, wz, 2.5, 2.5, 0.0, wy, 4.5, 0.0, false)
 	StructureCatalog.register_clear_zone(wx, wz, 5.5)
@@ -1987,6 +2056,11 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 		brace.rotation.z = signf(px) * 0.72
 	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, false, "Dorfbrunnen · Firstbalken")
 
+	var winch_pivot := Node3D.new()
+	winch_pivot.name = "WellWinchPivot"
+	winch_pivot.position = Vector3(0.0, 1.72, 0.0)
+	well.add_child(winch_pivot)
+
 	var drum := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
 	dm.top_radius = 0.11
@@ -1995,14 +2069,15 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	drum.mesh = dm
 	drum.material_override = timber_mat
 	drum.rotation_degrees.z = 90.0
-	drum.position = Vector3(0.0, 1.72, 0.0)
-	well.add_child(drum)
+	drum.position = Vector3.ZERO
+	winch_pivot.add_child(drum)
 
-	var crank := _add_local_box(well, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 1.84, 0.0), iron_mat, false, "Dorfbrunnen · Kurbel")
+	var crank := _add_local_box(winch_pivot, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 0.12, 0.0), iron_mat, false, "Dorfbrunnen · Kurbel")
 	crank.rotation.z = 0.0
-	_add_local_box(well, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 1.99, 0.0), timber_mat, false, "Dorfbrunnen · Griff")
+	_add_local_box(winch_pivot, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 0.27, 0.0), timber_mat, false, "Dorfbrunnen · Griff")
 
 	var rope := MeshInstance3D.new()
+	rope.name = "WellRope"
 	var rpm := CylinderMesh.new()
 	rpm.top_radius = 0.024
 	rpm.bottom_radius = 0.024
@@ -2013,6 +2088,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	well.add_child(rope)
 
 	var bucket := MeshInstance3D.new()
+	bucket.name = "WellBucket"
 	var bkm := CylinderMesh.new()
 	bkm.top_radius = 0.18
 	bkm.bottom_radius = 0.14
@@ -2030,6 +2106,25 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	_add_lantern_fixture(well, Vector3(0.0, 2.52, 0.62), style.get("light_color", Color(1.0, 0.78, 0.42)), 2.0, 11.0)
 
 	parent.add_child(well)
+	var stand_p := Vector3(wx, generator.get_surface_height_smooth(wx, wz + 1.85), wz + 1.85)
+	var well_entry := {
+		"node": well,
+		"village_key": village_key,
+		"pos": Vector3(wx, wy, wz),
+		"stand_pos": stand_p,
+		"winch_pivot": winch_pivot,
+		"rope": rope,
+		"bucket": bucket,
+		"draw_anim_t": 0.0,
+		"draw_count": 0,
+		"last_user": "",
+	}
+	for rc in rim.get_children():
+		if rc is StaticBody3D:
+			(rc as StaticBody3D).set_meta("interactable_well", true)
+			(rc as StaticBody3D).set_meta("well_entry", well_entry)
+			(rc as StaticBody3D).set_meta("structure_label", "Dorfbrunnen")
+	village_wells.append(well_entry)
 	return wy
 
 
@@ -2083,11 +2178,13 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	add_child(v_root)
 	_register_cullable(v_root, vc.x, vc.z, 640.0)
 
-	# 1) Natuerlicher Dorfbrunnen + Marktplatz-Gelaendepad ZUERST registrieren!
-	var well_y := _build_village_well(v_root, generator, vc.x, vc.z, style)
-	generator.register_terrain_pad(vc.x, vc.z, 7.6, 7.6, 0.0, well_y, 7.0, 0.0, false)
-
 	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
+
+	# 1) Natuerlicher Dorfbrunnen + Marktplatz-Gelaendepad ZUERST registrieren!
+	var well_y := _build_village_well(v_root, generator, vc.x, vc.z, style, lm_key)
+	generator.register_terrain_pad(vc.x, vc.z, 7.6, 7.6, 0.0, well_y, 7.0, 0.0, false)
+	var well_pos_v := Vector3(vc.x, well_y, vc.z)
+	var well_stand_p := Vector3(vc.x, generator.get_surface_height_smooth(vc.x, vc.z + 1.85), vc.z + 1.85)
 	var building_ids: Array[String] = []
 	if biome_id == TerrainGenerator.BIOME_FROST_TUNDRA and not is_starter:
 		building_ids = ["haus_marktstand", "haus_marktstand", "iglu_begehbar", "iglu_begehbar", "blockhaus_wald", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
@@ -2107,12 +2204,14 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	# 2) Alle Gebaeude-Standorte finden, Pads registrieren und Gebaeude buendig setzen
 	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4, "is_well": true}]
 	var placed_buildings: Array[Dictionary] = []
+	var village_beds: Array[Dictionary] = []
 	var salt := 0x101
 	var stall_count := 0
 	var house_count := 0
 	var smith_count := 0
 	var butcher_count := 0
 	var watchtower_count := 0
+	var wizard_count := 0
 	for b_id in building_ids:
 		var is_stall := (b_id == "haus_marktstand")
 		var site := _find_flat_building_site(
@@ -2138,26 +2237,56 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
 		var door_cfg: Dictionary = StructureCatalog.get_info(b_id).get("door", {})
 		var b_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz))
+		var b_scale := b_node.scale if b_node != null else Vector3.ONE
 		var door_local := Vector3(0.0, 0.0, sz.z * 0.5 + 1.1)
 		if b_node != null and b_node.has_meta("door_front_local"):
 			door_local = b_node.get_meta("door_front_local") as Vector3
 		elif not door_cfg.is_empty():
 			door_local = Vector3(float(door_cfg.get("x", 0.0)), 0.0, float(door_cfg.get("z", sz.z * 0.5)) + 1.8)
-		var door_world := b_xform * door_local
+		var door_world := b_xform * (door_local * b_scale)
+		var door_world_g := Vector3(door_world.x, generator.get_surface_height_smooth(door_world.x, door_world.z), door_world.z)
+		var station_door_w := door_world_g
+		if b_node != null and b_node.has_meta("station_door_local"):
+			var sdl := b_xform * ((b_node.get_meta("station_door_local") as Vector3) * b_scale)
+			station_door_w = Vector3(sdl.x, generator.get_surface_height_smooth(sdl.x, sdl.z), sdl.z)
 		var w_pos_w := Vector3.ZERO
 		var w_look_w := Vector3.ZERO
 		var w_act := ""
+		var w_pos_2_w := Vector3.ZERO
+		var w_look_2_w := Vector3.ZERO
+		var w_act_2 := ""
 		var g_wps_w: Array[Vector3] = []
 		if b_node != null and b_node.has_meta("work_action"):
 			w_act = str(b_node.get_meta("work_action"))
 			if b_node.has_meta("work_pos_local"):
-				w_pos_w = b_xform * (b_node.get_meta("work_pos_local") as Vector3)
+				w_pos_w = b_xform * ((b_node.get_meta("work_pos_local") as Vector3) * b_scale)
 			if b_node.has_meta("work_look_local"):
-				w_look_w = b_xform * (b_node.get_meta("work_look_local") as Vector3)
+				w_look_w = b_xform * ((b_node.get_meta("work_look_local") as Vector3) * b_scale)
+		if b_node != null and b_node.has_meta("work_action_2"):
+			w_act_2 = str(b_node.get_meta("work_action_2"))
+			if b_node.has_meta("work_pos_2_local"):
+				w_pos_2_w = b_xform * ((b_node.get_meta("work_pos_2_local") as Vector3) * b_scale)
+			if b_node.has_meta("work_look_2_local"):
+				w_look_2_w = b_xform * ((b_node.get_meta("work_look_2_local") as Vector3) * b_scale)
 		if b_node != null and b_node.has_meta("guard_waypoints_local"):
 			for lp_v in (b_node.get_meta("guard_waypoints_local") as Array):
 				if lp_v is Vector3:
-					g_wps_w.append(b_xform * (lp_v as Vector3))
+					g_wps_w.append(b_xform * ((lp_v as Vector3) * b_scale))
+		if b_node != null and b_node.has_meta("bed_slots_local"):
+			for bs_v in (b_node.get_meta("bed_slots_local") as Array):
+				if bs_v is Dictionary:
+					var bs_d: Dictionary = bs_v
+					var bl_pos := (bs_d.get("pos", Vector3.ZERO) as Vector3) * b_scale
+					var bw_pos := b_xform * bl_pos
+					var bw_yaw := yaw_deg + float(bs_d.get("yaw_deg", 0.0))
+					village_beds.append({
+						"pos": bw_pos,
+						"yaw_deg": bw_yaw,
+						"door_front": door_world_g,
+						"building_id": b_id,
+						"label": str(bs_d.get("label", b_id)),
+						"assigned": false,
+					})
 		var b_rec := {
 			"village_key": lm_key,
 			"biome": biome_id,
@@ -2165,12 +2294,16 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"modular": ModularBuildingSystem.BUILDING_ALLOWED_BIOMES.has(b_id),
 			"pos": Vector3(wx, base_y, wz),
 			"door_front": door_world,
+			"station_door_front": station_door_w,
 			"yaw_deg": yaw_deg,
 			"slope_diff": float(site.get("slope_diff", 0.0)),
 			"has_door": has_door,
 			"work_pos": w_pos_w,
 			"work_look_pos": w_look_w,
 			"work_action": w_act,
+			"work_pos_2": w_pos_2_w,
+			"work_look_pos_2": w_look_2_w,
+			"work_action_2": w_act_2,
 			"guard_waypoints": g_wps_w,
 		}
 		village_buildings_meta.append(b_rec)
@@ -2183,6 +2316,8 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			butcher_count += 1
 		elif b_id == "wachturm":
 			watchtower_count += 1
+		elif b_id == "haus_zauberer":
+			wizard_count += 1
 		elif b_id in ["fachwerk_haus", "blockhaus_wald", "wuesten_karawanserei", "bauernhof_scheune", "haus_bauer", "iglu_begehbar"]:
 			house_count += 1
 
@@ -2257,21 +2392,60 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var b_id := str(pb["id"])
 		var dfp: Vector3 = pb["door_front"]
 		var dfp_g := Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+		var st_door: Vector3 = pb.get("station_door_front", dfp_g) as Vector3
 		var wp_pos: Vector3 = pb.get("work_pos", Vector3.ZERO)
 		var wp_look: Vector3 = pb.get("work_look_pos", Vector3.ZERO)
 		var wp_act := str(pb.get("work_action", ""))
 		if b_id == "haus_marktstand":
 			var s_other := stall_wps[(stall_seen + 1) % maxi(1, stall_wps.size())] if not stall_wps.is_empty() else well_front
 			var m_name := "Markthändler" if (stall_seen % 2 == 0) else "Krämerin"
-			var m_wps := [dfp_g, well_front, s_other] if (stall_seen % 2 == 0) else [dfp_g, Vector3(vc.x, well_y, vc.z + 5.2), s_other]
-			resident_defs.append({"role": "haendler", "name": m_name, "dwarf": false, "wps": m_wps, "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+			var m_prof := "markt_a" if (stall_seen % 2 == 0) else "markt_b"
+			var m_gender := "male" if (stall_seen % 2 == 0) else "female"
+			var m_wps := [st_door, well_front, s_other] if (stall_seen % 2 == 0) else [st_door, Vector3(vc.x, well_y, vc.z + 5.2), s_other]
+			var m_home := wp_pos if (wp_act == "trade" and wp_pos != Vector3.ZERO) else dfp_g
+			resident_defs.append({
+				"role": "haendler", "name": m_name, "gender": m_gender, "dwarf": false,
+				"wps": m_wps, "home": m_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act,
+				"station_door_front": st_door, "merchant_profile": m_prof, "initial_water": 2, "stagger_idx": stall_seen,
+				"pref_bid": "haus_bauer",
+			})
 			stall_seen += 1
 		elif b_id == "haus_schmied":
 			var s_home := wp_pos if (wp_act == "smith" and wp_pos != Vector3.ZERO) else dfp_g
-			resident_defs.append({"role": "schmied", "name": "Dorfschmied", "dwarf": false, "wps": [dfp_g, well_front.lerp(dfp_g, 0.45), well_front], "home": s_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act})
+			resident_defs.append({
+				"role": "schmied", "name": "Dorfschmied", "gender": "male", "dwarf": false,
+				"wps": [dfp_g, well_front.lerp(dfp_g, 0.45), well_front], "home": s_home,
+				"work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act,
+				"station_door_front": dfp_g, "pref_bid": "haus_schmied",
+			})
 		elif b_id == "metzger":
 			var b_home := wp_pos if (wp_act == "butcher" and wp_pos != Vector3.ZERO) else dfp_g
-			resident_defs.append({"role": "metzger", "name": "Dorfmetzger", "dwarf": false, "wps": [dfp_g, well_front, well_side], "home": b_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act})
+			resident_defs.append({
+				"role": "metzger", "name": "Dorfmetzger", "gender": "male", "dwarf": false,
+				"wps": [dfp_g, well_front, well_side], "home": b_home,
+				"work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act,
+				"station_door_front": dfp_g, "pref_bid": "",
+			})
+		elif b_id == "haus_zauberer":
+			var wp_pos_2: Vector3 = pb.get("work_pos_2", Vector3.ZERO)
+			var wp_look_2: Vector3 = pb.get("work_look_pos_2", Vector3.ZERO)
+			var wp_act_2 := str(pb.get("work_action_2", ""))
+			var z_home := wp_pos if (wp_act == "brew" and wp_pos != Vector3.ZERO) else dfp_g
+			var h_home := wp_pos_2 if (wp_act_2 == "brew" and wp_pos_2 != Vector3.ZERO) else dfp_g
+			resident_defs.append({
+				"role": "zauberer", "name": "Dorfzauberer", "gender": "male", "dwarf": false,
+				"wps": [dfp_g, well_front, well_side], "home": z_home,
+				"work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act,
+				"station_door_front": dfp_g, "merchant_profile": "zauberer", "initial_water": 2, "stagger_idx": 0,
+				"pref_bid": "haus_zauberer",
+			})
+			resident_defs.append({
+				"role": "hexe", "name": "Dorfhexe", "gender": "female", "dwarf": false,
+				"wps": [dfp_g, well_side, well_front], "home": h_home,
+				"work_pos": wp_pos_2, "work_look_pos": wp_look_2, "work_action": wp_act_2,
+				"station_door_front": dfp_g, "merchant_profile": "hexe", "initial_water": 1, "stagger_idx": 1,
+				"pref_bid": "haus_zauberer",
+			})
 		elif b_id == "wachturm":
 			var gwps_raw: Array = pb.get("guard_waypoints", [])
 			var gwps: Array[Vector3] = []
@@ -2280,25 +2454,45 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 					gwps.append(gwp as Vector3)
 			if gwps.is_empty():
 				gwps.append(dfp_g)
-			resident_defs.append({"role": "wache", "name": "Dorfwache", "dwarf": false, "wps": gwps, "home": gwps[0], "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+			resident_defs.append({
+				"role": "wache", "name": "Dorfwache", "gender": "male", "dwarf": false,
+				"wps": gwps, "home": gwps[0], "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "",
+				"pref_bid": "",
+			})
 		elif b_id in ["haus_kirche_zwei_boegen", "wuestentempel"]:
-			resident_defs.append({"role": "hueter", "name": "Tempelhüter", "dwarf": false, "wps": [dfp_g, well_side], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+			resident_defs.append({"role": "hueter", "name": "Tempelhüter", "gender": "male", "dwarf": false, "wps": [dfp_g, well_side], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
 		elif b_id == "windmuehle":
-			resident_defs.append({"role": "mueller", "name": "Dorfmüller", "dwarf": false, "wps": [dfp_g, well_front], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+			resident_defs.append({"role": "mueller", "name": "Dorfmüller", "gender": "male", "dwarf": false, "wps": [dfp_g, well_front], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
 
-	resident_defs.append({"role": "bauer", "name": "Dorfbewohner", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
-	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+	resident_defs.append({"role": "bauer", "name": "Dorfbewohner", "gender": "male", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
+	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "gender": "male", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
 
+	# Jedem Bewohner eindeutig ein freies Bett zuweisen (bevorzugt im eigenen Gebaeude!)
 	var planned_residents := 0
 	for ri in resident_defs.size():
 		var rd: Dictionary = resident_defs[ri]
 		var wps: Array = rd["wps"]
 		var hp: Vector3 = rd.get("home", wps[0]) as Vector3
+		var pref_bid := str(rd.get("pref_bid", ""))
+		var chosen_bed: Dictionary = {}
+		if not pref_bid.is_empty():
+			for bi in village_beds.size():
+				if not bool(village_beds[bi]["assigned"]) and str(village_beds[bi]["building_id"]) == pref_bid:
+					village_beds[bi]["assigned"] = true
+					chosen_bed = village_beds[bi]
+					break
+		if chosen_bed.is_empty():
+			for bi in village_beds.size():
+				if not bool(village_beds[bi]["assigned"]):
+					village_beds[bi]["assigned"] = true
+					chosen_bed = village_beds[bi]
+					break
 		village_resident_plans.append({
 			"plan_key": "%s_res_%d" % [lm_key, ri],
 			"village_key": lm_key,
 			"role_id": str(rd["role"]),
 			"display_name": str(rd["name"]),
+			"gender": str(rd.get("gender", "male")),
 			"home_pos": hp,
 			"waypoints": wps,
 			"is_dwarf": bool(rd["dwarf"]),
@@ -2306,6 +2500,15 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"work_pos": rd.get("work_pos", Vector3.ZERO) as Vector3,
 			"work_look_pos": rd.get("work_look_pos", Vector3.ZERO) as Vector3,
 			"work_action": str(rd.get("work_action", "")),
+			"station_door_front": rd.get("station_door_front", Vector3.ZERO) as Vector3,
+			"merchant_profile": str(rd.get("merchant_profile", "")),
+			"initial_water": int(rd.get("initial_water", 0)),
+			"stagger_idx": int(rd.get("stagger_idx", 0)),
+			"bed_pos": chosen_bed.get("pos", Vector3.ZERO) as Vector3,
+			"bed_yaw_deg": float(chosen_bed.get("yaw_deg", 0.0)),
+			"bed_door_front": chosen_bed.get("door_front", Vector3.ZERO) as Vector3,
+			"well_pos": well_pos_v,
+			"well_stand_pos": well_stand_p,
 		})
 		planned_residents += 1
 
@@ -2318,6 +2521,8 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		"smith_count": smith_count,
 		"butcher_count": butcher_count,
 		"watchtower_count": watchtower_count,
+		"wizard_count": wizard_count,
+		"bed_count": village_beds.size(),
 		"path_count": path_segments.size(),
 		"max_path_vert_delta": max_path_delta,
 		"lantern_count": int(prop_stats["lantern_count"]),

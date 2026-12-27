@@ -10,7 +10,7 @@ signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
 
 const CELL_SIZE := 48.0
 const MAX_ACTIVE_CREATURES := 24
-const MAX_ACTIVE_RESIDENTS := 24
+const MAX_ACTIVE_RESIDENTS := 28
 const MAX_UNDERGROUND_MOBS := 12
 const MAX_SPAWNS_PER_FRAME := 1
 const MAX_QUEUE_LEN := 12
@@ -61,6 +61,14 @@ var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
 var paused: bool = false
+var current_time_of_day: float = 7.0 / 24.0
+
+
+func set_time_of_day(tod: float) -> void:
+	current_time_of_day = fposmod(tod, 1.0)
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead:
+			r.set_time_of_day(current_time_of_day)
 
 
 func set_paused(p: bool) -> void:
@@ -247,6 +255,20 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 	var vr := VillageResident.new()
 	add_child(vr)
 	var style: Dictionary = plan.get("style", {})
+	var extra := {
+		"gender": str(plan.get("gender", "male")),
+		"merchant_profile": str(plan.get("merchant_profile", "")),
+		"bed_pos": plan.get("bed_pos", Vector3.ZERO) as Vector3,
+		"bed_yaw_deg": float(plan.get("bed_yaw_deg", 0.0)),
+		"bed_door_front": plan.get("bed_door_front", Vector3.ZERO) as Vector3,
+		"station_door_front": plan.get("station_door_front", Vector3.ZERO) as Vector3,
+		"well_pos": plan.get("well_pos", Vector3.ZERO) as Vector3,
+		"well_stand_pos": plan.get("well_stand_pos", Vector3.ZERO) as Vector3,
+		"initial_water": int(plan.get("initial_water", 0)),
+		"stagger_idx": int(plan.get("stagger_idx", 0)),
+		"time_of_day": current_time_of_day,
+		"world_structures": world_structures,
+	}
 	var ok := vr.setup(
 		str(plan.get("role_id", "bauer")),
 		str(plan.get("display_name", "")),
@@ -260,7 +282,8 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 		str(plan.get("dialogue", "")),
 		plan.get("work_pos", Vector3.ZERO) as Vector3,
 		plan.get("work_look_pos", Vector3.ZERO) as Vector3,
-		str(plan.get("work_action", ""))
+		str(plan.get("work_action", "")),
+		extra
 	)
 	if not ok:
 		vr.queue_free()

@@ -401,7 +401,10 @@ func refresh() -> void:
 				if ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool_item(iid):
 					extra = " · Schaden: %.1f" % ItemCatalog.get_attack_damage(iid)
 				elif ItemCatalog.is_consumable(iid):
+					var stam_v := ItemCatalog.get_stamina_amount(iid)
 					extra = " · Heilt +%.1f LP" % ItemCatalog.get_heal_amount(iid)
+					if stam_v > 0.0:
+						extra += " · +%d Ausdauer" % int(round(stam_v))
 				var prefix := "[Linke Hand] " if is_left_sel else ""
 				_info_label.text = "%s%s (×%d)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), int(sl["count"]), extra, str(info.get("desc", ""))]
 				_consume_btn.visible = ItemCatalog.is_consumable(iid)

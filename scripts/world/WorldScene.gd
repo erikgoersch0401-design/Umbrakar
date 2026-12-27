@@ -36,10 +36,13 @@ var _distant_terrain: DistantTerrain = null
 
 var _console_open: bool = false
 var _inventory_open: bool = false
+var _trade_open: bool = false
 var _active_boat: FishingBoat = null
+var _active_trader: VillageResident = null
 var inventory: PlayerInventory = null
 var fauna_manager: FaunaManager = null
 var inventory_panel: InventoryPanel = null
+var trade_panel: TradePanel = null
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
 var _preload_start_ms: int = 0
@@ -89,13 +92,17 @@ func _ready() -> void:
 
 	inventory_panel = InventoryPanel.new()
 	inventory_panel.name = "InventoryPanel"
+	trade_panel = TradePanel.new()
+	trade_panel.name = "TradePanel"
 	var ui_layer := get_node_or_null("UILayer")
 	if ui_layer != null:
 		ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 		ui_layer.add_child(inventory_panel)
 		ui_layer.move_child(inventory_panel, 2)
+		ui_layer.add_child(trade_panel)
+		ui_layer.move_child(trade_panel, 3)
 		build_ghost.attach_hud_to(ui_layer)
-	for modal_node in [pause_menu, settings_dialog, dev_console, inventory_panel, loading_overlay]:
+	for modal_node in [pause_menu, settings_dialog, dev_console, inventory_panel, trade_panel, loading_overlay]:
 		if modal_node != null:
 			modal_node.process_mode = Node.PROCESS_MODE_ALWAYS
 	inventory_panel.bind_inventory(inventory)
@@ -104,6 +111,8 @@ func _ready() -> void:
 	inventory_panel.slot_drop_requested.connect(_on_drop_slot)
 	inventory_panel.build_mode_requested.connect(_on_build_mode_from_inventory)
 	inventory_panel.craft_requested.connect(_on_craft_recipe)
+	trade_panel.close_requested.connect(_close_trade_panel)
+	trade_panel.trade_executed.connect(_on_trade_executed)
 	build_ghost.status_message.connect(func(msg: String): world_hud.show_status_toast(msg, 2.6))
 
 	day_night.setup(sun_moon_light, world_env)
@@ -213,7 +222,7 @@ func _get_bound_key(action: String, fallback: Key) -> Key:
 func _update_focus_banner() -> void:
 	if world_hud == null:
 		return
-	var playable := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and (player != null and not player.is_dead) and (settings_dialog == null or not settings_dialog.visible)
+	var playable := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and not _trade_open and (player != null and not player.is_dead) and (settings_dialog == null or not settings_dialog.visible)
 	var show_hint := playable and (not _window_focused)
 	if world_hud.has_method("set_focus_hint_visible"):
 		world_hud.set_focus_hint_visible(show_hint)
@@ -240,7 +249,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
-			var playable := _initialized and not _is_paused and not _console_open and not _inventory_open
+			var playable := _initialized and not _is_paused and not _console_open and not _inventory_open and not _trade_open
 			if playable and DisplayServer.get_name() != "headless":
 				if not _window_focused or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 					var ss_f := get_node_or_null("/root/SettingsStore")
@@ -288,6 +297,14 @@ func _input(event: InputEvent) -> void:
 		if _inventory_open:
 			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, key_inv) or _key_matches(ke, KEY_TAB):
 				_close_inventory()
+				get_viewport().set_input_as_handled()
+			elif _key_matches(ke, key_console):
+				_toggle_console()
+				get_viewport().set_input_as_handled()
+			return
+		if _trade_open:
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, key_int):
+				_close_trade_panel()
 				get_viewport().set_input_as_handled()
 			elif _key_matches(ke, key_console):
 				_toggle_console()
@@ -452,7 +469,9 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	player.set_spawn_state(spawn_pos, yaw, pitch, hotbar_slot)
 	world_hud.set_world_header(world_name, world_seed)
 	if fauna_manager != null:
+		fauna_manager.set_time_of_day(day_night.time_of_day)
 		fauna_manager.setup(chunk_manager, player, ws_node, world_seed)
+		fauna_manager.set_time_of_day(day_night.time_of_day)
 	var ss_w := get_node_or_null("/root/SettingsStore")
 	if ss_w != null:
 		player.set_third_person(bool(ss_w.default_third_person))
@@ -464,8 +483,12 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	_is_paused = false
 	_console_open = false
 	_inventory_open = false
+	_trade_open = false
+	_active_trader = null
 	if inventory_panel != null:
 		inventory_panel.close_panel()
+	if trade_panel != null:
+		trade_panel.close_panel()
 	_preload_elapsed = 0.0
 	_preload_start_ms = 0
 	_last_compass_chunk = Vector2i(999999, 999999)
@@ -513,6 +536,8 @@ func _begin_region_load(title: String, target_pos: Vector3) -> void:
 		_inventory_open = false
 		if inventory_panel != null:
 			inventory_panel.close_panel()
+	if _trade_open:
+		_close_trade_panel()
 	_preload_title = title
 	_is_region_load = true
 	_preload_target_chunk = tc
@@ -761,7 +786,7 @@ func _step_world_drops_and_build_ghost(delta: float) -> void:
 func _step_hollow_ash_footprints() -> void:
 	if _ash_footprints_root == null or player == null or chunk_manager == null or chunk_manager.generator == null:
 		return
-	if _is_paused or _console_open or _inventory_open or player.is_dead or player.fly_mode or player.is_swimming:
+	if _is_paused or _console_open or _inventory_open or _trade_open or player.is_dead or player.fly_mode or player.is_swimming:
 		return
 	var ppos := player.global_position
 	if ppos.y > -15.0:
@@ -837,6 +862,7 @@ func _handle_interact_key() -> bool:
 	var near_res: VillageResident = fauna_manager.find_nearest_resident(ppos, 3.2) if fauna_manager != null else null
 	var near_door: BuildingDoor = ws_l.find_nearest_building_door(ppos, 3.4) if ws_l != null else null
 	var near_chest: Dictionary = ws_l.find_nearest_village_chest(ppos, 3.2) if ws_l != null else {}
+	var near_well: Dictionary = ws_l.find_nearest_village_well(ppos, 3.6) if ws_l != null else {}
 
 	var best_kind := ""
 	var best_dist := INF
@@ -855,6 +881,15 @@ func _handle_interact_key() -> bool:
 		if d_c < best_dist:
 			best_dist = d_c
 			best_kind = "chest"
+	if not near_well.is_empty():
+		var wp_check: Vector3 = near_well.get("pos", Vector3.ZERO) as Vector3
+		var wn_check := near_well.get("node", null) as Node3D
+		if wn_check != null and is_instance_valid(wn_check) and wn_check.is_inside_tree():
+			wp_check = wn_check.global_position
+		var d_w := wp_check.distance_to(ppos)
+		if d_w < best_dist:
+			best_dist = d_w
+			best_kind = "well"
 
 	if ws_l == null:
 		if near_res != null:
@@ -876,6 +911,12 @@ func _handle_interact_key() -> bool:
 	if bool(b_int.get("handled", false)):
 		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
 		return true
+	if best_kind == "well":
+		var w_res := ws_l.interact_village_well(near_well, inventory)
+		var w_msg := str(w_res.get("message", ""))
+		if not w_msg.is_empty():
+			world_hud.show_status_toast(w_msg, 3.0)
+		return true
 	if best_kind == "chest":
 		var c_msg := ws_l.open_village_chest(near_chest, inventory)
 		if not c_msg.is_empty():
@@ -886,7 +927,14 @@ func _handle_interact_key() -> bool:
 		world_hud.show_status_toast("%s %s." % [near_door.door_label, "geöffnet" if opened else "geschlossen"], 2.0)
 		return true
 	if best_kind == "resident" and near_res != null:
-		world_hud.show_status_toast(near_res.interact_talk(ppos), 4.0)
+		if near_res.is_trader():
+			var t_chk := near_res.can_trade_now()
+			if bool(t_chk.get("ok", false)):
+				_open_trade_panel(near_res)
+			else:
+				world_hud.show_status_toast(str(t_chk.get("reason", near_res.interact_talk(ppos))), 4.0)
+		else:
+			world_hud.show_status_toast(near_res.interact_talk(ppos), 4.0)
 		return true
 	if fauna_manager != null:
 		var npc := fauna_manager.find_nearest_interactable_npc(ppos, 4.5)
@@ -941,9 +989,11 @@ func _step_structures_and_interactions(delta: float) -> void:
 	ws_l.step_shaft_lifts(delta, player)
 	if day_night != null:
 		ws_l.update_day_night_lights(day_night.time_of_day)
+		if fauna_manager != null:
+			fauna_manager.set_time_of_day(day_night.time_of_day)
 	var fwd_in := 0.0
 	var turn_in := 0.0
-	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not player.is_dead:
+	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not player.is_dead:
 		if Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): fwd_in += 1.0
 		if Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
 		if Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
@@ -955,7 +1005,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator, live_wl)
 			else:
 				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator, live_wl)
-	if world_hud != null and not _is_paused and not _console_open and not _inventory_open:
+	if world_hud != null and not _is_paused and not _console_open and not _inventory_open and not _trade_open:
 		var interact_key_lbl := "E"
 		var ss_i := get_node_or_null("/root/SettingsStore")
 		if ss_i != null and ss_i.has_method("get_keybinding"):
@@ -987,6 +1037,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 					var near_res := fauna_manager.find_nearest_resident(p_cur, 3.2) if fauna_manager != null else null
 					var near_door := ws_l.find_nearest_building_door(p_cur, 3.4)
 					var near_chest := ws_l.find_nearest_village_chest(p_cur, 3.2)
+					var near_well := ws_l.find_nearest_village_well(p_cur, 3.6)
 					var p_kind := ""
 					var p_dist := INF
 					if near_res != null:
@@ -1001,12 +1052,30 @@ func _step_structures_and_interactions(delta: float) -> void:
 						var dc := WorldStructures.get_container_world_pos(near_chest).distance_to(p_cur)
 						if dc < p_dist:
 							p_dist = dc; p_kind = "chest"
-					if p_kind == "chest":
+					if not near_well.is_empty():
+						var wp_p: Vector3 = near_well.get("pos", Vector3.ZERO) as Vector3
+						var wn_p := near_well.get("node", null) as Node3D
+						if wn_p != null and is_instance_valid(wn_p) and wn_p.is_inside_tree():
+							wp_p = wn_p.global_position
+						var dw := wp_p.distance_to(p_cur)
+						if dw < p_dist:
+							p_dist = dw; p_kind = "well"
+					if p_kind == "well":
+						prompt_str = "[%s] Dorfbrunnen · Quellwasser schöpfen" % interact_key_lbl
+					elif p_kind == "chest":
 						prompt_str = "[%s] %s öffnen" % [interact_key_lbl, str(near_chest.get("label", "Dorf-Vorratstruhe"))]
 					elif p_kind == "door" and near_door != null:
 						prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
 					elif p_kind == "resident" and near_res != null:
-						prompt_str = "[%s] %s ansprechen" % [interact_key_lbl, near_res.display_name]
+						if near_res.is_sleeping:
+							prompt_str = "[%s] %s (schläft)" % [interact_key_lbl, near_res.display_name]
+						elif near_res.is_fetching_water:
+							prompt_str = "[%s] %s (holt Wasser am Brunnen)" % [interact_key_lbl, near_res.display_name]
+						elif near_res.is_trader() and bool(near_res.can_trade_now().get("ok", false)):
+							var t_act := "Alchemie & Handeln" if near_res.is_magic_caster() else "Handeln"
+							prompt_str = "[%s] %s · %s" % [interact_key_lbl, near_res.display_name, t_act]
+						else:
+							prompt_str = "[%s] %s ansprechen" % [interact_key_lbl, near_res.display_name]
 					else:
 						var near_shaft := ws_l.find_nearest_shaft_interact(player.global_position, 2.0)
 						var near_ladder := ws_l.find_nearest_shaft_ladder(player.global_position, 2.3)
@@ -1043,7 +1112,7 @@ func _notification(what: int) -> void:
 		var ss_in := get_node_or_null("/root/SettingsStore")
 		if ss_in != null and ss_in.has_method("set_background_muted"):
 			ss_in.set_background_muted(false)
-		if _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and player != null and not player.is_dead:
+		if _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and not _trade_open and player != null and not player.is_dead:
 			if get_viewport() != null:
 				get_viewport().gui_release_focus()
 			_sync_player_pause_state()
@@ -1055,7 +1124,7 @@ func _notification(what: int) -> void:
 			ss_out.set_background_muted(true)
 		if DisplayServer.get_name() != "headless":
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		var can_blur_pause := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and player != null and not player.is_dead
+		var can_blur_pause := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and not _trade_open and player != null and not player.is_dead
 		if ss_out != null and bool(ss_out.pause_on_focus_loss) and can_blur_pause:
 			_open_pause()
 		_update_focus_banner()
@@ -1378,12 +1447,14 @@ func _on_block_modified() -> void:
 
 
 func _sync_player_pause_state() -> void:
-	var should_pause := _preloading_world or _is_paused or _console_open or _inventory_open or (player != null and player.is_dead)
+	var should_pause := _preloading_world or _is_paused or _console_open or _inventory_open or _trade_open or (player != null and player.is_dead)
 	if not should_pause:
 		if dev_console != null and dev_console.visible:
 			dev_console.close_console()
 		if inventory_panel != null and inventory_panel.visible:
 			inventory_panel.close_panel()
+		if trade_panel != null and trade_panel.visible:
+			trade_panel.close_panel()
 		if pause_menu != null and pause_menu.visible:
 			pause_menu.close_menu()
 		if settings_dialog != null and settings_dialog.visible:
@@ -1406,6 +1477,9 @@ func _toggle_pause() -> void:
 	if _console_open:
 		_close_console()
 		return
+	if _trade_open:
+		_close_trade_panel()
+		return
 	if _inventory_open:
 		_close_inventory()
 		return
@@ -1421,6 +1495,8 @@ func _toggle_pause() -> void:
 func _toggle_inventory() -> void:
 	if _preloading_world or _is_paused or player.is_dead:
 		return
+	if _trade_open:
+		_close_trade_panel()
 	if _inventory_open:
 		_close_inventory()
 	else:
@@ -1432,6 +1508,8 @@ func _open_inventory() -> void:
 		_console_open = false
 		if dev_console != null:
 			dev_console.close_console()
+	if _trade_open:
+		_close_trade_panel()
 	_inventory_open = true
 	if inventory_panel != null:
 		inventory_panel.open_panel()
@@ -1445,16 +1523,65 @@ func _close_inventory() -> void:
 	_sync_player_pause_state()
 
 
+func _open_trade_panel(res: VillageResident) -> void:
+	if res == null or not is_instance_valid(res) or trade_panel == null or inventory == null:
+		return
+	if _console_open:
+		_console_open = false
+		if dev_console != null:
+			dev_console.close_console()
+	if _inventory_open:
+		_inventory_open = false
+		if inventory_panel != null:
+			inventory_panel.close_panel()
+	_active_trader = res
+	res.set_trading_paused(true)
+	_trade_open = true
+	trade_panel.open_for_resident(res, inventory)
+	_sync_player_pause_state()
+
+
+func _close_trade_panel() -> void:
+	_trade_open = false
+	if trade_panel != null:
+		trade_panel.close_panel()
+	if _active_trader != null and is_instance_valid(_active_trader):
+		_active_trader.set_trading_paused(false)
+		_active_trader.trigger_pending_water_refill_if_needed()
+	_active_trader = null
+	_sync_player_pause_state()
+
+
+func _on_trade_executed(res: Dictionary) -> void:
+	var msg := str(res.get("message", ""))
+	if not msg.is_empty() and world_hud != null:
+		world_hud.show_status_toast(msg, 3.0 if bool(res.get("water_depleted", false)) else 2.2)
+	if inventory_panel != null and inventory_panel.visible:
+		inventory_panel.refresh()
+
+
 func _on_consume_slot(slot_idx: int) -> void:
 	if inventory == null or player == null:
 		return
-	if player.current_hp >= PlayerController.MAX_HP:
-		world_hud.show_status_toast("Du hast bereits volle 10/10 LP.", 1.8)
+	var slot_id := inventory.get_slot_item_id(slot_idx)
+	var need_hp := ItemCatalog.get_heal_amount(slot_id) > 0.0 and player.current_hp < PlayerController.MAX_HP
+	var need_st := ItemCatalog.get_stamina_amount(slot_id) > 0.0 and player.stamina < PlayerController.MAX_STAMINA
+	if not need_hp and not need_st:
+		if ItemCatalog.get_stamina_amount(slot_id) > 0.0:
+			world_hud.show_status_toast("Du hast bereits volle 10/10 LP und volle Ausdauer.", 1.8)
+		else:
+			world_hud.show_status_toast("Du hast bereits volle 10/10 LP.", 1.8)
 		return
 	var res := inventory.consume_slot(slot_idx)
 	if bool(res.get("ok", false)):
 		var gained := player.heal(float(res.get("heal", 0.0)))
-		world_hud.show_status_toast("%s genutzt (+%.1f LP)" % [str(res["name"]), gained], 2.2)
+		var st_gained := player.restore_stamina(float(res.get("stamina", 0.0)))
+		var parts: Array[String] = []
+		if gained > 0.0:
+			parts.append("+%.1f LP" % gained)
+		if st_gained > 0.0:
+			parts.append("+%d Ausdauer" % int(round(st_gained)))
+		world_hud.show_status_toast("%s genutzt (%s)" % [str(res["name"]), " · ".join(parts) if not parts.is_empty() else "erfrischt"], 2.2)
 		if inventory_panel != null and inventory_panel.visible:
 			inventory_panel.refresh()
 
@@ -1487,6 +1614,8 @@ func _on_player_died(cause: String) -> void:
 	_inventory_open = false
 	if inventory_panel != null:
 		inventory_panel.close_panel()
+	if _trade_open:
+		_close_trade_panel()
 	_console_open = false
 	if dev_console != null:
 		dev_console.close_console()
@@ -1539,6 +1668,13 @@ func _open_pause() -> void:
 		_inventory_open = false
 		if inventory_panel != null:
 			inventory_panel.close_panel()
+	if _trade_open:
+		_trade_open = false
+		if trade_panel != null:
+			trade_panel.close_panel()
+		if _active_trader != null and is_instance_valid(_active_trader):
+			_active_trader.set_trading_paused(false)
+			_active_trader = null
 	_is_paused = true
 	_set_world_simulation_paused(true)
 	_sync_player_pause_state()
@@ -1645,6 +1781,8 @@ func rescue_player_to_surface() -> Vector3:
 		_close_console()
 	if _inventory_open:
 		_close_inventory()
+	if _trade_open:
+		_close_trade_panel()
 	if _is_paused:
 		_resume_game()
 	else:
@@ -1661,6 +1799,8 @@ func _toggle_console() -> void:
 			_inventory_open = false
 			if inventory_panel != null:
 				inventory_panel.close_panel()
+		if _trade_open:
+			_close_trade_panel()
 		if _is_paused:
 			_is_paused = false
 			settings_dialog.close_dialog()
@@ -2101,6 +2241,8 @@ func execute_console_command(cmd_line: String) -> String:
 			var ws_z := get_node_or_null("WorldStructures") as WorldStructures
 			if ws_z != null:
 				ws_z.update_day_night_lights(day_night.time_of_day)
+			if fauna_manager != null:
+				fauna_manager.set_time_of_day(day_night.time_of_day)
 			_refresh_hud_meta()
 			return _log_con("Tageszeit gesetzt auf %.2f Uhr (%s)" % [h, day_night.get_period_label()])
 		"gezeiten", "flut", "tide":

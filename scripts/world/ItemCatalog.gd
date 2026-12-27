@@ -127,6 +127,11 @@ const ITEMS := {
 	"schiefer": {"name": "Umbrakar-Schiefer", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_schieferplatten.png", "desc": "Blaugraue Dachschieferplatten für modulare Dächer."},
 	"reet": {"name": "Reet-Bündel", "category": "resource", "stack": 64, "icon_path": "res://assets/icons/items_3d/drop_reetbuendel.png", "desc": "Gebundenes Dachreet für Bauernhöfe & Fachwerkhäuser."},
 	"kaktusfrucht": {"name": "Kaktusfrucht", "category": "consumable", "stack": 32, "heal": 1.5, "icon_path": "res://assets/icons/items_3d/drop_kaktusfrucht.png", "desc": "Saftige Wüstenfrucht aus Kakteen. Heilt +1,5 LP."},
+	# === Brunnenwasser & Alchemie-Tränke (v0.54.2) ===
+	"wasser": {"name": "Quellwasser", "category": "consumable", "stack": 16, "heal": 1.0, "stamina": 35.0, "icon_path": "res://assets/icons/items/wasser.png", "desc": "Klares Brunnenwasser. Heilt +1,0 LP, erfrischt Ausdauer und ist Grundzutat für Zaubertränke."},
+	"ausdauertrank": {"name": "Ausdauertrank", "category": "consumable", "stack": 8, "heal": 2.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/ausdauertrank.png", "desc": "Alchemie-Trank auf Wasserbasis: +2,0 LP und volle Ausdauer."},
+	"kraeuter_sud": {"name": "Kräuter-Sud", "category": "consumable", "stack": 12, "heal": 4.5, "stamina": 50.0, "icon_path": "res://assets/icons/items/kraeuter_sud.png", "desc": "Hexen-Aufguss aus Quellwasser, Heilkräutern & Pilzen: +4,5 LP."},
+	"kristall_elixier": {"name": "Kristall-Elixier", "category": "consumable", "stack": 8, "heal": 9.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/kristall_elixier.png", "desc": "Starkes Zauberer-Elixier aus Quellwasser & Kristall: +9,0 LP und volle Ausdauer."},
 }
 
 static var _icon_cache: Dictionary = {}
@@ -179,6 +184,10 @@ static func is_consumable(item_id: String) -> bool:
 
 static func get_heal_amount(item_id: String) -> float:
 	return float(ITEMS.get(item_id, {}).get("heal", 0.0))
+
+
+static func get_stamina_amount(item_id: String) -> float:
+	return float(ITEMS.get(item_id, {}).get("stamina", 0.0))
 
 
 static func get_attack_damage(item_id: String) -> float:

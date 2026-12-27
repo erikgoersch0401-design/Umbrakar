@@ -265,8 +265,9 @@ func consume_slot(idx: int) -> Dictionary:
 	if not ItemCatalog.is_consumable(item_id):
 		return {"ok": false}
 	var heal_amt := ItemCatalog.get_heal_amount(item_id)
+	var stam_amt := ItemCatalog.get_stamina_amount(item_id)
 	remove_from_slot(idx, 1)
-	return {"ok": true, "item_id": item_id, "name": ItemCatalog.get_item_name(item_id), "heal": heal_amt}
+	return {"ok": true, "item_id": item_id, "name": ItemCatalog.get_item_name(item_id), "heal": heal_amt, "stamina": stam_amt}
 
 
 func serialize() -> Array:

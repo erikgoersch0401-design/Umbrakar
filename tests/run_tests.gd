@@ -77,6 +77,7 @@ func _run_all() -> void:
 	await _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents()
 	await _test_v054_guards_bunker_dwarves_and_freebuild()
 	await _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work()
+	await _test_v0542_trading_sleep_beds_well_and_wizards()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4042,7 +4043,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.1", "v0.54.1: GameConfig BUILD_VERSION == v0.54.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.2", "v0.54.2: GameConfig BUILD_VERSION == v0.54.2 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4050,12 +4051,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.1", "v0.54.1: build_info.json version == v0.54.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.2", "v0.54.2: build_info.json version == v0.54.2 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.1.0\""), "v0.54.1: export_presets.cfg hat 0.54.1.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.2.0\""), "v0.54.2: export_presets.cfg hat 0.54.2.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -4473,6 +4474,10 @@ func _test_v051_villages_residents_and_smart_harbor() -> void:
 		_assert(sp_cnt >= 5 and human_cnt == sp_cnt and dwarf_cnt == 0, "v0.53.1/v0.54.0: FaunaManager spawnt >=5 menschliche VillageResidents & 0 Dorfzwerge (total=%d, mensch=%d, zwerg=%d)" % [sp_cnt, human_cnt, dwarf_cnt])
 		if not residents.is_empty():
 			var r0 := residents[0]
+			for rc in residents:
+				if not rc.has_workstation and rc.waypoints.size() > 1:
+					r0 = rc
+					break
 			var near_r := fm.find_nearest_resident(r0.global_position, 4.6)
 			_assert(near_r != null and near_r.is_interactable_npc() and not near_r.get_target_hud_text().is_empty() and not near_r.get_dialogue_text().is_empty(), "v0.51.0: VillageResident ist per [E] ansprechbar mit HUD & Dialog")
 			var p_start := r0.global_position
@@ -6120,6 +6125,255 @@ func _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work() -> 
 			fm_s.free()
 			cm_s.free()
 		ws_b.free()
+
+
+func _test_v0542_trading_sleep_beds_well_and_wizards() -> void:
+	print("--- Test v0.54.2: Marktstand-Handel, Dorfschlaf & Betten-Garantie, interaktiver Brunnen, Zauberer & Hexen ---")
+	# 1) Neue Wasser- & Alchemie-Items, Icons, 3D-Drops, Rezepte & Ausdauer-Konsum
+	var new_items := ["wasser", "ausdauertrank", "kraeuter_sud", "kristall_elixier"]
+	var items_ok := true
+	for iid in new_items:
+		if not ItemCatalog.has_item(iid) or ItemCatalog.get_icon_texture(iid) == null or not WorldItemDrop.has_drop_glb(iid):
+			items_ok = false
+	_assert(items_ok and ItemCatalog.get_stamina_amount("wasser") > 0.0, "v0.54.2: Alle 4 Wasser-/Alchemie-Items inkl. Icons, 3D-Drops & Ausdauerwert vorhanden")
+	var water_rec_ok := true
+	for rid in ["kraeuter_sud", "ausdauertrank", "kristall_elixier"]:
+		var rec := CraftingCatalog.get_recipe(rid)
+		if rec.is_empty() or int((rec.get("inputs", {}) as Dictionary).get("wasser", 0)) < 1 or str(rec.get("category", "")) != "Alchemie":
+			water_rec_ok = false
+	_assert(water_rec_ok and not CraftingCatalog.get_recipe("heiltrank").is_empty(), "v0.54.2: 3 Wasser-Alchemie-Rezepte vorhanden & altes heiltrank-Rezept erhalten")
+	var inv_t := PlayerInventory.new()
+	inv_t.set_slot(0, "wasser", 2)
+	var cr_w := inv_t.consume_slot(0)
+	_assert(bool(cr_w.get("ok", false)) and float(cr_w.get("heal", 0.0)) >= 1.0 and float(cr_w.get("stamina", 0.0)) >= 30.0, "v0.54.2: Quellwasser-Konsum liefert LP & Ausdauer")
+
+	# 2) Magierturm- & Marktstand-Innenausbau
+	var plains_st := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_PLAINS)
+	var wiz_b := StructureCatalog.instantiate_structure("haus_zauberer", true, plains_st)
+	var wiz_furn := wiz_b.get_node_or_null("InteriorFurniture") if wiz_b != null else null
+	var wiz_beds: Array = wiz_b.get_meta("bed_slots_local", []) if (wiz_b != null and wiz_b.has_meta("bed_slots_local")) else []
+	_assert(
+		wiz_furn != null
+		and wiz_furn.find_child("AlchemyCauldron", true, false) != null
+		and wiz_furn.find_child("AlchemyTable", true, false) != null
+		and wiz_furn.find_child("WoodenBunkBed", true, false) != null
+		and wiz_beds.size() == 2
+		and str(wiz_b.get_meta("work_action", "")) == "brew"
+		and str(wiz_b.get_meta("work_action_2", "")) == "brew",
+		"v0.54.2: Magierturm besitzt Kessel, Alchemie-Tisch, Etagenbett (2 Betten) & 2 Brau-Arbeitsplaetze (beds=%d)" % wiz_beds.size()
+	)
+	if wiz_b != null:
+		wiz_b.free()
+	var stall_b := StructureCatalog.instantiate_structure("haus_marktstand", true, plains_st)
+	_assert(
+		stall_b != null
+		and str(stall_b.get_meta("work_action", "")) == "trade"
+		and stall_b.has_meta("station_door_local")
+		and (stall_b.get_meta("station_door_local") as Vector3).x > 1.8,
+		"v0.54.2: Marktstand hat Handels-Arbeitsplatz & offenen seitlichen Abgang"
+	)
+	if stall_b != null:
+		stall_b.free()
+
+	# 3) Betten-Garantie in 6 Biomen (unique Betten >= Bewohner-Anzahl & >= 12, 0 Zwerge, 0 Bauernhoefe in Wueste)
+	var biome_checks := [
+		{"id": TerrainGenerator.BIOME_PLAINS, "name": "Wiesen", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_SAND_MOUNTAIN, "name": "Sandgebirge", "seed": "676006215"},
+		{"id": TerrainGenerator.BIOME_FOREST, "name": "Wald", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_FROST_TUNDRA, "name": "Frosttundra", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_MOUNTAIN, "name": "Gebirge", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_GLIMMER, "name": "Glimmer", "seed": "482917305"},
+	]
+	var g_w: TerrainGenerator = null
+	var ws_w: WorldStructures = null
+	var vc_w := Vector3(0.0, 68.0, 0.0)
+	for bc in biome_checks:
+		var bid := int(bc["id"])
+		var bname := str(bc["name"])
+		var g_c := TerrainGenerator.new(str(bc["seed"]))
+		var ws_c := WorldStructures.new()
+		root.add_child(ws_c)
+		ws_c._ensure_shared_mats()
+		ws_c._build_village_at(g_c, bid, Vector3(0.0, 68.0, 0.0), bid == TerrainGenerator.BIOME_PLAINS, 1, {})
+		var pm_c: Dictionary = ws_c.village_plaza_meta[0]
+		var bed_n := int(pm_c.get("bed_count", 0))
+		var res_n := int(pm_c.get("resident_plan_count", 0))
+		var wiz_n := int(pm_c.get("wizard_count", 0))
+		var uniq_beds := {}
+		var dup_bed := false
+		var missing_bed := false
+		var dwarf_n := 0
+		for pl in ws_c.village_resident_plans:
+			if bool(pl.get("is_dwarf", false)) or str(pl.get("role_id", "")) == "zwerg":
+				dwarf_n += 1
+			var bp: Vector3 = pl.get("bed_pos", Vector3.ZERO) as Vector3
+			if bp == Vector3.ZERO:
+				missing_bed = true
+			var bkey := "%.2f,%.2f,%.2f" % [bp.x, bp.y, bp.z]
+			if uniq_beds.has(bkey):
+				dup_bed = true
+			uniq_beds[bkey] = true
+		var desert_farm := 0
+		if bid == TerrainGenerator.BIOME_SAND_MOUNTAIN:
+			for br in ws_c.village_buildings_meta:
+				if str(br.get("id", "")) == "bauernhof_scheune":
+					desert_farm += 1
+		_assert(
+			bed_n >= res_n and bed_n >= 12 and not missing_bed and not dup_bed and wiz_n >= 1 and dwarf_n == 0 and desert_farm == 0,
+			"v0.54.2: Dorf %s erfuellt Betten-Garantie (betten=%d, bew=%d, dup=%s, miss=%s, wiz=%d, zwerge=%d, desert_farm=%d)" % [bname, bed_n, res_n, str(dup_bed), str(missing_bed), wiz_n, dwarf_n, desert_farm]
+		)
+		if bid == TerrainGenerator.BIOME_PLAINS:
+			g_w = g_c
+			ws_w = ws_c
+		else:
+			ws_c.free()
+
+	# 4) Live-Simulation im Wiesen-Dorf (wiederverwendet aus Schritt 3): Brunnen, Handel, Nachfuellen, Zauberer/Hexe, Schlaf-Zyklus
+	if ws_w == null:
+		g_w = TerrainGenerator.new("482917305")
+		ws_w = WorldStructures.new()
+		root.add_child(ws_w)
+		ws_w._ensure_shared_mats()
+		ws_w._build_village_at(g_w, TerrainGenerator.BIOME_PLAINS, vc_w, true, 1, {})
+
+	# 4a) Interaktiver Dorfbrunnen
+	var well_e := ws_w.find_nearest_village_well(vc_w, 4.0)
+	var inv_p := PlayerInventory.new()
+	inv_p.add_item("holz", 20)
+	inv_p.add_item("stein", 20)
+	inv_p.add_item("beeren", 20)
+	inv_p.add_item("pilz", 10)
+	inv_p.add_item("heilkraeuter", 10)
+	inv_p.add_item("kristall", 5)
+	_assert(not well_e.is_empty(), "v0.54.2: Dorfbrunnen interaktiv registriert")
+	if not well_e.is_empty():
+		var w_int := ws_w.interact_village_well(well_e, inv_p)
+		_assert(bool(w_int.get("ok", false)) and inv_p.count_item("wasser") == 1 and float(well_e.get("draw_anim_t", 0.0)) > 0.0, "v0.54.2: Brunnen-Interaktion liefert Quellwasser & startet Kurbel-Animation")
+		var bucket_n := well_e.get("bucket", null) as Node3D
+		var winch_n := well_e.get("winch_pivot", null) as Node3D
+		for _a in 12:
+			ws_w.step_animations(0.1)
+		_assert(bucket_n != null and bucket_n.position.y < 1.0 and winch_n != null and absf(winch_n.rotation.x) > 0.1, "v0.54.2: Brunnen-Animation senkt Eimer & dreht Winde (by=%.2f, wx=%.2f)" % [bucket_n.position.y if bucket_n != null else -1.0, winch_n.rotation.x if winch_n != null else 0.0])
+
+	var cm_w := ChunkManager.new()
+	cm_w.generator = g_w
+	var fm_w := FaunaManager.new()
+	root.add_child(fm_w)
+	fm_w.chunk_manager = cm_w
+	fm_w.world_structures = ws_w
+	fm_w.set_time_of_day(7.0 / 24.0)
+	fm_w.spawn_residents_near(vc_w, 160.0)
+
+	var merchant_r: VillageResident = null
+	var wizard_r: VillageResident = null
+	var witch_r: VillageResident = null
+	var guard_r: VillageResident = null
+	for rr in fm_w.get_active_residents():
+		if rr.role_id == "haendler" and merchant_r == null:
+			merchant_r = rr
+		elif rr.role_id == "zauberer" and wizard_r == null:
+			wizard_r = rr
+		elif rr.role_id == "hexe" and witch_r == null:
+			witch_r = rr
+		elif rr.role_id == "wache" and guard_r == null:
+			guard_r = rr
+
+	# 4b) Marktstand-Handel, Zeitplan & Wasser-Nachholen am Brunnen
+	_assert(merchant_r != null and merchant_r.is_trader() and merchant_r.is_at_workstation(), "v0.54.2: Markthaendler spawnt handelsbereit am Marktstand")
+	if merchant_r != null:
+		var tp := TradePanel.new()
+		root.add_child(tp)
+		tp.open_for_resident(merchant_r, inv_p)
+		tp.refresh()
+		_assert(tp.visible and tp._offer_buttons.size() >= 4, "v0.54.2: TradePanel oeffnet & zeigt Angebote (%d)" % tp._offer_buttons.size())
+		tp.close_panel()
+		tp.free()
+
+		var w_idx := merchant_r.get_water_offer_index()
+		var t_res1 := merchant_r.execute_trade(w_idx, inv_p)
+		var t_res2 := merchant_r.execute_trade(w_idx, inv_p)
+		_assert(bool(t_res1.get("ok", false)) and bool(t_res2.get("ok", false)) and bool(t_res2.get("water_depleted", false)) and merchant_r.get_water_stock() == 0, "v0.54.2: Wasser-Handel leert Vorrat des Markthaendlers")
+		var draws_before := int(well_e.get("draw_count", 0))
+		var started_fetch := merchant_r.trigger_pending_water_refill_if_needed()
+		_assert(started_fetch and merchant_r.is_fetching_water, "v0.54.2: Leerer Markthaendler geht automatisch zum Dorfbrunnen")
+		for _f in 220:
+			merchant_r._physics_process(0.2)
+			if merchant_r.well_refills_completed >= 1 and merchant_r.is_working_at_station():
+				break
+		_assert(merchant_r.well_refills_completed >= 1 and merchant_r.get_water_stock() == merchant_r.get_max_water_stock() and int(well_e.get("draw_count", 0)) > draws_before, "v0.54.2: Markthaendler holt Wasser am Brunnen & fuellt Vorrat auf (refills=%d, stock=%d, draws=%d)" % [merchant_r.well_refills_completed, merchant_r.get_water_stock(), int(well_e.get("draw_count", 0))])
+		# Zeitplan: arbeitet am Stand -> spaziert weg -> kehrt zurueck
+		var stall_p := merchant_r.work_pos
+		var max_away := 0.0
+		for _s in 140:
+			merchant_r._physics_process(0.2)
+			max_away = maxf(max_away, merchant_r.global_position.distance_to(stall_p))
+		_assert(merchant_r.work_cycles_completed >= 1 and max_away >= 2.0, "v0.54.2: Markthaendler wechselt zwischen Marktstand und Dorfrundgang (cycles=%d, away=%.2fm)" % [merchant_r.work_cycles_completed, max_away])
+
+	# 4c) Geschlechtergetrennte Zauberer (maennlich) & Hexe (weiblich) + Wasser-Brauen + Brunnen
+	_assert(
+		wizard_r != null and witch_r != null
+		and wizard_r.gender == "male" and witch_r.gender == "female"
+		and wizard_r.get_magic_profession() == "zauberer" and witch_r.get_magic_profession() == "zauberer"
+		and wizard_r.find_child("WizardBeard", true, false) != null
+		and witch_r.find_child("WitchBraid", true, false) != null
+		and witch_r.find_child("WizardBeard", true, false) == null,
+		"v0.54.2: Dorfzauberer (m, Bart) & Dorfhexe (w, Zoepfe) teilen Beruf zauberer"
+	)
+	if witch_r != null:
+		var draws_before_w := int(well_e.get("draw_count", 0))
+		var brewed_ok := false
+		var refilled_ok := false
+		for _b in 460:
+			witch_r._physics_process(0.2)
+			if witch_r.potions_brewed_count >= 1:
+				brewed_ok = true
+			if witch_r.well_refills_completed >= 1 and witch_r.water_reserve == witch_r.max_water_reserve:
+				refilled_ok = true
+				if not witch_r.is_fetching_water:
+					break
+		_assert(brewed_ok and refilled_ok and int(well_e.get("draw_count", 0)) > draws_before_w, "v0.54.2: Dorfhexe braut mit Wasser & holt Nachschub am Dorfbrunnen (brewed=%d, refills=%d, water=%d)" % [witch_r.potions_brewed_count, witch_r.well_refills_completed, witch_r.water_reserve])
+		var pot_trade := witch_r.execute_trade(0, inv_p)
+		_assert(bool(pot_trade.get("ok", false)), "v0.54.2: Dorfhexe handelt Alchemie-Traenke (msg=%s)" % str(pot_trade.get("message", "")))
+
+	# 4d) Daemmerung/Nacht-Schlaf (18:00-06:00): Zivilisten schlafen im Bett, Dorfwache bleibt wach!
+	fm_w.set_time_of_day(19.0 / 24.0)
+	for _sl in 320:
+		for rr in fm_w.get_active_residents():
+			rr._physics_process(0.25)
+	var civilians_total := 0
+	var civilians_sleeping := 0
+	var all_horizontal := true
+	for rr in fm_w.get_active_residents():
+		if rr.role_id == "wache":
+			continue
+		civilians_total += 1
+		if rr.is_sleeping:
+			civilians_sleeping += 1
+			if rr._model_root == null or absf(rr._model_root.rotation_degrees.x - (-90.0)) > 1.0:
+				all_horizontal = false
+	_assert(
+		civilians_total >= 8 and civilians_sleeping == civilians_total and all_horizontal and (guard_r != null and not guard_r.is_sleeping),
+		"v0.54.2: In der Daemmerung schlafen alle Zivilisten liegend im Bett, Dorfwache bleibt wach (sleep=%d/%d, horiz=%s, guard_sleep=%s)" % [civilians_sleeping, civilians_total, str(all_horizontal), str(guard_r.is_sleeping if guard_r != null else true)]
+	)
+
+	# Aufwachen am Morgen (07:00)
+	fm_w.set_time_of_day(7.0 / 24.0)
+	for _wk in 20:
+		for rr in fm_w.get_active_residents():
+			rr._physics_process(0.2)
+	var still_sleeping := 0
+	var all_upright := true
+	for rr in fm_w.get_active_residents():
+		if rr.is_sleeping:
+			still_sleeping += 1
+		if rr._model_root != null and absf(rr._model_root.rotation_degrees.x) > 1.0:
+			all_upright = false
+	_assert(still_sleeping == 0 and all_upright, "v0.54.2: Bei Tagesanbruch (07:00) stehen alle Dorfbewohner aufrecht auf (still_sleeping=%d, upright=%s)" % [still_sleeping, str(all_upright)])
+
+	fm_w.free()
+	cm_w.free()
+	ws_w.free()
+
 
 
 

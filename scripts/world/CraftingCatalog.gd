@@ -140,6 +140,30 @@ const RECIPES: Array[Dictionary] = [
 		"output_id": "heiltrank",
 		"output_qty": 1,
 	},
+	{
+		"id": "kraeuter_sud",
+		"name": "Kräuter-Sud",
+		"category": "Alchemie",
+		"inputs": {"wasser": 1, "heilkraeuter": 2, "pilz": 1},
+		"output_id": "kraeuter_sud",
+		"output_qty": 1,
+	},
+	{
+		"id": "ausdauertrank",
+		"name": "Ausdauertrank",
+		"category": "Alchemie",
+		"inputs": {"wasser": 1, "beeren": 3, "blume": 2},
+		"output_id": "ausdauertrank",
+		"output_qty": 1,
+	},
+	{
+		"id": "kristall_elixier",
+		"name": "Kristall-Elixier",
+		"category": "Alchemie",
+		"inputs": {"wasser": 2, "heilkraeuter": 2, "kristall": 1},
+		"output_id": "kristall_elixier",
+		"output_qty": 1,
+	},
 ]
 
 
