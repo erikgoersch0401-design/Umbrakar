@@ -357,7 +357,7 @@ func get_nearby_structure_name(player_pos: Vector3) -> String:
 	for b_rec in village_buildings_meta:
 		var bid := str(b_rec.get("id", ""))
 		var bpos: Vector3 = b_rec.get("pos", Vector3.ZERO)
-		if absf(player_pos.y - bpos.y) > 5.5:
+		if absf(player_pos.y - bpos.y) > (15.0 if bid == "wachturm" else 5.5):
 			continue
 		var sz := _get_building_footprint_size(bid)
 		var r_max := maxf(sz.x, sz.z) * 0.5 + 2.6
@@ -1072,7 +1072,8 @@ func _get_building_footprint_size(id: String) -> Vector3:
 		"wuesten_karawanserei": return Vector3(5.2, 4.5, 5.2)
 		"windmuehle": return Vector3(3.6, 8.2, 3.6)
 		"blockhaus_wald": return Vector3(5.2, 5.0, 5.2)
-		"wachturm": return Vector3(5.2, 11.0, 5.2)
+		"wachturm": return Vector3(6.2, 14.2, 6.2)
+		"metzger": return Vector3(5.2, 5.0, 5.2)
 		"fachwerk_haus": return Vector3(5.2, 5.0, 5.2)
 	var info := StructureCatalog.get_info(id)
 	var sc := float(info.get("scale", 1.0))
@@ -1084,7 +1085,7 @@ func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, 
 	var is_modular := ModularBuildingSystem.BUILDING_ALLOWED_BIOMES.has(id)
 	var node: Node3D = null
 	if is_modular:
-		node = ModularBuildingSystem.build_modular_building(id, true)
+		node = ModularBuildingSystem.build_modular_building(id, true, style)
 	else:
 		node = StructureCatalog.instantiate_structure(id, true, style)
 	if node == null:
@@ -2089,33 +2090,37 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	var lm_key := ("dorf_" + key) if village_idx_in_biome <= 1 else ("dorf_%s_%d" % [key, village_idx_in_biome])
 	var building_ids: Array[String] = []
 	if biome_id == TerrainGenerator.BIOME_FROST_TUNDRA and not is_starter:
-		building_ids = ["haus_marktstand", "haus_marktstand", "iglu_begehbar", "iglu_begehbar", "wachturm", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "iglu_begehbar", "iglu_begehbar", "blockhaus_wald", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_SAND_MOUNTAIN or biome_id == TerrainGenerator.BIOME_STEPPE:
-		# Strikte Biom-Regel (v0.50.0+): KEIN Bauernhof in der Wueste/Steppe! Stattdessen Wuestentempel & Karawanserei.
-		building_ids = ["haus_marktstand", "haus_marktstand", "wuestentempel", "wuesten_karawanserei", "haus_schmied", "haus_zauberer"]
+		# Strikte Biom-Regel (v0.50.0+): KEIN Bauernhof in der Wueste/Steppe! Stattdessen Wuestentempel & Karawansereien.
+		building_ids = ["haus_marktstand", "haus_marktstand", "wuestentempel", "wuesten_karawanserei", "wuesten_karawanserei", "wuesten_karawanserei", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_PLAINS or biome_id == TerrainGenerator.BIOME_ALPINE_MEADOW:
-		# Wiesen & Bergwiese: Modularer Bauernhof + Scheune + Windmuehle!
-		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "bauernhof_scheune", "windmuehle", "haus_schmied", "haus_zauberer"]
+		# Wiesen & Bergwiese: Bauernhof + Scheune + Bauernhaus + Fachwerkhaus + Windmuehle + Metzger + Schmied + Wachturm
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "bauernhof_scheune", "haus_bauer", "fachwerk_haus", "windmuehle", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_FOREST or biome_id == TerrainGenerator.BIOME_BEECH_FOREST or biome_id == TerrainGenerator.BIOME_DWARF_FOREST:
-		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "blockhaus_wald", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "blockhaus_wald", "blockhaus_wald", "haus_bauer", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 	elif biome_id == TerrainGenerator.BIOME_MOUNTAIN:
-		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "wachturm", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "haus_bauer", "haus_bauer", "haus_bauer", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 	else:
-		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "fachwerk_haus", "haus_schmied", "haus_zauberer"]
+		building_ids = ["haus_marktstand", "haus_marktstand", "haus_kirche_zwei_boegen", "fachwerk_haus", "fachwerk_haus", "haus_bauer", "haus_schmied", "metzger", "wachturm", "haus_zauberer"]
 
 	# 2) Alle Gebaeude-Standorte finden, Pads registrieren und Gebaeude buendig setzen
 	var placed_sites: Array[Dictionary] = [{"wx": vc.x, "wz": vc.z, "r": 2.4, "is_well": true}]
 	var placed_buildings: Array[Dictionary] = []
 	var salt := 0x101
 	var stall_count := 0
+	var house_count := 0
+	var smith_count := 0
+	var butcher_count := 0
+	var watchtower_count := 0
 	for b_id in building_ids:
 		var is_stall := (b_id == "haus_marktstand")
 		var site := _find_flat_building_site(
 			generator, vc, b_id, placed_sites, biome_id, salt,
 			8.4 if is_stall else 13.5,
-			14.5 if is_stall else 54.0,
-			10.6 if is_stall else 18.5,
-			3.4 if is_stall else 5.2,
+			14.5 if is_stall else 68.0,
+			10.6 if is_stall else 21.0,
+			3.4 if is_stall else 4.6,
 			is_stall
 		)
 		salt += 0x137
@@ -2132,8 +2137,27 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		placed_sites.append({"wx": wx, "wz": wz, "r": r_this})
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
 		var door_cfg: Dictionary = StructureCatalog.get_info(b_id).get("door", {})
-		var door_local := Vector3(float(door_cfg.get("x", 0.0)), 0.0, float(door_cfg.get("z", sz.z * 0.5)) + 1.8) if not door_cfg.is_empty() else Vector3(0.0, 0.0, sz.z * 0.5 + 1.1)
-		var door_world := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz)) * door_local
+		var b_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz))
+		var door_local := Vector3(0.0, 0.0, sz.z * 0.5 + 1.1)
+		if b_node != null and b_node.has_meta("door_front_local"):
+			door_local = b_node.get_meta("door_front_local") as Vector3
+		elif not door_cfg.is_empty():
+			door_local = Vector3(float(door_cfg.get("x", 0.0)), 0.0, float(door_cfg.get("z", sz.z * 0.5)) + 1.8)
+		var door_world := b_xform * door_local
+		var w_pos_w := Vector3.ZERO
+		var w_look_w := Vector3.ZERO
+		var w_act := ""
+		var g_wps_w: Array[Vector3] = []
+		if b_node != null and b_node.has_meta("work_action"):
+			w_act = str(b_node.get_meta("work_action"))
+			if b_node.has_meta("work_pos_local"):
+				w_pos_w = b_xform * (b_node.get_meta("work_pos_local") as Vector3)
+			if b_node.has_meta("work_look_local"):
+				w_look_w = b_xform * (b_node.get_meta("work_look_local") as Vector3)
+		if b_node != null and b_node.has_meta("guard_waypoints_local"):
+			for lp_v in (b_node.get_meta("guard_waypoints_local") as Array):
+				if lp_v is Vector3:
+					g_wps_w.append(b_xform * (lp_v as Vector3))
 		var b_rec := {
 			"village_key": lm_key,
 			"biome": biome_id,
@@ -2144,11 +2168,23 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"yaw_deg": yaw_deg,
 			"slope_diff": float(site.get("slope_diff", 0.0)),
 			"has_door": has_door,
+			"work_pos": w_pos_w,
+			"work_look_pos": w_look_w,
+			"work_action": w_act,
+			"guard_waypoints": g_wps_w,
 		}
 		village_buildings_meta.append(b_rec)
 		placed_buildings.append(b_rec)
 		if is_stall:
 			stall_count += 1
+		elif b_id == "haus_schmied":
+			smith_count += 1
+		elif b_id == "metzger":
+			butcher_count += 1
+		elif b_id == "wachturm":
+			watchtower_count += 1
+		elif b_id in ["fachwerk_haus", "blockhaus_wald", "wuesten_karawanserei", "bauernhof_scheune", "haus_bauer", "iglu_begehbar"]:
+			house_count += 1
 
 	# 3) NACHDEM alle Pads registriert sind: Marktplatz-Pflaster & gelaendetreue Dorfwege!
 	_build_market_plaza(v_root, generator, vc, 8.6, style)
@@ -2197,39 +2233,67 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	_add_village_loot_chest(v_root, generator, vc, style, lm_key)
 	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
 
-	# 5) Animierte menschliche Dorfbewohner planen (KEINE Dorfzwerge! Zwerge gibt es nur im Zwergenwald als Mobs)
-	var r_stall: Array[Vector3] = []
+	# 5) Berufsbezogene menschliche Dorfbewohner planen (KEINE Dorfzwerge! Pro Berufsgebaeude >= 1 Bewohner)
+	var well_front := Vector3(vc.x + 2.8, generator.get_surface_height_smooth(vc.x + 2.8, vc.z + 2.8), vc.z + 2.8)
+	var well_side := Vector3(vc.x - 3.6, generator.get_surface_height_smooth(vc.x - 3.6, vc.z + 2.0), vc.z + 2.0)
+	var stall_wps: Array[Vector3] = []
 	var smith_p := Vector3(vc.x + 6.0, well_y, vc.z + 3.0)
-	var church_p := Vector3(vc.x - 6.0, well_y, vc.z - 3.0)
 	var farm_p := Vector3(vc.x + 4.0, well_y, vc.z - 7.0)
 	for pb in placed_buildings:
 		var b_id := str(pb["id"])
 		var dfp: Vector3 = pb["door_front"]
+		var dfp_g := Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
 		if b_id == "haus_marktstand":
-			r_stall.append(Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z))
+			stall_wps.append(dfp_g)
 		elif b_id == "haus_schmied":
-			smith_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+			smith_p = dfp_g
+		elif b_id in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "wuesten_karawanserei", "haus_bauer", "iglu_begehbar"]:
+			farm_p = dfp_g
+	var stall_b_fb := stall_wps[1] if stall_wps.size() > 1 else Vector3(vc.x - 5.0, well_y, vc.z + 4.2)
+
+	var resident_defs: Array[Dictionary] = []
+	var stall_seen := 0
+	for pb in placed_buildings:
+		var b_id := str(pb["id"])
+		var dfp: Vector3 = pb["door_front"]
+		var dfp_g := Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
+		var wp_pos: Vector3 = pb.get("work_pos", Vector3.ZERO)
+		var wp_look: Vector3 = pb.get("work_look_pos", Vector3.ZERO)
+		var wp_act := str(pb.get("work_action", ""))
+		if b_id == "haus_marktstand":
+			var s_other := stall_wps[(stall_seen + 1) % maxi(1, stall_wps.size())] if not stall_wps.is_empty() else well_front
+			var m_name := "Markthändler" if (stall_seen % 2 == 0) else "Krämerin"
+			var m_wps := [dfp_g, well_front, s_other] if (stall_seen % 2 == 0) else [dfp_g, Vector3(vc.x, well_y, vc.z + 5.2), s_other]
+			resident_defs.append({"role": "haendler", "name": m_name, "dwarf": false, "wps": m_wps, "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+			stall_seen += 1
+		elif b_id == "haus_schmied":
+			var s_home := wp_pos if (wp_act == "smith" and wp_pos != Vector3.ZERO) else dfp_g
+			resident_defs.append({"role": "schmied", "name": "Dorfschmied", "dwarf": false, "wps": [dfp_g, well_front.lerp(dfp_g, 0.45), well_front], "home": s_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act})
+		elif b_id == "metzger":
+			var b_home := wp_pos if (wp_act == "butcher" and wp_pos != Vector3.ZERO) else dfp_g
+			resident_defs.append({"role": "metzger", "name": "Dorfmetzger", "dwarf": false, "wps": [dfp_g, well_front, well_side], "home": b_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act})
+		elif b_id == "wachturm":
+			var gwps_raw: Array = pb.get("guard_waypoints", [])
+			var gwps: Array[Vector3] = []
+			for gwp in gwps_raw:
+				if gwp is Vector3:
+					gwps.append(gwp as Vector3)
+			if gwps.is_empty():
+				gwps.append(dfp_g)
+			resident_defs.append({"role": "wache", "name": "Dorfwache", "dwarf": false, "wps": gwps, "home": gwps[0], "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
 		elif b_id in ["haus_kirche_zwei_boegen", "wuestentempel"]:
-			church_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
-		elif b_id in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "wuesten_karawanserei", "haus_bauer"]:
-			farm_p = Vector3(dfp.x, generator.get_surface_height_smooth(dfp.x, dfp.z), dfp.z)
-	var well_front := Vector3(vc.x + 2.8, generator.get_surface_height_smooth(vc.x + 2.8, vc.z + 2.8), vc.z + 2.8)
-	var well_side := Vector3(vc.x - 3.6, generator.get_surface_height_smooth(vc.x - 3.6, vc.z + 2.0), vc.z + 2.0)
-	var stall_a := r_stall[0] if r_stall.size() > 0 else Vector3(vc.x + 5.0, well_y, vc.z + 4.2)
-	var stall_b := r_stall[1] if r_stall.size() > 1 else Vector3(vc.x - 5.0, well_y, vc.z + 4.2)
-	var resident_defs := [
-		{"role": "haendler", "name": "Markthändler", "dwarf": false, "wps": [stall_a, well_front, stall_b]},
-		{"role": "haendler", "name": "Krämerin", "dwarf": false, "wps": [stall_b, Vector3(vc.x, well_y, vc.z + 5.2), stall_a]},
-		{"role": "schmied", "name": "Dorfschmied", "dwarf": false, "wps": [smith_p, well_front.lerp(smith_p, 0.45)]},
-		{"role": "hueter", "name": "Tempelhüter", "dwarf": false, "wps": [church_p, well_side]},
-		{"role": "bauer", "name": "Dorfbewohner", "dwarf": false, "wps": [farm_p, well_side, stall_b, well_front]},
-		{"role": "handwerker", "name": "Dorfhandwerker", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)]},
-	]
+			resident_defs.append({"role": "hueter", "name": "Tempelhüter", "dwarf": false, "wps": [dfp_g, well_side], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+		elif b_id == "windmuehle":
+			resident_defs.append({"role": "mueller", "name": "Dorfmüller", "dwarf": false, "wps": [dfp_g, well_front], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+
+	resident_defs.append({"role": "bauer", "name": "Dorfbewohner", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": ""})
+
 	var planned_residents := 0
 	for ri in resident_defs.size():
 		var rd: Dictionary = resident_defs[ri]
 		var wps: Array = rd["wps"]
-		var hp: Vector3 = wps[0]
+		var hp: Vector3 = rd.get("home", wps[0]) as Vector3
 		village_resident_plans.append({
 			"plan_key": "%s_res_%d" % [lm_key, ri],
 			"village_key": lm_key,
@@ -2239,6 +2303,9 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"waypoints": wps,
 			"is_dwarf": bool(rd["dwarf"]),
 			"style": style,
+			"work_pos": rd.get("work_pos", Vector3.ZERO) as Vector3,
+			"work_look_pos": rd.get("work_look_pos", Vector3.ZERO) as Vector3,
+			"work_action": str(rd.get("work_action", "")),
 		})
 		planned_residents += 1
 
@@ -2247,6 +2314,10 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		"center": vc,
 		"radius": 8.6,
 		"stall_count": stall_count,
+		"house_count": house_count,
+		"smith_count": smith_count,
+		"butcher_count": butcher_count,
+		"watchtower_count": watchtower_count,
 		"path_count": path_segments.size(),
 		"max_path_vert_delta": max_path_delta,
 		"lantern_count": int(prop_stats["lantern_count"]),

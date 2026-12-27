@@ -210,6 +210,8 @@ static func instantiate_structure(id: String, add_collision: bool = true, style:
 		pl.distance_fade_begin = 38.0
 		pl.distance_fade_length = 12.0
 		inst.add_child(pl)
+	BuildingInteriors.populate_catalog_interior(id, inst, add_collision, style)
+	HollowMaterials.harden_node_materials(inst, true)
 	return inst
 
 

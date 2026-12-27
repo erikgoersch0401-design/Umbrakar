@@ -10,7 +10,7 @@ signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
 
 const CELL_SIZE := 48.0
 const MAX_ACTIVE_CREATURES := 24
-const MAX_ACTIVE_RESIDENTS := 14
+const MAX_ACTIVE_RESIDENTS := 24
 const MAX_UNDERGROUND_MOBS := 12
 const MAX_SPAWNS_PER_FRAME := 1
 const MAX_QUEUE_LEN := 12
@@ -257,7 +257,10 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 		chunk_manager,
 		player_ref,
 		str(plan.get("village_key", "")),
-		str(plan.get("dialogue", ""))
+		str(plan.get("dialogue", "")),
+		plan.get("work_pos", Vector3.ZERO) as Vector3,
+		plan.get("work_look_pos", Vector3.ZERO) as Vector3,
+		str(plan.get("work_action", ""))
 	)
 	if not ok:
 		vr.queue_free()

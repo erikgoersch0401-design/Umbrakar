@@ -87,6 +87,45 @@ const ROLE_CONFIG := {
 			"Dorfhandwerker: „Man sagt, tief im Zwergenwald leben eigenwillige Waldzwerge — in unseren Dörfern sind sie jedenfalls nicht.“",
 		],
 	},
+	"metzger": {
+		"title": "Dorfmetzger",
+		"tunic": Color(0.88, 0.84, 0.78),
+		"accent": Color(0.66, 0.18, 0.18),
+		"hair": Color(0.28, 0.18, 0.12),
+		"skin": Color(0.88, 0.70, 0.56),
+		"speed": 1.18,
+		"dialogue": "Dorfmetzger: „Frisch zerlegtes Fleisch für deine Reisen! Am Hackblock bin ich fast den ganzen Tag zugange.“",
+		"dialogues": [
+			"Dorfmetzger: „Frisch zerlegtes Fleisch für deine Reisen! Am Hackblock bin ich fast den ganzen Tag zugange.“",
+			"Dorfmetzger: „Im Pökelfass hinten hält sich der Proviant auch für lange Touren in die Tiefe.“",
+		],
+	},
+	"wache": {
+		"title": "Dorfwache",
+		"tunic": Color(0.26, 0.30, 0.36),
+		"accent": Color(0.68, 0.18, 0.16),
+		"hair": Color(0.22, 0.18, 0.14),
+		"skin": Color(0.86, 0.68, 0.54),
+		"speed": 1.10,
+		"dialogue": "Dorfwache: „Von hier oben auf dem Wachturm überblicke ich das ganze Dorf und das Umland.“",
+		"dialogues": [
+			"Dorfwache: „Von hier oben auf dem Wachturm überblicke ich das ganze Dorf und das Umland.“",
+			"Dorfwache: „Die Wendeltreppe führt direkt bis zur Brüstung — alles ruhig an den Dorfgrenzen.“",
+		],
+	},
+	"mueller": {
+		"title": "Dorfmüller",
+		"tunic": Color(0.86, 0.82, 0.72),
+		"accent": Color(0.58, 0.44, 0.28),
+		"hair": Color(0.54, 0.42, 0.28),
+		"skin": Color(0.92, 0.76, 0.62),
+		"speed": 1.25,
+		"dialogue": "Dorfmüller: „Der Wind dreht die Flügel stetig — gutes Korn für das ganze Dorf!“",
+		"dialogues": [
+			"Dorfmüller: „Der Wind dreht die Flügel stetig — gutes Korn für das ganze Dorf!“",
+			"Dorfmüller: „Rund um die Windmühle haben wir genug Platz für den neuen Marktplatz gelassen.“",
+		],
+	},
 }
 
 var role_id: String = "bauer"
@@ -95,13 +134,24 @@ var village_key: String = ""
 var is_dwarf: bool = false
 var is_dead: bool = false
 var paused: bool = false
+var max_hp: float = 10.0
+var hp: float = 10.0
 var waypoints: Array[Vector3] = []
 var dialogue_text: String = ""
+var work_pos: Vector3 = Vector3.ZERO
+var work_look_pos: Vector3 = Vector3.ZERO
+var work_action: String = ""
+var has_workstation: bool = false
+var is_working: bool = false
+var work_cycles_completed: int = 0
 
 var _chunk_manager: ChunkManager = null
 var _player_ref: Node3D = null
 var _model_root: Node3D = null
 var _anim_player: AnimationPlayer = null
+var _col_shape: CollisionShape3D = null
+var _work_prop: Node3D = null
+var _guard_gear: Node3D = null
 var _current_anim: String = ""
 var _wp_idx: int = 0
 var _pause_timer: float = 0.0
@@ -113,6 +163,10 @@ var _talk_look_pos: Vector3 = Vector3.ZERO
 var _dialogue_idx: int = 0
 var _dialogues: Array[String] = []
 var _rng_phase: float = 0.0
+var _work_timer: float = 0.0
+var _work_anim_phase: float = 0.0
+var _returning_to_work: bool = false
+var _stroll_steps_left: int = 0
 
 
 static var _scene_cache: Dictionary = {}
@@ -123,7 +177,7 @@ func set_paused(p: bool) -> void:
 	if _anim_player != null:
 		if p:
 			_anim_player.pause()
-		elif not _current_anim.is_empty():
+		elif not _current_anim.is_empty() and not is_dead:
 			_anim_player.play()
 
 
@@ -158,15 +212,32 @@ func setup(
 	p_chunk_manager: ChunkManager,
 	p_player: Node3D,
 	p_village_key: String = "",
-	p_custom_dialogue: String = ""
+	p_custom_dialogue: String = "",
+	p_work_pos: Vector3 = Vector3.ZERO,
+	p_work_look_pos: Vector3 = Vector3.ZERO,
+	p_work_action: String = ""
 ) -> bool:
 	var mapped_role := "handwerker" if p_role_id == "zwerg" else p_role_id
 	var cfg: Dictionary = ROLE_CONFIG.get(mapped_role, ROLE_CONFIG["bauer"])
 	role_id = mapped_role if ROLE_CONFIG.has(mapped_role) else "bauer"
 	is_dwarf = false
+	is_dead = false
 	paused = false
+	max_hp = 10.0
+	hp = 10.0
 	village_key = p_village_key
 	display_name = p_name if (not p_name.is_empty() and p_role_id != "zwerg") else str(cfg.get("title", "Dorfbewohner"))
+	work_pos = p_work_pos
+	work_look_pos = p_work_look_pos
+	work_action = p_work_action
+	has_workstation = (not work_action.is_empty() and work_pos != Vector3.ZERO)
+	is_working = has_workstation
+	work_cycles_completed = 0
+	_work_timer = 9.0 if has_workstation else 0.0
+	_work_anim_phase = 0.0
+	_returning_to_work = false
+	_stroll_steps_left = 0
+
 	_dialogues.clear()
 	if not p_custom_dialogue.is_empty():
 		dialogue_text = p_custom_dialogue
@@ -185,16 +256,17 @@ func setup(
 	_rng_phase = float(posmod(display_name.hash() ^ int(p_home_pos.x * 13.0), 1000)) * 0.001
 
 	name = "Resident_%s_%s" % [role_id, village_key.replace(" ", "_")]
-	collision_layer = 2
+	collision_layer = FaunaCreature.FAUNA_COLLISION_LAYER
 	collision_mask = 1
+	set_meta("village_resident", self)
 
-	var col_shape := CollisionShape3D.new()
+	_col_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.30
 	cap.height = 1.72
-	col_shape.shape = cap
-	col_shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
-	add_child(col_shape)
+	_col_shape.shape = cap
+	_col_shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
+	add_child(_col_shape)
 
 	var sc := _load_glb_scene(VILLAGER_GLB)
 	if sc == null:
@@ -205,6 +277,7 @@ func setup(
 	_model_root.name = "Model"
 	add_child(_model_root)
 	_apply_role_tints(_model_root, cfg, p_biome_style)
+	_attach_role_props(_model_root)
 	HollowMaterials.harden_node_materials(_model_root, true)
 
 	_anim_player = _find_anim_player(_model_root)
@@ -217,15 +290,119 @@ func setup(
 	if waypoints.is_empty():
 		waypoints.append(p_home_pos)
 
-	var start_y := _sample_ground_y(p_home_pos.x, p_home_pos.z, p_home_pos.y)
-	global_position = Vector3(p_home_pos.x, start_y, p_home_pos.z)
-	if waypoints.size() > 1:
+	var start_pos := work_pos if has_workstation else p_home_pos
+	var start_y := start_pos.y if (has_workstation or role_id == "wache") else _sample_ground_y(start_pos.x, start_pos.z, start_pos.y)
+	global_position = Vector3(start_pos.x, start_y, start_pos.z)
+	if has_workstation and work_look_pos != Vector3.ZERO:
+		var look_d := work_look_pos - global_position
+		if Vector2(look_d.x, look_d.z).length_squared() > 0.01:
+			_target_yaw = atan2(look_d.x, look_d.z)
+			rotation.y = _target_yaw
+	elif waypoints.size() > 1:
 		var nxt := waypoints[1] - global_position
 		_target_yaw = atan2(nxt.x, nxt.z)
 		rotation.y = _target_yaw
-	_pause_timer = 1.2 + _rng_phase * 2.8
+	_pause_timer = 0.0 if has_workstation else (1.2 + _rng_phase * 2.8)
 	_wp_idx = 0
 	return true
+
+
+func _attach_role_props(model: Node3D) -> void:
+	if model == null:
+		return
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color(0.68, 0.72, 0.76)
+	iron_mat.metallic = 0.82
+	iron_mat.roughness = 0.36
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.46, 0.30, 0.18)
+	wood_mat.roughness = 0.86
+	var accent_mat := StandardMaterial3D.new()
+	accent_mat.albedo_color = Color(0.70, 0.18, 0.16)
+	accent_mat.roughness = 0.84
+
+	if role_id == "schmied":
+		var h_pivot := Node3D.new()
+		h_pivot.name = "SmithHammerProp"
+		h_pivot.position = Vector3(0.32, 1.05, 0.24)
+		var shaft := MeshInstance3D.new()
+		var s_bm := BoxMesh.new()
+		s_bm.size = Vector3(0.055, 0.055, 0.44)
+		shaft.mesh = s_bm
+		shaft.position = Vector3(0.0, 0.0, 0.20)
+		shaft.material_override = wood_mat
+		h_pivot.add_child(shaft)
+		var head := MeshInstance3D.new()
+		var hd_bm := BoxMesh.new()
+		hd_bm.size = Vector3(0.11, 0.18, 0.12)
+		head.mesh = hd_bm
+		head.position = Vector3(0.0, 0.0, 0.40)
+		head.material_override = iron_mat
+		h_pivot.add_child(head)
+		model.add_child(h_pivot)
+		_work_prop = h_pivot
+	elif role_id == "metzger":
+		var c_pivot := Node3D.new()
+		c_pivot.name = "ButcherCleaverProp"
+		c_pivot.position = Vector3(0.32, 1.04, 0.24)
+		var handle := MeshInstance3D.new()
+		var h_bm := BoxMesh.new()
+		h_bm.size = Vector3(0.045, 0.045, 0.18)
+		handle.mesh = h_bm
+		handle.position = Vector3(0.0, 0.0, 0.08)
+		handle.material_override = wood_mat
+		c_pivot.add_child(handle)
+		var blade := MeshInstance3D.new()
+		var b_bm := BoxMesh.new()
+		b_bm.size = Vector3(0.025, 0.14, 0.26)
+		blade.mesh = b_bm
+		blade.position = Vector3(0.0, 0.02, 0.26)
+		blade.material_override = iron_mat
+		c_pivot.add_child(blade)
+		model.add_child(c_pivot)
+		_work_prop = c_pivot
+	elif role_id == "wache":
+		var gear := Node3D.new()
+		gear.name = "GuardGear"
+		var helm := MeshInstance3D.new()
+		var hc := CylinderMesh.new()
+		hc.top_radius = 0.14
+		hc.bottom_radius = 0.18
+		hc.height = 0.18
+		hc.radial_segments = 12
+		helm.mesh = hc
+		helm.position = Vector3(0.0, 1.62, 0.0)
+		helm.material_override = iron_mat
+		gear.add_child(helm)
+		var crest := MeshInstance3D.new()
+		var cr := BoxMesh.new()
+		cr.size = Vector3(0.04, 0.10, 0.22)
+		crest.mesh = cr
+		crest.position = Vector3(0.0, 1.74, 0.0)
+		crest.material_override = accent_mat
+		gear.add_child(crest)
+		var spear_shaft := MeshInstance3D.new()
+		var ss := CylinderMesh.new()
+		ss.top_radius = 0.026
+		ss.bottom_radius = 0.028
+		ss.height = 2.05
+		ss.radial_segments = 8
+		spear_shaft.mesh = ss
+		spear_shaft.position = Vector3(0.38, 1.05, 0.16)
+		spear_shaft.material_override = wood_mat
+		gear.add_child(spear_shaft)
+		var tip := MeshInstance3D.new()
+		var tc := CylinderMesh.new()
+		tc.top_radius = 0.004
+		tc.bottom_radius = 0.05
+		tc.height = 0.28
+		tc.radial_segments = 6
+		tip.mesh = tc
+		tip.position = Vector3(0.38, 2.20, 0.16)
+		tip.material_override = iron_mat
+		gear.add_child(tip)
+		model.add_child(gear)
+		_guard_gear = gear
 
 
 func _apply_role_tints(root: Node, cfg: Dictionary, biome_style: Dictionary) -> void:
@@ -334,6 +511,59 @@ func interact_talk(player_pos: Vector3) -> String:
 	return line
 
 
+func is_working_at_station() -> bool:
+	return (not is_dead) and is_working
+
+
+func take_damage(amount: float, _attacker_pos: Vector3 = Vector3.ZERO, _weapon_label: String = "") -> Dictionary:
+	if is_dead:
+		return {"hit": false, "killed": false, "drops": [], "label": display_name, "hp": 0.0, "max_hp": max_hp}
+	hp = maxf(0.0, hp - maxf(0.1, amount))
+	if hp <= 0.0:
+		is_dead = true
+		is_working = false
+		_work_timer = 0.0
+		_returning_to_work = false
+		velocity = Vector3.ZERO
+		if _col_shape != null and is_instance_valid(_col_shape):
+			_col_shape.disabled = true
+		if _anim_player != null:
+			_anim_player.stop()
+		if _model_root != null and is_instance_valid(_model_root):
+			_model_root.rotation_degrees.z = 90.0
+			_model_root.position.y = 0.18
+		var drop_id := "rohes_fleisch" if role_id == "metzger" else ("eisen" if role_id == "schmied" else "holzbretter")
+		return {
+			"hit": true,
+			"killed": true,
+			"label": display_name,
+			"hp": 0.0,
+			"max_hp": max_hp,
+			"drops": [{"id": drop_id, "count": 2}],
+		}
+	return {"hit": true, "killed": false, "label": display_name, "hp": hp, "max_hp": max_hp, "drops": []}
+
+
+func _move_toward_point(target: Vector3, delta: float) -> bool:
+	var to_t := target - global_position
+	var flat_d := Vector2(to_t.x, to_t.z).length()
+	if flat_d <= 0.45:
+		return true
+	var dir_xz := Vector2(to_t.x, to_t.z) / maxf(flat_d, 0.001)
+	var step_dist := minf(flat_d, _move_speed * delta)
+	var next_x := global_position.x + dir_xz.x * step_dist
+	var next_z := global_position.z + dir_xz.y * step_dist
+	# Fuer Hafen-Steg- & Wachturm-Wegpunkte deren Deckhoehe nutzen, sonst Terrain glatt abtasten
+	var gy_next := _chunk_manager.generator.get_surface_height_smooth(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
+	var is_elevated_wp := (role_id == "wache" or target.y > gy_next + 0.55 or global_position.y > gy_next + 0.55)
+	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else _sample_ground_y(next_x, next_z, target.y)
+	global_position = Vector3(next_x, next_y, next_z)
+	_target_yaw = atan2(dir_xz.x, dir_xz.y)
+	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.0))
+	_play_anim("Walk")
+	return false
+
+
 func _physics_process(delta: float) -> void:
 	if paused or is_dead:
 		return
@@ -354,6 +584,36 @@ func _physics_process(delta: float) -> void:
 			return
 
 	_is_waving = false
+	if has_workstation:
+		if is_working:
+			_work_timer -= delta
+			_work_anim_phase += delta * (7.5 if work_action == "smith" else 6.0)
+			if work_look_pos != Vector3.ZERO:
+				var to_w := work_look_pos - global_position
+				if Vector2(to_w.x, to_w.z).length_squared() > 0.01:
+					_target_yaw = atan2(to_w.x, to_w.z)
+					rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.0))
+			if _work_prop != null and is_instance_valid(_work_prop):
+				_work_prop.rotation.x = sin(_work_anim_phase) * 0.72
+			_play_anim("Idle")
+			if _work_timer <= 0.0:
+				is_working = false
+				work_cycles_completed += 1
+				if _work_prop != null and is_instance_valid(_work_prop):
+					_work_prop.rotation.x = 0.15
+				_stroll_steps_left = maxi(1, waypoints.size())
+				_returning_to_work = false
+				_pause_timer = 0.6
+			return
+		if _returning_to_work:
+			if _move_toward_point(work_pos, delta):
+				global_position = work_pos
+				is_working = true
+				_work_timer = 9.0
+				_returning_to_work = false
+				_play_anim("Idle")
+			return
+
 	if waypoints.size() <= 1:
 		_play_anim("Idle")
 		return
@@ -363,27 +623,16 @@ func _physics_process(delta: float) -> void:
 		_play_anim("Idle")
 		return
 
-	var target := waypoints[_wp_idx]
-	var to_t := target - global_position
-	var flat_d := Vector2(to_t.x, to_t.z).length()
-	if flat_d <= 0.45:
+	if _move_toward_point(waypoints[_wp_idx], delta):
 		_wp_idx = (_wp_idx + 1) % waypoints.size()
-		_pause_timer = 3.0 + fmod(absf(sin(float(_wp_idx) * 2.13 + _rng_phase * 9.7)) * 3.0, 3.0)
+		if has_workstation:
+			_stroll_steps_left -= 1
+			if _stroll_steps_left <= 0:
+				_returning_to_work = true
+				_pause_timer = 0.4
+				return
+		_pause_timer = 1.8 + fmod(absf(sin(float(_wp_idx) * 2.13 + _rng_phase * 9.7)) * 1.7, 1.7)
 		_play_anim("Idle")
-		return
-
-	var dir_xz := Vector2(to_t.x, to_t.z) / maxf(flat_d, 0.001)
-	var step_dist := minf(flat_d, _move_speed * delta)
-	var next_x := global_position.x + dir_xz.x * step_dist
-	var next_z := global_position.z + dir_xz.y * step_dist
-	# Fuer Hafen-Steg-Wegpunkte deren Deckhoehe nutzen, sonst Terrain glatt abtasten
-	var gy_next := _chunk_manager.generator.get_surface_height_smooth(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
-	var is_elevated_wp := (target.y > gy_next + 0.55 or global_position.y > gy_next + 0.55)
-	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else _sample_ground_y(next_x, next_z, target.y)
-	global_position = Vector3(next_x, next_y, next_z)
-	_target_yaw = atan2(dir_xz.x, dir_xz.y)
-	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.0))
-	_play_anim("Walk")
 
 
 func force_wave_for_preview() -> void:

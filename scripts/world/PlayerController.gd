@@ -115,6 +115,7 @@ var _last_target_name: String = ""
 var _current_hit: Dictionary = {"hit": false}
 var _current_element: Dictionary = {"found": false}
 var _current_fauna: FaunaCreature = null
+var _current_resident: VillageResident = null
 var _target_ray_accum: float = 0.0
 var _target_ray_dirty: bool = true
 var _cached_col_pos := Vector2i(999999, 999999)
@@ -1234,6 +1235,7 @@ func _update_target_ray() -> void:
 	var hit := space.intersect_ray(query)
 
 	_current_fauna = null
+	_current_resident = null
 	_current_element = {"found": false}
 
 	var terrain_dist := REACH_DISTANCE
@@ -1262,6 +1264,22 @@ func _update_target_ray() -> void:
 			if _selection_ring != null:
 				_selection_ring.visible = true
 				_selection_ring.global_position = _current_fauna.global_position + Vector3(0.0, 0.14, 0.0)
+				_selection_ring.global_transform.basis = Basis.IDENTITY
+			if target_lbl != _last_target_name:
+				_last_target_name = target_lbl
+				target_block_changed.emit(target_lbl)
+			return
+
+	# 1b) Dorfbewohner (ansprechbar mit [E], angreifbar mit LMB)
+	if collider is Object and (collider as Object).has_meta("village_resident"):
+		var vr = (collider as Object).get_meta("village_resident")
+		if vr is VillageResident and is_instance_valid(vr) and not (vr as VillageResident).is_dead:
+			_current_resident = vr as VillageResident
+			target_lbl = _current_resident.get_target_hud_text()
+			_set_ring_color(Color(0.32, 0.78, 0.94, 0.82))
+			if _selection_ring != null:
+				_selection_ring.visible = true
+				_selection_ring.global_position = _current_resident.global_position + Vector3(0.0, 0.14, 0.0)
 				_selection_ring.global_transform.basis = Basis.IDENTITY
 			if target_lbl != _last_target_name:
 				_last_target_name = target_lbl
@@ -1604,6 +1622,27 @@ func _try_primary_action() -> void:
 				_grant_drops(res.get("drops", []), _current_fauna.global_position + Vector3(0.0, 0.6, 0.0))
 			else:
 				status_message.emit("Treffer %.1f auf %s (%.1f/%.0f LP)" % [dmg, str(res.get("label", "Tier")), float(res.get("hp", 0.0)), float(res.get("max_hp", 1.0))])
+			_update_target_ray()
+			return
+
+	# 1b) Kampf gegen Dorfbewohner (z. B. Schmied / Metzger / Wache)
+	if _current_resident != null and is_instance_valid(_current_resident) and not _current_resident.is_dead:
+		var r_act := resolve_hand_for_action("combat")
+		var r_id := str(r_act["item_id"])
+		var r_max := ItemCatalog.get_attack_range(r_id) + 1.2
+		if global_position.distance_to(_current_resident.global_position) <= r_max:
+			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(r_id)
+			trigger_swing_visuals(str(r_act["hand"]), "chop")
+			var r_dmg := ItemCatalog.get_attack_damage(r_id)
+			var r_res := _current_resident.take_damage(r_dmg, global_position, ItemCatalog.get_item_name(r_id))
+			_spawn_dust_at(_current_resident.global_position + Vector3(0.0, 0.9, 0.0))
+			stamina = maxf(0.0, stamina - 6.0)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+			if bool(r_res.get("killed", false)):
+				status_message.emit("%s getötet — kehrt nicht mehr zur Arbeit zurück." % str(r_res.get("label", "Bewohner")))
+				_grant_drops(r_res.get("drops", []), _current_resident.global_position + Vector3(0.0, 0.6, 0.0))
+			else:
+				status_message.emit("Treffer %.1f auf %s (%.1f/%.0f LP)" % [r_dmg, str(r_res.get("label", "Bewohner")), float(r_res.get("hp", 0.0)), float(r_res.get("max_hp", 1.0))])
 			_update_target_ray()
 			return
 

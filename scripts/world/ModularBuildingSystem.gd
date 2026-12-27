@@ -66,14 +66,8 @@ const BUILDING_ALLOWED_BIOMES := {
 		TerrainGenerator.BIOME_DWARF_FOREST,
 		TerrainGenerator.BIOME_FROST_TUNDRA,
 	],
-	"wachturm": [
-		TerrainGenerator.BIOME_PLAINS,
-		TerrainGenerator.BIOME_MOUNTAIN,
-		TerrainGenerator.BIOME_ALPINE_MEADOW,
-		TerrainGenerator.BIOME_FROST_TUNDRA,
-		TerrainGenerator.BIOME_STEPPE,
-		TerrainGenerator.BIOME_FOREST,
-	],
+	"wachturm": [], # in jedem Biom fuer jedes Dorf verfuegbar (v0.53.2)
+	"metzger": [], # in jedem Biom fuer jedes Dorf verfuegbar (v0.53.2)
 	"fachwerk_haus": [
 		TerrainGenerator.BIOME_PLAINS,
 		TerrainGenerator.BIOME_FOREST,
@@ -108,7 +102,8 @@ const BUILDING_LABELS := {
 	"wuesten_karawanserei": "Wüsten-Karawanserei (Sandstein)",
 	"windmuehle": "Windmühle (Wiese / Steppe)",
 	"blockhaus_wald": "Holzfäller-Blockhaus (Wald)",
-	"wachturm": "Stein-Wachturm",
+	"wachturm": "Stein-Wachturm (Wendeltreppe & Aussicht)",
+	"metzger": "Metzger (begehbar)",
 	"einzel_wand": "Einzelteil: Fachwerk-Wand",
 	"einzel_fundament": "Einzelteil: Steinfundament",
 	"einzel_dach": "Einzelteil: Umbrakar-Schieferdach",
@@ -134,6 +129,7 @@ const BUILDING_SHORT_NAMES := {
 	"windmuehle": "Windmühle",
 	"blockhaus_wald": "Holzfäller-Blockhaus",
 	"wachturm": "Stein-Wachturm",
+	"metzger": "Metzger",
 }
 
 
@@ -229,7 +225,6 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 				{"mod": "mod_wand_fachwerk", "pos": Vector3(-4, 0.5, -1), "yaw": -90.0},
 				{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0.5, 1), "yaw": 90.0},
 				{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0.5, -1), "yaw": 90.0},
-				{"mod": "mod_tuer_eiche", "pos": Vector3(-3.55, 0.5, 2.02), "yaw": 0.0},
 				{"mod": "mod_dach_reet", "pos": Vector3(-3, 3.3, 1.1), "yaw": 0.0},
 				{"mod": "mod_dach_reet", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
 				{"mod": "mod_dach_reet", "pos": Vector3(-3, 3.3, -1.1), "yaw": 180.0},
@@ -325,7 +320,25 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 				{"mod": "mod_wand_blockholz", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
 				{"mod": "mod_wand_blockholz", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
 				{"mod": "mod_wand_blockholz_fenster", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
-				{"mod": "mod_tuer_eiche", "pos": Vector3(-1.55, 0.5, 2.02), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 3.3, 1.1), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, -1.1), "yaw": 180.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 3.3, -1.1), "yaw": 180.0},
+			]
+		"metzger":
+			return [
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, 1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, -1), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_tuer", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(1, 0.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(1, 0.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(-2, 0.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_fachwerk_fenster", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_fachwerk", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
 				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, 1.1), "yaw": 0.0},
 				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 3.3, 1.1), "yaw": 0.0},
 				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 3.3, -1.1), "yaw": 180.0},
@@ -337,6 +350,7 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, 1), "yaw": 0.0},
 				{"mod": "mod_fundament_stein", "pos": Vector3(-1, 0, -1), "yaw": 0.0},
 				{"mod": "mod_fundament_stein", "pos": Vector3(1, 0, -1), "yaw": 0.0},
+				# Stockwerk 1 (EG, y=0.5..3.5) mit offenem Torbogen fuer Turmtuer
 				{"mod": "mod_wand_stein_tor", "pos": Vector3(-1, 0.5, 2), "yaw": 0.0},
 				{"mod": "mod_wand_stein", "pos": Vector3(1, 0.5, 2), "yaw": 0.0},
 				{"mod": "mod_wand_stein", "pos": Vector3(-1, 0.5, -2), "yaw": 180.0},
@@ -345,6 +359,7 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 				{"mod": "mod_wand_stein", "pos": Vector3(-2, 0.5, -1), "yaw": -90.0},
 				{"mod": "mod_wand_stein", "pos": Vector3(2, 0.5, 1), "yaw": 90.0},
 				{"mod": "mod_wand_stein", "pos": Vector3(2, 0.5, -1), "yaw": 90.0},
+				# Stockwerk 2 (y=3.5..6.5)
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1, 3.5, 2), "yaw": 0.0},
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(1, 3.5, 2), "yaw": 0.0},
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1, 3.5, -2), "yaw": 180.0},
@@ -353,18 +368,24 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-2, 3.5, -1), "yaw": -90.0},
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(2, 3.5, 1), "yaw": 90.0},
 				{"mod": "mod_wand_stein_fenster", "pos": Vector3(2, 3.5, -1), "yaw": 90.0},
-				{"mod": "mod_boden_holzplanken", "pos": Vector3(-1, 6.45, 1), "yaw": 0.0},
-				{"mod": "mod_boden_holzplanken", "pos": Vector3(1, 6.45, 1), "yaw": 0.0},
-				{"mod": "mod_boden_holzplanken", "pos": Vector3(-1, 6.45, -1), "yaw": 0.0},
-				{"mod": "mod_boden_holzplanken", "pos": Vector3(1, 6.45, -1), "yaw": 0.0},
-				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-1.9, 6.5, 1.9), "yaw": 0.0},
-				{"mod": "mod_pfeiler_eiche", "pos": Vector3(1.9, 6.5, 1.9), "yaw": 0.0},
-				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-1.9, 6.5, -1.9), "yaw": 0.0},
-				{"mod": "mod_pfeiler_eiche", "pos": Vector3(1.9, 6.5, -1.9), "yaw": 0.0},
-				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 9.2, 1.1), "yaw": 0.0},
-				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 9.2, 1.1), "yaw": 0.0},
-				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1, 9.2, -1.1), "yaw": 180.0},
-				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1, 9.2, -1.1), "yaw": 180.0},
+				# Stockwerk 3 (y=6.5..9.5) — innen komplett offen fuer 3-fach-Wendeltreppe bis LookoutDeck (y=9.55)!
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1, 6.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(1, 6.5, 2), "yaw": 0.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-1, 6.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(1, 6.5, -2), "yaw": 180.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-2, 6.5, 1), "yaw": -90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(-2, 6.5, -1), "yaw": -90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(2, 6.5, 1), "yaw": 90.0},
+				{"mod": "mod_wand_stein_fenster", "pos": Vector3(2, 6.5, -1), "yaw": 90.0},
+				# Aussichtsdach auf 4 Eichenpfeilern ueber der 5.2x5.2 m Plattform (freie Rundumsicht!)
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-2.35, 9.55, 2.35), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(2.35, 9.55, 2.35), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(-2.35, 9.55, -2.35), "yaw": 0.0},
+				{"mod": "mod_pfeiler_eiche", "pos": Vector3(2.35, 9.55, -2.35), "yaw": 0.0},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1.28, 12.45, 1.38), "yaw": 0.0, "scale": Vector3(1.28, 1.0, 1.28)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1.28, 12.45, 1.38), "yaw": 0.0, "scale": Vector3(1.28, 1.0, 1.28)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(-1.28, 12.45, -1.38), "yaw": 180.0, "scale": Vector3(1.28, 1.0, 1.28)},
+				{"mod": "mod_dach_schiefer_blau", "pos": Vector3(1.28, 12.45, -1.38), "yaw": 180.0, "scale": Vector3(1.28, 1.0, 1.28)},
 			]
 		"einzel_wand":
 			return [{"mod": "mod_wand_fachwerk", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
@@ -550,7 +571,7 @@ static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dic
 
 
 ## Baut ein komplettes modulares Gebaeude aus allen seinen einzeln abbaubaren Teilen auf!
-static func build_modular_building(building_id: String, add_collision: bool = true) -> Node3D:
+static func build_modular_building(building_id: String, add_collision: bool = true, style: Dictionary = {}) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Modular_" + building_id
 	root.set_meta("modular_building", true)
@@ -570,6 +591,12 @@ static func build_modular_building(building_id: String, add_collision: bool = tr
 	if building_id == "windmuehle":
 		var sails := _build_windmill_sails_node()
 		root.add_child(sails)
+
+	if not style.is_empty() and bool(style.get("use_sandstone", false)) and building_id in ["wachturm", "metzger"]:
+		VillageBiomeStyles.apply_tint_recursive(root, style)
+
+	BuildingInteriors.populate_modular_interior(building_id, root, add_collision, style)
+	BuildingInteriors.attach_modular_door_and_ramp(building_id, root, add_collision, style)
 	return root
 
 

@@ -76,6 +76,7 @@ func _run_all() -> void:
 	await _test_v053_streaming_optik_and_gameplay()
 	await _test_v0531_buildings_well_no_village_dwarfs_crates_and_calm_residents()
 	await _test_v054_guards_bunker_dwarves_and_freebuild()
+	await _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4041,7 +4042,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.0", "v0.54.0: GameConfig BUILD_VERSION == v0.54.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.1", "v0.54.1: GameConfig BUILD_VERSION == v0.54.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4049,12 +4050,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.0", "v0.54.0: build_info.json version == v0.54.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.1", "v0.54.1: build_info.json version == v0.54.1 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.0.0\""), "v0.54.0: export_presets.cfg hat 0.54.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.1.0\""), "v0.54.1: export_presets.cfg hat 0.54.1.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -5893,5 +5894,232 @@ func _test_v054_guards_bunker_dwarves_and_freebuild() -> void:
 	var r2 := bg.place_active_direct(inv, false, bg.last_place_pos, true)
 	_assert(bool(r2.get("placed", false)) and bg.get_placed_free_piece_count() == 2, "v0.54.0: Zwei eingerastete Einzelteile direkt solide platziert (%d)" % bg.get_placed_free_piece_count())
 	bg.queue_free()
+
+
+func _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work() -> void:
+	print("--- Test v0.53.2: Innenausbau, Wachturm-Wendeltreppe, Metzger, Dorf-Mindestbestand & Berufe inkl. Schmied am Amboss ---")
+	# 1) Katalog-Invarianten & Biom-Schutzregel
+	_assert(StructureCatalog.get_all_ids().size() == 12, "v0.53.2: StructureCatalog Invariante 12 erhalten (%d)" % StructureCatalog.get_all_ids().size())
+	_assert(FaunaCatalog.get_all_ids().size() == 27, "v0.53.2: FaunaCatalog Invariante 27 erhalten (%d)" % FaunaCatalog.get_all_ids().size())
+	_assert(not ModularBuildingSystem.is_building_allowed_in_biome("bauernhof_scheune", TerrainGenerator.BIOME_SAND_MOUNTAIN), "v0.53.2: bauernhof_scheune bleibt in Sandgebirge verboten")
+	_assert(ModularBuildingSystem.is_building_allowed_in_biome("wachturm", TerrainGenerator.BIOME_SAND_MOUNTAIN), "v0.53.2: wachturm in allen Biomen erlaubt")
+	_assert(ModularBuildingSystem.is_building_allowed_in_biome("metzger", TerrainGenerator.BIOME_SAND_MOUNTAIN), "v0.53.2: metzger in allen Biomen erlaubt")
+	_assert(str(ModularBuildingSystem.BUILDING_SHORT_NAMES.get("metzger", "")) == "Metzger", "v0.53.2: Kurzname Metzger gesetzt")
+
+	# 2) Innenausbau in allen relevanten Gebaeudetypen (Catalog + Modular)
+	var cat_checks := {
+		"haus_schmied": ["SmithWorkbench", "InnerAnvilBlock", "WeaponRack"],
+		"haus_bauer": ["WoodenBed", "DiningTable", "Cupboard", "HearthStove"],
+		"haus_kirche_zwei_boegen": ["CandleStand"],
+	}
+	for cid in cat_checks.keys():
+		var cnode := StructureCatalog.instantiate_structure(str(cid), true, VillageBiomeStyles.get_style(TerrainGenerator.BIOME_PLAINS))
+		var furn := cnode.get_node_or_null("InteriorFurniture") if cnode != null else null
+		var ok_parts := (furn != null)
+		if furn != null:
+			for req_p in (cat_checks[cid] as Array):
+				if furn.find_child(str(req_p), true, false) == null:
+					ok_parts = false
+		_assert(ok_parts, "v0.53.2: Catalog-Gebaeude %s besitzt InteriorFurniture & Moebel" % str(cid))
+		if cid == "haus_schmied" and cnode != null:
+			_assert(str(cnode.get_meta("work_action", "")) == "smith" and cnode.has_meta("work_pos_local"), "v0.53.2: Schmiede liefert Amboss-Arbeitsplatz-Metadaten")
+		if cnode != null:
+			cnode.free()
+
+	var mod_checks := {
+		"fachwerk_haus": ["WoodenBed", "Table", "Shelf"],
+		"blockhaus_wald": ["WoodenBed", "Firewood_0"],
+		"wuesten_karawanserei": ["WoodenBed", "Amphora_0"],
+		"bauernhof_scheune": ["WoodenBed", "DiningTable", "HayBale_0", "FeedTrough"],
+		"metzger": ["ButcherBlock", "ButcherCounter", "HangingRackBar", "SaltBarrel"],
+		"wachturm": ["GuardWeaponRack", "GuardDesk", "TowerSpiralStair", "LookoutDeck"],
+	}
+	var plains_st := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_PLAINS)
+	for mid in mod_checks.keys():
+		var mnode := ModularBuildingSystem.build_modular_building(str(mid), true, plains_st)
+		var mfurn := mnode.get_node_or_null("InteriorFurniture") if mnode != null else null
+		var ok_m := (mfurn != null)
+		if mfurn != null:
+			for req_m in (mod_checks[mid] as Array):
+				if mfurn.find_child(str(req_m), true, false) == null:
+					ok_m = false
+		_assert(ok_m, "v0.53.2: Modulares Gebaeude %s besitzt InteriorFurniture & Moebel" % str(mid))
+		var mdoor := mnode.get_meta("building_door", null) as BuildingDoor if (mnode != null and mnode.has_meta("building_door")) else null
+		_assert(mdoor != null, "v0.53.2: Modulares Gebaeude %s besitzt interaktive BuildingDoor" % str(mid))
+		if mid == "metzger" and mdoor != null:
+			_assert(mdoor.door_label == "Metzgertür", "v0.53.2: Metzger-Tuer heisst Metzgertür (%s)" % mdoor.door_label)
+		if mnode != null:
+			mnode.free()
+
+	# 3) Erhoehter Wachturm: Turmtuer, 48-Stufen-Wendeltreppe & echter CharacterBody3D-Aufstieg ohne Springen/Fliegen
+	var tower := ModularBuildingSystem.build_modular_building("wachturm", true, plains_st)
+	var t_pos := Vector3(5000.0, 200.0, 5000.0)
+	tower.position = t_pos
+	root.add_child(tower)
+	var t_door := tower.get_meta("building_door", null) as BuildingDoor
+	_assert(t_door != null and t_door.door_label == "Turmtür", "v0.53.2: Wachturm besitzt interaktive Turmtür")
+	var stair := tower.find_child("TowerSpiralStair", true, false)
+	var deck := tower.find_child("LookoutDeck", true, false)
+	var ramp_cnt := 0
+	var step_cnt := 0
+	if stair != null:
+		for ch in stair.get_children():
+			if ch.name.begins_with("StepRamp_"):
+				ramp_cnt += 1
+			elif ch.name.begins_with("Step_"):
+				step_cnt += 1
+	var gwps: Array = tower.get_meta("guard_waypoints_local", [])
+	_assert(step_cnt == 48 and ramp_cnt == 48 and deck != null and gwps.size() == 4, "v0.53.2: Wachturm hat 48 Stufen/Rampen, LookoutDeck & 4 Wach-Wegpunkte (steps=%d, ramps=%d, gwps=%d)" % [step_cnt, ramp_cnt, gwps.size()])
+	var roof_max_y := 0.0
+	for mi in _collect_mesh_instances_recursive(tower):
+		if mi.mesh != null:
+			var aabb := mi.get_aabb()
+			var local_top := (tower.to_local(mi.to_global(aabb.position + aabb.size))).y
+			roof_max_y = maxf(roof_max_y, local_top)
+	_assert(roof_max_y >= 13.0, "v0.53.2: Wachturm ist erhoeht >= 13.0 m (%.2f m)" % roof_max_y)
+
+	# Echter CharacterBody3D-Aufstieg auf der Wendeltreppe (KEIN Springen, KEIN Fliegen!)
+	var cb := CharacterBody3D.new()
+	cb.collision_layer = 2
+	cb.collision_mask = 1
+	cb.floor_max_angle = deg_to_rad(45.0)
+	cb.floor_snap_length = 0.35
+	cb.floor_stop_on_slope = true
+	cb.floor_constant_speed = true
+	cb.safe_margin = 0.02
+	cb.max_slides = 6
+	var cb_cs := CollisionShape3D.new()
+	var cb_cap := CapsuleShape3D.new()
+	cb_cap.radius = 0.30
+	cb_cap.height = 1.72
+	cb_cs.shape = cb_cap
+	cb_cs.position = Vector3(0.0, cb_cap.height * 0.5, 0.0)
+	cb.add_child(cb_cs)
+	cb.position = t_pos + Vector3(-0.03, 0.72, 1.00)
+	root.add_child(cb)
+	await physics_frame
+	await physics_frame
+	var max_rel_y := cb.global_position.y - t_pos.y
+	var climbed_deck := false
+	for _s in 620:
+		var rel := cb.global_position - t_pos
+		max_rel_y = maxf(max_rel_y, rel.y)
+		var desired_h := Vector3.ZERO
+		if rel.y >= 9.48:
+			var to_deck := Vector3(1.85, 0.0, 0.85) - Vector3(rel.x, 0.0, rel.z)
+			if to_deck.length() <= 0.35:
+				climbed_deck = true
+				break
+			desired_h = to_deck.normalized() * 3.8
+		else:
+			var ang := atan2(rel.z, rel.x)
+			var r_cur := Vector2(rel.x, rel.z).length()
+			var t_dir := Vector3(sin(ang), 0.0, -cos(ang)).normalized()
+			var r_dir := Vector3(cos(ang), 0.0, sin(ang))
+			desired_h = (t_dir * 4.2 + r_dir * (1.00 - r_cur) * 3.5)
+		cb.velocity.x = desired_h.x
+		cb.velocity.z = desired_h.z
+		cb.velocity.y = maxf(-12.0, cb.velocity.y - 19.6 * (1.0 / 60.0))
+		cb.move_and_slide()
+		await physics_frame
+	_assert(max_rel_y >= 9.0, "v0.53.2: CharacterBody3D laeuft Wendeltreppe ohne Springen bis Aussicht hoch (max_y=%.2f, deck=%s)" % [max_rel_y, str(climbed_deck)])
+	cb.free()
+	tower.free()
+
+	# 4) Dorf-Mindestbestand & Berufsrollen in 4 Biomen (Wiesen, Sandgebirge, Wald, Frosttundra)
+	var biome_list := [
+		{"id": TerrainGenerator.BIOME_PLAINS, "name": "Wiesen", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_SAND_MOUNTAIN, "name": "Sandgebirge", "seed": "676006215"},
+		{"id": TerrainGenerator.BIOME_FOREST, "name": "Wald", "seed": "482917305"},
+		{"id": TerrainGenerator.BIOME_FROST_TUNDRA, "name": "Frosttundra", "seed": "482917305"},
+	]
+	for b_info in biome_list:
+		var bid := int(b_info["id"])
+		var bname := str(b_info["name"])
+		var g_b := TerrainGenerator.new(str(b_info["seed"]))
+		var ws_b := WorldStructures.new()
+		root.add_child(ws_b)
+		var vc_b := Vector3(0.0, 68.0, 0.0)
+		ws_b._ensure_shared_mats()
+		ws_b._build_village_at(g_b, bid, vc_b, bid == TerrainGenerator.BIOME_PLAINS, 1, {})
+		var pm: Dictionary = ws_b.village_plaza_meta[0]
+		var hc := int(pm.get("house_count", 0))
+		var sc := int(pm.get("stall_count", 0))
+		var smc := int(pm.get("smith_count", 0))
+		var bc := int(pm.get("butcher_count", 0))
+		var wc := int(pm.get("watchtower_count", 0))
+		_assert(hc >= 3 and sc >= 2 and smc >= 1 and bc >= 1 and wc >= 1, "v0.53.2: Dorf %s erfuellt Mindestbestand (haus=%d>=3, markt=%d>=2, schmied=%d>=1, metzger=%d>=1, turm=%d>=1)" % [bname, hc, sc, smc, bc, wc])
+
+		var farm_in_desert := 0
+		var tower_pos_b := Vector3.ZERO
+		for brec in ws_b.village_buildings_meta:
+			if bid == TerrainGenerator.BIOME_SAND_MOUNTAIN and str(brec.get("id", "")) == "bauernhof_scheune":
+				farm_in_desert += 1
+			if str(brec.get("id", "")) == "wachturm":
+				tower_pos_b = brec.get("pos", Vector3.ZERO) as Vector3
+		_assert(farm_in_desert == 0, "v0.53.2: Dorf %s hat 0 Bauernhoefe in Wueste" % bname)
+
+		var roles_seen := {}
+		var dwarf_plans := 0
+		var guard_y := -999.0
+		for pl in ws_b.village_resident_plans:
+			if bool(pl.get("is_dwarf", false)) or str(pl.get("role_id", "")) == "zwerg":
+				dwarf_plans += 1
+			var rid := str(pl.get("role_id", ""))
+			roles_seen[rid] = int(roles_seen.get(rid, 0)) + 1
+			if rid == "wache":
+				guard_y = (pl.get("home_pos", Vector3.ZERO) as Vector3).y
+		_assert(dwarf_plans == 0 and int(roles_seen.get("schmied", 0)) >= 1 and int(roles_seen.get("metzger", 0)) >= 1 and int(roles_seen.get("wache", 0)) >= 1 and int(roles_seen.get("haendler", 0)) >= 2, "v0.53.2: Dorf %s plant 0 Zwerge & alle Berufsrollen (%s)" % [bname, str(roles_seen)])
+		_assert(guard_y >= tower_pos_b.y + 9.0, "v0.53.2: Dorfwache in %s steht auf Wachturm-Plattform (guard_y=%.2f, tower_y=%.2f)" % [bname, guard_y, tower_pos_b.y])
+		if bid == TerrainGenerator.BIOME_PLAINS:
+			_assert(int(roles_seen.get("mueller", 0)) >= 1 and int(roles_seen.get("hueter", 0)) >= 1, "v0.53.2: Wiesen-Dorf hat zusaetzlich Dorfmüller & Tempelhüter")
+			var hud_at_deck := ws_b.get_nearby_structure_name(tower_pos_b + Vector3(0.0, 9.6, 0.0))
+			_assert(hud_at_deck == "Stein-Wachturm", "v0.53.2: HUD erkennt Stein-Wachturm auf Aussichtsplattform (%s)" % hud_at_deck)
+
+			# 5) Schmied-Zyklus: Amboss-Arbeit -> Dorfrundgang -> Tod stoppt Arbeit & verhindert Respawn
+			var cm_s := ChunkManager.new()
+			cm_s.generator = g_b
+			var fm_s := FaunaManager.new()
+			root.add_child(fm_s)
+			fm_s.chunk_manager = cm_s
+			fm_s.world_structures = ws_b
+			fm_s.spawn_residents_near(vc_b, 160.0)
+			var smith_r: VillageResident = null
+			for rr in fm_s.get_active_residents():
+				if rr.role_id == "schmied":
+					smith_r = rr
+					break
+			_assert(smith_r != null and smith_r.has_workstation and smith_r.is_working_at_station() and smith_r._work_prop != null, "v0.53.2: Dorfschmied startet arbeitend mit Hammer am Amboss")
+			if smith_r != null:
+				var anvil_p := smith_r.work_pos
+				_assert(smith_r.global_position.distance_to(anvil_p) <= 0.35, "v0.53.2: Dorfschmied steht am Amboss (dist=%.2f)" % smith_r.global_position.distance_to(anvil_p))
+				var max_stroll_d := 0.0
+				for _t in 120:
+					smith_r._physics_process(0.2)
+					max_stroll_d = maxf(max_stroll_d, smith_r.global_position.distance_to(anvil_p))
+				_assert(smith_r.work_cycles_completed >= 1 and max_stroll_d >= 1.5, "v0.53.2: Dorfschmied wechselt zwischen Amboss-Arbeit und Dorfrundgang (cycles=%d, stroll=%.2fm)" % [smith_r.work_cycles_completed, max_stroll_d])
+
+				# Tod pruefen: dauerhaft tot, keine Arbeit, keine Bewegung, kein Respawn!
+				var k_res := smith_r.take_damage(20.0)
+				var dead_pos := smith_r.global_position
+				_assert(bool(k_res.get("killed", false)) and smith_r.is_dead and not smith_r.is_working_at_station() and smith_r._col_shape.disabled, "v0.53.2: Getoeteter Dorfschmied stellt Arbeit & Kollision sofort ein")
+				var has_eisen_drop := false
+				for dr in (k_res.get("drops", []) as Array):
+					if str(dr.get("id", "")) == "eisen":
+						has_eisen_drop = true
+				_assert(has_eisen_drop, "v0.53.2: Getoeteter Dorfschmied droppt Eisen")
+				for _d in 60:
+					smith_r._physics_process(0.2)
+				_assert(smith_r.global_position.distance_to(dead_pos) < 0.001 and not smith_r.is_working_at_station(), "v0.53.2: Getoeteter Dorfschmied bleibt dauerhaft liegen & arbeitet nie wieder")
+				var respawned_cnt := fm_s.spawn_residents_near(vc_b, 160.0)
+				var alive_smiths := 0
+				for rr2 in fm_s.get_active_residents():
+					if rr2.role_id == "schmied" and not rr2.is_dead:
+						alive_smiths += 1
+				_assert(respawned_cnt == 0 and alive_smiths == 0, "v0.53.2: Getoeteter Dorfschmied respawnt NICHT (respawned=%d, alive_smiths=%d)" % [respawned_cnt, alive_smiths])
+			fm_s.free()
+			cm_s.free()
+		ws_b.free()
+
 
 
