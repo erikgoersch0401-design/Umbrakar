@@ -6,7 +6,7 @@ uniform float u_wind_strength = 0.35;
 uniform float u_rain_wetness = 0.0;
 uniform float u_sway_scale = 0.14;
 uniform float u_height_bias = 1.6;
-uniform float u_alpha_cut = 0.40;
+uniform float u_alpha_cut = 0.36;
 uniform vec3 u_tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform float u_anim_time = 0.0;
 

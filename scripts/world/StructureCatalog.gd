@@ -360,6 +360,7 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 	door.setup(d_label, dw, dh, dbl, o_ang, style)
 	inst.add_child(door)
 	inst.set_meta("building_door", door)
+	HollowMaterials.harden_node_materials(inst, true)
 
 
 static func _classify_surface_part(mat_name: String, struct_label: String, surf_idx: int) -> Dictionary:
@@ -415,18 +416,24 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
-			mi.visibility_range_end = 360.0
-			mi.visibility_range_end_margin = 40.0
-			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			mi.lod_bias = 4.0
+			mi.visibility_range_end = 0.0
+			mi.visibility_range_end_margin = 0.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			if add_collision:
 				var has_door := not door_cfg.is_empty()
 				var orig_rid_id := mi.mesh.get_rid().get_id()
 				var orig_mat_override := mi.material_override
+				if orig_mat_override != null:
+					HollowMaterials.harden_material_sharpness(orig_mat_override)
 				var split_parts := _get_split_surfaces(mi.mesh)
 				if split_parts.size() >= 1:
 					var orig_surf_overrides: Array = []
 					for s_i in mi.mesh.get_surface_count():
-						orig_surf_overrides.append(mi.get_surface_override_material(s_i))
+						var sov := mi.get_surface_override_material(s_i)
+						if sov != null:
+							HollowMaterials.harden_material_sharpness(sov)
+						orig_surf_overrides.append(sov)
 					mi.mesh = null
 					for p_dict in split_parts:
 						var sub_mesh: Mesh = p_dict["mesh"]
@@ -434,14 +441,19 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 						var mat_name := str(p_dict["mat_name"])
 						if struct_id == "schacht_eingang" and mat_name.to_lower() == "darktunnel":
 							continue
+						if sub_mesh.get_surface_count() > 0:
+							var smat := sub_mesh.surface_get_material(0)
+							if smat != null:
+								HollowMaterials.harden_material_sharpness(smat)
 						var part_mi := MeshInstance3D.new()
 						part_mi.name = "Part_%d" % s_idx
 						if mat_name.to_lower().contains("window_warm_glass") or mat_name.to_lower().contains("lantern"):
 							part_mi.set_meta("is_lantern_glass", true)
 						part_mi.mesh = sub_mesh
-						part_mi.visibility_range_end = 360.0
-						part_mi.visibility_range_end_margin = 40.0
-						part_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+						part_mi.lod_bias = 4.0
+						part_mi.visibility_range_end = 0.0
+						part_mi.visibility_range_end_margin = 0.0
+						part_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 						if orig_mat_override != null:
 							part_mi.material_override = orig_mat_override
 						elif s_idx < orig_surf_overrides.size() and orig_surf_overrides[s_idx] != null:
@@ -476,6 +488,7 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 							sb.add_child(cs)
 							part_mi.add_child(sb)
 				else:
+					HollowMaterials.harden_node_materials(mi, true)
 					var m_key := ("%d_%s" % [orig_rid_id, struct_id]) if has_door else str(orig_rid_id)
 					var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
 					if shape == null:
@@ -495,6 +508,8 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 						cs.shape = shape
 						sb.add_child(cs)
 						mi.add_child(sb)
+			else:
+				HollowMaterials.harden_node_materials(mi, true)
 	for ch in orig_children:
 		_configure_structure_meshes(ch, add_collision, struct_id, struct_label, door_cfg)
 

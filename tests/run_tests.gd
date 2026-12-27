@@ -72,6 +72,7 @@ func _run_all() -> void:
 	await _test_v0522_lift_rails_full_depth_and_bottom_tracks()
 	await _test_v0523_bunker_enclosure_stairs_nightlamp_20pct_and_breakable_buildings()
 	await _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming()
+	await _test_v0525_sharp_pbr_and_synced_render_distance()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4037,7 +4038,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.52.4", "v0.52.4: GameConfig BUILD_VERSION == v0.52.4 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.52.5", "v0.52.5: GameConfig BUILD_VERSION == v0.52.5 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4045,12 +4046,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.52.4", "v0.52.4: build_info.json version == v0.52.4 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.52.5", "v0.52.5: build_info.json version == v0.52.5 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.52.4.0\""), "v0.52.4: export_presets.cfg hat 0.52.4.0")
+	_assert(ep_txt.contains("application/file_version=\"0.52.5.0\""), "v0.52.5: export_presets.cfg hat 0.52.5.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -5216,3 +5217,193 @@ func _test_v0524_mine_entrance_open_rails_night_lamps_and_lift_naming() -> void:
 
 	ws.queue_free()
 	await process_frame
+
+
+func _test_v0525_sharp_pbr_and_synced_render_distance() -> void:
+	HollowMaterials.ensure_initialized()
+	HollowFoliage.prewarm_all_meshes()
+	HollowRocks.prewarm_all_meshes()
+
+	# 1) Alle 27 Basis-PBR-Texturen & Foliage-Cards muessen Mipmaps besitzen
+	var pbr_mip_ok := HollowMaterials._tex_pbr.size() >= 27
+	var pbr_fail := ""
+	for pk in HollowMaterials._tex_pbr.keys():
+		var t := HollowMaterials._tex_pbr[pk] as Texture2D
+		var im := t.get_image() if t != null else null
+		if im == null or not im.has_mipmaps():
+			pbr_mip_ok = false
+			pbr_fail += str(pk) + ";"
+	_assert(pbr_mip_ok, "v0.52.5: Alle %d HollowMaterials._tex_pbr Texturen besitzen Mipmaps (%s)" % [HollowMaterials._tex_pbr.size(), "OK" if pbr_fail.is_empty() else pbr_fail])
+
+	var card_ok := true
+	var card_fail := ""
+	for ck in ["grass_blades", "oak_leaves", "spruce_bough", "fern_frond"]:
+		var cm := HollowMaterials.get_foliage_card_material(ck)
+		var ct := cm.get_shader_parameter("tex_albedo") as Texture2D
+		var cim := ct.get_image() if ct != null else null
+		if cim == null or not cim.has_mipmaps():
+			card_ok = false
+			card_fail += ck + ";"
+	_assert(card_ok, "v0.52.5: Foliage-Cards (Gras/Laub/Fichte/Farn) besitzen Mipmaps (%s)" % ("OK" if card_fail.is_empty() else card_fail))
+
+	# 2) Prewarm & Schaerfe auf GLB-Baeumen & Wuestenflora
+	var glb_flora_ok := true
+	var glb_flora_fail := ""
+	for pair in [["tree", "spruce"], ["tree", "decayed_tree"], ["ground", "cactus_saguaro"], ["ground", "dry_bush_desert"]]:
+		var m: ArrayMesh = HollowFoliage.get_tree_mesh(str(pair[1])) if pair[0] == "tree" else HollowFoliage.get_ground_mesh(str(pair[1]))
+		if m == null:
+			glb_flora_ok = false
+			glb_flora_fail += str(pair[1]) + "=NULL;"
+			continue
+		for s in m.get_surface_count():
+			var mat := m.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				var sm := mat as StandardMaterial3D
+				if sm.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
+					glb_flora_ok = false
+					glb_flora_fail += "%s:f=%d;" % [str(pair[1]), sm.texture_filter]
+				if sm.albedo_texture != null:
+					var aim := sm.albedo_texture.get_image()
+					if aim == null or not aim.has_mipmaps():
+						glb_flora_ok = false
+						glb_flora_fail += "%s:no_mip;" % str(pair[1])
+	_assert(glb_flora_ok, "v0.52.5: GLB-Baeume & Wuestenflora nutzen Mipmaps + Anisotropic-Filter (%s)" % ("OK" if glb_flora_fail.is_empty() else glb_flora_fail))
+
+	# 3) StructureCatalog Gebaeude: kein 360m-Cutoff, kein Dither-Fade, lod_bias>=2, AF+Mipmaps
+	var cat_ok := true
+	var cat_fail := ""
+	for cid in ["haus_bauer", "haus_schmied", "haus_kirche_zwei_boegen", "haus_zauberer", "schacht_eingang"]:
+		var inst := StructureCatalog.instantiate_structure(cid, true)
+		if inst == null:
+			cat_ok = false
+			cat_fail += cid + "=NULL;"
+			continue
+		var stack: Array[Node] = [inst]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				if mi.mesh != null:
+					if mi.visibility_range_end != 0.0 or mi.visibility_range_fade_mode != GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED or mi.lod_bias < 2.0:
+						cat_ok = false
+						cat_fail += "%s:%s(vr=%.0f,fm=%d,lb=%.1f);" % [cid, mi.name, mi.visibility_range_end, mi.visibility_range_fade_mode, mi.lod_bias]
+					for s in mi.mesh.get_surface_count():
+						var am := mi.get_active_material(s)
+						if am is StandardMaterial3D:
+							var sm := am as StandardMaterial3D
+							if sm.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
+								cat_ok = false
+								cat_fail += "%s:f=%d;" % [cid, sm.texture_filter]
+							if sm.albedo_texture != null:
+								var im := sm.albedo_texture.get_image()
+								if im == null or not im.has_mipmaps():
+									cat_ok = false
+									cat_fail += "%s:no_mip;" % cid
+			for ch in cur.get_children():
+				stack.append(ch)
+		inst.free()
+	_assert(cat_ok, "v0.52.5: StructureCatalog-Gebaeude ohne 360m-Cutoff, mit AF + Mipmaps + lod_bias (%s)" % ("OK" if cat_fail.is_empty() else cat_fail))
+
+	# 4) ModularBuildingSystem: echte Gebaeude-PBR-Sets statt Platzhalter-Texturen + AF/Mipmaps + WindmillSails
+	var mod_checks := [
+		["mod_dach_reet", "m_thatch", "roof_thatch", "grass_diff"],
+		["mod_dach_schiefer_blau", "m_slateblu", "roof_slate_blue", "basalt_diff"],
+		["mod_wand_fachwerk", "m_plaster", "fachwerk_plaster", "sand_diff"],
+		["mod_boden_holzplanken", "m_plank", "wood_planks_floor", "bark_light_diff"],
+		["mod_wand_fachwerk", "m_oak", "timber_oak_beam", "bark_dark_diff"],
+		["mod_fundament_stein", "m_stone", "stone_wall_medieval", "rock_diff"],
+	]
+	var mod_ok := true
+	var mod_fail := ""
+	for chk in mod_checks:
+		var m_inst := ModularBuildingSystem.instantiate_module(str(chk[0]), false)
+		var matched_surf := false
+		var st_m: Array[Node] = [m_inst]
+		while not st_m.is_empty():
+			var c_m: Node = st_m.pop_back()
+			if c_m is MeshInstance3D:
+				var mi_m := c_m as MeshInstance3D
+				if mi_m.visibility_range_end != 0.0 or mi_m.visibility_range_fade_mode != GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED:
+					mod_ok = false
+					mod_fail += "%s:vr;" % str(chk[0])
+				if mi_m.mesh != null:
+					for s in mi_m.mesh.get_surface_count():
+						var am := mi_m.get_active_material(s)
+						if am is StandardMaterial3D:
+							var sm := am as StandardMaterial3D
+							if sm.resource_name.strip_edges().to_lower() == str(chk[1]):
+								matched_surf = true
+								var tp := sm.albedo_texture.resource_path.to_lower() if sm.albedo_texture != null else ""
+								if sm.albedo_texture == null or sm.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
+									mod_ok = false
+									mod_fail += "%s/%s:tex_or_f;" % [str(chk[0]), str(chk[1])]
+								elif not tp.is_empty() and (not tp.contains(str(chk[2])) or tp.contains(str(chk[3]))):
+									mod_ok = false
+									mod_fail += "%s/%s:path=%s;" % [str(chk[0]), str(chk[1]), tp]
+								elif sm.albedo_texture.get_image() == null or not sm.albedo_texture.get_image().has_mipmaps():
+									mod_ok = false
+									mod_fail += "%s/%s:no_mip;" % [str(chk[0]), str(chk[1])]
+								if sm.normal_texture == null or sm.roughness_texture == null:
+									mod_ok = false
+									mod_fail += "%s/%s:no_nr;" % [str(chk[0]), str(chk[1])]
+			for ch in c_m.get_children():
+				st_m.append(ch)
+		if not matched_surf:
+			mod_ok = false
+			mod_fail += "%s/%s:not_found;" % [str(chk[0]), str(chk[1])]
+		m_inst.free()
+	var wm := ModularBuildingSystem.build_modular_building("windmuehle", false)
+	var sails := wm.get_node_or_null("WindmillSails")
+	var sails_ok := sails != null
+	if sails != null:
+		var checked_sail := 0
+		for arm in sails.get_children():
+			for mi_s in arm.get_children():
+				if mi_s is MeshInstance3D:
+					checked_sail += 1
+					var sm_s := (mi_s as MeshInstance3D).material_override as StandardMaterial3D
+					if sm_s == null or sm_s.albedo_texture == null or sm_s.normal_texture == null or sm_s.texture_filter != BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC:
+						sails_ok = false
+		if checked_sail < 8:
+			sails_ok = false
+	wm.free()
+	_assert(mod_ok and sails_ok, "v0.52.5: Modulare Gebaeude & Windmuehlenfluegel nutzen echte PBR-Sets + AF + Mipmaps (%s)" % ("OK" if (mod_ok and sails_ok) else mod_fail + (" sails_fail" if not sails_ok else "")))
+
+	# 5) ChunkManager Prop-Sichtweiten 1:1 mit Boden synchronisiert + kein Dither-Fade + lod_bias>=2
+	var cm := ChunkManager.new()
+	cm.target_render_distance = 20
+	var vr := cm.get_prop_visibility_ranges()
+	var exp_end := float(20 + ChunkManager.KEEP_VISIBLE_MARGIN) * float(ChunkManager.CHUNK_SIZE) + 32.0
+	_assert(
+		float(vr["tree_end"]) == exp_end
+		and float(vr["rock_end"]) == exp_end
+		and float(vr["ground_end"]) == exp_end
+		and float(vr["crystal_end"]) == exp_end
+		and float(vr["ground_margin"]) == 0.0
+		and exp_end == 384.0,
+		"v0.52.5: Prop-Sichtweiten (Baeume/Felsen/Pflanzen/Kristalle) 1:1 synchron bei %.0f m ohne 96m-Loch" % exp_end
+	)
+	var dummy_p := Node3D.new()
+	var mmi_t := cm._spawn_multimesh(dummy_p, BoxMesh.new(), [Transform3D.IDENTITY], false, exp_end, 0.0)
+	var mmi_r := cm._spawn_rock_multimesh(dummy_p, BoxMesh.new(), [{"transform": Transform3D.IDENTITY, "color": Color.WHITE, "custom": Color(0.8, 0.2, 0.0, 0.0)}], false, exp_end, 0.0)
+	_assert(
+		mmi_t.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		and mmi_r.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		and mmi_t.lod_bias >= 2.0 and mmi_r.lod_bias >= 2.0,
+		"v0.52.5: MultiMesh Pflanzen/Baeume/Steine ohne Dither-Verzoegerung & mit lod_bias=%.1f" % mmi_t.lod_bias
+	)
+	dummy_p.free()
+	cm.free()
+
+	# 6) WorldStructures.update_visibility(pos, min_radius_m) haelt Gebaeude ueber vollen Terrain-Radius sichtbar
+	var ws_v := WorldStructures.new()
+	var grp := Node3D.new()
+	ws_v.add_child(grp)
+	ws_v._register_cullable(grp, 500.0, 0.0, 360.0)
+	ws_v.update_visibility(Vector3.ZERO, 520.0)
+	var vis_with_min := grp.visible
+	ws_v.update_visibility(Vector3.ZERO, 0.0)
+	var vis_default_far := grp.visible
+	_assert(vis_with_min and not vis_default_far, "v0.52.5: WorldStructures.update_visibility respektiert dynamischen min_radius_m")
+	ws_v.free()
+

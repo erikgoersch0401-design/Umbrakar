@@ -560,7 +560,7 @@ func _finish_world_preload() -> void:
 		fauna_manager.set_process(true)
 	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
 	if ws_vis != null and player != null:
-		ws_vis.update_visibility(player.global_position)
+		ws_vis.update_visibility(player.global_position, _get_structure_visibility_radius_m())
 	_update_distant_ocean(true)
 	if DisplayServer.get_name() != "headless":
 		var win := get_window()
@@ -636,11 +636,11 @@ func _process(delta: float) -> void:
 		_mask_sync_timer = 0.0
 	_update_distant_ocean(force_mask)
 	_struct_vis_timer += delta
-	if _struct_vis_timer >= 0.5:
+	if _struct_vis_timer >= 0.10:
 		_struct_vis_timer = 0.0
 		var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
 		if ws_vis != null:
-			ws_vis.update_visibility(player.global_position)
+			ws_vis.update_visibility(player.global_position, _get_structure_visibility_radius_m())
 	_update_underwater_mood()
 	if weather_system != null and day_night != null:
 		if weather_system._transition_t < 1.0 or weather_system._lightning_flash > 0.001:
@@ -1178,6 +1178,16 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 				vp.msaa_3d = Viewport.MSAA_4X
 			_:
 				vp.msaa_3d = Viewport.MSAA_2X
+		vp.mesh_lod_threshold = 0.0
+		vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+		vp.texture_mipmap_bias = -0.35
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if ms >= 2 else Viewport.SCREEN_SPACE_AA_FXAA
+
+
+func _get_structure_visibility_radius_m() -> float:
+	if chunk_manager != null:
+		return maxf(480.0, float(chunk_manager.target_render_distance + ChunkManager.KEEP_VISIBLE_MARGIN) * float(ChunkManager.CHUNK_SIZE) + 128.0)
+	return 512.0
 
 
 func _apply_performance_tuning() -> void:
@@ -1193,6 +1203,9 @@ func _apply_performance_tuning() -> void:
 	day_night.base_fog_density = clampf(1.0 / maxf(200.0, float(r) * 32.0), 0.00095, 0.0020)
 	if weather_system != null:
 		_on_weather_changed(weather_system.current_weather)
+	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_vis != null and player != null:
+		ws_vis.update_visibility(player.global_position, _get_structure_visibility_radius_m())
 	_update_focus_banner()
 
 
@@ -2202,7 +2215,7 @@ func _teleport_player_with_load(dest_l: Vector3, label: String) -> String:
 	chunk_manager.update_player_position(dest_l)
 	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures
 	if ws_vis != null:
-		ws_vis.update_visibility(dest_l)
+		ws_vis.update_visibility(dest_l, _get_structure_visibility_radius_m())
 	var msg := _log_con("Teleportiert zu '%s': %.1f, %.1f, %.1f" % [label, dest_l.x, dest_l.y, dest_l.z])
 	if _console_open:
 		_close_console()

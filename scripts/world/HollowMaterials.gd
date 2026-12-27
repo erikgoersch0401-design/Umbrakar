@@ -55,6 +55,7 @@ static var _card_mats: Dictionary = {}
 static var _rock_mats: Dictionary = {}
 
 static var _tex_pbr: Dictionary = {}
+static var _mip_tex_cache: Dictionary = {}
 static var _biome_diff_arr: Texture2DArray = null
 static var _biome_nor_arr: Texture2DArray = null
 static var _biome_rough_arr: Texture2DArray = null
@@ -229,7 +230,7 @@ static func get_foliage_card_material(card_key: String, tint: Color = Color.WHIT
 	mat.set_shader_parameter("u_sway_scale", sway_scale)
 	mat.set_shader_parameter("u_anim_time", _anim_time)
 	mat.set_shader_parameter("u_height_bias", height_bias)
-	mat.set_shader_parameter("u_alpha_cut", 0.40)
+	mat.set_shader_parameter("u_alpha_cut", 0.36)
 	_card_mats[cache_key] = mat
 	return mat
 
@@ -565,11 +566,81 @@ static func _build_bark_material(prefix: String, tint: Color, rough: float) -> S
 	return mat
 
 
+static func ensure_texture_mipmaps(tex: Texture2D) -> Texture2D:
+	if tex == null:
+		return null
+	var rid_id := tex.get_rid().get_id()
+	if _mip_tex_cache.has(rid_id):
+		return _mip_tex_cache[rid_id] as Texture2D
+	var img := tex.get_image()
+	if img == null or img.is_empty() or img.has_mipmaps():
+		_mip_tex_cache[rid_id] = tex
+		return tex
+	var copy := img.duplicate() as Image
+	if copy == null or copy.is_empty():
+		_mip_tex_cache[rid_id] = tex
+		return tex
+	if copy.is_compressed():
+		var err := copy.decompress()
+		if err != OK:
+			_mip_tex_cache[rid_id] = tex
+			return tex
+	copy.generate_mipmaps()
+	var mip_tex := ImageTexture.create_from_image(copy)
+	_mip_tex_cache[rid_id] = mip_tex
+	_mip_tex_cache[mip_tex.get_rid().get_id()] = mip_tex
+	return mip_tex
+
+
+static func harden_material_sharpness(mat: Material) -> void:
+	if mat == null:
+		return
+	if mat is StandardMaterial3D:
+		var sm := mat as StandardMaterial3D
+		sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if sm.albedo_texture != null:
+			sm.albedo_texture = ensure_texture_mipmaps(sm.albedo_texture)
+		if sm.normal_texture != null:
+			sm.normal_texture = ensure_texture_mipmaps(sm.normal_texture)
+		if sm.roughness_texture != null:
+			sm.roughness_texture = ensure_texture_mipmaps(sm.roughness_texture)
+		if sm.metallic_texture != null:
+			sm.metallic_texture = ensure_texture_mipmaps(sm.metallic_texture)
+		if sm.ao_texture != null:
+			sm.ao_texture = ensure_texture_mipmaps(sm.ao_texture)
+		if sm.emission_texture != null:
+			sm.emission_texture = ensure_texture_mipmaps(sm.emission_texture)
+
+
+static func harden_node_materials(node: Node, disable_vis_range: bool = false) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.lod_bias = 4.0
+		if disable_vis_range:
+			mi.visibility_range_end = 0.0
+			mi.visibility_range_end_margin = 0.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		if mi.material_override != null:
+			harden_material_sharpness(mi.material_override)
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				var smat := mi.get_surface_override_material(s)
+				if smat != null:
+					harden_material_sharpness(smat)
+				var mmat := mi.mesh.surface_get_material(s)
+				if mmat != null:
+					harden_material_sharpness(mmat)
+	for ch in node.get_children():
+		harden_node_materials(ch, disable_vis_range)
+
+
 static func _load_tex(res_path: String, generate_mipmaps: bool = true) -> Texture2D:
 	if ResourceLoader.exists(res_path):
 		var loaded := ResourceLoader.load(res_path)
 		if loaded is Texture2D:
-			return loaded
+			return ensure_texture_mipmaps(loaded as Texture2D) if generate_mipmaps else (loaded as Texture2D)
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if FileAccess.file_exists(abs_path):
 		var img := Image.load_from_file(abs_path)

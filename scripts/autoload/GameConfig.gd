@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.52.4"
-const BUILD_PHASE := "Phase 5.2 · Minenschacht mit Förderaufzug, offener Mineneingang, Schienen innen & Nacht-Lampen"
+const BUILD_VERSION := "v0.52.5"
+const BUILD_PHASE := "Phase 5.2 · Gleiche Render-Distanz & scharfe PBR-Texturen für Gebäude, Pflanzen, Bäume & Steine"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

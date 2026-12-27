@@ -182,21 +182,23 @@ func get_night_only_lamp_states() -> Array[Dictionary]:
 	return out
 
 
-func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 440.0) -> void:
+func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 640.0) -> void:
 	_cullable_groups.append({
 		"node": group_node,
 		"pos2": Vector2(wx, wz),
+		"r_m": radius_m,
 		"r_sq": radius_m * radius_m
 	})
 
 
-func update_visibility(player_pos: Vector3) -> void:
+func update_visibility(player_pos: Vector3, min_radius_m: float = 0.0) -> void:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	for g in _cullable_groups:
 		var gn: Node3D = g["node"]
 		if gn != null and is_instance_valid(gn):
 			var pos2: Vector2 = g["pos2"]
-			var vis := (p2.distance_squared_to(pos2) <= float(g["r_sq"]))
+			var eff_r := maxf(float(g.get("r_m", 640.0)), min_radius_m)
+			var vis := (p2.distance_squared_to(pos2) <= eff_r * eff_r)
 			if gn.visible != vis:
 				gn.visible = vis
 
@@ -639,16 +641,16 @@ func _make_pbr_mat(
 		return _pbr_cache[cache_key]
 	var m := StandardMaterial3D.new()
 	if not diff_path.is_empty() and ResourceLoader.exists(diff_path):
-		m.albedo_texture = ResourceLoader.load(diff_path) as Texture2D
+		m.albedo_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load(diff_path) as Texture2D)
 	m.albedo_color = tint
 	if not nor_path.is_empty() and ResourceLoader.exists(nor_path):
 		m.normal_enabled = true
-		m.normal_texture = ResourceLoader.load(nor_path) as Texture2D
+		m.normal_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load(nor_path) as Texture2D)
 	if not rough_path.is_empty() and ResourceLoader.exists(rough_path):
-		m.roughness_texture = ResourceLoader.load(rough_path) as Texture2D
+		m.roughness_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load(rough_path) as Texture2D)
 	if not emis_path.is_empty() and emis_energy > 0.01 and ResourceLoader.exists(emis_path):
 		m.emission_enabled = true
-		m.emission_texture = ResourceLoader.load(emis_path) as Texture2D
+		m.emission_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load(emis_path) as Texture2D)
 		m.emission_energy_multiplier = emis_energy
 	elif emis_energy > 0.01:
 		m.emission_enabled = true
@@ -1210,6 +1212,7 @@ func _place_prop_glb(parent: Node3D, res_path: String, node_name: String, pos: V
 	inst.scale = Vector3.ONE * scale_f
 	if not style.is_empty():
 		VillageBiomeStyles.apply_tint_recursive(inst, style)
+	HollowMaterials.harden_node_materials(inst, true)
 	parent.add_child(inst)
 	if register_clear_r > 0.0:
 		StructureCatalog.register_clear_zone(pos.x, pos.z, register_clear_r)
@@ -1644,7 +1647,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	var v_root := Node3D.new()
 	v_root.name = "Village_Starter" if is_starter else ("Village_%s_%d" % [key.capitalize(), village_idx_in_biome])
 	add_child(v_root)
-	_register_cullable(v_root, vc.x, vc.z, 460.0)
+	_register_cullable(v_root, vc.x, vc.z, 640.0)
 
 	# 1) Natuerlicher Dorfbrunnen + Marktplatz-Gelaendepad ZUERST registrieren!
 	var well_y := _build_village_well(v_root, generator, vc.x, vc.z, style)
@@ -2888,7 +2891,7 @@ func _place_ocean_harbor(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	var harbor_root := Node3D.new()
 	harbor_root.name = "Ocean_Harbor"
 	add_child(harbor_root)
-	_register_cullable(harbor_root, land_p.x, land_p.z, 460.0)
+	_register_cullable(harbor_root, land_p.x, land_p.z, 640.0)
 
 	# Echtes Land-Biom an der Kueste bestimmen (Wuestenkuesten -> Sandstein/Reetdach statt blauem Schiefer!)
 	var land_col := generator.get_column_info(int(floor(land_p.x)), int(floor(land_p.z)))
@@ -2982,7 +2985,7 @@ func _place_mine_in_rock(generator: TerrainGenerator, spawn_pos: Vector3) -> voi
 	m_root.set_meta("structure_label", MINE_ENTRANCE_DISPLAY_NAME)
 	m_root.set_meta("structure_part_prefix", MINE_ENTRANCE_DISPLAY_NAME)
 	add_child(m_root)
-	_register_cullable(m_root, mine_pos.x, mine_pos.z, 440.0)
+	_register_cullable(m_root, mine_pos.x, mine_pos.z, 640.0)
 	StructureCatalog.register_clear_zone(mine_pos.x, mine_pos.z, 13.5)
 
 	var mine_portal := _place_grounded_building(m_root, "schacht_eingang", 0.0, 0.0, 0.0, 0.0, 0.0, null, mine_style)
@@ -3117,7 +3120,7 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		sh_root.set_meta("structure_label", SHAFT_LIFT_DISPLAY_NAME)
 		sh_root.set_meta("structure_part_prefix", SHAFT_LIFT_DISPLAY_NAME)
 		add_child(sh_root)
-		_register_cullable(sh_root, sh_p.x, sh_p.z, 420.0)
+		_register_cullable(sh_root, sh_p.x, sh_p.z, 640.0)
 		StructureCatalog.register_clear_zone(sh_p.x, sh_p.z, 10.5)
 
 		# Massiver PBR-Mauerkragen auf 3 Seiten (tief verankert -2.15 m gegen Hang-Spalte!), +X bleibt Einstieg
@@ -3456,7 +3459,7 @@ func _place_surface_cave_entries(generator: TerrainGenerator) -> void:
 		be_root.name = "Surface_Bunkertuer"
 		be_root.position = Vector3(be_p.x, be_p.y, be_p.z)
 		add_child(be_root)
-		_register_cullable(be_root, be_p.x, be_p.z, 420.0)
+		_register_cullable(be_root, be_p.x, be_p.z, 640.0)
 		StructureCatalog.register_clear_zone(be_p.x, be_p.z, 8.5)
 
 		# Seitenwaende in einzeln abbaubaren Segmenten + tiefe Hang-Sockelschuerzen (bis y=-3.0)
@@ -3698,7 +3701,7 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	ab_root.name = "Abandoned_Fels_Bunker"
 	ab_root.position = Vector3(bx, by, bz)
 	add_child(ab_root)
-	_register_cullable(ab_root, bx, bz, 360.0)
+	_register_cullable(ab_root, bx, bz, 440.0)
 
 	var rusty_m := _make_pbr_mat(
 		"ab_bunker_wall",
@@ -3770,7 +3773,7 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	vault_root.name = "Underground_Bunker"
 	vault_root.position = Vector3(bx, by, bz)
 	add_child(vault_root)
-	_register_cullable(vault_root, bx, bz, 380.0)
+	_register_cullable(vault_root, bx, bz, 440.0)
 
 	# 1) Vorraum (Z = +0.2 .. +4.6) mit PBR Beton/Basalt/Stahlrippen & Sockelleisten
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(6.2, 0.4, 4.8), Vector3(0.0, -0.2, 2.5), _bunker_floor_mat)
@@ -4144,7 +4147,7 @@ func _place_cold_igloo(generator: TerrainGenerator, spawn_pos: Vector3) -> void:
 	var ig_root := Node3D.new()
 	ig_root.name = "Cold_Igloo"
 	add_child(ig_root)
-	_register_cullable(ig_root, ip.x, ip.z, 440.0)
+	_register_cullable(ig_root, ip.x, ip.z, 640.0)
 	var style := VillageBiomeStyles.get_style(TerrainGenerator.BIOME_FROST_TUNDRA)
 	generator.register_terrain_pad(ip.x, ip.z, 5.2, 6.2, 0.0, base_y, 5.0, 2.6, false)
 	_place_grounded_building(ig_root, "iglu_begehbar", ip.x, ip.z, 0.0, base_y, 0.0, null, style)

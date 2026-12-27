@@ -249,52 +249,56 @@ static func apply_tint_recursive(node: Node, style: Dictionary) -> void:
 
 	if node is OmniLight3D:
 		(node as OmniLight3D).light_color = light_col
-	elif node is MeshInstance3D and not is_default:
-		var mi := node as MeshInstance3D
-		if mi.mesh != null:
-			var sc := mi.mesh.get_surface_count()
-			for s in sc:
-				var base_mat := mi.get_active_material(s)
-				if base_mat is StandardMaterial3D:
-					var sm_base := base_mat as StandardMaterial3D
-					var tex_path := ""
-					if sm_base.albedo_texture != null:
-						tex_path = sm_base.albedo_texture.resource_path.to_lower()
-					var mat_name := sm_base.resource_name.to_lower()
-					var is_canvas := has_roof_tint and (
-						tex_path.contains("canvas_umbrakar")
-						or mat_name.contains("canvas_umbrakar")
-					)
-					var is_roof_or_canvas := has_roof_tint and (
-						is_canvas
-						or tex_path.contains("roof_slate")
-						or mat_name.contains("roof_slate")
-					)
-					var cache_key := "%d_%s_%d_%d" % [base_mat.get_rid().get_id(), style_key, 1 if is_roof_or_canvas else 0, 1 if is_canvas else 0]
-					var tinted: StandardMaterial3D = _tinted_mat_cache.get(cache_key, null) as StandardMaterial3D
-					if tinted == null:
-						tinted = sm_base.duplicate() as StandardMaterial3D
-						if is_roof_or_canvas:
-							if bool(style.get("use_thatch", false)):
-								if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_diff.jpg"):
-									tinted.albedo_texture = ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_diff.jpg") as Texture2D
-								if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_nor.jpg"):
-									tinted.normal_enabled = true
-									tinted.normal_texture = ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_nor.jpg") as Texture2D
-								if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_rough.png"):
-									tinted.roughness_texture = ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_rough.png") as Texture2D
-								tinted.albedo_color = Color(0.96, 0.72, 0.44) if is_canvas else Color(0.95, 0.80, 0.58)
-								tinted.roughness = 0.90
+	elif node is MeshInstance3D:
+		if is_default:
+			HollowMaterials.harden_node_materials(node, false)
+		else:
+			var mi := node as MeshInstance3D
+			if mi.mesh != null:
+				var sc := mi.mesh.get_surface_count()
+				for s in sc:
+					var base_mat := mi.get_active_material(s)
+					if base_mat is StandardMaterial3D:
+						var sm_base := base_mat as StandardMaterial3D
+						var tex_path := ""
+						if sm_base.albedo_texture != null:
+							tex_path = sm_base.albedo_texture.resource_path.to_lower()
+						var mat_name := sm_base.resource_name.to_lower()
+						var is_canvas := has_roof_tint and (
+							tex_path.contains("canvas_umbrakar")
+							or mat_name.contains("canvas_umbrakar")
+						)
+						var is_roof_or_canvas := has_roof_tint and (
+							is_canvas
+							or tex_path.contains("roof_slate")
+							or mat_name.contains("roof_slate")
+						)
+						var cache_key := "%d_%s_%d_%d" % [base_mat.get_rid().get_id(), style_key, 1 if is_roof_or_canvas else 0, 1 if is_canvas else 0]
+						var tinted: StandardMaterial3D = _tinted_mat_cache.get(cache_key, null) as StandardMaterial3D
+						if tinted == null:
+							tinted = sm_base.duplicate() as StandardMaterial3D
+							if is_roof_or_canvas:
+								if bool(style.get("use_thatch", false)):
+									if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_diff.jpg"):
+										tinted.albedo_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_diff.jpg") as Texture2D)
+									if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_nor.jpg"):
+										tinted.normal_enabled = true
+										tinted.normal_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_nor.jpg") as Texture2D)
+									if ResourceLoader.exists("res://assets/models/buildings/haus_bauer_roof_thatch_rough.png"):
+										tinted.roughness_texture = HollowMaterials.ensure_texture_mipmaps(ResourceLoader.load("res://assets/models/buildings/haus_bauer_roof_thatch_rough.png") as Texture2D)
+									tinted.albedo_color = Color(0.96, 0.72, 0.44) if is_canvas else Color(0.95, 0.80, 0.58)
+									tinted.roughness = 0.90
+								else:
+									tinted.albedo_color = Color(roof_tint.r, roof_tint.g, roof_tint.b, tinted.albedo_color.a)
+									tinted.roughness = maxf(tinted.roughness, 0.86)
 							else:
-								tinted.albedo_color = Color(roof_tint.r, roof_tint.g, roof_tint.b, tinted.albedo_color.a)
-								tinted.roughness = maxf(tinted.roughness, 0.86)
-						else:
-							tinted.albedo_color = tinted.albedo_color * wall_tint
-						if em_en > 0.01:
-							tinted.emission_enabled = true
-							tinted.emission = em_col
-							tinted.emission_energy_multiplier = em_en * 0.45
-						_tinted_mat_cache[cache_key] = tinted
-					mi.set_surface_override_material(s, tinted)
+								tinted.albedo_color = tinted.albedo_color * wall_tint
+							if em_en > 0.01:
+								tinted.emission_enabled = true
+								tinted.emission = em_col
+								tinted.emission_energy_multiplier = em_en * 0.45
+							HollowMaterials.harden_material_sharpness(tinted)
+							_tinted_mat_cache[cache_key] = tinted
+						mi.set_surface_override_material(s, tinted)
 	for ch in node.get_children():
 		apply_tint_recursive(ch, style)

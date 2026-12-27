@@ -97,10 +97,25 @@ const GLB_TREE_ASSETS := {
 }
 
 static var _cache: Dictionary = {}
+static var _prewarmed: bool = false
 
 
 static func clear_cache() -> void:
 	_cache.clear()
+	_prewarmed = false
+
+
+static func prewarm_all_meshes() -> void:
+	if _prewarmed:
+		return
+	_prewarmed = true
+	HollowMaterials.ensure_initialized()
+	for sp in TREE_SPECIES:
+		get_tree_mesh(str(sp))
+	for gsp in GLB_TREE_ASSETS.keys():
+		get_tree_mesh(str(gsp))
+	for kind in GROUND_TYPES:
+		get_ground_mesh(str(kind))
 
 
 static func has_glb_tree_asset(species: String) -> bool:
@@ -144,7 +159,9 @@ static func _load_glb_mesh(res_path: String) -> ArrayMesh:
 			for s in out_mesh.get_surface_count():
 				var act_mat := mi.get_active_material(s)
 				if act_mat != null:
-					out_mesh.surface_set_material(s, act_mat)
+					var hardened_mat := act_mat.duplicate()
+					HollowMaterials.harden_material_sharpness(hardened_mat)
+					out_mesh.surface_set_material(s, hardened_mat)
 	inst.free()
 	return out_mesh
 

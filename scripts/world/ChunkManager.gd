@@ -21,8 +21,8 @@ const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 5
 const MAX_CONCURRENT_JOBS := 8
 const MAX_COMMITS_PER_FRAME := 1
-const PRELOAD_COMMITS_PER_FRAME := 8
-const COMMIT_TIME_BUDGET_USEC := 5500
+const PRELOAD_COMMITS_PER_FRAME := 12
+const COMMIT_TIME_BUDGET_USEC := 7500
 const FAR_CHUNK_COMMIT_INTERVAL := 0.03
 const NEAR_URGENT_RADIUS := 14
 const MIN_INITIAL_SYNC_CHUNKS := 9
@@ -129,6 +129,8 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	_access_tick = 1
 	_evicted_count = 0
 	HollowMaterials.ensure_initialized()
+	HollowFoliage.prewarm_all_meshes()
+	HollowRocks.prewarm_all_meshes()
 	UndergroundLayerSystem.ensure_loaded()
 	HollowMaterials.set_water_level(float(TerrainGenerator.SEA_LEVEL) + water_level_offset)
 	generator = existing_generator if existing_generator != null else TerrainGenerator.new(seed_str, temperature_zone)
@@ -309,7 +311,7 @@ func _process(delta: float) -> void:
 	var t_start := Time.get_ticks_usec()
 	var visible_commit_r := maxi(NEAR_URGENT_RADIUS, target_render_distance)
 	var vis_commit_sq := float(visible_commit_r * visible_commit_r + 2)
-	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (1 if built_collision_this_frame else 4)
+	var max_commits := PRELOAD_COMMITS_PER_FRAME if not _preload_complete else (2 if built_collision_this_frame else 6)
 	var committed := 0
 	while committed < max_commits:
 		if committed >= 1 and (Time.get_ticks_usec() - t_start) >= COMMIT_TIME_BUDGET_USEC:
@@ -772,9 +774,10 @@ func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow
 	mmi.multimesh = mm
 	if not cast_shadow:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.lod_bias = 4.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	parent.add_child(mmi)
 	return mmi
 
@@ -795,24 +798,25 @@ func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shad
 	mmi.multimesh = mm
 	if not cast_shadow:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.lod_bias = 4.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	parent.add_child(mmi)
 	return mmi
 
 
 func get_prop_visibility_ranges() -> Dictionary:
-	var view_m := float(target_render_distance) * float(CHUNK_SIZE)
+	var full_end := maxf(352.0, float(target_render_distance + KEEP_VISIBLE_MARGIN) * float(CHUNK_SIZE) + 32.0)
 	return {
-		"tree_end": maxf(280.0, view_m * 0.96),
-		"tree_margin": 45.0,
-		"rock_end": maxf(210.0, view_m * 0.72),
-		"rock_margin": 32.0,
-		"ground_end": 96.0,
-		"ground_margin": 24.0,
-		"crystal_end": 150.0,
-		"crystal_margin": 25.0
+		"tree_end": full_end,
+		"tree_margin": 0.0,
+		"rock_end": full_end,
+		"rock_margin": 0.0,
+		"ground_end": full_end,
+		"ground_margin": 0.0,
+		"crystal_end": full_end,
+		"crystal_margin": 0.0
 	}
 
 
@@ -826,6 +830,8 @@ func _apply_prop_visibility_to_loaded_chunks() -> void:
 			if ch is MultiMeshInstance3D and ch.has_meta("prop_group"):
 				var grp := str(ch.get_meta("prop_group"))
 				var mmi := ch as MultiMeshInstance3D
+				mmi.lod_bias = 4.0
+				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 				match grp:
 					"tree":
 						mmi.visibility_range_end = float(vr["tree_end"])

@@ -1,6 +1,6 @@
 {
-	"version": "v0.52.4",
-	"phase": "Phase 5.2 · Minenschacht mit Förderaufzug, offener Mineneingang, Schienen innen & Nacht-Lampen",
+	"version": "v0.52.5",
+	"phase": "Phase 5.2 · Gleiche Render-Distanz & scharfe PBR-Texturen für Gebäude, Pflanzen, Bäume & Steine",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

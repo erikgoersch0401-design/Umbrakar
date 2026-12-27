@@ -103,10 +103,12 @@ const BUILDING_LABELS := {
 }
 
 static var _packed_cache: Dictionary = {}
+static var _upgraded_mod_mat_cache: Dictionary = {}
 
 
 static func clear_cache() -> void:
 	_packed_cache.clear()
+	_upgraded_mod_mat_cache.clear()
 
 
 static func get_module_path(mod_id: String) -> String:
@@ -336,6 +338,73 @@ static func get_blueprint_parts(building_id: String) -> Array[Dictionary]:
 			return [{"mod": "mod_fundament_stein", "pos": Vector3(0, 0, 0), "yaw": 0.0}]
 
 
+static func _apply_pbr_set(m: StandardMaterial3D, base_prefix: String, rough_ext: String, tint: Color, rough_v: float, metal_v: float = 0.0, emis_path: String = "", emis_energy: float = 0.0) -> void:
+	var diff_p := base_prefix + "_diff.jpg"
+	var nor_p := base_prefix + "_nor.jpg"
+	var rough_p := base_prefix + "_rough." + rough_ext
+	if ResourceLoader.exists(diff_p):
+		m.albedo_texture = HollowMaterials._load_tex(diff_p, true)
+	m.albedo_color = tint
+	if ResourceLoader.exists(nor_p):
+		m.normal_enabled = true
+		m.normal_texture = HollowMaterials._load_tex(nor_p, true)
+	if ResourceLoader.exists(rough_p):
+		m.roughness_texture = HollowMaterials._load_tex(rough_p, true)
+	m.roughness = rough_v
+	m.metallic = metal_v
+	if not emis_path.is_empty() and emis_energy > 0.01 and ResourceLoader.exists(emis_path):
+		m.emission_enabled = true
+		m.emission_texture = HollowMaterials._load_tex(emis_path, true)
+		m.emission = Color.WHITE
+		m.emission_energy_multiplier = emis_energy
+
+
+static func _get_upgraded_module_material(base_mat: StandardMaterial3D) -> StandardMaterial3D:
+	var cache_key := "%d_%s" % [base_mat.get_rid().get_id(), base_mat.resource_name]
+	if _upgraded_mod_mat_cache.has(cache_key):
+		return _upgraded_mod_mat_cache[cache_key] as StandardMaterial3D
+	var m := base_mat.duplicate() as StandardMaterial3D
+	var mn := base_mat.resource_name.strip_edges().to_lower()
+	match mn:
+		"m_thatch":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_bauer_roof_thatch", "png", Color(0.98, 0.94, 0.86), 0.92)
+		"m_slateblu":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_roof_slate_blue", "png", Color(0.95, 0.97, 1.0), 0.84)
+		"m_plaster":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_fachwerk_plaster", "png", Color(0.98, 0.96, 0.92), 0.90)
+		"m_oak":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_bauer_timber_oak_beam", "png", Color(0.92, 0.86, 0.78), 0.88)
+		"m_plank":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_wood_planks_floor", "png", Color(0.95, 0.90, 0.82), 0.86)
+		"m_stone":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_stone_wall_medieval", "png", Color(0.94, 0.94, 0.92), 0.92)
+		"m_iron":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_iron_vault_steel", "png", Color(0.86, 0.88, 0.92), 0.44, 0.76)
+		"m_glasswrm":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_bauer_window_warm_glass", "png", Color.WHITE, 0.22, 0.0, "res://assets/models/buildings/haus_bauer_window_warm_glass_emis.jpg", 0.85)
+		"m_ember":
+			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_forge_ember", "png", Color.WHITE, 0.55, 0.0, "res://assets/models/buildings/haus_schmied_forge_ember_emis.jpg", 1.6)
+	HollowMaterials.harden_material_sharpness(m)
+	_upgraded_mod_mat_cache[cache_key] = m
+	return m
+
+
+static func _configure_module_visuals(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.lod_bias = 4.0
+		mi.visibility_range_end = 0.0
+		mi.visibility_range_end_margin = 0.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				var base_mat := mi.get_active_material(s)
+				if base_mat is StandardMaterial3D:
+					mi.set_surface_override_material(s, _get_upgraded_module_material(base_mat as StandardMaterial3D))
+	for ch in node.get_children():
+		_configure_module_visuals(ch)
+
+
 ## Instanziiert GENAU EIN einzelnes abbaubares Modul (.glb) inkl. eigener Kollision & Metadaten.
 static func instantiate_module(mod_id: String, add_collision: bool = true, ghost_mat: Material = null, building_tag: String = "") -> Node3D:
 	var path := get_module_path(mod_id)
@@ -360,8 +429,10 @@ static func instantiate_module(mod_id: String, add_collision: bool = true, ghost
 
 	if ghost_mat != null:
 		_apply_material_recursive(inst, ghost_mat)
-	elif add_collision:
-		_attach_module_collision(inst, mod_id, def)
+	else:
+		_configure_module_visuals(inst)
+		if add_collision:
+			_attach_module_collision(inst, mod_id, def)
 	return inst
 
 
@@ -441,11 +512,17 @@ static func _build_windmill_sails_node() -> Node3D:
 	hub.name = "WindmillSails"
 	hub.position = Vector3(0.0, 5.2, 1.35)
 	var wood_mat := StandardMaterial3D.new()
-	wood_mat.albedo_color = Color(0.36, 0.24, 0.14)
-	wood_mat.roughness = 0.85
+	_apply_pbr_set(wood_mat, "res://assets/models/buildings/haus_bauer_timber_oak_beam", "png", Color(0.92, 0.85, 0.76), 0.86)
+	wood_mat.uv1_triplanar = true
+	wood_mat.uv1_scale = Vector3.ONE * 0.8
+	wood_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	HollowMaterials.harden_material_sharpness(wood_mat)
 	var sail_mat := StandardMaterial3D.new()
-	sail_mat.albedo_color = Color(0.92, 0.90, 0.84)
-	sail_mat.roughness = 0.82
+	_apply_pbr_set(sail_mat, "res://assets/models/buildings/haus_marktstand_canvas_umbrakar", "png", Color(0.95, 0.93, 0.87), 0.84)
+	sail_mat.uv1_triplanar = true
+	sail_mat.uv1_scale = Vector3.ONE * 0.75
+	sail_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	HollowMaterials.harden_material_sharpness(sail_mat)
 	for deg in [18.0, 108.0, 198.0, 288.0]:
 		var arm := Node3D.new()
 		arm.rotation_degrees.z = deg
@@ -455,6 +532,10 @@ static func _build_windmill_sails_node() -> Node3D:
 		beam.mesh = bm
 		beam.position = Vector3(1.8, 0.0, 0.0)
 		beam.material_override = wood_mat
+		beam.lod_bias = 4.0
+		beam.visibility_range_end = 0.0
+		beam.visibility_range_end_margin = 0.0
+		beam.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		arm.add_child(beam)
 		var cloth := MeshInstance3D.new()
 		var cm := BoxMesh.new()
@@ -462,6 +543,10 @@ static func _build_windmill_sails_node() -> Node3D:
 		cloth.mesh = cm
 		cloth.position = Vector3(2.05, 0.36, 0.04)
 		cloth.material_override = sail_mat
+		cloth.lod_bias = 4.0
+		cloth.visibility_range_end = 0.0
+		cloth.visibility_range_end_margin = 0.0
+		cloth.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		arm.add_child(cloth)
 		hub.add_child(arm)
 	return hub

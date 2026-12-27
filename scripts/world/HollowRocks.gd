@@ -39,11 +39,24 @@ const ARCHETYPE_COLLIDER_BOUNDS := {
 }
 
 static var _cache: Dictionary = {}
+static var _prewarmed: bool = false
 
 
 static func clear_cache() -> void:
 	_cache.clear()
 	_arch_cache.clear()
+	_prewarmed = false
+
+
+static func prewarm_all_meshes() -> void:
+	if _prewarmed:
+		return
+	_prewarmed = true
+	HollowMaterials.ensure_initialized()
+	for ak in ARCHETYPE_COLLIDER_BOUNDS.keys():
+		get_archetype_mesh(str(ak))
+	for rt in ROCK_TYPES:
+		get_rock_mesh(str(rt))
 
 
 static func get_collider_bounds(shape_key: String) -> Dictionary:
