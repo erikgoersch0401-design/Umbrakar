@@ -79,6 +79,7 @@ func _run_all() -> void:
 	await _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work()
 	await _test_v0542_trading_sleep_beds_well_and_wizards()
 	await _test_v0544_oberbunker_upgrades()
+	await _test_v0545_difficulty_system()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -101,7 +102,8 @@ func _test_game_config() -> void:
 	_assert(cfg.WORLD_SUBTITLE == "Hollow", "Untertitel ist Hollow")
 	_assert(cfg.PLAYER_MAX_HEALTH == 10, "Spieler hat 10 Leben")
 	_assert(cfg.BOSS_MAX_HEALTH == 30000, "Vorgrath hat 30.000 Leben")
-	_assert(cfg.HEALTH_REGEN_ENABLED == false, "Keine Regeneration")
+	_assert(cfg.HEALTH_REGEN_ENABLED == true and not DifficultyRules.is_auto_regen_enabled("Umbrakar") and DifficultyRules.is_auto_regen_enabled("Sanft") and DifficultyRules.is_auto_regen_enabled("Normal") and DifficultyRules.is_auto_regen_enabled("Hart"), "Schwierigkeitsabhaengige Regeneration (Sanft/Normal/Hart an, Umbrakar aus)")
+	_assert(not DifficultyRules.are_mobs_hostile("Sanft") and DifficultyRules.are_mobs_hostile("Normal") and DifficultyRules.are_mobs_hostile("Hart") and DifficultyRules.are_mobs_hostile("Umbrakar"), "Sanft ist friedlich, Normal/Hart/Umbrakar feindlich")
 	_assert(cfg.DIFFICULTIES.size() == 4, "4 Schwierigkeitsstufen vorhanden")
 	_assert(cfg.CHUNK_SIZE == 16 and cfg.CHUNK_HEIGHT == 256, "Chunk-Groesse ist 16x256x16")
 	_assert(cfg.SEA_LEVEL == 64, "Meereshöhe ist Y=64")
@@ -2116,21 +2118,23 @@ func _test_v040_phase4_fauna_elements_survival() -> void:
 	inv.setup_starter_loadout()
 	p.bind_inventory(inv)
 	root.add_child(p)
-	_assert(absf(PlayerController.MAX_HP - 10.0) < 0.001 and not PlayerController.AUTO_REGEN_ENABLED, "v0.40.0: Exakt 10.0 LP Maximum und AUTO_REGEN_ENABLED=false")
+	_assert(absf(PlayerController.MAX_HP - 10.0) < 0.001 and PlayerController.AUTO_REGEN_ENABLED and not PlayerController.is_auto_regen_enabled_for("Umbrakar"), "v0.40.0: Exakt 10.0 LP Maximum und Auto-Regen auf Umbrakar deaktiviert")
 	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Sanft") - 0.5) < 0.001, "v0.40.0: Schwierigkeit Sanft = 0.5x Schaden")
 	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Normal") - 1.0) < 0.001, "v0.40.0: Schwierigkeit Normal = 1.0x Schaden")
-	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Hart") - 1.5) < 0.001, "v0.40.0: Schwierigkeit Hart = 1.5x Schaden")
-	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Umbrakar") - 2.0) < 0.001, "v0.40.0: Schwierigkeit Umbrakar = 2.0x Schaden")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Hart") - 1.75) < 0.001, "v0.40.0: Schwierigkeit Hart = 1.75x Schaden")
+	_assert(absf(PlayerController.get_difficulty_damage_multiplier("Umbrakar") - 2.5) < 0.001, "v0.40.0: Schwierigkeit Umbrakar = 2.5x Schaden")
 
 	p.difficulty = "Sanft"
 	p.set_health_direct(6.0)
 	p.apply_damage(2.0, "Test-Sanft") # 2.0 * 0.5 = 1.0 -> 5.0
 	_assert(absf(p.current_hp - 5.0) < 0.01, "v0.40.0: Schaden auf Sanft halbiert (6.0 - 1.0 = %.1f)" % p.current_hp)
+	# Auf Umbrakar: ZERO Auto-Regeneration, Heilung nur ueber Konsum!
+	p.difficulty = "Umbrakar"
 	for _f in 60:
 		p._physics_process(0.1)
-	_assert(absf(p.current_hp - 5.0) < 0.001, "v0.40.0: ZERO Auto-Regeneration nach 6.0 s auch auf Sanft (hp=%.2f)" % p.current_hp)
+	_assert(absf(p.current_hp - 5.0) < 0.001, "v0.40.0: ZERO Auto-Regeneration nach 6.0 s auf Umbrakar (hp=%.2f)" % p.current_hp)
 
-	# Heilung NUR ueber Konsum (Beeren +1.0 LP)
+	# Heilung ueber Konsum (Beeren +1.0 LP)
 	var c_res := inv.consume_slot(5) # beeren
 	_assert(bool(c_res.get("ok", false)), "v0.40.0: Waldbeeren konsumierbar")
 	p.heal(float(c_res["heal"]))
@@ -2139,8 +2143,8 @@ func _test_v040_phase4_fauna_elements_survival() -> void:
 	# Tod & Respawn
 	p._invuln_timer = 0.0
 	p.difficulty = "Umbrakar"
-	p.apply_damage(5.0, "Eisbaer") # 5.0 * 2.0 = 10.0 -> tot
-	_assert(p.is_dead and p.current_hp == 0.0, "v0.40.0: Spieler stirbt bei 0.0 LP (Umbrakar 2.0x)")
+	p.apply_damage(4.0, "Eisbaer") # 4.0 * 2.5 = 10.0 -> tot
+	_assert(p.is_dead and p.current_hp == 0.0, "v0.40.0: Spieler stirbt bei 0.0 LP (Umbrakar 2.5x)")
 	p.respawn_at(gen.find_spawn_position())
 	_assert(not p.is_dead and absf(p.current_hp - 10.0) < 0.001, "v0.40.0: Respawn setzt LP sauber auf 10.0")
 
@@ -4044,7 +4048,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.54.4", "v0.54.4: GameConfig BUILD_VERSION == v0.54.4 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.54.5", "v0.54.5: GameConfig BUILD_VERSION == v0.54.5 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4052,12 +4056,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.54.4", "v0.54.4: build_info.json version == v0.54.4 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.54.5", "v0.54.5: build_info.json version == v0.54.5 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.54.4.0\""), "v0.54.4: export_presets.cfg hat 0.54.4.0")
+	_assert(ep_txt.contains("application/file_version=\"0.54.5.0\""), "v0.54.5: export_presets.cfg hat 0.54.5.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -6529,3 +6533,216 @@ func _test_v0544_oberbunker_upgrades() -> void:
 	_assert(ws.get_nearby_structure_name(be.position + Vector3(0.0, 1.5, 8.8)) == "Oberbunker", "v0.54.4: HUD erkennt Oberbunker im erweiterten Radius (8.8m)")
 
 	ws.free()
+
+
+func _test_v0545_difficulty_system() -> void:
+	print("--- Test v0.54.5: Schwierigkeitsgrade (Sanft friedlich, Regeneration 10s/20s/60s/Aus, Hart & Umbrakar Schaden & Spawnrate) ---")
+	# 1) Profile & Aliase
+	_assert(DifficultyRules.ORDER == ["Sanft", "Normal", "Hart", "Umbrakar"], "v0.54.5: Alle 4 Schwierigkeitsgrade in korrekter Reihenfolge")
+	_assert(DifficultyRules.normalize("hard") == "Hart" and DifficultyRules.normalize("umbracker") == "Umbrakar" and DifficultyRules.normalize("friedlich") == "Sanft", "v0.54.5: normalize()-Aliase funktionieren (hard/umbracker/friedlich)")
+	_assert(not DifficultyRules.are_mobs_hostile("Sanft") and DifficultyRules.are_mobs_hostile("Normal") and DifficultyRules.are_mobs_hostile("Hart") and DifficultyRules.are_mobs_hostile("Umbrakar"), "v0.54.5: Nur Sanft ist friedlich")
+	_assert(absf(DifficultyRules.get_regen_seconds_per_hp("Sanft") - 10.0) < 0.001 and absf(DifficultyRules.get_regen_seconds_per_hp("Normal") - 20.0) < 0.001 and absf(DifficultyRules.get_regen_seconds_per_hp("Hart") - 60.0) < 0.001 and absf(DifficultyRules.get_regen_seconds_per_hp("Umbrakar") - 0.0) < 0.001, "v0.54.5: Regen-Intervalle 10s / 20s / 60s / Aus")
+	_assert(absf(DifficultyRules.get_damage_multiplier("Sanft") - 0.5) < 0.001 and absf(DifficultyRules.get_damage_multiplier("Normal") - 1.0) < 0.001 and absf(DifficultyRules.get_damage_multiplier("Hart") - 1.75) < 0.001 and absf(DifficultyRules.get_damage_multiplier("Umbrakar") - 2.5) < 0.001, "v0.54.5: Schadens-Multiplikatoren 0.5x / 1.0x / 1.75x / 2.5x")
+	_assert(DifficultyRules.get_hostile_spawn_rate_multiplier("Normal") < DifficultyRules.get_hostile_spawn_rate_multiplier("Hart") and DifficultyRules.get_hostile_spawn_rate_multiplier("Hart") < DifficultyRules.get_hostile_spawn_rate_multiplier("Umbrakar"), "v0.54.5: Spawnrate-Multiplikator strikt steigend (Normal < Hart < Umbrakar)")
+
+	# 2) UI-Pruefung CreateWorldDialog & MainMenu
+	var cwd_scene := ResourceLoader.load("res://scenes/main_menu/CreateWorldDialog.tscn") as PackedScene
+	var cwd := cwd_scene.instantiate() as Control if cwd_scene != null else null
+	if cwd != null:
+		root.add_child(cwd)
+		var dhint := cwd.find_child("DifficultyHint", true, false) as Label
+		_assert(dhint != null, "v0.54.5: CreateWorldDialog besitzt DifficultyHint")
+		if dhint != null:
+			var ui_ok := true
+			for d_name in ["Sanft", "Normal", "Hart", "Umbrakar"]:
+				cwd._on_difficulty_clicked(d_name)
+				if dhint.text != DifficultyRules.get_description(d_name):
+					ui_ok = false
+			_assert(ui_ok and dhint.text.contains("Keine Auto-Regeneration"), "v0.54.5: CreateWorldDialog DifficultyHint wechselt fuer alle 4 Stufen")
+		cwd.free()
+	var menu_scene := ResourceLoader.load("res://scenes/main_menu/MainMenu.tscn") as PackedScene
+	var menu := menu_scene.instantiate() as Control if menu_scene != null else null
+	if menu != null:
+		root.add_child(menu)
+		var m_hint := menu.find_child("DifficultyHintLabel", true, false) as Label
+		var m_foot := menu.find_child("FooterLabel", true, false) as Label
+		menu._refresh_difficulty_buttons("Sanft")
+		var sanft_ui := (m_hint != null and m_hint.text.contains("10 Sek.")) and (m_foot != null and m_foot.text.contains("10 Sek."))
+		menu._refresh_difficulty_buttons("Hart")
+		var hart_ui := (m_hint != null and m_hint.text.contains("60 Sek.")) and (m_foot != null and m_foot.text.contains("60 Sek."))
+		menu._refresh_difficulty_buttons("Umbrakar")
+		var umb_ui := (m_hint != null and m_hint.text.contains("Keine Auto-Regeneration")) and (m_foot != null and m_foot.text.contains("Keine Auto-Regeneration"))
+		_assert(sanft_ui and hart_ui and umb_ui, "v0.54.5: MainMenu DifficultyHintLabel & FooterLabel aktualisieren fuer Sanft/Hart/Umbrakar")
+		menu.free()
+
+	# 3) Exakte LP-Regeneration ueber PlayerController._physics_process(0.1)
+	var tag := "v0545_diff_test"
+	var ws_scene := load("res://scenes/world/WorldScene.tscn") as PackedScene
+	var ws := ws_scene.instantiate()
+	ws._initialized = true
+	root.add_child(ws)
+	ws.load_world({"id": tag, "name": "v0545 Diff", "seed": "v0523_prob_3", "difficulty": "Sanft"}, "user://tmp_" + tag, 2)
+	var cm: ChunkManager = ws.chunk_manager
+	var p: PlayerController = ws.player
+	var fm: FaunaManager = ws.fauna_manager
+	var inv: PlayerInventory = ws.inventory
+	p.paused = false
+
+	p.difficulty = "Sanft"
+	p.set_health_direct(5.0)
+	for _i in 100:
+		p._physics_process(0.1)
+	var hp_s10 := p.current_hp
+	for _i in 100:
+		p._physics_process(0.1)
+	var hp_s20 := p.current_hp
+	_assert(absf(hp_s10 - 6.0) < 0.02 and absf(hp_s20 - 7.0) < 0.02, "v0.54.5: Sanft regeneriert 1 LP/10s (10s=%.2f, 20s=%.2f)" % [hp_s10, hp_s20])
+
+	p.difficulty = "Normal"
+	p.set_health_direct(5.0)
+	for _i in 200:
+		p._physics_process(0.1)
+	_assert(absf(p.current_hp - 6.0) < 0.02, "v0.54.5: Normal regeneriert 1 LP/20s (20s=%.2f)" % p.current_hp)
+
+	p.difficulty = "Hart"
+	p.set_health_direct(5.0)
+	for _i in 600:
+		p._physics_process(0.1)
+	_assert(absf(p.current_hp - 6.0) < 0.02, "v0.54.5: Hart regeneriert 1 LP/60s (60s=%.2f)" % p.current_hp)
+
+	p.difficulty = "Umbrakar"
+	p.set_health_direct(5.0)
+	for _i in 600:
+		p._physics_process(0.1)
+	var hp_u60 := p.current_hp
+	var b_slot := -1
+	for si in PlayerInventory.TOTAL_SLOTS:
+		if inv.get_slot_item_id(si) == "beeren":
+			b_slot = si
+			break
+	var b_healed := 0.0
+	if b_slot >= 0:
+		var br := inv.consume_slot(b_slot)
+		b_healed = p.heal(float(br.get("heal", 0.0)))
+	_assert(absf(hp_u60 - 5.0) < 0.001 and absf(p.current_hp - (5.0 + b_healed)) < 0.01 and b_healed > 0.0, "v0.54.5: Umbrakar regeneriert 0 LP/60s (%.2f), Beeren heilen (+%.1f -> %.2f)" % [hp_u60, b_healed, p.current_hp])
+
+	# 4) Sanft friedlich vs. Normal feindlich
+	p.difficulty = "Sanft"
+	p.set_health_direct(10.0)
+	p._invuln_timer = 0.0
+	fm.clear_all()
+	fm.set_difficulty("Sanft")
+	var near_pos := p.global_position + Vector3(0.0, 0.0, -1.5)
+	var bear_s := fm.spawn_creature("baer_braun", near_pos)
+	var guard_s := fm.spawn_bunker_guard_post("g_test_s", "Bunker-Wache (Test)", near_pos + Vector3(0.5, 0.0, 0.0), 0.0, "test_g")
+	var hits_s := 0
+	var dmg_cb_s := func(_d: float, _src: String, _kb: Vector3) -> void:
+		hits_s += 1
+	fm.creature_attacked_player.connect(dmg_cb_s)
+	for _t in 20:
+		if bear_s != null:
+			bear_s._physics_process(0.1)
+		if guard_s != null:
+			guard_s._physics_process(0.1)
+	var peaceful_idle := bear_s != null and guard_s != null and (not bear_s._aggro_active) and (not guard_s._aggro_active) and hits_s == 0 and absf(p.current_hp - 10.0) < 0.001
+	var bear_fled := false
+	if bear_s != null:
+		bear_s.take_damage(1.0, p.global_position, "Test")
+		bear_fled = (not bear_s._aggro_active) and (bear_s._state == FaunaCreature.AIState.FLEE)
+	var alarmed_s := fm.alert_bunker_guards(near_pos)
+	_assert(peaceful_idle and bear_fled and alarmed_s.is_empty(), "v0.54.5: Auf Sanft greifen Baeren & Bunker-Wachen nicht an, fliehen nach Treffer & Alarm=0 (idle=%s, fled=%s, alarm=%d)" % [str(peaceful_idle), str(bear_fled), alarmed_s.size()])
+	_assert(bear_s != null and bear_s.get_target_hud_text().contains("(Friedlich)"), "v0.54.5: HUD-Zieltext markiert feindliche Mobs auf Sanft als (Friedlich)")
+	fm.creature_attacked_player.disconnect(dmg_cb_s)
+
+	# Gegenprobe auf Normal: Baer aggrot und greift mit 1.0x Schaden (2.2 LP) an
+	p.difficulty = "Normal"
+	p.set_health_direct(10.0)
+	p._invuln_timer = 0.0
+	fm.clear_all()
+	fm.set_difficulty("Normal")
+	var bear_n := fm.spawn_creature("baer_braun", p.global_position + Vector3(0.0, 0.0, -1.5))
+	for _t in 5:
+		if bear_n != null:
+			bear_n._physics_process(0.1)
+	_assert(bear_n != null and bear_n._aggro_active and absf(p.current_hp - 7.8) < 0.05, "v0.54.5: Gegenprobe Normal: Braunbaer aggrot & trifft mit 1.0x (2.2 LP -> %.2f)" % p.current_hp)
+
+	# 5) Schadens-Skalierung bei identischem Rohschaden (2.0)
+	p._invuln_timer = 0.0
+	p.difficulty = "Normal"
+	var d_norm := p.apply_damage(2.0, "T")
+	p._invuln_timer = 0.0
+	p.difficulty = "Hart"
+	var d_hard := p.apply_damage(2.0, "T")
+	p._invuln_timer = 0.0
+	p.difficulty = "Umbrakar"
+	var d_umb := p.apply_damage(2.0, "T")
+	_assert(absf(d_norm - 2.0) < 0.01 and absf(d_hard - 3.5) < 0.01 and absf(d_umb - 5.0) < 0.01, "v0.54.5: Schaden skaliert sauber (Normal=%.2f, Hart=%.2f, Umbrakar=%.2f)" % [d_norm, d_hard, d_umb])
+
+	# 6) Spawnrate-Skalierung (Oberflaeche + Untergrund)
+	var sample_p := Vector3.ZERO
+	var gen := cm.generator
+	var found_wild := false
+	for gz in range(-12, 13):
+		for gx in range(-12, 13):
+			var wx := float(gx) * 96.0
+			var wz := float(gz) * 96.0
+			var col := gen.get_column_info(int(wx), int(wz))
+			var bid := int(col["biome"])
+			if float(col["surface_y"]) >= float(TerrainGenerator.SEA_LEVEL) + 2.0 and not FaunaCatalog.get_hostile_species_for_biome(bid).is_empty():
+				var far_v := true
+				var ws_chk := ws.get_node_or_null("WorldStructures") as WorldStructures
+				if ws_chk != null:
+					for vc in ws_chk.village_centers:
+						if vc.distance_to(Vector2(wx, wz)) < 120.0:
+							far_v = false
+							break
+				if far_v:
+					sample_p = Vector3(wx, float(col["surface_y"]), wz)
+					found_wild = true
+					break
+		if found_wild:
+			break
+	if not found_wild:
+		sample_p = p.global_position
+	var surface_counts := {}
+	var hostile_counts := {}
+	for diff_k in ["Sanft", "Normal", "Hart", "Umbrakar"]:
+		fm.clear_all()
+		fm.set_difficulty(diff_k)
+		fm.populate_around(sample_p)
+		surface_counts[diff_k] = fm.get_queued_spawn_count() + fm.get_active_count()
+		var hc := 0
+		for req in fm._spawn_queue:
+			var r_beh := str(FaunaCatalog.get_info(str(req["id"])).get("behavior", "passive"))
+			if r_beh == "territorial" or r_beh == "ambush":
+				hc += 1
+		hostile_counts[diff_k] = hc
+	_assert(int(surface_counts["Sanft"]) > 0, "v0.54.5: Auf Sanft spawnen Mobs ganz normal (%d)" % int(surface_counts["Sanft"]))
+	_assert(int(hostile_counts["Normal"]) < int(hostile_counts["Hart"]) and int(hostile_counts["Hart"]) < int(hostile_counts["Umbrakar"]), "v0.54.5: Feindliche Oberflaechen-Spawns steigen (Normal=%d < Hart=%d < Umbrakar=%d, Sanft=%d)" % [int(hostile_counts["Normal"]), int(hostile_counts["Hart"]), int(hostile_counts["Umbrakar"]), int(hostile_counts["Sanft"])])
+	_assert(fm.get_max_active_creatures() == 44 and DifficultyRules.get_max_active_creatures("Normal") == 24 and DifficultyRules.get_max_active_creatures("Hart") == 34, "v0.54.5: Oberflaechen-Caps steigen (24 / 34 / 44)")
+
+	# Untergrund-Skalierung (Tiefenfels-Spawns: Normal=1, Hart=2, Umbrakar=3)
+	var ug_p := Vector3(sample_p.x, 42.0, sample_p.z)
+	var ug_cnt := {}
+	for diff_u in ["Normal", "Hart", "Umbrakar"]:
+		fm.clear_all()
+		fm.set_difficulty(diff_u)
+		fm._populate_underground_around(ug_p)
+		var tf_n := 0
+		for m in fm._ug_mobs:
+			if is_instance_valid(m) and m.creature_id == "tiefenfels_schatten":
+				tf_n += 1
+		ug_cnt[diff_u] = tf_n
+	_assert(int(ug_cnt["Normal"]) < int(ug_cnt["Hart"]) and int(ug_cnt["Hart"]) < int(ug_cnt["Umbrakar"]), "v0.54.5: Untergrund-Gegnerspawns steigen (Normal=%d < Hart=%d < Umbrakar=%d)" % [int(ug_cnt["Normal"]), int(ug_cnt["Hart"]), int(ug_cnt["Umbrakar"])])
+
+	# 7) /schwierigkeit Konsolenbefehl
+	_assert(DevConsole.KNOWN_COMMANDS.has("/schwierigkeit"), "v0.54.5: /schwierigkeit in DevConsole.KNOWN_COMMANDS")
+	var con_res := str(ws.execute_console_command("/schwierigkeit umbracker"))
+	_assert(p.difficulty == "Umbrakar" and fm.difficulty == "Umbrakar" and con_res.contains("Umbrakar"), "v0.54.5: /schwierigkeit umbracker schaltet live auf Umbrakar um (%s)" % con_res)
+	ws.execute_console_command("/schwierigkeit sanft")
+	_assert(p.difficulty == "Sanft" and fm.difficulty == "Sanft", "v0.54.5: /schwierigkeit sanft schaltet live auf Sanft um")
+
+	fm.clear_all()
+	cm.shutdown()
+	ws.free()
+

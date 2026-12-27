@@ -64,7 +64,7 @@ func _ready() -> void:
 				commit_part = str(parsed.get("commit", commit_part))
 	status_label.text = "%s · %s · %s · Build %s · %s" % [GameConfig.FULL_TITLE, ver_part, GameConfig.BUILD_PHASE, commit_part, GameConfig.ENGINE_LABEL]
 	status_label.tooltip_text = full_banner
-	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · Keine Regeneration" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME]
+	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · %s" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME, DifficultyRules.get_short_regen_label(_pending_difficulty)]
 
 	_update_btn_normal_default = update_button.get_theme_stylebox("normal")
 	_update_btn_hover_default = update_button.get_theme_stylebox("hover")
@@ -155,7 +155,8 @@ func _refresh_difficulty_buttons(active_diff: String) -> void:
 		btn.add_theme_stylebox_override("hover", hover_box)
 		btn.add_theme_stylebox_override("pressed", box)
 		btn.add_theme_stylebox_override("focus", box)
-	difficulty_hint_label.text = str(GameConfig.DIFFICULTY_DESCRIPTIONS.get(active_diff, ""))
+	difficulty_hint_label.text = DifficultyRules.get_description(active_diff)
+	footer_label.text = "Spieler: %d Leben · %s: ca. 30.000 Leben · %s" % [GameConfig.PLAYER_MAX_HEALTH, GameConfig.BOSS_NAME, DifficultyRules.get_short_regen_label(active_diff)]
 
 
 func _rebuild_world_list() -> void:

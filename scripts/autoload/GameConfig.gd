@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.54.4"
-const BUILD_PHASE := "Phase 5.4 · Oberbunker breiter mit breiteren Zwischenetagen, kein Tür-/Boden-Flattern, türgesteuertes Innenlicht, Treppe einzeln abbaubar & Felsen außen"
+const BUILD_VERSION := "v0.54.5"
+const BUILD_PHASE := "Phase 5.4 · Schwierigkeitsgrade (Sanft friedlich, Regeneration 10s/20s/60s/Aus, Hart & Umbrakar Schaden & Spawnrate)"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 
@@ -30,7 +30,7 @@ func get_build_banner() -> String:
 const PLAYER_MAX_HEALTH := 10
 const BOSS_NAME := "Vorgrath"
 const BOSS_MAX_HEALTH := 30000
-const HEALTH_REGEN_ENABLED := false
+const HEALTH_REGEN_ENABLED := true # Schwierigkeitsabhaengig (Umbrakar = aus, siehe DifficultyRules)
 
 ## Festgelegte Weltkern-Konstanten (Erik, 20.12.2026)
 const BLOCK_SIZE := 1.0
@@ -46,11 +46,19 @@ const DAY_CYCLE_SECONDS := 1200.0
 const DIFFICULTIES := ["Sanft", "Normal", "Hart", "Umbrakar"]
 
 const DIFFICULTY_DESCRIPTIONS := {
-	"Sanft": "10 Leben, keine Regeneration; 0,5× Schaden & mehr Ressourcen.",
-	"Normal": "Standard-Balance: 10 Leben, keine Regeneration, normale Spawns.",
-	"Hart": "10 Leben, keine Regeneration; 1,5× Schaden & häufigere Spawns.",
-	"Umbrakar": "10 Leben, keine Regeneration; 2,0× Schaden & höchste Aggression."
+	"Sanft": "Friedlich: Alle Mobs sind da, greifen aber nicht an · Regeneration: 1 LP / 10 Sek.",
+	"Normal": "Standard: Mobs greifen an (1,0× Schaden, normale Spawns) · Regeneration: 1 LP / 20 Sek.",
+	"Hart": "Schwer: Mobs machen 1,75× Schaden & spawnen häufiger (1,6×) · Regeneration: 1 LP / 60 Sek.",
+	"Umbrakar": "Gnadenlos: Keine Auto-Regeneration (nur Heilitems) · 2,5× Schaden & höchste Spawnrate (2,2×)."
 }
+
+
+func is_health_regen_enabled(diff: String = "Normal") -> bool:
+	return DifficultyRules.is_auto_regen_enabled(diff)
+
+
+func get_difficulty_profile(diff: String = "Normal") -> Dictionary:
+	return DifficultyRules.get_profile(diff)
 
 const PERFORMANCE_PRESETS := ["Mittel", "Hoch", "Ultra"]
 

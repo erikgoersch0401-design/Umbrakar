@@ -1,6 +1,6 @@
 {
-	"version": "v0.54.4",
-	"phase": "Phase 5.4 · Oberbunker breiter mit breiteren Zwischenetagen, kein Tür-/Boden-Flattern, türgesteuertes Innenlicht, Treppe einzeln abbaubar & Felsen außen",
+	"version": "v0.54.5",
+	"phase": "Phase 5.4 · Schwierigkeitsgrade (Sanft friedlich, Regeneration 10s/20s/60s/Aus, Hart & Umbrakar Schaden & Spawnrate)",
 	"commit": "local",
 	"built_at": "2026-12-27"
 }

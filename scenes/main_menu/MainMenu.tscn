@@ -626,8 +626,8 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.72, 0.80, 0.90)
 theme_override_font_sizes/font_size = 10
-text = "Standard-Balance: 10 Leben, keine Regeneration, normale Spawns."
-text_overrun_behavior = 3
+text = "Standard: Mobs greifen an (1,0× Schaden, normale Spawns) · Regeneration: 1 LP / 20 Sek."
+autowrap_mode = 2
 
 [node name="StartWorldButton" type="Button" parent="WorldPanel/VBox"]
 unique_name_in_owner = true
@@ -698,7 +698,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.75, 0.82, 0.88, 0.92)
 theme_override_font_sizes/font_size = 12
-text = "Spieler: 10 Leben  ·  Vorgrath: ca. 30.000 Leben  ·  Keine Regeneration"
+text = "Spieler: 10 Leben  ·  Vorgrath: ca. 30.000 Leben  ·  Regeneration: 1 LP / 20 Sek."
 text_overrun_behavior = 3
 
 [node name="TopStatusLabel" type="Label" parent="BottomBar/HBox"]
@@ -707,7 +707,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.72, 0.81, 0.89, 0.88)
 theme_override_font_sizes/font_size = 11
-text = "Umbrakar: Hollow  ·  v0.54.4  ·  Godot 4.8"
+text = "Umbrakar: Hollow  ·  v0.54.5  ·  Godot 4.8"
 horizontal_alignment = 2
 
 [node name="CreateWorldDialog" parent="." instance=ExtResource("7_cwd")]

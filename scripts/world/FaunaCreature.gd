@@ -38,8 +38,29 @@ var parent_creature: FaunaCreature = null
 var spawn_origin := Vector3.ZERO
 var spawn_cell_key: String = ""
 
+var difficulty: String = "Normal"
+var base_aggro_range: float = 0.0
 var chunk_manager: ChunkManager = null
 var player_ref: Node3D = null
+
+
+func _get_effective_difficulty() -> String:
+	if player_ref != null and is_instance_valid(player_ref) and "difficulty" in player_ref:
+		return DifficultyRules.normalize(str(player_ref.difficulty))
+	return DifficultyRules.normalize(difficulty)
+
+
+func _is_peaceful_mode() -> bool:
+	return not DifficultyRules.are_mobs_hostile(_get_effective_difficulty())
+
+
+func set_difficulty(diff: String) -> void:
+	difficulty = DifficultyRules.normalize(diff)
+	aggro_range = base_aggro_range * DifficultyRules.get_aggro_range_multiplier(difficulty)
+	if not DifficultyRules.are_mobs_hostile(difficulty):
+		_aggro_active = false
+		if _state == AIState.CHASE or _state == AIState.ATTACK:
+			_set_state(AIState.IDLE, 2.0)
 
 var _state: int = AIState.IDLE
 var _state_timer: float = 2.0
@@ -71,6 +92,7 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	current_hp = max_hp
 	attack_damage = float(info.get("attack_damage", 1.2))
 	aggro_range = float(info.get("aggro_range", 14.0))
+	base_aggro_range = aggro_range
 	chase_persistence_range = float(info.get("chase_persistence_range", 30.0))
 	move_speed = float(info.get("move_speed", 2.4))
 	run_speed = float(info.get("run_speed", 4.6))
@@ -84,6 +106,7 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 	parent_creature = null
 	spawn_cell_key = p_cell_key
 	spawn_origin = p_pos
+	set_difficulty(_get_effective_difficulty())
 	_rng.seed = hash("ug_%s_%d_%d" % [p_id, int(round(p_pos.x * 10.0)), int(round(p_pos.z * 10.0))])
 	name = "UndergroundMob_%s" % (guard_post_id if not guard_post_id.is_empty() else p_id)
 	collision_layer = FAUNA_COLLISION_LAYER
@@ -112,7 +135,7 @@ func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_m
 
 
 func force_aggro_player() -> void:
-	if is_dead:
+	if is_dead or _is_peaceful_mode():
 		return
 	_aggro_active = true
 	_set_state(AIState.CHASE, 12.0)
@@ -474,6 +497,7 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	current_hp = max_hp
 	attack_damage = float(info.get("attack_damage", 0.0))
 	aggro_range = float(info.get("aggro_range", 0.0))
+	base_aggro_range = aggro_range
 	move_speed = float(info.get("move_speed", 2.0))
 	run_speed = float(info.get("run_speed", 4.2))
 	is_flying = bool(info.get("flying", false))
@@ -482,6 +506,7 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	parent_creature = p_parent
 	spawn_cell_key = p_cell_key
 	spawn_origin = p_pos
+	set_difficulty(_get_effective_difficulty())
 	_rng.seed = hash("%s_%d_%d" % [p_id, int(round(p_pos.x * 10.0)), int(round(p_pos.z * 10.0))])
 	_fly_alt = _rng.randf_range(1.4, 3.8) if is_flying else 0.0
 
@@ -662,7 +687,7 @@ func set_hit_flash(active: bool) -> void:
 
 
 func alert_herd(attacker_pos: Vector3) -> void:
-	if is_dead or behavior != "herd_defensive":
+	if is_dead or behavior != "herd_defensive" or _is_peaceful_mode():
 		return
 	_aggro_active = true
 	var away := global_position - attacker_pos
@@ -689,6 +714,8 @@ func get_target_hud_text() -> String:
 		if is_tamed:
 			return "%s (Begleiter) · %.0f/%.0f LP · [E] Streicheln" % [label, current_hp, max_hp]
 		return "%s · %.0f/%.0f LP · [E] Füttern · LMB Angreifen" % [label, current_hp, max_hp]
+	if is_hostile_behavior() and _is_peaceful_mode():
+		return "%s (Friedlich) · %.1f/%.0f LP · LMB Angreifen" % [label, current_hp, max_hp]
 	if is_hostile_behavior() or _aggro_active:
 		return "%s (Wehrhaft) · %.1f/%.0f LP · LMB Angreifen" % [label, current_hp, max_hp]
 	return "%s · %.1f/%.0f LP · LMB Angreifen" % [label, current_hp, max_hp]
@@ -732,13 +759,14 @@ func take_damage(amount: float, attacker_pos: Vector3, _source_name: String = ""
 			tw.tween_callback(queue_free)
 		return {"ok": true, "killed": true, "hp": 0.0, "max_hp": max_hp, "drops": rolled_drops, "label": label}
 
-	# Reaktion auf Schaden
-	if behavior == "herd_defensive" or behavior == "territorial" or behavior == "ambush":
+	# Reaktion auf Schaden (auf Sanft friedlich: immer Flucht statt Gegenangriff!)
+	if not _is_peaceful_mode() and (behavior == "herd_defensive" or behavior == "territorial" or behavior == "ambush"):
 		_aggro_active = true
 		_set_state(AIState.CHASE, 8.0)
 		if behavior == "herd_defensive":
 			provoked.emit(self, species)
 	else:
+		_aggro_active = false
 		_target_dir = kb
 		_set_state(AIState.FLEE, 4.5)
 	return {"ok": true, "killed": false, "hp": current_hp, "max_hp": max_hp, "drops": [], "label": label}
@@ -845,9 +873,17 @@ func _physics_process(delta: float) -> void:
 	_knockback_vel = _knockback_vel.move_toward(Vector3.ZERO, 16.0 * delta)
 	_state_timer -= delta
 
-	# Zustaende bewerten
-	var drop_aggro_dist := maxf(chase_persistence_range, maxf(aggro_range * 1.9, 18.0))
-	if is_hostile_behavior() and attack_damage > 0.0 and player_dist <= aggro_range:
+	# Zustaende bewerten (auf Sanft friedlich: kein Aggro und kein Angriff)
+	var eff_diff := _get_effective_difficulty()
+	var eff_aggro := base_aggro_range * DifficultyRules.get_aggro_range_multiplier(eff_diff)
+	aggro_range = eff_aggro
+	var peaceful_now := not DifficultyRules.are_mobs_hostile(eff_diff)
+	var drop_aggro_dist := maxf(chase_persistence_range, maxf(eff_aggro * 1.9, 18.0))
+	if peaceful_now:
+		if _aggro_active or _state == AIState.CHASE or _state == AIState.ATTACK:
+			_aggro_active = false
+			_set_state(AIState.IDLE, 2.0)
+	elif is_hostile_behavior() and attack_damage > 0.0 and player_dist <= eff_aggro:
 		_aggro_active = true
 		if _state != AIState.CHASE and _state != AIState.ATTACK:
 			_set_state(AIState.CHASE, 5.0)
@@ -918,12 +954,13 @@ func _physics_process(delta: float) -> void:
 			if _state_timer <= 0.0:
 				_set_state(AIState.IDLE, 2.0)
 		AIState.CHASE:
-			if player_ref == null or not is_instance_valid(player_ref):
+			if peaceful_now or player_ref == null or not is_instance_valid(player_ref):
+				_aggro_active = false
 				_set_state(AIState.IDLE, 1.5)
 			elif player_dist <= 2.35 and attack_damage > 0.0:
 				_target_dir = to_player.normalized() if player_dist > 0.05 else Vector3.FORWARD
 				_set_state(AIState.ATTACK, 0.55)
-				if _attack_cooldown <= 0.0:
+				if _attack_cooldown <= 0.0 and not _is_peaceful_mode():
 					_attack_cooldown = 1.35
 					attacked_player.emit(attack_damage, label, _target_dir)
 			else:

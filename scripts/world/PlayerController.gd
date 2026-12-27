@@ -27,7 +27,7 @@ signal world_drops_requested(drops: Array, world_pos: Vector3)
 signal hands_changed(right_item_id: String, left_item_id: String)
 
 const MAX_HP := 10.0
-const AUTO_REGEN_ENABLED := false # Verbindliche Regel: KEINE automatische Regeneration (auch auf Sanft!)
+const AUTO_REGEN_ENABLED := true # Schwierigkeitsabhaengig (Umbrakar = aus, siehe DifficultyRules)
 const MAX_STAMINA := 100.0
 const INVULN_SECONDS := 0.45
 
@@ -68,6 +68,7 @@ var chunk_manager: ChunkManager = null
 var inventory: PlayerInventory = null
 var difficulty: String = "Normal"
 var current_hp: float = MAX_HP
+var _last_emitted_hp: float = MAX_HP
 var stamina: float = MAX_STAMINA
 var is_dead: bool = false
 var death_cause: String = ""
@@ -463,15 +464,31 @@ func get_pitch() -> float:
 
 
 static func get_difficulty_damage_multiplier(diff: String) -> float:
-	match diff:
-		"Sanft":
-			return 0.5
-		"Hart":
-			return 1.5
-		"Umbrakar":
-			return 2.0
-		_:
-			return 1.0
+	return DifficultyRules.get_damage_multiplier(diff)
+
+
+static func get_difficulty_regen_seconds_per_hp(diff: String) -> float:
+	return DifficultyRules.get_regen_seconds_per_hp(diff)
+
+
+static func get_difficulty_regen_rate(diff: String) -> float:
+	return DifficultyRules.get_regen_rate_per_second(diff)
+
+
+static func is_auto_regen_enabled_for(diff: String) -> bool:
+	return DifficultyRules.is_auto_regen_enabled(diff)
+
+
+func _step_health_regen(delta: float) -> void:
+	if is_dead or delta <= 0.0 or current_hp >= MAX_HP or is_in_lava():
+		return
+	var rate := DifficultyRules.get_regen_rate_per_second(difficulty)
+	if rate <= 0.0:
+		return
+	current_hp = minf(MAX_HP, current_hp + rate * delta)
+	if current_hp >= MAX_HP or absf(current_hp - _last_emitted_hp) >= 0.05:
+		_last_emitted_hp = current_hp
+		health_changed.emit(current_hp, MAX_HP)
 
 
 func bind_inventory(inv: PlayerInventory) -> void:
@@ -558,6 +575,7 @@ func apply_damage(raw_amount: float, source_label: String = "", knockback: Vecto
 		velocity.z += kb.z * 5.2
 		velocity.y = maxf(velocity.y, 2.8)
 	player_damaged.emit(final_dmg, source_label)
+	_last_emitted_hp = current_hp
 	health_changed.emit(current_hp, MAX_HP)
 	if current_hp <= 0.0:
 		is_dead = true
@@ -573,6 +591,7 @@ func heal(amount: float) -> float:
 	current_hp = minf(MAX_HP, current_hp + amount)
 	var gained := current_hp - before
 	if gained > 0.0:
+		_last_emitted_hp = current_hp
 		health_changed.emit(current_hp, MAX_HP)
 	return gained
 
@@ -591,6 +610,7 @@ func restore_stamina(amount: float) -> float:
 func set_health_direct(val: float) -> void:
 	current_hp = clampf(val, 0.0, MAX_HP)
 	is_dead = (current_hp <= 0.0)
+	_last_emitted_hp = current_hp
 	health_changed.emit(current_hp, MAX_HP)
 
 
@@ -608,6 +628,7 @@ func respawn_at(pos: Vector3) -> void:
 	_stuck_timer = 0.0
 	_stuck_anchor_pos = pos
 	_prev_jump_phys = false
+	_last_emitted_hp = current_hp
 	health_changed.emit(current_hp, MAX_HP)
 	stamina_changed.emit(stamina, MAX_STAMINA)
 
@@ -746,8 +767,9 @@ func _physics_process(delta: float) -> void:
 	var jump_just := Input.is_action_just_pressed("jump") or (not _prev_jump_phys and jump_held)
 	_prev_jump_phys = jump_held
 
-	# Ausdauer regeneriert sich sanft — Lebenspunkte (10.0) NIEMALS automatisch!
+	# Ausdauer und LP (je Schwierigkeit; Umbrakar = aus) regenerieren sich hier.
 	_update_underground_hazards(delta)
+	_step_health_regen(delta)
 	var sprint_held := _is_sprint_pressed()
 	var moving_any := fwd_p or back_p or left_p or right_p
 	if _sprint_toggle_mode:

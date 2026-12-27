@@ -60,8 +60,43 @@ var _spawned_resident_keys: Dictionary = {} # plan_key -> true
 var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
+var difficulty: String = "Normal"
 var paused: bool = false
 var current_time_of_day: float = 7.0 / 24.0
+
+
+func set_difficulty(diff: String) -> void:
+	difficulty = DifficultyRules.normalize(diff)
+	for c in _creatures:
+		if is_instance_valid(c) and not c.is_dead:
+			c.set_difficulty(difficulty)
+	for m in _ug_mobs:
+		if is_instance_valid(m) and not m.is_dead:
+			m.set_difficulty(difficulty)
+
+
+func get_max_active_creatures() -> int:
+	return DifficultyRules.get_max_active_creatures(difficulty)
+
+
+func get_max_spawn_queue() -> int:
+	return DifficultyRules.get_max_spawn_queue(difficulty)
+
+
+func get_max_underground_mobs() -> int:
+	return DifficultyRules.get_max_underground_mobs(difficulty)
+
+
+func get_spawn_cell_size() -> float:
+	return DifficultyRules.get_spawn_cell_size(difficulty)
+
+
+func get_update_interval() -> float:
+	return DifficultyRules.get_spawn_update_interval(difficulty)
+
+
+func get_hostile_spawn_rate_multiplier() -> float:
+	return DifficultyRules.get_hostile_spawn_rate_multiplier(difficulty)
 
 
 func set_time_of_day(tod: float) -> void:
@@ -94,6 +129,8 @@ func setup(p_chunk_manager: ChunkManager, p_player: Node3D, p_structures: WorldS
 	chunk_manager = p_chunk_manager
 	player_ref = p_player
 	world_structures = p_structures
+	if p_player != null and "difficulty" in p_player:
+		difficulty = DifficultyRules.normalize(str(p_player.difficulty))
 	_seed_int = absi(world_seed.hash())
 	_update_timer = 0.0
 	if chunk_manager != null and chunk_manager.generator != null and player_ref != null:
@@ -168,7 +205,7 @@ func _prune_invalid() -> void:
 
 
 func _enqueue_spawn(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> void:
-	if _spawn_queue.size() >= MAX_QUEUE_LEN or (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
+	if _spawn_queue.size() >= get_max_spawn_queue() or (_creatures.size() + _spawn_queue.size()) >= get_max_active_creatures():
 		return
 	_spawn_queue.append({
 		"id": creature_id,
@@ -184,7 +221,8 @@ func _process(delta: float) -> void:
 	if chunk_manager == null or chunk_manager.generator == null or player_ref == null or not is_instance_valid(player_ref):
 		return
 	# Verzoegertes Spawnen: GLB asynchron vorladen, dann max. 1 Tier pro Frame (kein Ruckel-Burst!)
-	if not _spawn_queue.is_empty() and _creatures.size() < MAX_ACTIVE_CREATURES:
+	var max_active := get_max_active_creatures()
+	if not _spawn_queue.is_empty() and _creatures.size() < max_active:
 		var spawned_this_frame := 0
 		while spawned_this_frame < MAX_SPAWNS_PER_FRAME and not _spawn_queue.is_empty():
 			var req: Dictionary = _spawn_queue[0]
@@ -200,7 +238,7 @@ func _process(delta: float) -> void:
 			spawn_creature(str(req["id"]), req["pos"] as Vector3, p_ref, str(req["cell_key"]))
 			spawned_this_frame += 1
 	_update_timer += delta
-	if _update_timer < UPDATE_INTERVAL:
+	if _update_timer < get_update_interval():
 		return
 	_update_timer = 0.0
 	_despawn_far(player_ref.global_position)
@@ -333,6 +371,7 @@ func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCr
 	if not c.setup(creature_id, world_pos, chunk_manager, player_ref, parent_ref, cell_key):
 		c.queue_free()
 		return null
+	c.set_difficulty(difficulty)
 	c.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
 		creature_attacked_player.emit(dmg, src, kb)
 	)
@@ -350,7 +389,7 @@ func spawn_underground_mob(mob_id: String, world_pos: Vector3, zone_key: String 
 	if not UNDERGROUND_MOB_SPECS.has(mob_id):
 		return null
 	_prune_invalid()
-	if _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+	if _ug_mobs.size() >= get_max_underground_mobs():
 		return null
 	var m := FaunaCreature.new()
 	add_child(m)
@@ -358,6 +397,7 @@ func spawn_underground_mob(mob_id: String, world_pos: Vector3, zone_key: String 
 	if not m.setup_underground(mob_id, spec, world_pos, chunk_manager, player_ref, zone_key):
 		m.queue_free()
 		return null
+	m.set_difficulty(difficulty)
 	m.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
 		creature_attacked_player.emit(dmg, src, kb)
 	)
@@ -373,7 +413,7 @@ func spawn_bunker_guard_post(post_id: String, label_text: String, world_pos: Vec
 	for existing in _ug_mobs:
 		if is_instance_valid(existing) and not existing.is_dead and existing.creature_id == "bunker_wache" and existing.guard_post_id == post_id:
 			return existing
-	if _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+	if _ug_mobs.size() >= get_max_underground_mobs():
 		return null
 	var m := FaunaCreature.new()
 	add_child(m)
@@ -386,6 +426,7 @@ func spawn_bunker_guard_post(post_id: String, label_text: String, world_pos: Vec
 	if not m.setup_underground("bunker_wache", spec, world_pos, chunk_manager, player_ref, zone_key):
 		m.queue_free()
 		return null
+	m.set_difficulty(difficulty)
 	m.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
 		creature_attacked_player.emit(dmg, src, kb)
 	)
@@ -432,6 +473,8 @@ func alert_bunker_guards(vault_pos: Vector3) -> Array[FaunaCreature]:
 			if gs != Vector3.ZERO:
 				slot = gs
 		ensure_bunker_guards_spawned(slot)
+	if not DifficultyRules.are_mobs_hostile(difficulty):
+		return guards
 	for m in _ug_mobs:
 		if is_instance_valid(m) and not m.is_dead and m.creature_id == "bunker_wache":
 			if m.global_position.distance_to(vault_pos) <= 32.0:
@@ -441,6 +484,8 @@ func alert_bunker_guards(vault_pos: Vector3) -> Array[FaunaCreature]:
 
 
 func _alert_nearby_herd(source: FaunaCreature, herd_sp: String, attacker_pos: Vector3) -> void:
+	if not DifficultyRules.are_mobs_hostile(difficulty):
+		return
 	for c in _creatures:
 		if is_instance_valid(c) and not c.is_dead and c != source and c.species == herd_sp:
 			if c.global_position.distance_to(source.global_position) <= 18.0:
@@ -460,7 +505,8 @@ func find_nearest_interactable_npc(pos: Vector3, max_dist: float = 4.5) -> Fauna
 
 
 func _populate_underground_around(center_pos: Vector3) -> void:
-	if chunk_manager == null or chunk_manager.generator == null or _ug_mobs.size() >= MAX_UNDERGROUND_MOBS:
+	var max_ug := get_max_underground_mobs()
+	if chunk_manager == null or chunk_manager.generator == null or _ug_mobs.size() >= max_ug:
 		return
 	var gen := chunk_manager.generator
 	var sy := float(gen.get_column_info(int(floor(center_pos.x)), int(floor(center_pos.z)))["surface_y"])
@@ -471,6 +517,7 @@ func _populate_underground_around(center_pos: Vector3) -> void:
 	if b_slot != Vector3.ZERO and not _spawned_ug_zones.has("bunker_guard_posts") and b_slot.distance_to(center_pos) <= 68.0:
 		_spawned_ug_zones["bunker_guard_posts"] = true
 		ensure_bunker_guards_spawned(b_slot)
+	var pack_scale := DifficultyRules.get_ug_pack_scale(difficulty)
 	var layer_id := UndergroundLayerSystem.get_layer_id_at(center_pos.y, sy)
 	if layer_id == "kristalltiefe":
 		var k_key := "ug_kristall_pack"
@@ -481,74 +528,117 @@ func _populate_underground_around(center_pos: Vector3) -> void:
 				var kfl := float(kr["floor_y"])
 				if kc.distance_to(center_pos) <= 78.0:
 					_spawned_ug_zones[k_key] = true
-					for i in 4:
-						var ang := float(i) * (TAU / 4.0) + 0.5
+					var k_count := clampi(int(round(4.0 * pack_scale)), 4, 8)
+					for i in k_count:
+						var ang := float(i) * (TAU / float(k_count)) + 0.5
 						var mp := Vector3(kc.x + cos(ang) * 7.5, kfl + 0.1, kc.z + sin(ang) * 6.5)
 						spawn_underground_mob("kristall_hetzer", mp, k_key)
 	elif layer_id == "tiefenfels":
-		var t_key := "ug_tf_%d_%d" % [int(floor(center_pos.x / 40.0)), int(floor(center_pos.z / 40.0))]
+		var t_cell := 28.0 if pack_scale >= 1.9 else (34.0 if pack_scale >= 1.4 else 40.0)
+		var t_key := "ug_tf_%d_%d" % [int(floor(center_pos.x / t_cell)), int(floor(center_pos.z / t_cell))]
 		if not _spawned_ug_zones.has(t_key):
 			_spawned_ug_zones[t_key] = true
-			spawn_underground_mob("tiefenfels_schatten", center_pos + Vector3(8.5, 0.0, -5.0), t_key)
+			var t_cnt := 3 if pack_scale >= 1.9 else (2 if pack_scale >= 1.4 else 1)
+			for ti in t_cnt:
+				var off_t := Vector3(8.5 + float(ti) * 2.6, 0.0, -5.0 + float(ti % 2) * 3.0)
+				spawn_underground_mob("tiefenfels_schatten", center_pos + off_t, t_key)
 	elif layer_id == "fels":
-		var f_key := "ug_fels_%d_%d" % [int(floor(center_pos.x / 48.0)), int(floor(center_pos.z / 48.0))]
+		var f_cell := 32.0 if pack_scale >= 1.9 else (40.0 if pack_scale >= 1.4 else 48.0)
+		var f_key := "ug_fels_%d_%d" % [int(floor(center_pos.x / f_cell)), int(floor(center_pos.z / f_cell))]
 		if not _spawned_ug_zones.has(f_key):
 			_spawned_ug_zones[f_key] = true
-			spawn_underground_mob("fels_kriecher", center_pos + Vector3(-7.0, 0.0, 6.0), f_key)
+			var f_cnt := 3 if pack_scale >= 1.9 else (2 if pack_scale >= 1.4 else 1)
+			for fi in f_cnt:
+				var off_f := Vector3(-7.0 - float(fi) * 2.4, 0.0, 6.0 - float(fi % 2) * 2.8)
+				spawn_underground_mob("fels_kriecher", center_pos + off_f, f_key)
 
 
 func populate_around(center_pos: Vector3) -> void:
 	_prune_invalid()
 	_populate_underground_around(center_pos)
 	_populate_nearby_villages(center_pos)
-	if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES or _spawn_queue.size() >= MAX_QUEUE_LEN:
+	var max_c := get_max_active_creatures()
+	var max_q := get_max_spawn_queue()
+	if (_creatures.size() + _spawn_queue.size()) >= max_c or _spawn_queue.size() >= max_q:
 		return
-	var cx0 := int(floor(center_pos.x / CELL_SIZE))
-	var cz0 := int(floor(center_pos.z / CELL_SIZE))
-	for dz in range(-2, 3):
-		for dx in range(-2, 3):
-			if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES or _spawn_queue.size() >= MAX_QUEUE_LEN:
-				return
-			var cell_x := cx0 + dx
-			var cell_z := cz0 + dz
-			var ckey := "%d_%d" % [cell_x, cell_z]
-			if _spawned_cells.has(ckey):
-				continue
-			var h := WorldSeed.hash_2d(cell_x + 17, cell_z - 29, _seed_int)
-			var wx := (float(cell_x) + 0.18 + float(h % 64) / 100.0) * CELL_SIZE
-			var wz := (float(cell_z) + 0.18 + float((h >> 6) % 64) / 100.0) * CELL_SIZE
-			var d2 := Vector2(wx - center_pos.x, wz - center_pos.z).length()
-			if d2 < SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST:
-				continue
-			_spawned_cells[ckey] = true
-			var info := chunk_manager.generator.get_column_info(int(floor(wx)), int(floor(wz)))
-			var sy := float(info.get("surface_y_f", float(info["surface_y"])))
-			if sy < float(TerrainGenerator.SEA_LEVEL) + 0.8:
-				continue
-			var biome_id := int(info["biome"])
-			var candidates := FaunaCatalog.get_species_for_biome(biome_id)
-			if candidates.is_empty():
-				continue
-			var pick_id := candidates[h % candidates.size()]
-			var c_info := FaunaCatalog.get_info(pick_id)
-			var sp := str(c_info.get("species", ""))
-			var bundle := FaunaCatalog.get_herd_bundle_for_species(sp)
-			if not bundle.is_empty() and (h % 3) != 0:
-				_spawn_herd_bundle(bundle, wx, wz, ckey)
+	var cell_sz := get_spawn_cell_size()
+	var scan_r := 2 if cell_sz >= 44.0 else 3
+	var hostile_bias := DifficultyRules.get_hostile_pick_bias(difficulty)
+	var extra_h := DifficultyRules.get_hostile_extra_per_cell(difficulty)
+	var cx0 := int(floor(center_pos.x / cell_sz))
+	var cz0 := int(floor(center_pos.z / cell_sz))
+	var cell_offsets: Array[Vector2i] = []
+	for dz in range(-scan_r, scan_r + 1):
+		for dx in range(-scan_r, scan_r + 1):
+			cell_offsets.append(Vector2i(dx, dz))
+	cell_offsets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return (a.x * a.x + a.y * a.y) < (b.x * b.x + b.y * b.y)
+	)
+	for off in cell_offsets:
+		if (_creatures.size() + _spawn_queue.size()) >= max_c or _spawn_queue.size() >= max_q:
+			return
+		var cell_x := cx0 + off.x
+		var cell_z := cz0 + off.y
+		var ckey := "%d_%d" % [cell_x, cell_z]
+		if _spawned_cells.has(ckey):
+			continue
+		var h := WorldSeed.hash_2d(cell_x + 17, cell_z - 29, _seed_int)
+		var wx := (float(cell_x) + 0.18 + float(h % 64) / 100.0) * cell_sz
+		var wz := (float(cell_z) + 0.18 + float((h >> 6) % 64) / 100.0) * cell_sz
+		var d2 := Vector2(wx - center_pos.x, wz - center_pos.z).length()
+		if d2 < SPAWN_MIN_DIST or d2 > SPAWN_MAX_DIST:
+			continue
+		_spawned_cells[ckey] = true
+		var info := chunk_manager.generator.get_column_info(int(floor(wx)), int(floor(wz)))
+		var sy := float(info.get("surface_y_f", float(info["surface_y"])))
+		if sy < float(TerrainGenerator.SEA_LEVEL) + 0.8:
+			continue
+		var biome_id := int(info["biome"])
+		var candidates := FaunaCatalog.get_species_for_biome(biome_id)
+		if candidates.is_empty():
+			continue
+		var hostile_candidates := FaunaCatalog.get_hostile_species_for_biome(biome_id)
+		# Zusaetzliche gegnerische Spawns auf Hart & Umbrakar zuerst einreihen (strikt biom-gueltig)
+		if not hostile_candidates.is_empty() and extra_h > 0:
+			var add_n := 0
+			if extra_h == 1:
+				add_n = 1 if ((h >> 16) % 100) < 65 else 0
 			else:
-				var hmin := int(c_info.get("herd_min", 1))
-				var hmax := mini(3, int(c_info.get("herd_max", 2)))
-				var cnt := hmin if hmax <= hmin else (hmin + (h % (hmax - hmin + 1)))
-				cnt = mini(cnt, MAX_ACTIVE_CREATURES - (_creatures.size() + _spawn_queue.size()))
-				for i in cnt:
-					var ang := float(i) * (TAU / maxf(1.0, float(cnt))) + float(h % 10) * 0.2
-					var rad := 0.0 if i == 0 else randf_range(1.6, 3.8)
-					var sx := wx + cos(ang) * rad
-					var sz := wz + sin(ang) * rad
-					var s_y := chunk_manager.get_surface_height_world(sx, sz)
-					if s_y < float(TerrainGenerator.SEA_LEVEL) + 0.6:
-						continue
-					_enqueue_spawn(pick_id, Vector3(sx, s_y, sz), null, ckey)
+				add_n = 1 + (1 if ((h >> 16) % 100) < 60 else 0)
+			for ei in add_n:
+				if (_creatures.size() + _spawn_queue.size()) >= max_c or _spawn_queue.size() >= max_q:
+					break
+				var h_id := hostile_candidates[(h + ei * 7) % hostile_candidates.size()]
+				var ang_e := float(ei) * 2.1 + float(h % 12) * 0.45
+				var ex := wx + cos(ang_e) * (3.2 + float(ei) * 1.4)
+				var ez := wz + sin(ang_e) * (3.2 + float(ei) * 1.4)
+				var esy := chunk_manager.get_surface_height_world(ex, ez)
+				if esy >= float(TerrainGenerator.SEA_LEVEL) + 0.6:
+					_enqueue_spawn(h_id, Vector3(ex, esy, ez), null, ckey)
+		if (_creatures.size() + _spawn_queue.size()) >= max_c or _spawn_queue.size() >= max_q:
+			return
+		var pick_id := candidates[h % candidates.size()]
+		if not hostile_candidates.is_empty() and (float((h >> 12) % 100) / 100.0) < hostile_bias:
+			pick_id = hostile_candidates[(h >> 5) % hostile_candidates.size()]
+		var c_info := FaunaCatalog.get_info(pick_id)
+		var sp := str(c_info.get("species", ""))
+		var bundle := FaunaCatalog.get_herd_bundle_for_species(sp)
+		if not bundle.is_empty() and (h % 3) != 0:
+			_spawn_herd_bundle(bundle, wx, wz, ckey)
+		else:
+			var hmin := int(c_info.get("herd_min", 1))
+			var hmax := mini(3, int(c_info.get("herd_max", 2)))
+			var cnt := hmin if hmax <= hmin else (hmin + (h % (hmax - hmin + 1)))
+			cnt = mini(cnt, max_c - (_creatures.size() + _spawn_queue.size()))
+			for i in cnt:
+				var ang := float(i) * (TAU / maxf(1.0, float(cnt))) + float(h % 10) * 0.2
+				var rad := 0.0 if i == 0 else randf_range(1.6, 3.8)
+				var sx := wx + cos(ang) * rad
+				var sz := wz + sin(ang) * rad
+				var s_y := chunk_manager.get_surface_height_world(sx, sz)
+				if s_y < float(TerrainGenerator.SEA_LEVEL) + 0.6:
+					continue
+				_enqueue_spawn(pick_id, Vector3(sx, s_y, sz), null, ckey)
 
 
 func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) -> void:
@@ -571,9 +661,10 @@ func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) 
 func _populate_nearby_villages(center_pos: Vector3) -> void:
 	if world_structures == null or chunk_manager == null:
 		return
+	var max_c := get_max_active_creatures()
 	spawn_residents_near(center_pos, 105.0)
 	for idx in world_structures.village_centers.size():
-		if _spawned_villages.has(idx) or (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
+		if _spawned_villages.has(idx) or (_creatures.size() + _spawn_queue.size()) >= max_c:
 			continue
 		var vc2: Vector2 = world_structures.village_centers[idx]
 		if vc2.distance_to(Vector2(center_pos.x, center_pos.z)) > SPAWN_MAX_DIST:
@@ -585,7 +676,7 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 		var vkey := "village_%d" % idx
 		var spawn_n := mini(4, maxi(2, village_pool.size()))
 		for i in spawn_n:
-			if (_creatures.size() + _spawn_queue.size()) >= MAX_ACTIVE_CREATURES:
+			if (_creatures.size() + _spawn_queue.size()) >= max_c:
 				break
 			var cid := village_pool[i % village_pool.size()]
 			var ang := float(i) * (TAU / float(spawn_n)) + 0.4

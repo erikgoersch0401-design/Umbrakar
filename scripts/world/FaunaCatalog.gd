@@ -399,6 +399,15 @@ static func get_species_for_biome(biome_id: int) -> Array[String]:
 	return out
 
 
+static func get_hostile_species_for_biome(biome_id: int) -> Array[String]:
+	var out: Array[String] = []
+	for cid in get_species_for_biome(biome_id):
+		var beh := str(CREATURES[cid].get("behavior", "passive"))
+		if beh == "territorial" or beh == "ambush":
+			out.append(cid)
+	return out
+
+
 static func get_village_species_for_biome(biome_id: int) -> Array[String]:
 	var out: Array[String] = []
 	for cid in CREATURES.keys():

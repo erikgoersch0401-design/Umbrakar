@@ -20,6 +20,7 @@ var _temp_buttons: Dictionary = {}
 @onready var temp_btn_hot: Button = %TempBtnHot
 @onready var temp_zone_hint: Label = %TempZoneHint
 @onready var diff_container: HBoxContainer = %DifficultyRow
+@onready var difficulty_hint: Label = %DifficultyHint
 @onready var error_label: Label = %ErrorLabel
 @onready var cancel_button: Button = %CancelButton
 @onready var create_button: Button = %CreateButton
@@ -153,6 +154,8 @@ func _refresh_difficulty_buttons() -> void:
 	for diff in _diff_buttons.keys():
 		var btn: Button = _diff_buttons[diff]
 		_apply_pill_style(btn, diff == selected_difficulty)
+	if difficulty_hint != null:
+		difficulty_hint.text = DifficultyRules.get_description(selected_difficulty)
 
 
 func _on_difficulty_clicked(diff: String) -> void:

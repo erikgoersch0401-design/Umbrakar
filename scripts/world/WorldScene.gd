@@ -428,7 +428,10 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 		if fauna_manager != null and is_instance_valid(fauna_manager):
 			fauna_manager.alert_bunker_guards(vp)
 		if world_hud != null:
-			world_hud.show_status_toast("ALARM! Aktive Bunker-Wachen wurden alarmiert!", 3.2)
+			if player != null and not DifficultyRules.are_mobs_hostile(player.difficulty):
+				world_hud.show_status_toast("Bunker-Alarm ausgelöst (Sanft: Wachen greifen nicht an).", 3.2)
+			else:
+				world_hud.show_status_toast("ALARM! Aktive Bunker-Wachen wurden alarmiert!", 3.2)
 	)
 
 	var interactive_async := (DisplayServer.get_name() != "headless")
@@ -444,7 +447,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	add_child(_distant_terrain)
 	_distant_terrain.setup(chunk_manager.generator, spawn_pos, DisplayServer.get_name() == "headless")
 
-	var diff_str := str(world_data.get("difficulty", "Normal"))
+	var diff_str := DifficultyRules.normalize(str(world_data.get("difficulty", "Normal")))
 	player.difficulty = diff_str
 	world_hud.set_difficulty_label(diff_str)
 	if not state.is_empty() and state.has("inventory") and inventory.deserialize(state.get("inventory")):
@@ -470,6 +473,7 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 	world_hud.set_world_header(world_name, world_seed)
 	if fauna_manager != null:
 		fauna_manager.set_time_of_day(day_night.time_of_day)
+		fauna_manager.set_difficulty(diff_str)
 		fauna_manager.setup(chunk_manager, player, ws_node, world_seed)
 		fauna_manager.set_time_of_day(day_night.time_of_day)
 	var ss_w := get_node_or_null("/root/SettingsStore")
@@ -1600,6 +1604,8 @@ func _on_craft_recipe(recipe_id: String) -> void:
 
 func _on_creature_attacked_player(damage: float, source_label: String, knockback_dir: Vector3) -> void:
 	if player != null and not player.is_dead:
+		if not DifficultyRules.are_mobs_hostile(player.difficulty):
+			return
 		player.apply_damage(damage, source_label, knockback_dir)
 
 
@@ -1882,7 +1888,7 @@ func execute_console_command(cmd_line: String) -> String:
 				"            /wetter <liste|name> · /gezeiten [normal|flut|ebbe] · /sichtweite [8..48]",
 				"[color=#7CD6FF]Welt/Orte:[/color]  /biom <name> · /biominfo · /ebene <name> · /dorf [list|biom] · /ort <hafen|steg|boot|mine|iglu|bunker|hollow> · /tuer",
 				"[color=#7CD6FF]Objekte:[/color]    /faellen · /verrottung <mult> · /formen <heben|senken|glaetten|reset> [radius] [staerke]",
-				"[color=#7CD6FF]Survival:[/color]   /tiere [liste|biom|<art>] · /inventar · /geben <item> [anzahl] · /rezepte · /heilen [n] · /schaden <n>",
+				"[color=#7CD6FF]Survival:[/color]   /tiere [liste|biom|<art>] · /inventar · /geben <item> [anzahl] · /rezepte · /heilen [n] · /schaden <n> · /schwierigkeit [stufe]",
 				"[color=#7CD6FF]Kataloge:[/color]   /baeume · /steine · /erze · /schaetze · /vorgrath"
 			]
 			return _log_con("\n".join(lines))
@@ -2349,7 +2355,7 @@ func execute_console_command(cmd_line: String) -> String:
 			if fauna_manager == null:
 				return _log_con("FaunaManager nicht verfuegbar.")
 			if parts.size() < 2:
-				return _log_con("Aktive Tiere: %d / %d (27 Arten im Katalog · '/tiere liste', '/tiere biom', '/tiere <art>')" % [fauna_manager.get_active_count(), FaunaManager.MAX_ACTIVE_CREATURES])
+				return _log_con("Aktive Tiere: %d / %d (27 Arten im Katalog · '/tiere liste', '/tiere biom', '/tiere <art>')" % [fauna_manager.get_active_count(), fauna_manager.get_max_active_creatures()])
 			var arg_f := _normalize_de(str(parts[1]))
 			if arg_f == "liste" or arg_f == "list":
 				return _log_con("Fauna-Arten (27): " + ", ".join(FaunaCatalog.get_all_ids()))
@@ -2391,6 +2397,33 @@ func execute_console_command(cmd_line: String) -> String:
 			var sdmg := maxf(0.1, float(parts[1]))
 			var applied := player.apply_damage(sdmg, "Konsole")
 			return _log_con("Schaden %.1f LP (Schwierigkeit %s) -> %.1f / %.0f LP" % [applied, player.difficulty, player.current_hp, PlayerController.MAX_HP])
+		"schwierigkeit", "difficulty":
+			if parts.size() < 2:
+				var cur_d := DifficultyRules.normalize(player.difficulty)
+				return _log_con("Schwierigkeit: %s · %s · Schaden %.2f× · Spawnrate %.1f× · %s" % [
+					cur_d,
+					"Mobs greifen an" if DifficultyRules.are_mobs_hostile(cur_d) else "Friedlich (Mobs greifen nicht an)",
+					DifficultyRules.get_damage_multiplier(cur_d),
+					DifficultyRules.get_hostile_spawn_rate_multiplier(cur_d),
+					DifficultyRules.get_short_regen_label(cur_d)
+				])
+			var raw_d := str(parts[1])
+			var low_d := raw_d.strip_edges().to_lower()
+			if not (low_d in ["sanft", "friedlich", "normal", "hart", "hard", "umbrakar", "umbracker"]):
+				return _log_con("Unbekannte Schwierigkeit '%s'. Erlaubt: sanft, normal, hart, umbrakar" % raw_d)
+			var next_d := DifficultyRules.normalize(raw_d)
+			player.difficulty = next_d
+			world_data["difficulty"] = next_d
+			if world_hud != null:
+				world_hud.set_difficulty_label(next_d)
+				world_hud.update_health(player.current_hp, PlayerController.MAX_HP)
+			if fauna_manager != null:
+				fauna_manager.set_difficulty(next_d)
+			var wid_s := str(world_data.get("id", ""))
+			var wst := get_node_or_null("/root/WorldStore")
+			if wst != null and not wid_s.is_empty():
+				wst.update_world_difficulty(wid_s, next_d)
+			return _log_con("Schwierigkeit gesetzt auf %s · %s" % [next_d, DifficultyRules.get_description(next_d)])
 		"rezepte", "recipes":
 			var r_names: Array[String] = []
 			for r in CraftingCatalog.get_all_recipes():

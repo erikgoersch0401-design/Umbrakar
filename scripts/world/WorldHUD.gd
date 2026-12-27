@@ -1,7 +1,7 @@
 extends Control
 
 ## Schlankes Phase-4-Survival-HUD im dunklen Petrol-/Gold-Stil (v0.40.0).
-## Top-Kompass, 10-LP-Leiste (ohne Auto-Regeneration!), Ausdauerbalken,
+## Top-Kompass, 10-LP-Leiste (Regeneration je Schwierigkeit), Ausdauerbalken,
 ## aktive 8-Slot-Hotbar mit 2D-Icons & Stapelzahlen, Schadensvignette & Todes-Overlay.
 
 signal respawn_requested
@@ -314,7 +314,7 @@ func _build_vitals_bar() -> void:
 	row.add_theme_constant_override("separation", 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	# 10-LP-Leiste (exakt 10 Segmente, keine Auto-Regeneration!)
+	# 10-LP-Leiste (exakt 10 Segmente, Regeneration je Schwierigkeit!)
 	var hp_panel := PanelContainer.new()
 	hp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hp_box := StyleBoxFlat.new()
