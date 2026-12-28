@@ -2003,9 +2003,13 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 			var push := dv.normalized() if dv.length_squared() > 0.001 else Vector2(0.0, 1.0)
 			next_x = well_pos.x + push.x * min_well_r
 			next_z = well_pos.z + push.y * min_well_r
+	if _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("open_door_for_npc"):
+		_world_structures.open_door_for_npc(global_position, 2.35)
 	var gy_next := _chunk_manager.generator.get_surface_height_smooth(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
-	var is_elevated_wp := force_elevated or ((role_id == "wache" and not is_ground_guard) or target.y > gy_next + 0.45 or global_position.y > gy_next + 0.45)
-	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else _sample_ground_y(next_x, next_z, target.y)
+	# Fix: global_position.y darf NICHT selbst is_elevated_wp triggern (verhindert dauerhaftes Schweben in der Luft!)
+	var is_elevated_wp := force_elevated or (role_id == "wache" and not is_ground_guard) or (target.y > gy_next + 0.65)
+	var ground_target_y := _sample_ground_y(next_x, next_z, target.y)
+	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else ground_target_y
 	global_position = Vector3(next_x, next_y, next_z)
 	_target_yaw = atan2(dir_xz.x, dir_xz.y)
 	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.5))

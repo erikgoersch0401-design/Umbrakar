@@ -480,6 +480,20 @@ func try_interact_underground_bunker(player_pos: Vector3, has_keycard: bool = fa
 	return {"handled": false}
 
 
+func open_door_for_npc(npc_pos: Vector3, max_dist: float = 2.35) -> bool:
+	var opened_any := false
+	for d in building_doors:
+		if d == null or not is_instance_valid(d) or d.is_open:
+			continue
+		var dp := d.global_position
+		if absf(dp.y - npc_pos.y) > 2.2:
+			continue
+		if Vector2(dp.x - npc_pos.x, dp.z - npc_pos.z).length() <= max_dist:
+			d.toggle()
+			opened_any = true
+	return opened_any
+
+
 func find_nearest_building_door(
 	world_pos: Vector3,
 	max_dist: float = 3.6,
@@ -5517,6 +5531,16 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 					rock_prop.position = rf_spec["pos"] as Vector3
 					rock_prop.scale = rf_spec["sc"] as Vector3
 					rock_prop.rotation_degrees.y = float(rf_spec["yaw"])
+					var rf_sb := StaticBody3D.new()
+					rf_sb.name = "RockPropCollider"
+					rf_sb.collision_layer = 1
+					var rf_cs := CollisionShape3D.new()
+					var rf_bx := BoxShape3D.new()
+					rf_bx.size = Vector3(1.1, 1.2, 1.1)
+					rf_cs.shape = rf_bx
+					rf_cs.position = Vector3(0.0, 0.55, 0.0)
+					rf_sb.add_child(rf_cs)
+					rock_prop.add_child(rf_sb)
 					vault_root.add_child(rock_prop)
 
 	# Sicherheits-Nebenraum rechts vom Flur (X = +3.4 .. +10.0, Z = +0.2 .. +7.4) — komplett geschlossene Aussenwand ohne Nebentuer hinter dem Schalter!

@@ -1070,8 +1070,16 @@ func _physics_process(delta: float) -> void:
 			var target_y := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt + sin(float(Time.get_ticks_msec()) * 0.004) * 0.25
 			global_position.y = lerpf(global_position.y, target_y, minf(1.0, delta * 4.0))
 		else:
-			var target_gy := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL) + 0.15)
-			global_position.y = lerpf(global_position.y, target_gy, minf(1.0, delta * 14.0))
+			# Landtiere nicht ins tiefe Wasser laufen lassen (umkehren zum Ufer)
+			if ground_y < float(TerrainGenerator.SEA_LEVEL) + 0.22:
+				_target_dir = -_target_dir
+				if _target_dir.length_squared() < 0.01:
+					_target_dir = Vector3(1.0, 0.0, 0.0)
+			var target_gy := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL) + 0.12)
+			if absf(global_position.y - target_gy) > 0.22:
+				global_position.y = target_gy
+			else:
+				global_position.y = lerpf(global_position.y, target_gy, minf(1.0, delta * 20.0))
 
 
 func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:
