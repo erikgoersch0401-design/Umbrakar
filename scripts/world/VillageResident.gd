@@ -53,10 +53,10 @@ const ROLE_CONFIG := {
 		"hair": Color(0.18, 0.14, 0.12),
 		"skin": Color(0.84, 0.64, 0.50),
 		"speed": 1.35,
-		"dialogue": "Dorfschmied: „Ein ordentliches Schwert schützt dich im Untergrund. Mit [I] kannst du Werkzeuge craften!“",
+		"dialogue": "Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — ich schmiede dir daraus echte Rüstung!“",
 		"dialogues": [
-			"Dorfschmied: „Ein ordentliches Schwert schützt dich im Untergrund. Mit [I] kannst du Werkzeuge craften!“",
-			"Dorfschmied: „Eisenerz findest du in den tieferen Schichten — schmiede dir rechtzeitig eine Eisenaxt.“",
+			"Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — ich schmiede dir daraus echte Rüstung!“",
+			"Dorfschmied: „Mit [E] kannst du direkt am Amboss Erze gegen Rüstungen tauschen.“",
 		],
 	},
 	"hueter": {
@@ -212,6 +212,13 @@ const WIZARD_RECIPES: Array[Dictionary] = [
 ]
 
 const MERCHANT_OFFER_TEMPLATES := {
+	"schmied_ruestung": [
+		{"give_id": "kupfer_ruestung", "give_qty": 1, "cost_id": "kupfer", "cost_qty": 4, "stock": 5, "max_stock": 5},
+		{"give_id": "eisen_ruestung", "give_qty": 1, "cost_id": "eisen", "cost_qty": 4, "stock": 5, "max_stock": 5},
+		{"give_id": "silber_ruestung", "give_qty": 1, "cost_id": "silber", "cost_qty": 4, "stock": 3, "max_stock": 3},
+		{"give_id": "gold_ruestung", "give_qty": 1, "cost_id": "gold", "cost_qty": 4, "stock": 3, "max_stock": 3},
+		{"give_id": "umbrakit_ruestung", "give_qty": 1, "cost_id": "umbrakit", "cost_qty": 3, "stock": 2, "max_stock": 2},
+	],
 	"markt_a": [
 		{"give_id": "wasser", "give_qty": 1, "cost_id": "holz", "cost_qty": 2, "stock": 2, "max_stock": 4, "is_water": true},
 		{"give_id": "heilverband", "give_qty": 1, "cost_id": "fasern", "cost_qty": 4, "stock": 3, "max_stock": 3},
@@ -526,6 +533,8 @@ func setup(
 	_mayor_ref = null
 	_guard_attack_cd = 0.0
 
+	if role_id == "schmied" and merchant_profile.is_empty():
+		merchant_profile = "schmied_ruestung"
 	trade_offers.clear()
 	if not merchant_profile.is_empty() and MERCHANT_OFFER_TEMPLATES.has(merchant_profile):
 		var tmpl: Array = MERCHANT_OFFER_TEMPLATES[merchant_profile]
@@ -1477,6 +1486,12 @@ func execute_trade(offer_idx: int, inv: PlayerInventory) -> Dictionary:
 		return {"ok": false, "message": "Dein Inventar ist voll.", "water_depleted": false}
 	off["stock"] = stock - 1
 	trades_completed += 1
+	if role_id == "schmied" and ItemCatalog.is_armor(give_id):
+		if inv.has_method("equip_armor") and ItemCatalog.get_armor_reduction(give_id) > inv.get_armor_damage_reduction():
+			inv.equip_armor(give_id)
+		var sm_f := get_node_or_null("/root/SoundManager") if is_inside_tree() else null
+		if sm_f != null and sm_f.has_method("play_harvest_sound"):
+			sm_f.play_harvest_sound("ore", true, global_position)
 	if is_magic_caster() and cost_id == "wasser":
 		water_reserve = mini(max_water_reserve, water_reserve + cost_qty)
 	var water_depleted := false

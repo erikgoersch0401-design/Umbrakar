@@ -86,6 +86,8 @@ func _run_all() -> void:
 	await _test_v057_etappe1_grafik_jolt_meshopt()
 	await _test_v058_professions_female_well_climbing_mayor_guards()
 	await _test_v059_living_village()
+	await _test_v060_audio_system()
+	await _test_v061_smith_armor_crafting()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -7573,4 +7575,49 @@ func _test_v060_audio_system() -> void:
 				break
 		_assert(broke and bool(rec.get("broken", false)) and drop_id == oid and drop_cnt == 2, "v0.60.1: Erz '%s' abbaubar (drop=%s x%d)" % [oid, drop_id, drop_cnt])
 	cm_ore.free()
+	await process_frame
+
+
+func _test_v061_smith_armor_crafting() -> void:
+	print("--- Test v0.61.0: Dorfschmied verarbeitet Erze zu Ruestung ---")
+	var armor_ids := ["kupfer_ruestung", "eisen_ruestung", "silber_ruestung", "gold_ruestung", "umbrakit_ruestung"]
+	var prev_red := 0.0
+	for aid in armor_ids:
+		_assert(ItemCatalog.has_item(aid) and ItemCatalog.is_armor(aid), "v0.61.0: Ruestung '%s' in ItemCatalog vorhanden" % aid)
+		var red := ItemCatalog.get_armor_reduction(aid)
+		_assert(red > prev_red, "v0.61.0: '%s' schuetzt staerker als Vorgaenger (%.0f%% > %.0f%%)" % [aid, red * 100.0, prev_red * 100.0])
+		prev_red = red
+
+	var smith := VillageResident.new()
+	root.add_child(smith)
+	smith.setup("schmied", "Dorfschmied", Vector3.ZERO, [Vector3.ZERO], false, {}, null, null, "v61", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "male"})
+	_assert(smith.is_trader() and smith.trade_offers.size() == 5, "v0.61.0: Dorfschmied ist Haendler mit 5 Erz-Ruestungs-Angeboten (%d)" % smith.trade_offers.size())
+
+	var inv := PlayerInventory.new()
+	# Fehlendes Erz -> sauber abgelehnt
+	var fail_r := smith.execute_trade(0, inv)
+	_assert(not bool(fail_r.get("ok", false)) and inv.count_item("kupfer_ruestung") == 0, "v0.61.0: Ohne Erz wird Schmieden sauber abgelehnt")
+
+	# Alle 5 Erze geben & Ruestungen schmieden
+	inv.add_item("kupfer", 4)
+	inv.add_item("eisen", 4)
+	inv.add_item("silber", 4)
+	inv.add_item("gold", 4)
+	inv.add_item("umbrakit", 3)
+	for i in 5:
+		var res := smith.execute_trade(i, inv)
+		_assert(bool(res.get("ok", false)) and inv.count_item(armor_ids[i]) == 1, "v0.61.0: Schmied fertigt '%s' aus Erz" % armor_ids[i])
+	_assert(inv.get_active_armor_id() == "umbrakit_ruestung" and is_equal_approx(inv.get_armor_damage_reduction(), 0.55), "v0.61.0: Staerkste Ruestung automatisch aktiv (55%%)")
+
+	# Reale Schadensreduktion pruefen (PlayerController.apply_damage)
+	var pc_bare := PlayerController.new()
+	pc_bare.inventory = PlayerInventory.new()
+	var d_bare := pc_bare.apply_damage(4.0, "Test")
+	var pc_arm := PlayerController.new()
+	pc_arm.inventory = inv
+	var d_arm := pc_arm.apply_damage(4.0, "Test")
+	_assert(d_arm < d_bare and is_equal_approx(d_arm, d_bare * 0.45), "v0.61.0: Umbrakit-Ruestung reduziert echten Schaden (%.2f -> %.2f)" % [d_bare, d_arm])
+	pc_bare.free()
+	pc_arm.free()
+	smith.queue_free()
 	await process_frame

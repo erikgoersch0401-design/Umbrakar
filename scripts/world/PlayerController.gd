@@ -694,7 +694,8 @@ func apply_damage(raw_amount: float, source_label: String = "", knockback: Vecto
 	if is_dead or fly_mode or _invuln_timer > 0.0 or raw_amount <= 0.0:
 		return 0.0
 	var mult := get_difficulty_damage_multiplier(difficulty)
-	var final_dmg := maxf(0.1, raw_amount * mult)
+	var armor_red := inventory.get_armor_damage_reduction() if inventory != null and inventory.has_method("get_armor_damage_reduction") else 0.0
+	var final_dmg := maxf(0.1, raw_amount * mult * (1.0 - armor_red))
 	current_hp = maxf(0.0, current_hp - final_dmg)
 	_invuln_timer = INVULN_SECONDS
 	if knockback.length_squared() > 0.001:

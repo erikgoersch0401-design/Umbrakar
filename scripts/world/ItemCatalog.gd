@@ -132,6 +132,12 @@ const ITEMS := {
 	"ausdauertrank": {"name": "Ausdauertrank", "category": "consumable", "stack": 8, "heal": 2.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/ausdauertrank.png", "desc": "Alchemie-Trank auf Wasserbasis: +2,0 LP und volle Ausdauer."},
 	"kraeuter_sud": {"name": "Kräuter-Sud", "category": "consumable", "stack": 12, "heal": 4.5, "stamina": 50.0, "icon_path": "res://assets/icons/items/kraeuter_sud.png", "desc": "Hexen-Aufguss aus Quellwasser, Heilkräutern & Pilzen: +4,5 LP."},
 	"kristall_elixier": {"name": "Kristall-Elixier", "category": "consumable", "stack": 8, "heal": 9.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/kristall_elixier.png", "desc": "Starkes Zauberer-Elixier aus Quellwasser & Kristall: +9,0 LP und volle Ausdauer."},
+	# === Geschmiedete Erz-Ruestungen (v0.61.0, beim Dorfschmied aus Erzen) ===
+	"kupfer_ruestung": {"name": "Kupferrüstung", "category": "armor", "stack": 1, "defense": 2, "armor_reduction": 0.15, "icon_path": "res://assets/icons/items/kupfer.png", "desc": "Leichte Rüstung aus Kupfererz. Reduziert Schaden um 15 %."},
+	"eisen_ruestung": {"name": "Eisenrüstung", "category": "armor", "stack": 1, "defense": 4, "armor_reduction": 0.28, "icon_path": "res://assets/icons/items/eisen.png", "desc": "Solide Rüstung aus Eisenerz. Reduziert Schaden um 28 %."},
+	"silber_ruestung": {"name": "Silberrüstung", "category": "armor", "stack": 1, "defense": 5, "armor_reduction": 0.36, "icon_path": "res://assets/icons/items/silber.png", "desc": "Gehärtete Rüstung aus Silbererz. Reduziert Schaden um 36 %."},
+	"gold_ruestung": {"name": "Goldrüstung", "category": "armor", "stack": 1, "defense": 6, "armor_reduction": 0.44, "icon_path": "res://assets/icons/items/gold.png", "desc": "Prächtige Schutzrüstung aus Golderz. Reduziert Schaden um 44 %."},
+	"umbrakit_ruestung": {"name": "Umbrakit-Rüstung", "category": "armor", "stack": 1, "defense": 8, "armor_reduction": 0.55, "icon_path": "res://assets/icons/items/umbrakit.png", "desc": "Meisterrüstung aus seltenem Umbrakit. Reduziert Schaden um 55 %."},
 }
 
 static var _icon_cache: Dictionary = {}
@@ -152,6 +158,18 @@ static func get_item(item_id: String) -> Dictionary:
 static func get_item_name(item_id: String) -> String:
 	var d: Dictionary = ITEMS.get(item_id, {})
 	return str(d.get("name", item_id))
+
+
+static func is_armor(item_id: String) -> bool:
+	var d: Dictionary = ITEMS.get(item_id, {})
+	return str(d.get("category", "")) == "armor"
+
+
+static func get_armor_reduction(item_id: String) -> float:
+	var d: Dictionary = ITEMS.get(item_id, {})
+	if str(d.get("category", "")) != "armor":
+		return 0.0
+	return clampf(float(d.get("armor_reduction", 0.0)), 0.0, 0.75)
 
 
 static func get_all_ids() -> Array[String]:

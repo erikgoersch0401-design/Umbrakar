@@ -379,3 +379,39 @@ func get_summary_text() -> String:
 	if parts.is_empty():
 		return "Inventar ist leer."
 	return ", ".join(parts)
+
+
+# --- Ruestungssystem (v0.61.0): aktive Ruestung & reale Schadensreduktion ---
+var equipped_armor_id: String = ""
+
+
+func equip_armor(item_id: String) -> bool:
+	if item_id.is_empty():
+		equipped_armor_id = ""
+		inventory_changed.emit()
+		return true
+	if not ItemCatalog.is_armor(item_id) or not has_item(item_id, 1):
+		return false
+	equipped_armor_id = item_id
+	inventory_changed.emit()
+	return true
+
+
+func get_active_armor_id() -> String:
+	if not equipped_armor_id.is_empty() and has_item(equipped_armor_id, 1) and ItemCatalog.is_armor(equipped_armor_id):
+		return equipped_armor_id
+	var best_id := ""
+	var best_red := 0.0
+	for s in _slots:
+		if not s.is_empty():
+			var iid := str(s.get("id", ""))
+			if ItemCatalog.is_armor(iid):
+				var r := ItemCatalog.get_armor_reduction(iid)
+				if r > best_red:
+					best_red = r
+					best_id = iid
+	return best_id
+
+
+func get_armor_damage_reduction() -> float:
+	return clampf(ItemCatalog.get_armor_reduction(get_active_armor_id()), 0.0, 0.75)
