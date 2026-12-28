@@ -254,17 +254,17 @@
         "Buchenwald",
         "Fichtenwald"
       ],
-      "kb": 740.5,
-      "tris": 2988,
-      "bones": 15,
+      "kb": 2727.1,
+      "tris": 11556,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Attack"
       ],
-      "width_m": 0.728,
-      "height_m": 1.066,
-      "length_m": 1.735,
+      "width_m": 0.699,
+      "height_m": 1.05,
+      "length_m": 1.92,
       "min_y": 0,
       "errors": []
     },
@@ -299,17 +299,17 @@
         "Buchenwald",
         "Fichtenwald"
       ],
-      "kb": 705.9,
-      "tris": 2248,
-      "bones": 15,
+      "kb": 2361.9,
+      "tris": 10692,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.53,
-      "height_m": 0.829,
-      "length_m": 1.492,
+      "width_m": 0.615,
+      "height_m": 0.758,
+      "length_m": 1.733,
       "min_y": 0,
       "errors": []
     },
@@ -344,17 +344,17 @@
         "Buchenwald",
         "Fichtenwald"
       ],
-      "kb": 662.6,
-      "tris": 1608,
-      "bones": 15,
+      "kb": 1596.9,
+      "tris": 7760,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.312,
-      "height_m": 0.456,
-      "length_m": 0.852,
+      "width_m": 0.336,
+      "height_m": 0.447,
+      "length_m": 0.923,
       "min_y": 0,
       "errors": []
     },
@@ -389,17 +389,17 @@
         "Bergwiese",
         "Buchenwald"
       ],
-      "kb": 664.2,
-      "tris": 1604,
-      "bones": 15,
+      "kb": 2233.1,
+      "tris": 12600,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Attack"
       ],
-      "width_m": 0.997,
-      "height_m": 2.065,
-      "length_m": 2.598,
+      "width_m": 1.154,
+      "height_m": 1.851,
+      "length_m": 2.877,
       "min_y": 0,
       "errors": []
     },
@@ -434,17 +434,17 @@
         "Bergwiese",
         "Buchenwald"
       ],
-      "kb": 682.2,
-      "tris": 2092,
-      "bones": 15,
+      "kb": 2320.7,
+      "tris": 11992,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.697,
-      "height_m": 1.546,
-      "length_m": 2.32,
+      "width_m": 0.754,
+      "height_m": 1.568,
+      "length_m": 2.705,
       "min_y": 0,
       "errors": []
     },
@@ -479,17 +479,17 @@
         "Bergwiese",
         "Buchenwald"
       ],
-      "kb": 666.0,
-      "tris": 1404,
-      "bones": 15,
+      "kb": 1610.8,
+      "tris": 8300,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.497,
-      "height_m": 0.945,
-      "length_m": 1.438,
+      "width_m": 0.55,
+      "height_m": 1.013,
+      "length_m": 1.521,
       "min_y": 0,
       "errors": []
     },
@@ -528,17 +528,17 @@
         "Gebirge",
         "Steppe & Savanne"
       ],
-      "kb": 941.1,
-      "tris": 3180,
-      "bones": 15,
+      "kb": 2593.1,
+      "tris": 12684,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Attack"
       ],
-      "width_m": 0.734,
-      "height_m": 1.147,
-      "length_m": 1.615,
+      "width_m": 0.616,
+      "height_m": 1.089,
+      "length_m": 1.57,
       "min_y": 0,
       "errors": []
     },
@@ -577,17 +577,17 @@
         "Gebirge",
         "Steppe & Savanne"
       ],
-      "kb": 921.8,
-      "tris": 2740,
-      "bones": 15,
+      "kb": 2581.9,
+      "tris": 9652,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.653,
-      "height_m": 0.951,
-      "length_m": 1.435,
+      "width_m": 0.559,
+      "height_m": 0.949,
+      "length_m": 1.5,
       "min_y": 0,
       "errors": []
     },
@@ -626,17 +626,17 @@
         "Gebirge",
         "Steppe & Savanne"
       ],
-      "kb": 916.6,
-      "tris": 2740,
-      "bones": 15,
+      "kb": 1734.6,
+      "tris": 7608,
+      "bones": 27,
       "anims": [
         "Idle",
         "Walk",
         "Eat"
       ],
-      "width_m": 0.375,
-      "height_m": 0.589,
-      "length_m": 0.868,
+      "width_m": 0.355,
+      "height_m": 0.647,
+      "length_m": 0.934,
       "min_y": 0,
       "errors": []
     },
@@ -674,17 +674,17 @@
         "Naturstrand",
         "Steppe & Savanne"
       ],
-      "kb": 895.2,
-      "tris": 2024,
-      "bones": 11,
+      "kb": 2097.1,
+      "tris": 11688,
+      "bones": 14,
       "anims": [
         "Idle",
         "Walk",
         "Peck"
       ],
-      "width_m": 0.407,
-      "height_m": 0.739,
-      "length_m": 0.96,
+      "width_m": 0.302,
+      "height_m": 0.653,
+      "length_m": 0.854,
       "min_y": 0,
       "errors": []
     },
@@ -722,17 +722,17 @@
         "Naturstrand",
         "Steppe & Savanne"
       ],
-      "kb": 491.2,
-      "tris": 1848,
-      "bones": 11,
+      "kb": 1871.1,
+      "tris": 9456,
+      "bones": 14,
       "anims": [
         "Idle",
         "Walk",
         "Peck"
       ],
-      "width_m": 0.349,
-      "height_m": 0.539,
-      "length_m": 0.616,
+      "width_m": 0.268,
+      "height_m": 0.493,
+      "length_m": 0.552,
       "min_y": 0,
       "errors": []
     },
@@ -770,17 +770,17 @@
         "Naturstrand",
         "Steppe & Savanne"
       ],
-      "kb": 531.4,
-      "tris": 1304,
-      "bones": 11,
+      "kb": 1553.7,
+      "tris": 5564,
+      "bones": 14,
       "anims": [
         "Idle",
         "Walk",
         "Peck"
       ],
-      "width_m": 0.16,
-      "height_m": 0.236,
-      "length_m": 0.242,
+      "width_m": 0.123,
+      "height_m": 0.17,
+      "length_m": 0.213,
       "min_y": 0,
       "errors": []
     },

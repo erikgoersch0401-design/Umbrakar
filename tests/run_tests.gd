@@ -81,6 +81,7 @@ func _run_all() -> void:
 	await _test_v0544_oberbunker_upgrades()
 	await _test_v0545_difficulty_system()
 	await _test_v055_unified_streaming_minimap_and_gamemode()
+	await _test_v0551_nutztiere_v2_models_and_animations()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4049,7 +4050,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.55.0", "v0.55.0: GameConfig BUILD_VERSION == v0.55.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.55.1", "v0.55.1: GameConfig BUILD_VERSION == v0.55.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4057,12 +4058,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.55.0", "v0.55.0: build_info.json version == v0.55.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.55.1", "v0.55.1: build_info.json version == v0.55.1 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.55.0.0\""), "v0.55.0: export_presets.cfg hat 0.55.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.55.1.0\""), "v0.55.1: export_presets.cfg hat 0.55.1.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -6920,4 +6921,75 @@ func _test_v0545_difficulty_system() -> void:
 	fm.clear_all()
 	cm.shutdown()
 	ws.free()
+
+
+func _test_v0551_nutztiere_v2_models_and_animations() -> void:
+	print("--- Test v0.55.1: Alle 12 Nutztiere v2 (Anatomie, PBR-Atlas, 27/14 Bones & Animationen) ---")
+	_assert(FaunaCatalog.get_all_ids().size() == 27, "v0.55.1: FaunaCatalog Invariante 27 erhalten (%d)" % FaunaCatalog.get_all_ids().size())
+	var expected_bones := {
+		"schwein_eber": 27,
+		"schwein_sau": 27,
+		"schwein_ferkel": 27,
+		"kuh_bulle": 27,
+		"kuh_weiblich": 27,
+		"kuh_kalb": 27,
+		"schaf_widder": 27,
+		"schaf_weiblich": 27,
+		"schaf_lamm": 27,
+		"huhn_hahn": 14,
+		"huhn_henne": 14,
+		"huhn_kueken": 14,
+	}
+	var all_ok := true
+	for cid in expected_bones.keys():
+		var info := FaunaCatalog.get_info(cid)
+		var path := str(info.get("path", ""))
+		var want_bones := int(expected_bones[cid])
+		var exists := ResourceLoader.exists(path)
+		if not exists:
+			_assert(false, "v0.55.1: %s GLB existiert (%s)" % [cid, path])
+			all_ok = false
+			continue
+		var inst := FaunaCatalog.instantiate_model(cid)
+		if inst == null:
+			_assert(false, "v0.55.1: %s instanziierbar" % cid)
+			all_ok = false
+			continue
+		var skels := inst.find_children("*", "Skeleton3D", true, false)
+		var bone_cnt := (skels[0] as Skeleton3D).get_bone_count() if not skels.is_empty() else -1
+		var meshes := _collect_mesh_instances_recursive(inst)
+		var has_pbr_tex := false
+		for mi in meshes:
+			if mi.mesh == null:
+				continue
+			for s in mi.mesh.get_surface_count():
+				var mat := mi.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var sm := mat as StandardMaterial3D
+					if sm.albedo_texture != null and sm.normal_texture != null:
+						has_pbr_tex = true
+		var aps := inst.find_children("*", "AnimationPlayer", true, false)
+		var ap := aps[0] as AnimationPlayer if not aps.is_empty() else null
+		var anims_cfg: Dictionary = info.get("anims", {})
+		var clip_idle := str(anims_cfg.get("idle", "Idle"))
+		var clip_move := str(anims_cfg.get("move", "Walk"))
+		var clip_act := str(anims_cfg.get("action", "Eat"))
+		var clips_ok := ap != null and ap.has_animation(clip_idle) and ap.has_animation(clip_move) and ap.has_animation(clip_act)
+		_assert(
+			bone_cnt == want_bones and not meshes.is_empty() and has_pbr_tex and clips_ok,
+			"v0.55.1: %s valid (bones=%d/%d, meshes=%d, pbr_tex=%s, clips=%s)" % [cid, bone_cnt, want_bones, meshes.size(), str(has_pbr_tex), str(clips_ok)]
+		)
+		if bone_cnt != want_bones or meshes.is_empty() or not has_pbr_tex or not clips_ok:
+			all_ok = false
+		inst.free()
+
+		var fc := FaunaCreature.new()
+		root.add_child(fc)
+		var ok_setup := fc.setup(cid, Vector3(0.0, 70.0, 0.0), null)
+		var ok_play := ok_setup and fc.play_named_animation(clip_idle) and fc.play_named_animation(clip_move) and fc.play_named_animation(clip_act)
+		_assert(ok_play, "v0.55.1: %s FaunaCreature.setup & 3 Clips abspielbar (%s/%s/%s)" % [cid, clip_idle, clip_move, clip_act])
+		if not ok_play:
+			all_ok = false
+		fc.free()
+	_assert(all_ok, "v0.55.1: Alle 12 Nutztiere v2 vollstaendig bestanden")
 
