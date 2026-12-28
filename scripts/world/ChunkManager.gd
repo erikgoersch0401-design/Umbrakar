@@ -1888,7 +1888,7 @@ func pick_element_along_ray(ray_origin: Vector3, ray_dir: Vector3, max_dist: flo
 				if bool(o.get("broken", false)):
 					continue
 				var wp: Vector3 = o["world_pos"]
-				var d := _ray_point_hit_dist(ray_origin, rdir, wp, 0.78, limit)
+				var d := _ray_point_hit_dist(ray_origin, rdir, wp + Vector3(0.0, 0.48, 0.0), 0.95, limit)
 				if d >= 0.0:
 					var score := d + 0.0
 					if score < best_score:
@@ -1900,7 +1900,7 @@ func pick_element_along_ray(ray_origin: Vector3, ray_dir: Vector3, max_dist: flo
 				if bool(cr.get("broken", false)):
 					continue
 				var wp_c: Vector3 = cr["world_pos"]
-				var dc := _ray_point_hit_dist(ray_origin, rdir, wp_c, 0.76, limit)
+				var dc := _ray_point_hit_dist(ray_origin, rdir, wp_c + Vector3(0.0, 0.48, 0.0), 0.90, limit)
 				if dc >= 0.0:
 					var score_c := dc + 0.05
 					if score_c < best_score:

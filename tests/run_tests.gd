@@ -7549,4 +7549,28 @@ func _test_v060_audio_system() -> void:
 	var blk := str(sm.play_harvest_sound("blocked", false, Vector3.ZERO))
 	_assert(blk.contains("blocked"), "v0.60.0: Blockiert-SFX fuer geschuetzte Strukturen vorhanden")
 	_assert(sm.get_category_play_count("harvest") == 13 and sm.get_category_play_count("animal") == 13, "v0.60.0: Audio-Telemetrie vollstaendig (harvest=%d, animal=%d)" % [sm.get_category_play_count("harvest"), sm.get_category_play_count("animal")])
+
+	# 5) End-to-End Erz-Abbau fuer alle 7 Erze (inkl. korrektem Item-Drop & Erz/Kristall-SFX)
+	var cm_ore := ChunkManager.new()
+	cm_ore.delta_storage = DeltaStorage.new("test_ore_v0601")
+	for oid_v in OreCatalog.ORE_IDS:
+		var oid := str(oid_v)
+		_assert(ItemCatalog.has_item(oid), "v0.60.1: Erz-Item '%s' in ItemCatalog vorhanden" % oid)
+		var rec := {"obj_key": "ore_test_%s" % oid, "ore_id": oid, "label": oid + "-Erz", "broken": false}
+		var broke := false
+		var drop_id := ""
+		var drop_cnt := 0
+		for _h in 24:
+			var ores := cm_ore.hit_ore_or_crystal(Vector2i.ZERO, rec, "ore", "stein")
+			var sfx_mat := "crystal" if oid == "kristall" else "ore"
+			sm.play_harvest_sound(sfx_mat, bool(ores.get("broken", false)), Vector3.ZERO)
+			if bool(ores.get("broken", false)):
+				broke = true
+				var dr: Array = ores.get("drops", [])
+				if not dr.is_empty():
+					drop_id = str(dr[0].get("id", ""))
+					drop_cnt = int(dr[0].get("count", 0))
+				break
+		_assert(broke and bool(rec.get("broken", false)) and drop_id == oid and drop_cnt == 2, "v0.60.1: Erz '%s' abbaubar (drop=%s x%d)" % [oid, drop_id, drop_cnt])
+	cm_ore.free()
 	await process_frame
