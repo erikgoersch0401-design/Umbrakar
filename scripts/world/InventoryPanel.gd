@@ -291,8 +291,46 @@ func _build_ui() -> void:
 	scroll.add_child(_recipe_list)
 
 
+class _DragSlotButton extends Button:
+	var slot_idx: int = -1
+	var panel_ref: InventoryPanel = null
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		if panel_ref == null or panel_ref._inventory == null or slot_idx < 0:
+			return null
+		var s := panel_ref._inventory.get_slot(slot_idx)
+		if s.is_empty():
+			return null
+		if get_viewport() != null and get_viewport().gui_is_dragging():
+			var preview := TextureRect.new()
+			preview.custom_minimum_size = Vector2(48, 48)
+			preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			preview.modulate = Color(1, 1, 1, 0.85)
+			var icon_n := get_node_or_null("Icon") as TextureRect
+			if icon_n != null and icon_n.texture != null:
+				preview.texture = icon_n.texture
+			set_drag_preview(preview)
+		return {"source": "inventory", "slot_idx": slot_idx}
+
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		return (data is Dictionary) and str((data as Dictionary).get("source", "")) == "inventory" and (data as Dictionary).has("slot_idx")
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		if panel_ref == null or panel_ref._inventory == null or not (data is Dictionary):
+			return
+		var from_idx := int((data as Dictionary).get("slot_idx", -1))
+		if from_idx < 0 or from_idx == slot_idx:
+			return
+		panel_ref._inventory.swap_slots(from_idx, slot_idx)
+		panel_ref._selected_slot = -1
+		panel_ref.refresh()
+
+
 func _make_slot_button(idx: int, corner_txt: String) -> Button:
-	var btn := Button.new()
+	var btn := _DragSlotButton.new()
+	btn.slot_idx = idx
+	btn.panel_ref = self
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.custom_minimum_size = Vector2(62, 62)
 	btn.clip_contents = true

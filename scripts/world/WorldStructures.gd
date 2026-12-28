@@ -5229,24 +5229,31 @@ func _build_surface_bunker_stairwell(
 		var c_bot := maxf(bottom_local_y, c_top - 3.0)
 		var c_h := c_top - c_bot
 		var c_cy := (c_top + c_bot) * 0.5
-		_add_bunker_box(stair_root, "StairCore_%d" % core_idx, Vector3(0.40, c_h, 2.30), Vector3(0.0, c_cy, 0.0), wall_m, true, "Bunker-Mittelwand", 6)
+		_add_bunker_box(stair_root, "StairCore_%d" % core_idx, Vector3(0.24, c_h, 2.00), Vector3(0.0, c_cy, 0.0), wall_m, true, "Bunker-Mittelwand", 6)
 		c_top = c_bot
 		core_idx += 1
 
-	# Unterer Stahlrahmen am Ausgang (x in [-2.20,+0.60]) + Bodenplatte
+	# Unterer Stahlrahmen am Ausgang (x in [-2.20,+0.60]) + echte Bunkertuer + Bodenplatte
 	_add_bunker_box(stair_root, "StairExitFrameL", Vector3(0.20, 2.75, 0.94), Vector3(-2.10, bottom_local_y + 1.375, -3.30), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
 	_add_bunker_box(stair_root, "StairExitFrameR", Vector3(0.20, 2.75, 0.94), Vector3(0.50, bottom_local_y + 1.375, -3.30), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
 	_add_bunker_box(stair_root, "StairExitFrameTop", Vector3(2.80, 0.24, 0.96), Vector3(-0.80, bottom_local_y + 2.66, -3.30), steel_m, true, "Bunker-Stahlrahmen", 6, "eisen")
+	var exit_door := BuildingDoor.new()
+	exit_door.name = "OberbunkerExitDoor"
+	exit_door.position = Vector3(-0.80, bottom_local_y, -3.30)
+	exit_door.front_only = true
+	exit_door.setup("Oberbunker-Ausgangstür", 2.40, 2.54, false, 98.0, {"key": "bunker_exit", "is_metal": true, "wood": Color(0.36, 0.40, 0.46), "trim": Color(0.76, 0.62, 0.34)})
+	stair_root.add_child(exit_door)
+	building_doors.append(exit_door)
 	_add_bunker_box(stair_root, "StairBottomFloor", Vector3(6.80, 0.40, 5.80), Vector3(0.0, bottom_local_y - 0.20, 0.05), stair_step_m, true, "Bunker-Bodenplatte", 6)
 
-	# Wechselnde, einzeln abbaubare Treppenlaeufe (StairFlight_*) mit breiten 180°-Zwischenetagen!
-	var run_len := 2.30
+	# Wechselnde, einzeln abbaubare Treppenlaeufe (StairFlight_*) mit deutlich breiteren 180°-Zwischenetagen!
+	var run_len := 2.00
 	var slope_len := sqrt(run_len * run_len + step_drop * step_drop)
 	var thick := 0.18
 	for fi in num_flights:
 		var is_even := (fi % 2 == 0)
-		var lane_x := -1.79 if is_even else 1.79
-		var lane_w := 3.14
+		var lane_x := -1.78 if is_even else 1.78
+		var lane_w := 3.26
 		var z_local_start := run_len * 0.5 if is_even else -run_len * 0.5
 		var z_local_end := -z_local_start
 		var y_top := -float(fi) * step_drop
@@ -5297,10 +5304,10 @@ func _build_surface_bunker_stairwell(
 		_add_bunker_box(flight_grp, "StairRailPostT_%d" % fi, Vector3(0.07, 0.94, 0.07), Vector3(local_rail_x, step_drop * 0.5 + 0.44, z_local_start), steel_m, false)
 		_add_bunker_box(flight_grp, "StairRailPostB_%d" % fi, Vector3(0.07, 0.94, 0.07), Vector3(local_rail_x, -step_drop * 0.5 + 0.44, z_local_end), steel_m, false)
 
-		# Breite 180°-Zwischenetage ("Treppenwende"): hinten 6.78x1.70 m, vorn 6.78x1.80 m!
+		# Breite 180°-Zwischenetage ("Treppenwende"): hinten 6.78x2.00 m, vorn 6.78x2.10 m!
 		if fi < num_flights - 1:
-			var land_d := 1.70 if is_even else 1.80
-			var land_z := -2.00 if is_even else 2.05
+			var land_d := 2.00 if is_even else 2.10
+			var land_z := -1.85 if is_even else 1.90
 			_add_bunker_box(stair_root, "StairLanding_%d" % fi, Vector3(6.78, 0.24, land_d), Vector3(0.0, y_bot - 0.12, land_z), stair_step_m, true, "Bunker-Treppenpodest", 6)
 			if fi >= 1 and fi % 2 == 1:
 				var ceil_y_l := (-0.26 if fi == 1 else (y_bot + 2.0 * step_drop - 0.24)) - 0.08
@@ -5372,6 +5379,10 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	# Einrichtung: Lager (links vorne), Schlafbereich (links hinten), Technik (rechts hinten)
 	_add_bunker_box(ab_root, "Lager_Regal", Vector3(1.0, 2.2, 3.8), Vector3(-6.2, 1.1, 0.6), _bunker_metal_mat)
 	_add_bunker_box(ab_root, "Lager_Kiste", Vector3(1.0, 0.9, 1.0), Vector3(-4.5, 0.45, 2.2), cot_m)
+	var ab_style := {"key": "bunker_ab", "wood": Color(0.46, 0.36, 0.26), "trim": Color(0.30, 0.32, 0.36)}
+	_build_openable_crate(ab_root, "BunkerTruhe_15", "Bunker-Vorratskiste", "kiste", Vector3(-4.2, 0.0, 0.4), 90.0, ab_style, "bunker_verlassen")
+	_build_openable_crate(ab_root, "BunkerTruhe_8", "Bunker-Schmuckkiste", "kleine_kiste", Vector3(-4.2, 0.0, -1.2), 90.0, ab_style, "bunker_verlassen")
+	_build_openable_barrel(ab_root, "BunkerFass_3", "Bunker-Fass", Vector3(5.6, 0.0, 1.8), 0.0, ab_style, "bunker_verlassen")
 	_add_bunker_box(ab_root, "Schlaf_Bett_1", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -7.2), cot_m)
 	_add_bunker_box(ab_root, "Schlaf_Bett_2", Vector3(2.2, 0.6, 1.0), Vector3(-5.6, 0.3, -9.4), cot_m)
 	_add_bunker_box(ab_root, "Technik_Konsole", Vector3(3.2, 1.1, 1.2), Vector3(4.8, 0.55, -9.5), _bunker_metal_mat)

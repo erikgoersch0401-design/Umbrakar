@@ -824,8 +824,8 @@ func _build_showcase_cavities() -> void:
 		"showcase": true,
 	})
 	# Flacher unterer Ausgangsstollen hinter der Treppenwende (-Z) -> Verlassener Bunker (Vorderwand Z=+4.8)
-	var be_exit_p0 := Vector3(roundf(be_wx) - 0.6, 44.5, roundf(be_wz) - 3.1)
-	var be_exit_p1 := Vector3(roundf(be_wx) - 0.4, 44.5, roundf(be_wz) - 8.2)
+	var be_exit_p0 := Vector3(roundf(be_wx) - 0.80, 44.5, roundf(be_wz) - 3.1)
+	var be_exit_p1 := Vector3(roundf(be_wx) - 0.80, 44.5, roundf(be_wz) - 8.2)
 	_showcase_cavities.append({
 		"id": "bunker_stair_bottom_exit",
 		"kind": "tunnel",
