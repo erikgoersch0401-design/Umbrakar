@@ -85,6 +85,10 @@ func _ready() -> void:
 	fauna_manager.name = "FaunaManager"
 	add_child(fauna_manager)
 	fauna_manager.creature_attacked_player.connect(_on_creature_attacked_player)
+	fauna_manager.village_status_message.connect(func(msg: String):
+		if world_hud != null and is_instance_valid(world_hud):
+			world_hud.show_status_toast(msg, 4.2)
+	)
 
 	for sim_node in [chunk_manager, fallen_trees_root, day_night, tide_cycle, weather_system, player, fauna_manager, _distant_ocean, _ash_footprints_root, world_drops_root, build_ghost, world_hud, debug_overlay]:
 		if sim_node != null:

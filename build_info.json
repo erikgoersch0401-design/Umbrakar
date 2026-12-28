@@ -1,6 +1,6 @@
 {
-	"version": "v0.57.0",
-	"phase": "Phase 6.1 · Grafik-Upgrade Etappe 1 — Jolt Physics, meshoptimizer, AgX/Forward+ Look-Dev, Brechungswasser, Foliage & Werkzeug-PBR",
+	"version": "v0.58.0",
+	"phase": "Phase 6.2 · Weibliche Standardvorlage (Hexe/Baeuerin), Berufs-Outfits & Hand-/Rueckentrage, tiefer Brunnen, Wand-Klettern/Dach-Kollision, Sitzen, Buergermeister & 50-Chunk-Wachensuche",
 	"commit": "local",
 	"built_at": "2026-12-28"
 }

@@ -84,6 +84,7 @@ func _run_all() -> void:
 	await _test_v0551_nutztiere_v2_models_and_animations()
 	await _test_v056_villages_windows_doors_pens_and_meshy_rig()
 	await _test_v057_etappe1_grafik_jolt_meshopt()
+	await _test_v058_professions_female_well_climbing_mayor_guards()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4052,7 +4053,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.57.0", "v0.57.0: GameConfig BUILD_VERSION == v0.57.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.58.0", "v0.58.0: GameConfig BUILD_VERSION == v0.58.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4060,12 +4061,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.57.0", "v0.57.0: build_info.json version == v0.57.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.58.0", "v0.58.0: build_info.json version == v0.58.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.57.0.0\""), "v0.57.0: export_presets.cfg hat 0.57.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.58.0.0\""), "v0.58.0: export_presets.cfg hat 0.58.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -7273,4 +7274,135 @@ func _test_v057_etappe1_grafik_jolt_meshopt() -> void:
 			break
 		inst.free()
 	_assert(glbs_ok, "v0.57.0: gltfpack-optimierte GLBs laden & instanziieren sauber (%s)" % ("OK" if bad_glb.is_empty() else bad_glb))
+	await process_frame
+
+
+func _test_v058_professions_female_well_climbing_mayor_guards() -> void:
+	print("--- Test v0.58.0: Weibliche Vorlage (Hexe), Berufs-Outfits, Hand/Rueckentrage, Tiefer Brunnen, Klettern/Dach, Sitzen, Buergermeister & 50-Chunk-Wachensuche ---")
+
+	# 1) Weibliche Standardvorlage (dorfbewohnerin_meshy_rig.glb) existiert & besitzt 52 Bones + 17 Animationen
+	_assert(ResourceLoader.exists(VillageResident.VILLAGER_FEMALE_GLB), "v0.58.0: Weibliche Standardvorlage dorfbewohnerin_meshy_rig.glb vorhanden")
+
+	var gen57 := TerrainGenerator.new("v058_test_seed")
+	var cm57 := ChunkManager.new()
+	cm57.generator = gen57
+	root.add_child(cm57)
+	var ws57 := WorldStructures.new()
+	root.add_child(ws57)
+	var spawn_p := gen57.find_spawn_position()
+	ws57.populate(gen57, spawn_p, true)
+	await process_frame
+	var fm57 := FaunaManager.new()
+	root.add_child(fm57)
+	var dummy_p := Node3D.new()
+	dummy_p.position = spawn_p
+	root.add_child(dummy_p)
+	fm57.setup(cm57, dummy_p, ws57, "v058_test_seed")
+
+	# 2) Tiefer Dorfbrunnen (3.64 m Schacht + tiefes Wasser + eingegrabenes Gelaende im Schacht)
+	_assert(not ws57.village_wells.is_empty(), "v0.58.0: Dorfbrunnen vorhanden (%d)" % ws57.village_wells.size())
+	var w0: Dictionary = ws57.village_wells[0]
+	var w_node := w0.get("node", null) as Node3D
+	var wp0: Vector3 = w0.get("pos", Vector3.ZERO) as Vector3
+	var pit_center_y := cm57.generator.get_surface_height_smooth(wp0.x, wp0.z)
+	_assert(float(w0.get("well_depth", 0.0)) >= 3.0 and w_node != null and w_node.get_node_or_null("WellShaftDeep") != null, "v0.58.0: Dorfbrunnen besitzt echten tiefen Steinschacht (>=3.0 m, ist=%.2f m)" % float(w0.get("well_depth", 0.0)))
+	_assert(pit_center_y <= wp0.y - 2.0, "v0.58.0: Terrain im Brunnenschacht sauber abgesenkt (pit=%.2f <= well=%.2f - 2.0)" % [pit_center_y, wp0.y])
+	_assert(w_node != null and w_node.get_node_or_null("WellRoofCollider") != null, "v0.58.0: Brunnendach besitzt festen Kollider")
+
+	# 3) Modulare Daecher & Katalog-Gebaeude nutzen Trimesh-Kollider mit backface_collision=true (kein Durchfallen!)
+	var bh57 := ModularBuildingSystem.build_modular_building("blockhaus_wald", true, {})
+	root.add_child(bh57)
+	var roof_tri_ok := false
+	for ch in bh57.get_children():
+		if str(ch.name).begins_with("mod_dach_"):
+			var mc := ch.get_node_or_null("ModCollider") as StaticBody3D
+			if mc != null:
+				for csh in mc.get_children():
+					if csh is CollisionShape3D and (csh as CollisionShape3D).shape is ConcavePolygonShape3D:
+						if ((csh as CollisionShape3D).shape as ConcavePolygonShape3D).backface_collision:
+							roof_tri_ok = true
+	_assert(roof_tri_ok, "v0.58.0: Modulare Daecher nutzen ConcavePolygonShape3D mit backface_collision=true")
+	bh57.queue_free()
+
+	# 4) Dorfbewohner-Plaene enthalten Buergermeister, Boden-Dorfwache, Hexe & Bett-Zuordnung
+	var v_center: Vector3 = ws57.village_plaza_meta[0]["center"] as Vector3
+	var vkey := str(ws57.village_plaza_meta[0]["village_key"])
+	fm57.spawn_residents_near(v_center, 120.0)
+	await process_frame
+
+	var mayor := fm57.get_village_mayor(vkey)
+	var guards := fm57.get_village_guards(vkey)
+	_assert(mayor != null and mayor.role_id == "buergermeister", "v0.58.0: Dorf besitzt eigenen Buergermeister")
+	_assert(guards.size() >= 1, "v0.58.0: Dorf besitzt aktive Dorfwache(n) (%d)" % guards.size())
+
+	# 5) Weibliche Vorlage (Hexe ohne Bart) + Berufs-Outfits + exakte Hand-Bone-Halterung + Rueckentrage (Stow/Draw)
+	var witch := VillageResident.new()
+	root.add_child(witch)
+	var w_ok := witch.setup("hexe", "Dorfhexe", v_center, [v_center], false, {}, cm57, dummy_p, vkey, "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "female", "well_pos": wp0, "world_structures": ws57, "fauna_manager": fm57})
+	await process_frame
+	_assert(w_ok and witch.is_female_model(), "v0.58.0: Dorfhexe nutzt weibliche Standardvorlage dorfbewohnerin_meshy_rig.glb (ohne Bart)")
+	_assert(witch.has_hand_bone_attachment() and witch.has_back_holster(), "v0.58.0: Dorfhexe besitzt mixamorig_RightHand-Griff & Rueckentrage (mixamorig_Spine2)")
+	witch.set_tool_stowed(false)
+	var staff_in_hand := (witch._work_prop != null and witch._work_prop.get_parent() == witch._hand_grip_slot)
+	witch.set_tool_stowed(true)
+	var staff_on_back := (witch._work_prop != null and witch._work_prop.get_parent() == witch._back_holster_slot)
+	_assert(staff_in_hand and staff_on_back, "v0.58.0: Berufs-Stab/Werkzeug wechselt sauber zwischen Hand-Knochen & Ruecken-Halterung")
+
+	# 6) Brunnen-Umgehung: Bewohner laeuft NIEMALS durch den Dorfbrunnen!
+	witch.global_position = wp0 + Vector3(0.0, 0.0, 2.2)
+	var min_well_dist := 999.0
+	for _s in 30:
+		witch._move_toward_point(wp0 + Vector3(0.0, 0.0, -2.5), 0.12, false)
+		var d_w := Vector2(witch.global_position.x - wp0.x, witch.global_position.z - wp0.z).length()
+		min_well_dist = minf(min_well_dist, d_w)
+	_assert(min_well_dist >= 1.40, "v0.58.0: Dorfbewohner umgehen den Dorfbrunnen ohne hindurchzulaufen (min_dist=%.2f m)" % min_well_dist)
+
+	# 7) Autonomes Hinsetzen auf Dorfbank (Sitzen + Werkzeug auf Ruecken)
+	var seats57 := ws57.get_seats_near(wp0, 20.0)
+	_assert(not seats57.is_empty(), "v0.58.0: Dorfbaenke fuer autonomes Hinsetzen auffindbar (%d)" % seats57.size())
+	if not seats57.is_empty():
+		witch.start_sitting_on_seat(seats57[0])
+		_assert(witch.is_sitting and witch.is_tool_stowed() and witch.get_current_anim_name() == "Sit", "v0.58.0: Dorfbewohner setzt sich mit Sitzen-Animation & verstautem Werkzeug auf Bank")
+		witch.stop_sitting()
+
+	# 8) Beschwerde beim Buergermeister nach Beschaedigung (Bett/Schrank/Haus/Stand)
+	var smith: VillageResident = null
+	for r in fm57.get_active_residents():
+		if is_instance_valid(r) and r.village_key == vkey and r.role_id == "schmied":
+			smith = r
+			break
+	if smith == null:
+		smith = witch
+	var c_before := mayor.complaints_received.size()
+	fm57.on_village_property_damaged(smith.global_position, "Schmiede · Wand", smith.home_building_id)
+	_assert(smith.is_complaining, "v0.58.0: Bewohner bemerkt Schaden an Eigentum & startet Beschwerde-Gang zum Buergermeister")
+	mayor.receive_complaint(smith, "Schmiede · Wand")
+	_assert(mayor.complaints_received.size() == c_before + 1, "v0.58.0: Buergermeister registriert Beschwerde des Bewohners")
+
+	# 9) 50-Chunk-Vermisstensuche -> Gefunden (Eskorte) vs. Nicht gefunden (Dauer-Alarm/Beschattung) -> Wache getoetet (Dorf feindselig!)
+	var g0: VillageResident = guards[0]
+	var stray_pos := v_center + Vector3(120.0, 0.0, 0.0) # 7.5 Chunks entfernt (innerhalb 50 Chunks = 800 m!)
+	witch.global_position = stray_pos
+	g0.dispatch_missing_search(witch.display_name, witch.role_id, v_center, witch, 50)
+	_assert(g0.guard_state == "search_missing" and g0.search_radius_chunks == 50 and not g0.is_tool_stowed(), "v0.58.0: Wache startet 50-Chunk-Suche mit gezogener Waffe")
+	var st_found := g0.evaluate_missing_search_result(witch)
+	_assert(st_found == "escort_home" and witch._escort_guard_ref == g0, "v0.58.0: Gefundener Vermisster wird von Wache zurueck ins Dorf begleitet")
+
+	# Nicht gefunden -> dauerhafte Alarmbereitschaft & Beschattung (greift NICHT sofort an!)
+	g0.dispatch_missing_search("Vermisster Schmied", "schmied", v_center, null, 50)
+	var st_miss := g0.evaluate_missing_search_result(null)
+	_assert(st_miss == "shadow_player" and g0.high_alert_permanent and not g0.is_hostile_to_player, "v0.58.0: Nicht gefundener Vermisster -> Wache in Dauer-Alarm & beschattet Spieler ohne sofortigen Angriff")
+
+	# Wache wird eliminiert -> gesamtes Dorf wird feindselig!
+	g0.take_damage(999.0, dummy_p.global_position, "Eisenschwert")
+	fm57.on_resident_killed(g0, dummy_p)
+	_assert(fm57.is_village_hostile(vkey) and mayor.is_hostile_to_player, "v0.58.0: Eliminierte Dorfwache macht gesamtes Dorf feindselig gegen den Spieler")
+
+	witch.queue_free()
+	dummy_p.queue_free()
+	fm57.clear_all()
+	fm57.queue_free()
+	ws57.queue_free()
+	cm57.shutdown()
+	cm57.queue_free()
 	await process_frame

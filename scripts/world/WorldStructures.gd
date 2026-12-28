@@ -546,6 +546,15 @@ func find_nearest_seat(
 	return best
 
 
+func get_seats_near(world_pos: Vector3, max_dist: float = 38.0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for seat in interactive_seats:
+		var sp: Vector3 = seat.get("pos", Vector3.ZERO) as Vector3
+		if sp.distance_to(world_pos) <= max_dist:
+			out.append(seat)
+	return out
+
+
 func find_nearest_bed(
 	world_pos: Vector3,
 	max_dist: float = 2.8,
@@ -1881,13 +1890,17 @@ func _populate_village_props(
 		if _place_bench_with_seat(props_root, "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, "Dorfbank") != null:
 			bench_cnt += 1
 
-	# 1 Wegweiser am Hauptzugang des Marktplatzes
+	# 1 Wegweiser am Hauptzugang des Marktplatzes (seitlich neben dem Weg, niemals mitten auf dem Weg!)
 	var sp_ang := 0.0
 	if not path_segments.is_empty():
 		var first_end: Vector2 = path_segments[0]["end"]
-		sp_ang = atan2(first_end.y - vc.z, first_end.x - vc.x) + 0.32
-	var swx := vc.x + cos(sp_ang) * 8.55
-	var swz := vc.z + sin(sp_ang) * 8.55
+		sp_ang = atan2(first_end.y - vc.z, first_end.x - vc.x) + 0.42
+	var swx := vc.x + cos(sp_ang) * 8.95
+	var swz := vc.z + sin(sp_ang) * 8.95
+	if _is_point_near_paths(Vector2(swx, swz), path_segments, 2.0):
+		sp_ang += 0.35
+		swx = vc.x + cos(sp_ang) * 9.25
+		swz = vc.z + sin(sp_ang) * 9.25
 	var swy := generator.get_surface_height_smooth(swx, swz) - 0.03
 	if _place_prop_glb(props_root, "res://assets/models/props/dorf_wegweiser.glb", "DorfWegweiser", Vector3(swx, swy, swz), rad_to_deg(-sp_ang) + 25.0, style, 1.0, 1.2) != null:
 		signpost_cnt += 1
@@ -1926,17 +1939,25 @@ func _populate_village_props(
 			_build_openable_barrel(props_root, "SchmiedeFass_%d" % crate_cnt, "Marktfass", sf_p, yaw_deg_b - 8.0, style, lm_key_props)
 			StructureCatalog.register_clear_zone(sk_p.x + right.x * 0.5, sk_p.z + right.z * 0.5, 1.4)
 			crate_cnt += 1
-		# Blumenzaun seitlich neben Wohn-/Hofgebaeuden (Tuerachse frei lassen!)
+		# Blumenzaeune / Blumentöpfe sauber SEITLICH an die Hauswand setzen (niemals mitten auf Dorfwege oder Tuerachsen!)
 		if bid in ["bauernhof_scheune", "blockhaus_wald", "fachwerk_haus", "haus_bauer"]:
 			var yaw_r2 := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
 			var right2 := Vector3(cos(yaw_r2), 0.0, -sin(yaw_r2))
 			var fwd2 := Vector3(sin(yaw_r2), 0.0, cos(yaw_r2))
 			var bp: Vector3 = pb["pos"]
+			var door_p: Vector3 = pb.get("door_front", bp + fwd2 * 4.5) as Vector3
 			for s_idx in 2:
 				var side_s := -1.0 if s_idx == 0 else 1.0
-				var fp := bp + right2 * (side_s * 3.1) + fwd2 * 4.25
+				var fp := bp + right2 * (side_s * 3.85) + fwd2 * 1.35
+				var fp2 := Vector2(fp.x, fp.z)
+				# Wenn zu nah an einem Weg, Brunnenplatz oder einer Tuer, weiter seitlich verschieben oder ueberspringen
+				if _is_point_near_paths(fp2, path_segments, 2.25) or fp2.distance_to(Vector2(door_p.x, door_p.z)) < 2.6 or fp2.distance_to(Vector2(vc.x, vc.z)) < 8.4:
+					fp = bp + right2 * (side_s * 4.55) + fwd2 * 0.25
+					fp2 = Vector2(fp.x, fp.z)
+				if _is_point_near_paths(fp2, path_segments, 2.15) or fp2.distance_to(Vector2(door_p.x, door_p.z)) < 2.3 or fp2.distance_to(Vector2(vc.x, vc.z)) < 8.0:
+					continue
 				fp.y = generator.get_surface_height_smooth(fp.x, fp.z) - 0.03
-				if _place_prop_glb(props_root, "res://assets/models/props/dorf_zaun_blumen.glb", "Blumenzaun_%d_%d" % [fence_cnt, s_idx], fp, float(pb.get("yaw_deg", 0.0)), style, 1.0, 1.6) != null:
+				if _place_prop_glb(props_root, "res://assets/models/props/dorf_zaun_blumen.glb", "Blumenzaun_%d_%d" % [fence_cnt, s_idx], fp, float(pb.get("yaw_deg", 0.0)) + side_s * 90.0, style, 0.92, 1.3) != null:
 					fence_cnt += 1
 
 	# Strassenlaternen entlang laengerer Dorfwege (>= 10 m)
@@ -1950,7 +1971,7 @@ func _populate_village_props(
 		var dir2 := (p1 - p0) / seg_len
 		var side2 := Vector2(-dir2.y, dir2.x)
 		var side_sign := 1.0 if (pi % 2) == 0 else -1.0
-		var lp2 := p0.lerp(p1, 0.56) + side2 * (2.05 * side_sign)
+		var lp2 := p0.lerp(p1, 0.56) + side2 * (2.25 * side_sign)
 		var ly2 := generator.get_surface_height_smooth(lp2.x, lp2.y) - 0.03
 		var lyaw := rad_to_deg(atan2(-side2.x * side_sign, -side2.y * side_sign))
 		if _place_street_lantern(props_root, "WegLaterne_%d" % pi, Vector3(lp2.x, ly2, lp2.y), lyaw, style) != null:
@@ -1964,6 +1985,24 @@ func _populate_village_props(
 		"crate_count": crate_cnt,
 		"prop_count": lantern_cnt + bench_cnt + signpost_cnt + fence_cnt + crate_cnt,
 	}
+
+
+static func _is_point_near_paths(pt: Vector2, path_segments: Array, min_dist: float) -> bool:
+	for seg_v in path_segments:
+		var seg: Dictionary = seg_v
+		var a: Vector2 = seg.get("start", Vector2.ZERO) as Vector2
+		var b: Vector2 = seg.get("end", Vector2.ZERO) as Vector2
+		var ab := b - a
+		var len_sq := ab.length_squared()
+		if len_sq < 0.001:
+			if pt.distance_to(a) < min_dist:
+				return true
+			continue
+		var t := clampf((pt - a).dot(ab) / len_sq, 0.0, 1.0)
+		var proj := a + ab * t
+		if pt.distance_to(proj) < min_dist:
+			return true
+	return false
 
 
 func _build_container_loot(container_type: String, style_key: String, salt: int) -> Array[Dictionary]:
@@ -2278,13 +2317,19 @@ static func _build_hollow_ring_mesh(inner_r: float, outer_r: float, height: floa
 	return st.commit()
 
 
-static func _build_water_disc_mesh(radius: float, segs: int = 16, rings: int = 4) -> ArrayMesh:
+static func _build_water_disc_mesh(radius: float, segs: int = 20, rings: int = 6) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col := Color(0.18, 0.18, 0.18, 1.0) # v_depth ~= 2.88 m in hollow_water.gdshader
 	for ri in rings:
-		var r0 := radius * (float(ri) / float(rings))
-		var r1 := radius * (float(ri + 1) / float(rings))
+		var f0 := float(ri) / float(rings)
+		var f1 := float(ri + 1) / float(rings)
+		var r0 := radius * f0
+		var r1 := radius * f1
+		# Radialer Tiefenverlauf (0.26 = ~4.1 m Tiefe in Schachtmitte, 0.06 = ~1.0 m am nassen Steinrand)
+		var c0 := lerpf(0.26, 0.065, f0 * f0)
+		var c1 := lerpf(0.26, 0.065, f1 * f1)
+		var col0 := Color(c0, c0, c0, 1.0)
+		var col1 := Color(c1, c1, c1, 1.0)
 		for si in segs:
 			var a0 := float(si) * (TAU / float(segs))
 			var a1 := float(si + 1) * (TAU / float(segs))
@@ -2293,22 +2338,24 @@ static func _build_water_disc_mesh(radius: float, segs: int = 16, rings: int = 4
 			var p10 := Vector3(cos(a0) * r1, 0.0, sin(a0) * r1)
 			var p11 := Vector3(cos(a1) * r1, 0.0, sin(a1) * r1)
 			if ri == 0:
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+				st.set_color(col0); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col1); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
+				st.set_color(col1); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
 			else:
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
-				st.set_color(col); st.set_normal(Vector3.UP); st.set_uv(Vector2(p01.x, p01.z)); st.add_vertex(p01)
+				st.set_color(col0); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col1); st.set_normal(Vector3.UP); st.set_uv(Vector2(p10.x, p10.z)); st.add_vertex(p10)
+				st.set_color(col1); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+				st.set_color(col0); st.set_normal(Vector3.UP); st.set_uv(Vector2(p00.x, p00.z)); st.add_vertex(p00)
+				st.set_color(col1); st.set_normal(Vector3.UP); st.set_uv(Vector2(p11.x, p11.z)); st.add_vertex(p11)
+				st.set_color(col0); st.set_normal(Vector3.UP); st.set_uv(Vector2(p01.x, p01.z)); st.add_vertex(p01)
 	return st.commit()
 
 
 func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float, wz: float, style: Dictionary, village_key: String = "") -> float:
 	var wy := float(generator.get_column_info(int(floor(wx)), int(floor(wz)))["surface_y_f"]) - 0.04
 	generator.register_terrain_pad(wx, wz, 2.5, 2.5, 0.0, wy, 4.5, 0.0, false)
+	# Echter tiefer Brunnenschacht im Gelaende (3.35 m tief unter Brunnensockel!)
+	generator.register_well_pit(wx, wz, 0.88, wy - 3.35)
 	StructureCatalog.register_clear_zone(wx, wz, 5.5)
 
 	var well := Node3D.new()
@@ -2317,77 +2364,100 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 
 	var stone_mat := _get_stone_mat(style, "well_stone", 0.55)
 	var coping_mat := _get_stone_mat(style, "well_coping", 0.72)
+	var wet_shaft_mat := StandardMaterial3D.new()
+	wet_shaft_mat.albedo_color = Color(0.14, 0.19, 0.21)
+	wet_shaft_mat.roughness = 0.42
+	wet_shaft_mat.metallic = 0.05
 	var wood_tint: Color = style.get("hut_wood", Color(0.76, 0.62, 0.46)).lerp(Color.WHITE, 0.42)
 	var timber_mat := _get_oak_timber_mat("well_" + str(style.get("key", "def")), wood_tint, 0.75)
 	var plank_mat := _get_wood_planks_mat("well_bucket", Color(0.84, 0.70, 0.54), 1.1)
 	var roof_mat := _get_roof_mat(style, "well_roof", 0.62)
 	var iron_mat := _bunker_rust_mat if _bunker_rust_mat != null else _bunker_metal_mat
-	var basin_mat := _bunker_floor_mat if _bunker_floor_mat != null else stone_mat
+	var basin_mat := StandardMaterial3D.new()
+	basin_mat.albedo_color = Color(0.08, 0.12, 0.15)
+	basin_mat.roughness = 0.55
 
-	# Pflasterstein-Sockelring rund um den Brunnen
+	# Pflasterstein-Sockelring rund um den Brunnen (hohler Ring, damit der tiefe Schacht in der Mitte offen bleibt!)
 	var apron := MeshInstance3D.new()
 	apron.name = "WellApron"
-	var apm := CylinderMesh.new()
-	apm.top_radius = 1.95
-	apm.bottom_radius = 2.15
-	apm.height = 0.22
-	apm.radial_segments = 16
-	apron.mesh = apm
+	apron.mesh = _build_hollow_ring_mesh(0.86, 2.10, 0.20, 20)
 	apron.material_override = coping_mat
 	apron.lod_bias = 4.0
 	apron.position = Vector3(0.0, -0.02, 0.0)
 	well.add_child(apron)
 
-	# Echter hohler Brunnenring (kein Z-Fighting mit Wasser!)
+	# Tiefer, nass-moosiger unterirdischer Steinschacht (y = -3.35 .. +0.02)
+	var deep_shaft := MeshInstance3D.new()
+	deep_shaft.name = "WellShaftDeep"
+	deep_shaft.mesh = _build_hollow_ring_mesh(0.83, 1.16, 3.38, 20)
+	deep_shaft.material_override = wet_shaft_mat
+	deep_shaft.lod_bias = 4.0
+	deep_shaft.position = Vector3(0.0, -1.67, 0.0)
+	well.add_child(deep_shaft)
+
+	# Echter hohler Brunnenring ueber dem Boden (y = -0.02 .. +0.98) + solide Kollision
 	var rim := MeshInstance3D.new()
 	rim.name = "WellCurb"
-	rim.mesh = _build_hollow_ring_mesh(0.86, 1.18, 1.00, 16)
+	rim.mesh = _build_hollow_ring_mesh(0.86, 1.18, 1.00, 20)
 	rim.material_override = stone_mat
 	rim.lod_bias = 4.0
 	rim.position = Vector3(0.0, 0.48, 0.0)
-	_add_box_collider(rim, Vector3(2.25, 1.00, 2.25), true, "Dorfbrunnen · Brunnenring")
+	_add_box_collider(rim, Vector3(2.42, 1.12, 2.42), true, "Dorfbrunnen · Brunnenring")
 	well.add_child(rim)
 
 	# Ueberstehender hohler Decksteinrand (y = 0.93 .. 1.08)
 	var lip := MeshInstance3D.new()
 	lip.name = "WellLip"
-	lip.mesh = _build_hollow_ring_mesh(0.83, 1.29, 0.15, 16)
+	lip.mesh = _build_hollow_ring_mesh(0.83, 1.29, 0.15, 20)
 	lip.material_override = coping_mat
 	lip.lod_bias = 4.0
 	lip.position = Vector3(0.0, 1.005, 0.0)
 	well.add_child(lip)
 
-	# Dunkler, nasser Brunnengrund (Oberkante y = 0.12)
+	# Dunkler, tiefer Brunnengrund bei y = -3.18 m mit sichtbaren Flusskieseln im tiefen Wasser
 	var basin := MeshInstance3D.new()
 	basin.name = "WellBasinFloor"
 	var bfm := CylinderMesh.new()
 	bfm.top_radius = 0.87
 	bfm.bottom_radius = 0.87
-	bfm.height = 0.10
+	bfm.height = 0.16
 	bfm.radial_segments = 16
 	basin.mesh = bfm
 	basin.material_override = basin_mat
 	basin.lod_bias = 4.0
-	basin.position = Vector3(0.0, 0.07, 0.0)
+	basin.position = Vector3(0.0, -3.22, 0.0)
 	well.add_child(basin)
 
-	# Echtes animiertes Wasser (hollow_water.gdshader) tief im Schacht bei y = 0.74 (0.34 m unter Lippe!)
+	for pi in 5:
+		var pa := float(pi) * 1.26 + 0.4
+		var pr := 0.22 + float(pi % 3) * 0.18
+		var peb := MeshInstance3D.new()
+		peb.name = "WellFloorStone_%d" % pi
+		var spm := SphereMesh.new()
+		spm.radius = 0.12 + float(pi % 2) * 0.05
+		spm.height = 0.14
+		peb.mesh = spm
+		peb.material_override = stone_mat
+		peb.position = Vector3(cos(pa) * pr, -3.10, sin(pa) * pr)
+		well.add_child(peb)
+
+	# Echtes klassisches animiertes Wasser (hollow_water.gdshader) bei y = 0.46 (0.62 m unter Lippe, 3.64 m tief!)
 	var water := MeshInstance3D.new()
 	water.name = "WellWater"
-	water.mesh = _build_water_disc_mesh(0.855, 16, 4)
+	water.mesh = _build_water_disc_mesh(0.855, 20, 6)
 	water.material_override = HollowMaterials.get_well_water_material()
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.lod_bias = 4.0
-	water.position = Vector3(0.0, 0.74, 0.0)
+	water.position = Vector3(0.0, 0.46, 0.0)
 	well.add_child(water)
 
-	# Eichen-Tragebalken + Kopfbänder + Winde + Seil + Eimer
+	# Eichen-Tragebalken (mit Kollision!) + Kopfbänder + Winde + Seil + Eimer
 	for px_v in [-0.98, 0.98]:
 		var px := float(px_v)
-		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, false, "Dorfbrunnen · Holzpfosten")
+		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, true, "Dorfbrunnen · Holzpfosten")
 		var brace := _add_local_box(well, "WellBrace", Vector3(0.12, 0.62, 0.12), Vector3(px * 0.78, 2.55, 0.0), timber_mat, false, "Dorfbrunnen · Kopfband")
 		brace.rotation.z = signf(px) * 0.72
-	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, false, "Dorfbrunnen · Firstbalken")
+	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, true, "Dorfbrunnen · Firstbalken")
 
 	var winch_pivot := Node3D.new()
 	winch_pivot.name = "WellWinchPivot"
@@ -2414,10 +2484,10 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	var rpm := CylinderMesh.new()
 	rpm.top_radius = 0.024
 	rpm.bottom_radius = 0.024
-	rpm.height = 0.62
+	rpm.height = 0.76
 	rope.mesh = rpm
 	rope.material_override = plank_mat
-	rope.position = Vector3(0.0, 1.40, 0.0)
+	rope.position = Vector3(0.0, 1.34, 0.0)
 	well.add_child(rope)
 
 	var bucket := MeshInstance3D.new()
@@ -2429,11 +2499,23 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	bkm.radial_segments = 10
 	bucket.mesh = bkm
 	bucket.material_override = plank_mat
-	bucket.position = Vector3(0.0, 1.12, 0.0)
+	bucket.position = Vector3(0.0, 1.02, 0.0)
 	well.add_child(bucket)
 
-	# Echtes zweiflaechiges Satteldach mit Firstbalken & Giebel-Dreieck (kein rohes PrismMesh!)
+	# Echtes zweiflaechiges Satteldach mit Firstbalken & Kollision (begehbar!)
 	_add_pitched_roof(well, Vector3(0.0, 2.86, 0.0), 2.75, 2.25, 0.96, roof_mat, timber_mat, timber_mat, "WellRoof")
+	var wr_col := StaticBody3D.new()
+	wr_col.name = "WellRoofCollider"
+	wr_col.collision_layer = 1
+	wr_col.position = Vector3(0.0, 3.18, 0.0)
+	wr_col.set_meta("village_structure", true)
+	wr_col.set_meta("structure_label", "Dorfbrunnen · Dach")
+	var wr_cs := CollisionShape3D.new()
+	var wr_box := BoxShape3D.new()
+	wr_box.size = Vector3(2.75, 0.35, 2.25)
+	wr_cs.shape = wr_box
+	wr_col.add_child(wr_cs)
+	well.add_child(wr_col)
 
 	# Geschmiedete Laterne unter dem Dachfirst
 	_add_lantern_fixture(well, Vector3(0.0, 2.52, 0.62), style.get("light_color", Color(1.0, 0.78, 0.42)), 2.0, 11.0)
@@ -2445,6 +2527,9 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 		"village_key": village_key,
 		"pos": Vector3(wx, wy, wz),
 		"stand_pos": stand_p,
+		"water_y": wy + 0.46,
+		"well_depth": 3.64,
+		"collision_radius": 1.32,
 		"winch_pivot": winch_pivot,
 		"rope": rope,
 		"bucket": bucket,
@@ -2801,8 +2886,25 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		elif b_id == "windmuehle":
 			resident_defs.append({"role": "mueller", "name": "Dorfmüller", "gender": "male", "dwarf": false, "wps": [dfp_g, well_front], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
 
-	resident_defs.append({"role": "bauer", "name": "Dorfbewohner", "gender": "male", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
-	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "gender": "male", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
+	# Buergermeister (Dorfleitung, nimmt Beschwerden entgegen & koordiniert Wachen) + Boden-Dorfwache
+	var mayor_p := Vector3(vc.x + 3.2, generator.get_surface_height_smooth(vc.x + 3.2, vc.z - 2.6), vc.z - 2.6)
+	var guard_patrol_a := Vector3(vc.x - 4.4, generator.get_surface_height_smooth(vc.x - 4.4, vc.z - 3.6), vc.z - 3.6)
+	var guard_patrol_b := Vector3(vc.x + 4.4, generator.get_surface_height_smooth(vc.x + 4.4, vc.z + 3.8), vc.z + 3.8)
+	resident_defs.append({
+		"role": "buergermeister", "name": "Bürgermeister", "gender": "male", "dwarf": false,
+		"wps": [mayor_p, well_front, well_side, stall_b_fb], "home": mayor_p,
+		"work_pos": mayor_p, "work_look_pos": well_pos_v, "work_action": "govern",
+		"station_door_front": Vector3.ZERO, "pref_bid": "fachwerk_haus",
+	})
+	resident_defs.append({
+		"role": "wache", "name": "Dorfplatz-Wache", "gender": "male", "dwarf": false,
+		"wps": [guard_patrol_a, well_front, guard_patrol_b, well_side], "home": guard_patrol_a,
+		"work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "",
+		"pref_bid": "", "is_ground_guard": true,
+	})
+	resident_defs.append({"role": "bauer", "name": "Bauer", "gender": "male", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "haus_bauer"})
+	resident_defs.append({"role": "bauer", "name": "Bäuerin", "gender": "female", "dwarf": false, "wps": [well_side, farm_p, well_front, stall_b_fb], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "haus_bauer"})
+	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "gender": "male", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "blockhaus_wald"})
 
 	# Jedem Bewohner eindeutig ein freies Bett zuweisen (bevorzugt im eigenen Gebaeude!)
 	var planned_residents := 0
@@ -2812,27 +2914,32 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		var hp: Vector3 = rd.get("home", wps[0]) as Vector3
 		var pref_bid := str(rd.get("pref_bid", ""))
 		var chosen_bed: Dictionary = {}
+		var chosen_bed_idx := -1
 		if not pref_bid.is_empty():
 			for bi in village_beds.size():
 				if not bool(village_beds[bi]["assigned"]) and str(village_beds[bi]["building_id"]) == pref_bid:
 					village_beds[bi]["assigned"] = true
 					chosen_bed = village_beds[bi]
+					chosen_bed_idx = bi
 					break
 		if chosen_bed.is_empty():
 			for bi in village_beds.size():
 				if not bool(village_beds[bi]["assigned"]):
 					village_beds[bi]["assigned"] = true
 					chosen_bed = village_beds[bi]
+					chosen_bed_idx = bi
 					break
 		village_resident_plans.append({
 			"plan_key": "%s_res_%d" % [lm_key, ri],
 			"village_key": lm_key,
+			"village_center": vc,
 			"role_id": str(rd["role"]),
 			"display_name": str(rd["name"]),
 			"gender": str(rd.get("gender", "male")),
 			"home_pos": hp,
 			"waypoints": wps,
 			"is_dwarf": bool(rd["dwarf"]),
+			"is_ground_guard": bool(rd.get("is_ground_guard", false)),
 			"style": style,
 			"work_pos": rd.get("work_pos", Vector3.ZERO) as Vector3,
 			"work_look_pos": rd.get("work_look_pos", Vector3.ZERO) as Vector3,
@@ -2841,11 +2948,14 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"merchant_profile": str(rd.get("merchant_profile", "")),
 			"initial_water": int(rd.get("initial_water", 0)),
 			"stagger_idx": int(rd.get("stagger_idx", 0)),
+			"home_building_id": str(chosen_bed.get("building_id", pref_bid)),
+			"bed_id": ("%s_bed_%d" % [lm_key, chosen_bed_idx]) if chosen_bed_idx >= 0 else "",
 			"bed_pos": chosen_bed.get("pos", Vector3.ZERO) as Vector3,
 			"bed_yaw_deg": float(chosen_bed.get("yaw_deg", 0.0)),
 			"bed_door_front": chosen_bed.get("door_front", Vector3.ZERO) as Vector3,
 			"well_pos": well_pos_v,
 			"well_stand_pos": well_stand_p,
+			"well_radius": 1.65,
 		})
 		planned_residents += 1
 

@@ -568,6 +568,16 @@ static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dic
 		top_cs.shape = top_bx
 		top_cs.position = Vector3(0.0, sz.y - 0.32, 0.0)
 		sb.add_child(top_cs)
+	elif mod_id.begins_with("mod_dach_") or mod_id == "mod_treppe_holz":
+		# Exakte Trimesh-Kollision mit backface_collision=true -> Spieler steht stabil auf jedem schraegen Dach & Treppenstufe!
+		var added_tri := _add_trimesh_shapes_recursive(part_root, part_root, sb)
+		if not added_tri:
+			var cs_fb := CollisionShape3D.new()
+			var bx_fb := BoxShape3D.new()
+			bx_fb.size = sz
+			cs_fb.shape = bx_fb
+			cs_fb.position = Vector3(0.0, sz.y * 0.5, 0.0)
+			sb.add_child(cs_fb)
 	else:
 		var cs := CollisionShape3D.new()
 		var bx := BoxShape3D.new()
@@ -577,6 +587,33 @@ static func _attach_module_collision(part_root: Node3D, mod_id: String, def: Dic
 		sb.add_child(cs)
 
 	part_root.add_child(sb)
+
+
+static func _add_trimesh_shapes_recursive(node: Node, root: Node3D, target_body: StaticBody3D) -> bool:
+	var any_added := false
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var sh := mi.mesh.create_trimesh_shape()
+			if sh != null:
+				if sh is ConcavePolygonShape3D:
+					(sh as ConcavePolygonShape3D).backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = sh
+				# Lokale Transformation relativ zum Modul-Root uebernehmen
+				var rel := Transform3D.IDENTITY
+				var cur: Node = mi
+				while cur != null and cur != root:
+					if cur is Node3D:
+						rel = (cur as Node3D).transform * rel
+					cur = cur.get_parent()
+				cs.transform = rel
+				target_body.add_child(cs)
+				any_added = true
+	for ch in node.get_children():
+		if _add_trimesh_shapes_recursive(ch, root, target_body):
+			any_added = true
+	return any_added
 
 
 ## Baut ein komplettes modulares Gebaeude aus allen seinen einzeln abbaubaren Teilen auf!

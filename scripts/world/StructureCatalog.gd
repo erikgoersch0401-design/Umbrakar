@@ -272,6 +272,7 @@ static func _build_filtered_door_trimesh(mesh: Mesh, door_cfg: Dictionary, back_
 	if kept.is_empty():
 		return null
 	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
 	shape.set_faces(kept)
 	return shape
 
@@ -516,6 +517,8 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 								shape = _build_filtered_door_trimesh(sub_mesh, door_cfg, back_door_cfg)
 							else:
 								shape = sub_mesh.create_trimesh_shape()
+								if shape is ConcavePolygonShape3D:
+									(shape as ConcavePolygonShape3D).backface_collision = true
 							if shape != null:
 								_trimesh_shape_cache[m_key] = shape
 						if shape != null:
@@ -545,6 +548,8 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 							shape = _build_filtered_door_trimesh(mi.mesh, door_cfg, back_door_cfg)
 						else:
 							shape = mi.mesh.create_trimesh_shape()
+							if shape is ConcavePolygonShape3D:
+								(shape as ConcavePolygonShape3D).backface_collision = true
 						if shape != null:
 							_trimesh_shape_cache[m_key] = shape
 					if shape != null:

@@ -7,10 +7,11 @@ extends Node3D
 
 signal creature_attacked_player(damage: float, source_label: String, knockback_dir: Vector3)
 signal creature_died(creature: FaunaCreature, drops: Array, world_pos: Vector3)
+signal village_status_message(msg: String)
 
 const CELL_SIZE := 48.0
 const MAX_ACTIVE_CREATURES := 24
-const MAX_ACTIVE_RESIDENTS := 28
+const MAX_ACTIVE_RESIDENTS := 32
 const MAX_UNDERGROUND_MOBS := 12
 const MAX_SPAWNS_PER_FRAME := 1
 const MAX_QUEUE_LEN := 12
@@ -59,6 +60,9 @@ var _spawned_villages: Dictionary = {} # village_idx -> true
 var _spawned_pens: Dictionary = {} # pen_idx -> true
 var _spawned_resident_keys: Dictionary = {} # plan_key -> true
 var _spawned_ug_zones: Dictionary = {} # zone_key -> true
+var _hostile_villages: Dictionary = {} # village_key -> true
+var _missing_dispatched: Dictionary = {} # "vkey::name" -> true
+var _roll_call_timer: float = 0.0
 var _update_timer: float = 0.0
 var _seed_int: int = 482917
 var difficulty: String = "Normal"
@@ -240,6 +244,10 @@ func _process(delta: float) -> void:
 			spawn_creature(str(req["id"]), req["pos"] as Vector3, p_ref, str(req["cell_key"]))
 			spawned_this_frame += 1
 	_update_timer += delta
+	_roll_call_timer += delta
+	if _roll_call_timer >= 4.0:
+		_roll_call_timer = 0.0
+		run_mayor_roll_call()
 	if _update_timer < get_update_interval():
 		return
 	_update_timer = 0.0
@@ -263,7 +271,8 @@ func _despawn_far(player_pos: Vector3) -> void:
 	for r in _residents:
 		if not is_instance_valid(r) or r.is_dead:
 			continue
-		if r.global_position.distance_to(player_pos) > DESPAWN_DIST + 20.0:
+		var keep_alert_guard := (r.role_id == "wache" and r.guard_state in ["search_missing", "escort_home", "shadow_player", "hostile_combat"])
+		if not keep_alert_guard and r.global_position.distance_to(player_pos) > DESPAWN_DIST + 20.0:
 			if r.has_meta("plan_key"):
 				_spawned_resident_keys.erase(str(r.get_meta("plan_key")))
 			r.queue_free()
@@ -297,6 +306,10 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 	var style: Dictionary = plan.get("style", {})
 	var extra := {
 		"gender": str(plan.get("gender", "male")),
+		"village_center": plan.get("village_center", plan.get("home_pos", Vector3.ZERO)) as Vector3,
+		"home_building_id": str(plan.get("home_building_id", "")),
+		"bed_id": str(plan.get("bed_id", "")),
+		"is_ground_guard": bool(plan.get("is_ground_guard", false)),
 		"merchant_profile": str(plan.get("merchant_profile", "")),
 		"bed_pos": plan.get("bed_pos", Vector3.ZERO) as Vector3,
 		"bed_yaw_deg": float(plan.get("bed_yaw_deg", 0.0)),
@@ -304,10 +317,12 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 		"station_door_front": plan.get("station_door_front", Vector3.ZERO) as Vector3,
 		"well_pos": plan.get("well_pos", Vector3.ZERO) as Vector3,
 		"well_stand_pos": plan.get("well_stand_pos", Vector3.ZERO) as Vector3,
+		"well_radius": float(plan.get("well_radius", 1.65)),
 		"initial_water": int(plan.get("initial_water", 0)),
 		"stagger_idx": int(plan.get("stagger_idx", 0)),
 		"time_of_day": current_time_of_day,
 		"world_structures": world_structures,
+		"fauna_manager": self,
 	}
 	var ok := vr.setup(
 		str(plan.get("role_id", "bauer")),
@@ -328,6 +343,15 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 	if not ok:
 		vr.queue_free()
 		return null
+	vr.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
+		creature_attacked_player.emit(dmg, src, kb)
+	)
+	vr.village_alert_message.connect(func(msg: String) -> void:
+		village_status_message.emit(msg)
+	)
+	var vk := str(plan.get("village_key", ""))
+	if _hostile_villages.has(vk):
+		vr.set_village_hostile(true)
 	if not pkey.is_empty():
 		vr.set_meta("plan_key", pkey)
 		_spawned_resident_keys[pkey] = true
@@ -361,6 +385,129 @@ func find_nearest_resident(pos: Vector3, max_dist: float = 4.6) -> VillageReside
 				best_d = d
 				best = r
 	return best
+
+
+func get_village_mayor(village_key: String) -> VillageResident:
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead and r.village_key == village_key and r.role_id == "buergermeister":
+			return r
+	return null
+
+
+func get_village_guards(village_key: String) -> Array[VillageResident]:
+	var out: Array[VillageResident] = []
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead and r.village_key == village_key and r.role_id == "wache":
+			out.append(r)
+	return out
+
+
+func is_village_hostile(village_key: String) -> bool:
+	return _hostile_villages.has(village_key)
+
+
+func trigger_village_hostility(village_key: String, reason: String = "Dorfwache eliminiert") -> void:
+	if village_key.is_empty():
+		return
+	_hostile_villages[village_key] = true
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead and r.village_key == village_key:
+			r.set_village_hostile(true)
+	village_status_message.emit("ALARM: Das gesamte Dorf ist dir ab sofort feindlich gesinnt! (%s)" % reason)
+
+
+func on_village_property_damaged(world_pos: Vector3, part_label: String, building_id: String = "") -> void:
+	_prune_invalid()
+	var best_res: VillageResident = null
+	var best_score := 26.0
+	for r in _residents:
+		if not is_instance_valid(r) or r.is_dead or r.role_id in ["buergermeister", "wache"]:
+			continue
+		var d_bed := r.bed_pos.distance_to(world_pos) if r.has_bed else 999.0
+		var d_work := r.work_pos.distance_to(world_pos) if r.has_workstation else 999.0
+		var d_cur := r.global_position.distance_to(world_pos)
+		var score := minf(d_bed, minf(d_work, d_cur))
+		if not building_id.is_empty() and r.home_building_id == building_id:
+			score *= 0.45
+		if score < best_score:
+			best_score = score
+			best_res = r
+	if best_res == null:
+		return
+	var mayor := get_village_mayor(best_res.village_key)
+	var reason := "Beschädigt/abgebaut: %s" % part_label
+	if mayor != null:
+		best_res.report_property_complaint(reason, mayor)
+		village_status_message.emit("%s bemerkt den Schaden (%s) und geht zum Bürgermeister!" % [best_res.display_name, part_label])
+
+
+func on_mayor_received_complaint(village_key: String, _mayor: VillageResident, reporter: VillageResident, reason: String) -> void:
+	var guards := get_village_guards(village_key)
+	for g in guards:
+		if g.guard_state == "patrol":
+			g.set_tool_stowed(false)
+			if reporter != null and is_instance_valid(reporter):
+				g.dialogue_text = "%s: „Der Bürgermeister hat mich wegen %s (%s) alarmiert — ich halte die Augen offen!“" % [g.display_name, reporter.display_name, reason]
+			break
+
+
+func on_resident_killed(resident: VillageResident, _killer: Node3D = null) -> void:
+	if resident == null:
+		return
+	var vkey := resident.village_key
+	if resident.role_id == "wache":
+		trigger_village_hostility(vkey, "%s wurde getötet" % resident.display_name)
+		return
+	# Vermisster/getoeteter Bewohner oder fehlende Arbeitsgruppe -> Buergermeister schickt Wache auf 50-Chunk-Suche!
+	var mayor := get_village_mayor(vkey)
+	var guards := get_village_guards(vkey)
+	var dispatch_guard: VillageResident = null
+	for g in guards:
+		if g.is_ground_guard and g.guard_state == "patrol":
+			dispatch_guard = g
+			break
+	if dispatch_guard == null and not guards.is_empty():
+		dispatch_guard = guards[0]
+	var m_key := "%s::%s" % [vkey, resident.display_name]
+	_missing_dispatched[m_key] = true
+	if mayor != null:
+		mayor.receive_complaint(resident, "Bewohner / Arbeitsgruppe '%s' fehlt!" % resident.display_name)
+	if dispatch_guard != null:
+		dispatch_guard.dispatch_missing_search(resident.display_name, resident.role_id, resident.village_center, null, VillageResident.MISSING_SEARCH_MAX_CHUNKS)
+
+
+func run_mayor_roll_call(target_village_key: String = "") -> Array[Dictionary]:
+	var dispatched: Array[Dictionary] = []
+	var mayors: Array[VillageResident] = []
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead and r.role_id == "buergermeister":
+			if target_village_key.is_empty() or r.village_key == target_village_key:
+				mayors.append(r)
+	for mayor in mayors:
+		var vk := mayor.village_key
+		if _hostile_villages.has(vk):
+			continue
+		var guards := get_village_guards(vk)
+		var avail_guard: VillageResident = null
+		for g in guards:
+			if g.guard_state == "patrol":
+				avail_guard = g
+				if g.is_ground_guard:
+					break
+		if avail_guard == null:
+			continue
+		# Pruefe, ob ein lebender Dorfbewohner weit vom Dorf abgekommen ist (> 45 m, innerhalb 50 Chunks)
+		for r in _residents:
+			if not is_instance_valid(r) or r.is_dead or r.village_key != vk or r.role_id in ["buergermeister", "wache"]:
+				continue
+			var d_vc := r.global_position.distance_to(mayor.village_center)
+			var m_key := "%s::stray::%s" % [vk, r.display_name]
+			if d_vc > 45.0 and d_vc <= VillageResident.MISSING_SEARCH_MAX_DIST_M and not _missing_dispatched.has(m_key):
+				_missing_dispatched[m_key] = true
+				avail_guard.dispatch_missing_search(r.display_name, r.role_id, mayor.village_center, r, VillageResident.MISSING_SEARCH_MAX_CHUNKS)
+				dispatched.append({"village_key": vk, "guard": avail_guard, "missing": r.display_name, "alive": true})
+				break
+	return dispatched
 
 
 func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCreature = null, cell_key: String = "") -> FaunaCreature:

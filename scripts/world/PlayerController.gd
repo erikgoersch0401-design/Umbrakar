@@ -1114,10 +1114,24 @@ func _physics_process(delta: float) -> void:
 
 	var speed := SPRINT_SPEED if sprinting else MOVE_SPEED
 	is_crouching = is_on_floor() and not in_water and not standing_on_ice and _is_descend_pressed()
-	is_climbing = (not in_water) and (not standing_on_ice) and is_on_wall() and fwd_p and jump_held
+	var climb_probe := _probe_climbable_wall(move_dir)
+	var wants_climb := (not in_water) and (not standing_on_ice) and (stamina > 2.0 or is_creative_mode()) and (fwd_p and jump_held) and (is_on_wall() or bool(climb_probe["has_wall"]))
+	is_climbing = wants_climb
 	if is_climbing:
 		is_crouching = false
-		velocity.y = CLIMB_SPEED
+		_was_airborne = false
+		_fall_peak_y = -9999.0
+		if not is_creative_mode():
+			stamina = maxf(0.0, stamina - 8.5 * delta)
+			stamina_changed.emit(stamina, MAX_STAMINA)
+		if bool(climb_probe["can_mantle"]):
+			# Sauber auf Dach, Mauerkrone oder Vorsprung hochziehen ohne durchzufallen!
+			var m_pos: Vector3 = climb_probe["mantle_pos"] as Vector3
+			global_position = m_pos + Vector3(0.0, 0.08, 0.0)
+			velocity = Vector3(move_dir.x * 2.2, 0.8, move_dir.z * 2.2)
+			is_climbing = false
+		else:
+			velocity.y = CLIMB_SPEED
 	elif is_crouching:
 		speed *= CROUCH_SPEED_MULT
 	if in_water:
@@ -1129,6 +1143,12 @@ func _physics_process(delta: float) -> void:
 		var accel := ICE_ACCEL if move_dir.length_squared() > 0.01 else ICE_DECEL
 		velocity.x = move_toward(velocity.x, target_vx, accel * delta)
 		velocity.z = move_toward(velocity.z, target_vz, accel * delta)
+	elif is_climbing:
+		# Beim Klettern sanft gegen die Wand druecken, damit der Charakter sicher haelt
+		var wall_n: Vector3 = climb_probe.get("wall_normal", Vector3.ZERO) as Vector3
+		var climb_push := (-wall_n * 1.6) if wall_n.length_squared() > 0.01 else (move_dir * 1.4)
+		velocity.x = climb_push.x
+		velocity.z = climb_push.z
 	else:
 		velocity.x = move_dir.x * speed
 		velocity.z = move_dir.z * speed
@@ -1229,6 +1249,61 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 		elif _camera != null:
 			_cur_cam_dist = 0.0
 			_camera.position = Vector3.ZERO
+
+
+func _probe_climbable_wall(move_dir: Vector3) -> Dictionary:
+	var res := {"has_wall": false, "can_mantle": false, "mantle_pos": Vector3.ZERO, "wall_normal": Vector3.ZERO}
+	if not is_inside_tree():
+		return res
+	var world := get_world_3d()
+	if world == null or world.direct_space_state == null:
+		return res
+	var fwd := move_dir
+	if fwd.length_squared() < 0.01:
+		fwd = -global_transform.basis.z
+		fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		return res
+	fwd = fwd.normalized()
+	var space := world.direct_space_state
+	var excl := [get_rid()]
+	# 1) Pruefe Knie- & Brust-Raycast auf feste Wand, Mauer, Zaun oder Hauswand (Layer 1)
+	var hit_low := Dictionary()
+	var hit_mid := Dictionary()
+	for h_i in 2:
+		var y_off := 0.55 if h_i == 0 else 1.20
+		var orig := global_position + Vector3(0.0, y_off, 0.0)
+		var q := PhysicsRayQueryParameters3D.create(orig, orig + fwd * 0.88, 1, excl)
+		var h := space.intersect_ray(q)
+		if h_i == 0:
+			hit_low = h
+		else:
+			hit_mid = h
+	var wall_hit: Dictionary = hit_mid if not hit_mid.is_empty() else hit_low
+	if wall_hit.is_empty():
+		return res
+	var wn: Vector3 = wall_hit.get("normal", Vector3.ZERO) as Vector3
+	# Nur steile Waende/Kanten (> 45 Grad), keine flachen Boeden
+	if wn.y > 0.65:
+		return res
+	res["has_wall"] = true
+	res["wall_normal"] = Vector3(wn.x, 0.0, wn.z).normalized()
+	# 2) Pruefe ueber Kopfkante (y+1.82), ob die Wand/Mauer endet und oben ein begehbares Dach / Mauerkrone liegt
+	var top_orig := global_position + Vector3(0.0, 1.82, 0.0)
+	var q_top := PhysicsRayQueryParameters3D.create(top_orig, top_orig + fwd * 0.95, 1, excl)
+	var hit_top := space.intersect_ray(q_top)
+	if hit_top.is_empty():
+		var land_start := global_position + fwd * 0.72 + Vector3(0.0, 2.25, 0.0)
+		var land_end := global_position + fwd * 0.72 + Vector3(0.0, 0.25, 0.0)
+		var q_down := PhysicsRayQueryParameters3D.create(land_start, land_end, 1, excl)
+		var hit_down := space.intersect_ray(q_down)
+		if not hit_down.is_empty():
+			var dn: Vector3 = hit_down.get("normal", Vector3.ZERO) as Vector3
+			var dp: Vector3 = hit_down.get("position", Vector3.ZERO) as Vector3
+			if dn.y >= 0.42 and dp.y > global_position.y + 0.30 and dp.y <= global_position.y + 1.95:
+				res["can_mantle"] = true
+				res["mantle_pos"] = dp
+	return res
 
 
 func _spawn_ice_crack_fx(pos: Vector3) -> void:
@@ -1824,6 +1899,9 @@ func _try_primary_action() -> void:
 			if bool(r_res.get("killed", false)):
 				status_message.emit("%s getötet — kehrt nicht mehr zur Arbeit zurück." % str(r_res.get("label", "Bewohner")))
 				_grant_drops(r_res.get("drops", []), _current_resident.global_position + Vector3(0.0, 0.6, 0.0))
+				var fm_k := get_parent().get_node_or_null("FaunaManager") if get_parent() != null else null
+				if fm_k != null and fm_k.has_method("on_resident_killed"):
+					fm_k.on_resident_killed(_current_resident, self)
 			else:
 				status_message.emit("Treffer %.1f auf %s (%.1f/%.0f LP)" % [r_dmg, str(r_res.get("label", "Bewohner")), float(r_res.get("hp", 0.0)), float(r_res.get("max_hp", 1.0))])
 			_update_target_ray()
@@ -1852,7 +1930,11 @@ func _try_primary_action() -> void:
 				var hud_m := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 				if bool(m_res.get("broken", false)):
 					status_message.emit("Bauteil abgebaut: %s (3D-Drop erzeugt)" % str(m_res["label"]))
-					_grant_drops(m_res.get("drops", []), m_res.get("drop_pos", hp + Vector3(0.0, 0.5, 0.0)))
+					var drop_p: Vector3 = m_res.get("drop_pos", hp + Vector3(0.0, 0.5, 0.0)) as Vector3
+					_grant_drops(m_res.get("drops", []), drop_p)
+					var fm_b := get_parent().get_node_or_null("FaunaManager") if get_parent() != null else null
+					if fm_b != null and fm_b.has_method("on_village_property_damaged"):
+						fm_b.on_village_property_damaged(drop_p, str(m_res["label"]), str((part_node as Node).get_meta("building_id", "")))
 				elif hud_m != null and hud_m.has_method("show_harvest_progress"):
 					var max_h := int(m_res.get("max_hp", 3))
 					var done_h := max_h - int(m_res.get("hp", 1))

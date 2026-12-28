@@ -146,12 +146,25 @@ const TERRAIN_PAD_CELL := 32.0
 var _terrain_pads: Array[Dictionary] = []
 var _terrain_pad_grid: Dictionary = {}
 var _has_terrain_pads: bool = false
+var _well_pits: Array[Dictionary] = []
 
 
 func clear_terrain_pads() -> void:
 	_terrain_pads.clear()
 	_terrain_pad_grid.clear()
 	_has_terrain_pads = false
+	_well_pits.clear()
+
+
+func register_well_pit(wx: float, wz: float, radius: float = 0.88, bottom_y: float = 60.0) -> void:
+	_well_pits.append({
+		"wx": wx,
+		"wz": wz,
+		"radius": maxf(0.55, radius),
+		"blend": 0.36,
+		"bottom_y": bottom_y,
+	})
+	_has_terrain_pads = true
 
 
 func register_terrain_pad(
@@ -231,10 +244,30 @@ func _apply_terrain_pads(wx: float, wz: float, h_float: float) -> float:
 		w_sum += w
 		y_sum += float(pad["target_y"]) * w
 		w_max = maxf(w_max, w)
-	if w_sum <= 0.0001:
-		return h_float
-	var avg_target := y_sum / w_sum
-	return lerpf(h_float, avg_target, clampf(w_max, 0.0, 1.0))
+	var out_h := h_float
+	if w_sum > 0.0001:
+		var avg_target := y_sum / w_sum
+		out_h = lerpf(h_float, avg_target, clampf(w_max, 0.0, 1.0))
+	if not _well_pits.is_empty():
+		for pit_v in _well_pits:
+			var pit: Dictionary = pit_v
+			var pdx := wx - float(pit["wx"])
+			var pdz := wz - float(pit["wz"])
+			var pr := float(pit["radius"])
+			var pb := float(pit["blend"])
+			var max_r := pr + pb
+			var d_sq := pdx * pdx + pdz * pdz
+			if d_sq >= max_r * max_r:
+				continue
+			var d := sqrt(d_sq)
+			var pit_y := float(pit["bottom_y"])
+			if d <= pr:
+				out_h = minf(out_h, pit_y)
+			else:
+				var pt := clampf((d - pr) / maxf(0.05, pb), 0.0, 1.0)
+				var pw := pt * pt * (3.0 - 2.0 * pt)
+				out_h = minf(out_h, lerpf(pit_y, out_h, pw))
+	return out_h
 
 
 static func get_biome_name(biome_id: int) -> String:
