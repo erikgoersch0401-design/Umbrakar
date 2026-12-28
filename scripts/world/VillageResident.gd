@@ -8,7 +8,8 @@ extends CharacterBody3D
 ## (18:00-06:00 Uhr) im eigenen Bett. Dorfwachen bleiben nachts wach.
 ## Zwerge spawnen niemals in Doerfern (nur im Zwergenwald als Waldzwerg-Mob).
 
-const VILLAGER_GLB := "res://assets/models/npcs/bewohner_dorf.glb"
+const VILLAGER_GLB := "res://assets/models/npcs/dorfbewohner_meshy_rig.glb"
+const FALLBACK_VILLAGER_GLB := "res://assets/models/npcs/bewohner_dorf.glb"
 
 const ROLE_CONFIG := {
 	"haendler": {
@@ -438,13 +439,16 @@ func setup(
 	_col_shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	add_child(_col_shape)
 
-	var sc := _load_glb_scene(VILLAGER_GLB)
+	var use_glb := VILLAGER_GLB if ResourceLoader.exists(VILLAGER_GLB) else FALLBACK_VILLAGER_GLB
+	var sc := _load_glb_scene(use_glb)
 	if sc == null:
 		return false
 	_model_root = sc.instantiate() as Node3D
 	if _model_root == null:
 		return false
 	_model_root.name = "Model"
+	if use_glb == VILLAGER_GLB:
+		_model_root.scale = Vector3.ONE * 0.94
 	add_child(_model_root)
 	_apply_role_tints(_model_root, cfg, p_biome_style)
 	_attach_role_props(_model_root)
@@ -527,6 +531,17 @@ func _attach_role_props(model: Node3D) -> void:
 	model.add_child(b_grp)
 	_water_bucket_prop = b_grp
 
+	var skel := _find_skeleton(model)
+	var head_attach: BoneAttachment3D = null
+	if skel != null:
+		for cand_h in ["mixamorig_Head", "mixamorig:Head", "Head"]:
+			if skel.find_bone(cand_h) >= 0:
+				head_attach = BoneAttachment3D.new()
+				head_attach.name = "HeadAttachment"
+				head_attach.bone_name = cand_h
+				skel.add_child(head_attach)
+				break
+
 	if role_id == "schmied":
 		var h_pivot := Node3D.new()
 		h_pivot.name = "SmithHammerProp"
@@ -570,23 +585,29 @@ func _attach_role_props(model: Node3D) -> void:
 	elif role_id == "wache":
 		var gear := Node3D.new()
 		gear.name = "GuardGear"
+		var helm_root: Node3D = Node3D.new()
+		helm_root.name = "GuardHelm"
 		var helm := MeshInstance3D.new()
 		var hc := CylinderMesh.new()
-		hc.top_radius = 0.14
-		hc.bottom_radius = 0.18
-		hc.height = 0.18
+		hc.top_radius = 0.125
+		hc.bottom_radius = 0.155
+		hc.height = 0.15
 		hc.radial_segments = 12
 		helm.mesh = hc
-		helm.position = Vector3(0.0, 1.62, 0.0)
+		helm.position = Vector3(0.0, 0.16 if head_attach != null else 1.78, 0.0)
 		helm.material_override = iron_mat
-		gear.add_child(helm)
+		helm_root.add_child(helm)
 		var crest := MeshInstance3D.new()
 		var cr := BoxMesh.new()
-		cr.size = Vector3(0.04, 0.10, 0.22)
+		cr.size = Vector3(0.038, 0.09, 0.20)
 		crest.mesh = cr
-		crest.position = Vector3(0.0, 1.74, 0.0)
+		crest.position = Vector3(0.0, 0.26 if head_attach != null else 1.88, 0.0)
 		crest.material_override = accent_mat
-		gear.add_child(crest)
+		helm_root.add_child(crest)
+		if head_attach != null:
+			head_attach.add_child(helm_root)
+		else:
+			gear.add_child(helm_root)
 		var spear_shaft := MeshInstance3D.new()
 		var ss := CylinderMesh.new()
 		ss.top_radius = 0.026
@@ -594,7 +615,7 @@ func _attach_role_props(model: Node3D) -> void:
 		ss.height = 2.05
 		ss.radial_segments = 8
 		spear_shaft.mesh = ss
-		spear_shaft.position = Vector3(0.38, 1.05, 0.16)
+		spear_shaft.position = Vector3(0.42, 1.05, 0.16)
 		spear_shaft.material_override = wood_mat
 		gear.add_child(spear_shaft)
 		var tip := MeshInstance3D.new()
@@ -604,13 +625,13 @@ func _attach_role_props(model: Node3D) -> void:
 		tc.height = 0.28
 		tc.radial_segments = 6
 		tip.mesh = tc
-		tip.position = Vector3(0.38, 2.20, 0.16)
+		tip.position = Vector3(0.42, 2.20, 0.16)
 		tip.material_override = iron_mat
 		gear.add_child(tip)
 		model.add_child(gear)
 		_guard_gear = gear
 	elif role_id == "zauberer":
-		# Maennlicher Dorfzauberer: spitzer blauer Magierhut, Silberbart, Arkanstab
+		# Maennlicher Dorfzauberer: spitzer blauer Magierhut auf Kopfknochen, Silberbart, Arkanstab
 		var zg := Node3D.new()
 		zg.name = "WizardGear"
 		var robe_blue := StandardMaterial3D.new()
@@ -628,32 +649,36 @@ func _attach_role_props(model: Node3D) -> void:
 		orb_cyan.emission_enabled = true
 		orb_cyan.emission = Color(0.22, 0.82, 1.0)
 		orb_cyan.emission_energy_multiplier = 2.0
+		var hy := 0.18 if head_attach != null else 1.80
 		var brim := MeshInstance3D.new()
 		var br_m := CylinderMesh.new()
-		br_m.top_radius = 0.34; br_m.bottom_radius = 0.36; br_m.height = 0.04; br_m.radial_segments = 16
-		brim.mesh = br_m; brim.position = Vector3(0.0, 1.66, 0.0); brim.material_override = robe_blue
+		br_m.top_radius = 0.31; br_m.bottom_radius = 0.33; br_m.height = 0.035; br_m.radial_segments = 16
+		brim.mesh = br_m; brim.position = Vector3(0.0, hy, 0.0); brim.material_override = robe_blue
 		zg.add_child(brim)
 		var band := MeshInstance3D.new()
 		var bd_m := CylinderMesh.new()
-		bd_m.top_radius = 0.175; bd_m.bottom_radius = 0.19; bd_m.height = 0.06; bd_m.radial_segments = 14
-		band.mesh = bd_m; band.position = Vector3(0.0, 1.71, 0.0); band.material_override = band_gold
+		bd_m.top_radius = 0.155; bd_m.bottom_radius = 0.17; bd_m.height = 0.055; bd_m.radial_segments = 14
+		band.mesh = bd_m; band.position = Vector3(0.0, hy + 0.045, 0.0); band.material_override = band_gold
 		zg.add_child(band)
 		var cone := MeshInstance3D.new()
 		var cn_m := CylinderMesh.new()
-		cn_m.top_radius = 0.02; cn_m.bottom_radius = 0.17; cn_m.height = 0.50; cn_m.radial_segments = 14
-		cone.mesh = cn_m; cone.position = Vector3(0.0, 1.94, -0.02); cone.rotation_degrees.x = -8.0; cone.material_override = robe_blue
+		cn_m.top_radius = 0.02; cn_m.bottom_radius = 0.155; cn_m.height = 0.46; cn_m.radial_segments = 14
+		cone.mesh = cn_m; cone.position = Vector3(0.0, hy + 0.26, -0.02); cone.rotation_degrees.x = -8.0; cone.material_override = robe_blue
 		zg.add_child(cone)
 		var beard := MeshInstance3D.new()
 		beard.name = "WizardBeard"
 		var b_m := CylinderMesh.new()
-		b_m.top_radius = 0.11; b_m.bottom_radius = 0.03; b_m.height = 0.30; b_m.radial_segments = 10
-		beard.mesh = b_m; beard.position = Vector3(0.0, 1.32, 0.12); beard.material_override = beard_mat
+		b_m.top_radius = 0.085; b_m.bottom_radius = 0.025; b_m.height = 0.24; b_m.radial_segments = 10
+		beard.mesh = b_m; beard.position = Vector3(0.0, (-0.12 if head_attach != null else 1.44), 0.11); beard.material_override = beard_mat
 		zg.add_child(beard)
-		model.add_child(zg)
+		if head_attach != null:
+			head_attach.add_child(zg)
+		else:
+			model.add_child(zg)
 		_role_gear = zg
 		var staff := Node3D.new()
 		staff.name = "ArcaneStaffProp"
-		staff.position = Vector3(0.36, 1.00, 0.18)
+		staff.position = Vector3(0.42, 1.00, 0.18)
 		var s_shaft := MeshInstance3D.new()
 		var ssm := CylinderMesh.new()
 		ssm.top_radius = 0.026; ssm.bottom_radius = 0.030; ssm.height = 1.92; ssm.radial_segments = 8
@@ -667,7 +692,7 @@ func _attach_role_props(model: Node3D) -> void:
 		model.add_child(staff)
 		_work_prop = staff
 	elif role_id == "hexe":
-		# Weibliche Dorfhexe: violetter Hexenhut, Seitenzöpfe (kein Bart!), Umhangkragen, Smaragdstab
+		# Weibliche Dorfhexe: violetter Hexenhut auf Kopfknochen, Seitenzöpfe (kein Bart!), Smaragdstab
 		var wg := Node3D.new()
 		wg.name = "WitchGear"
 		var robe_purp := StandardMaterial3D.new()
@@ -684,38 +709,37 @@ func _attach_role_props(model: Node3D) -> void:
 		orb_em.emission_enabled = true
 		orb_em.emission = Color(0.20, 0.86, 0.46)
 		orb_em.emission_energy_multiplier = 2.0
+		var why := 0.18 if head_attach != null else 1.80
 		var wbrim := MeshInstance3D.new()
 		var wbr_m := CylinderMesh.new()
-		wbr_m.top_radius = 0.39; wbr_m.bottom_radius = 0.41; wbr_m.height = 0.04; wbr_m.radial_segments = 16
-		wbrim.mesh = wbr_m; wbrim.position = Vector3(0.0, 1.66, 0.0); wbrim.material_override = robe_purp
+		wbr_m.top_radius = 0.34; wbr_m.bottom_radius = 0.36; wbr_m.height = 0.035; wbr_m.radial_segments = 16
+		wbrim.mesh = wbr_m; wbrim.position = Vector3(0.0, why, 0.0); wbrim.material_override = robe_purp
 		wg.add_child(wbrim)
 		var wband := MeshInstance3D.new()
 		var wbd_m := CylinderMesh.new()
-		wbd_m.top_radius = 0.175; wbd_m.bottom_radius = 0.19; wbd_m.height = 0.06; wbd_m.radial_segments = 14
-		wband.mesh = wbd_m; wband.position = Vector3(0.0, 1.71, 0.0); wband.material_override = band_teal
+		wbd_m.top_radius = 0.155; wbd_m.bottom_radius = 0.17; wbd_m.height = 0.055; wbd_m.radial_segments = 14
+		wband.mesh = wbd_m; wband.position = Vector3(0.0, why + 0.045, 0.0); wband.material_override = band_teal
 		wg.add_child(wband)
 		var wcone := MeshInstance3D.new()
 		var wcn_m := CylinderMesh.new()
-		wcn_m.top_radius = 0.02; wcn_m.bottom_radius = 0.17; wcn_m.height = 0.56; wcn_m.radial_segments = 14
-		wcone.mesh = wcn_m; wcone.position = Vector3(0.0, 1.97, -0.04); wcone.rotation_degrees.x = -14.0; wcone.material_override = robe_purp
+		wcn_m.top_radius = 0.02; wcn_m.bottom_radius = 0.155; wcn_m.height = 0.52; wcn_m.radial_segments = 14
+		wcone.mesh = wcn_m; wcone.position = Vector3(0.0, why + 0.28, -0.04); wcone.rotation_degrees.x = -14.0; wcone.material_override = robe_purp
 		wg.add_child(wcone)
-		var collar := MeshInstance3D.new()
-		var col_m := CylinderMesh.new()
-		col_m.top_radius = 0.22; col_m.bottom_radius = 0.30; col_m.height = 0.12; col_m.radial_segments = 12
-		collar.mesh = col_m; collar.position = Vector3(0.0, 1.32, 0.0); collar.material_override = robe_purp
-		wg.add_child(collar)
-		for sx in [-0.16, 0.16]:
+		for sx in [-0.14, 0.14]:
 			var braid := MeshInstance3D.new()
 			braid.name = "WitchBraid"
 			var brm := CylinderMesh.new()
-			brm.top_radius = 0.045; brm.bottom_radius = 0.035; brm.height = 0.42; brm.radial_segments = 8
-			braid.mesh = brm; braid.position = Vector3(float(sx), 1.36, 0.02); braid.material_override = hair_mat
+			brm.top_radius = 0.040; brm.bottom_radius = 0.030; brm.height = 0.36; brm.radial_segments = 8
+			braid.mesh = brm; braid.position = Vector3(float(sx), (-0.06 if head_attach != null else 1.50), 0.02); braid.material_override = hair_mat
 			wg.add_child(braid)
-		model.add_child(wg)
+		if head_attach != null:
+			head_attach.add_child(wg)
+		else:
+			model.add_child(wg)
 		_role_gear = wg
 		var wstaff := Node3D.new()
 		wstaff.name = "WitchStaffProp"
-		wstaff.position = Vector3(0.36, 1.00, 0.18)
+		wstaff.position = Vector3(0.42, 1.00, 0.18)
 		var ws_shaft := MeshInstance3D.new()
 		var wssm := CylinderMesh.new()
 		wssm.top_radius = 0.024; wssm.bottom_radius = 0.028; wssm.height = 1.88; wssm.radial_segments = 8
@@ -728,6 +752,16 @@ func _attach_role_props(model: Node3D) -> void:
 		wstaff.add_child(worb)
 		model.add_child(wstaff)
 		_work_prop = wstaff
+
+
+static func _find_skeleton(root: Node) -> Skeleton3D:
+	if root is Skeleton3D:
+		return root as Skeleton3D
+	for ch in root.get_children():
+		var found := _find_skeleton(ch)
+		if found != null:
+			return found
+	return null
 
 
 func _apply_role_tints(root: Node, cfg: Dictionary, biome_style: Dictionary) -> void:
@@ -763,6 +797,10 @@ func _tint_node_mats(node: Node, tunic_c: Color, accent_c: Color, hair_c: Color,
 					elif mn.contains("villager_skin"):
 						dup = (base as StandardMaterial3D).duplicate() as StandardMaterial3D
 						dup.albedo_color = skin_c
+					elif (base as StandardMaterial3D).albedo_texture != null and role_id != "bauer":
+						# Sanfte Berufs-Faerbung ueber die echte Meshy-PBR-Textur (erhaelt alle Texturdetails!)
+						dup = (base as StandardMaterial3D).duplicate() as StandardMaterial3D
+						dup.albedo_color = Color.WHITE.lerp(tunic_c, 0.30)
 					if dup != null:
 						mi.set_surface_override_material(s, dup)
 	for ch in node.get_children():
@@ -788,14 +826,24 @@ func _play_anim(anim_name: String, force: bool = false) -> void:
 		return
 	var target := anim_name
 	if not _anim_player.has_animation(target):
-		var found := ""
-		for a_name in _anim_player.get_animation_list():
-			if str(a_name).to_lower().begins_with(anim_name.to_lower()):
-				found = str(a_name)
-				break
-		if found.is_empty():
-			return
-		target = found
+		var alias_map := {
+			"Walk": "Walk_Run",
+			"Work": "Axtschwung",
+			"Guard": "Schildblock",
+			"Sit": "Sitzen",
+			"Wave": "Idle",
+		}
+		if alias_map.has(anim_name) and _anim_player.has_animation(str(alias_map[anim_name])):
+			target = str(alias_map[anim_name])
+		else:
+			var found := ""
+			for a_name in _anim_player.get_animation_list():
+				if str(a_name).to_lower().begins_with(anim_name.to_lower()):
+					found = str(a_name)
+					break
+			if found.is_empty():
+				return
+			target = found
 	var anim_res := _anim_player.get_animation(target)
 	if anim_res != null:
 		anim_res.loop_mode = Animation.LOOP_LINEAR
@@ -1228,7 +1276,10 @@ func _physics_process(delta: float) -> void:
 					_work_prop.rotation.x = sin(_work_anim_phase) * 0.28
 				else:
 					_work_prop.rotation.x = sin(_work_anim_phase) * 0.72
-			_play_anim("Idle")
+			if work_action in ["smith", "butcher"]:
+				_play_anim("Work")
+			else:
+				_play_anim("Idle")
 			if _work_timer <= 0.0:
 				if work_action == "brew":
 					_brew_one_potion()

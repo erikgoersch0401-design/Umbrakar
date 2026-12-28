@@ -1,6 +1,6 @@
 {
-	"version": "v0.55.1",
-	"phase": "Phase 5.5 · Alle 12 Nutztiere v2 (realistische Anatomie, PBR-Atlas, 27/14-Bone-Rigging & Animationen)",
+	"version": "v0.56.0",
+	"phase": "Phase 5.6 · Klare Fenster, geschlossene Giebel, Blickrichtungs-Tueren, Betten/Schraenke/Baenke, Bauernhaus-Gehege & Meshy-Rig (17 Animationen)",
 	"commit": "local",
 	"built_at": "2026-12-28"
 }

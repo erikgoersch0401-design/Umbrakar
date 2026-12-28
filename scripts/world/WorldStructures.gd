@@ -32,6 +32,9 @@ var has_starter_surface_shaft: bool = false
 var has_starter_surface_bunker: bool = false
 var village_loot_chests: Array[Dictionary] = []
 var village_wells: Array[Dictionary] = []
+var interactive_seats: Array[Dictionary] = []
+var interactive_beds: Array[Dictionary] = []
+var farmhouse_pens: Array[Dictionary] = []
 var shaft_lifts: Array[Dictionary] = []
 var shaft_ladders: Array[Dictionary] = []
 var boats: Array[FishingBoat] = []
@@ -101,6 +104,9 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	building_doors.clear()
 	village_loot_chests.clear()
 	village_wells.clear()
+	interactive_seats.clear()
+	interactive_beds.clear()
+	farmhouse_pens.clear()
 	shaft_lifts.clear()
 	shaft_ladders.clear()
 	boats.clear()
@@ -474,12 +480,17 @@ func try_interact_underground_bunker(player_pos: Vector3, has_keycard: bool = fa
 	return {"handled": false}
 
 
-func find_nearest_building_door(world_pos: Vector3, max_dist: float = 3.6) -> BuildingDoor:
+func find_nearest_building_door(
+	world_pos: Vector3,
+	max_dist: float = 3.6,
+	cam_origin: Vector3 = Vector3.ZERO,
+	cam_forward: Vector3 = Vector3.ZERO
+) -> BuildingDoor:
 	var best: BuildingDoor = null
 	var best_d := max_dist
 	for d in building_doors:
 		if d != null and is_instance_valid(d):
-			if not d.can_interact_from(world_pos, max_dist):
+			if not d.can_interact_from(world_pos, max_dist, cam_origin, cam_forward):
 				continue
 			var dist := d.get_interact_world_pos().distance_to(world_pos)
 			if dist <= best_d:
@@ -488,8 +499,13 @@ func find_nearest_building_door(world_pos: Vector3, max_dist: float = 3.6) -> Bu
 	return best
 
 
-func try_interact_building_door(world_pos: Vector3, max_dist: float = 3.6) -> Dictionary:
-	var door := find_nearest_building_door(world_pos, max_dist)
+func try_interact_building_door(
+	world_pos: Vector3,
+	max_dist: float = 3.6,
+	cam_origin: Vector3 = Vector3.ZERO,
+	cam_forward: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var door := find_nearest_building_door(world_pos, max_dist, cam_origin, cam_forward)
 	if door == null:
 		return {"handled": false}
 	var opened := door.toggle()
@@ -501,6 +517,64 @@ func try_interact_building_door(world_pos: Vector3, max_dist: float = 3.6) -> Di
 		"label": door.door_label,
 		"message": "%s %s." % [door.door_label, "geöffnet" if opened else "geschlossen"],
 	}
+
+
+func find_nearest_seat(
+	world_pos: Vector3,
+	max_dist: float = 2.6,
+	cam_origin: Vector3 = Vector3.ZERO,
+	cam_forward: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := max_dist + 1.0
+	var use_cam := cam_forward.length_squared() > 0.01
+	var c_dir := cam_forward.normalized() if use_cam else Vector3.ZERO
+	var c_orig := cam_origin if cam_origin != Vector3.ZERO else (world_pos + Vector3(0.0, 1.55, 0.0))
+	for seat in interactive_seats:
+		var sp: Vector3 = seat.get("pos", Vector3.ZERO) as Vector3
+		var d := sp.distance_to(world_pos)
+		if d > max_dist:
+			continue
+		if use_cam:
+			var to_s := (sp + Vector3(0.0, 0.20, 0.0)) - c_orig
+			var sl := to_s.length()
+			if sl > 0.08 and c_dir.dot(to_s / sl) < 0.62:
+				continue
+		if d < best_score:
+			best_score = d
+			best = seat
+	return best
+
+
+func find_nearest_bed(
+	world_pos: Vector3,
+	max_dist: float = 2.8,
+	cam_origin: Vector3 = Vector3.ZERO,
+	cam_forward: Vector3 = Vector3.ZERO
+) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := max_dist + 1.0
+	var use_cam := cam_forward.length_squared() > 0.01
+	var c_dir := cam_forward.normalized() if use_cam else Vector3.ZERO
+	var c_orig := cam_origin if cam_origin != Vector3.ZERO else (world_pos + Vector3(0.0, 1.55, 0.0))
+	for bed in interactive_beds:
+		var bp: Vector3 = bed.get("pos", Vector3.ZERO) as Vector3
+		var d := bp.distance_to(world_pos)
+		if d > max_dist:
+			continue
+		if use_cam:
+			var to_b := (bp + Vector3(0.0, 0.15, 0.0)) - c_orig
+			var bl := to_b.length()
+			if bl > 0.08 and c_dir.dot(to_b / bl) < 0.58:
+				continue
+		if d < best_score:
+			best_score = d
+			best = bed
+	return best
+
+
+func get_farmhouse_pens() -> Array[Dictionary]:
+	return farmhouse_pens
 
 
 func step_animations(delta: float) -> void:
@@ -1202,6 +1276,60 @@ func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, 
 	var door_v: Variant = node.get_meta("building_door") if node.has_meta("building_door") else null
 	if door_v is BuildingDoor:
 		building_doors.append(door_v as BuildingDoor)
+	var back_door_v: Variant = node.get_meta("back_building_door") if node.has_meta("back_building_door") else null
+	if back_door_v is BuildingDoor:
+		building_doors.append(back_door_v as BuildingDoor)
+	var b_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz))
+	var b_scale := node.scale
+	if node.has_meta("seat_slots"):
+		for ss_v in (node.get_meta("seat_slots") as Array):
+			if ss_v is Dictionary:
+				var ss_d: Dictionary = ss_v
+				var sl_pos := (ss_d.get("local_pos", Vector3.ZERO) as Vector3) * b_scale
+				interactive_seats.append({
+					"pos": b_xform * sl_pos,
+					"yaw_deg": yaw_deg + float(ss_d.get("yaw_deg", 0.0)),
+					"label": str(ss_d.get("label", "Sitzbank")),
+					"building_id": id,
+				})
+	if node.has_meta("bed_slots_local"):
+		for bs_v in (node.get_meta("bed_slots_local") as Array):
+			if bs_v is Dictionary:
+				var bs_d: Dictionary = bs_v
+				var bl_pos := (bs_d.get("pos", Vector3.ZERO) as Vector3) * b_scale
+				interactive_beds.append({
+					"pos": b_xform * bl_pos,
+					"yaw_deg": yaw_deg + float(bs_d.get("yaw_deg", 0.0)),
+					"label": str(bs_d.get("label", "Holzbett")),
+					"building_id": id,
+				})
+	if node.has_meta("cabinet_slots"):
+		var cab_idx := 0
+		for cs_v in (node.get_meta("cabinet_slots") as Array):
+			if cs_v is Dictionary:
+				var cs_d: Dictionary = cs_v
+				var cl_pos := (cs_d.get("local_pos", Vector3.ZERO) as Vector3) * b_scale
+				var cab_loot := [
+					{"id": "brot", "count": 2, "label": "2× Brot"},
+					{"id": "eisen", "count": 4, "label": "4× Eisen"},
+					{"id": "holzbretter", "count": 4, "label": "4× Holzbretter"},
+					{"id": "heiltrank", "count": 1, "label": "1× Heiltrank"},
+				]
+				if cab_idx % 2 == 1:
+					cab_loot = [
+						{"id": "heiltrank", "count": 2, "label": "2× Heiltrank"},
+						{"id": "eisen", "count": 4, "label": "4× Eisen"},
+						{"id": "wasser", "count": 2, "label": "2× Quellwasser"},
+					]
+				village_loot_chests.append({
+					"pos": b_xform * cl_pos,
+					"label": str(cs_d.get("label", "Holzschrank")),
+					"container_type": "schrank",
+					"opened": false,
+					"loot": cab_loot,
+					"building_id": id,
+				})
+				cab_idx += 1
 	if plinth_depth > 0.0 and plinth_mat != null:
 		_add_foundation_plinth(parent, wx, base_y, wz, sz.x * 0.94, sz.z * 0.94, plinth_depth, yaw_deg, plinth_mat, "Fundament_" + id)
 	StructureCatalog.register_clear_zone(wx, wz, maxf(sz.x, sz.z) * 0.65 + 1.8)
@@ -1395,6 +1523,176 @@ func _place_prop_glb(parent: Node3D, res_path: String, node_name: String, pos: V
 	return inst
 
 
+func _place_bench_with_seat(
+	parent: Node3D,
+	node_name: String,
+	pos: Vector3,
+	yaw_deg: float,
+	style: Dictionary,
+	seat_label: String = "Dorfbank"
+) -> Node3D:
+	var inst := _place_prop_glb(parent, "res://assets/models/props/dorf_bank.glb", node_name, pos, yaw_deg, style, 1.0, 1.2)
+	if inst == null:
+		return null
+	# Solider Kollisionskoerper (v0.56.0: Spieler & Tiere koennen nicht mehr durch die Bank laufen!)
+	var sb := StaticBody3D.new()
+	sb.name = "BenchCollider"
+	sb.collision_layer = 1
+	sb.set_meta("village_structure", true)
+	sb.set_meta("structure_label", seat_label)
+	var cs_seat := CollisionShape3D.new()
+	var bs_seat := BoxShape3D.new()
+	bs_seat.size = Vector3(1.92, 0.50, 0.52)
+	cs_seat.shape = bs_seat
+	cs_seat.position = Vector3(0.0, 0.25, -0.02)
+	sb.add_child(cs_seat)
+	var cs_back := CollisionShape3D.new()
+	var bs_back := BoxShape3D.new()
+	bs_back.size = Vector3(1.92, 0.44, 0.16)
+	cs_back.shape = bs_back
+	cs_back.position = Vector3(0.0, 0.72, -0.26)
+	sb.add_child(cs_back)
+	inst.add_child(sb)
+	# dorf_bank.glb hat die Rueckenlehne bei -Z -> sitzender Spieler blickt nach +Z lokal (yaw_deg + 180)
+	var seat_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos)
+	interactive_seats.append({
+		"pos": seat_xform * Vector3(0.0, 0.48, 0.04),
+		"yaw_deg": yaw_deg + 180.0,
+		"label": seat_label,
+		"building_id": "dorf_bank",
+	})
+	return inst
+
+
+func _build_farmhouse_pen(
+	parent: Node3D,
+	generator: TerrainGenerator,
+	wx: float,
+	wz: float,
+	base_y: float,
+	yaw_deg: float,
+	style: Dictionary,
+	village_key: String,
+	biome_id: int,
+	pen_idx: int
+) -> Dictionary:
+	# Umzaeuntes Hinterhof-Gehege direkt hinter haus_bauer (Anschluss an hintere Gehegetuer z=-2.38)
+	var b_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz))
+	var pen_center_local := Vector3(0.0, 0.0, -6.2)
+	var pen_center_w := b_xform * pen_center_local
+	generator.register_terrain_pad(pen_center_w.x, pen_center_w.z, 4.3, 4.1, yaw_deg, base_y, 6.0, 2.5, false)
+	StructureCatalog.register_clear_zone(pen_center_w.x, pen_center_w.z, 5.4)
+
+	var pen_root := Node3D.new()
+	pen_root.name = "BauernhausGehege_%d" % pen_idx
+	pen_root.position = Vector3(wx, base_y, wz)
+	pen_root.rotation_degrees.y = yaw_deg
+	parent.add_child(pen_root)
+
+	# Holz-Zaun-Segmente mit solider Kollision (mod_zaun_holz: 2.0 m breit, 1.1 m hoch)
+	# Links (x = -3.6), Rechts (x = +3.6), Hinten (z = -9.8 mit Torluecke bei x = +1.0)
+	var fence_placements := [
+		{"pos": Vector3(-3.6, 0.0, -3.55), "yaw": 90.0},
+		{"pos": Vector3(-3.6, 0.0, -5.55), "yaw": 90.0},
+		{"pos": Vector3(-3.6, 0.0, -7.55), "yaw": 90.0},
+		{"pos": Vector3(-3.6, 0.0, -8.90), "yaw": 90.0},
+		{"pos": Vector3(3.6, 0.0, -3.55), "yaw": 90.0},
+		{"pos": Vector3(3.6, 0.0, -5.55), "yaw": 90.0},
+		{"pos": Vector3(3.6, 0.0, -7.55), "yaw": 90.0},
+		{"pos": Vector3(3.6, 0.0, -8.90), "yaw": 90.0},
+		{"pos": Vector3(-2.6, 0.0, -9.80), "yaw": 0.0},
+		{"pos": Vector3(-0.6, 0.0, -9.80), "yaw": 0.0},
+		{"pos": Vector3(2.6, 0.0, -9.80), "yaw": 0.0},
+	]
+	for fi in fence_placements.size():
+		var fp_d: Dictionary = fence_placements[fi]
+		var seg := ModularBuildingSystem.instantiate_module("mod_zaun_holz", true, null, "bauernhof_gehege")
+		if seg != null:
+			seg.name = "GehegeZaun_%d" % fi
+			seg.position = fp_d["pos"] as Vector3
+			seg.rotation_degrees.y = float(fp_d["yaw"])
+			pen_root.add_child(seg)
+
+	# Stabile Eck- & Torpfosten + interaktives Gartentor (E-Taste)
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = (style.get("hut_wood", Color(0.46, 0.31, 0.19)) as Color).darkened(0.14)
+	post_mat.roughness = 0.88
+	for px in [-3.6, 3.6, 0.34, 1.66]:
+		var pz := -9.80
+		var post := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.18, 1.32, 0.18)
+		post.mesh = pm
+		post.material_override = post_mat
+		post.position = Vector3(float(px), 0.66, pz)
+		pen_root.add_child(post)
+
+	var gate := BuildingDoor.new()
+	gate.name = "GehegeGartentor"
+	gate.setup("Gartentor", 1.28, 1.14, false, 96.0, style)
+	gate.position = Vector3(1.0, 0.02, -9.80)
+	pen_root.add_child(gate)
+	building_doors.append(gate)
+
+	# Wassertraenke + Heuballen im Gehege (fuer liebe Nutztiere!)
+	var trough := MeshInstance3D.new()
+	var tm := BoxMesh.new()
+	tm.size = Vector3(1.35, 0.42, 0.58)
+	trough.mesh = tm
+	trough.material_override = post_mat
+	trough.position = Vector3(-2.35, 0.21, -7.8)
+	pen_root.add_child(trough)
+	var twater := MeshInstance3D.new()
+	var twm := BoxMesh.new()
+	twm.size = Vector3(1.18, 0.05, 0.44)
+	var tw_mat := StandardMaterial3D.new()
+	tw_mat.albedo_color = Color(0.18, 0.52, 0.72, 0.88)
+	tw_mat.roughness = 0.12
+	tw_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	twater.mesh = twm
+	twater.material_override = tw_mat
+	twater.position = Vector3(-2.35, 0.40, -7.8)
+	pen_root.add_child(twater)
+	var hay_mat := StandardMaterial3D.new()
+	hay_mat.albedo_color = Color(0.76, 0.64, 0.28)
+	hay_mat.roughness = 0.96
+	for hi in 2:
+		var hay := MeshInstance3D.new()
+		var hm := BoxMesh.new()
+		hm.size = Vector3(0.92, 0.56, 0.68)
+		hay.mesh = hm
+		hay.material_override = hay_mat
+		hay.position = Vector3(2.25 - float(hi) * 0.42, 0.28 + float(hi) * 0.46, -5.2)
+		hay.rotation_degrees.y = 14.0 if hi == 0 else -18.0
+		pen_root.add_child(hay)
+
+	var spawn_pts: Array[Vector3] = []
+	var local_pts: Array[Vector3] = [
+		Vector3(-1.3, 0.0, -5.6),
+		Vector3(1.2, 0.0, -5.8),
+		Vector3(-0.9, 0.0, -7.6),
+		Vector3(1.4, 0.0, -7.4),
+	]
+	for lp in local_pts:
+		var wp: Vector3 = b_xform * lp
+		wp.y = base_y + 0.05
+		spawn_pts.append(wp)
+
+	var pen_info := {
+		"village_key": village_key,
+		"biome": biome_id,
+		"center": Vector3(pen_center_w.x, base_y, pen_center_w.z),
+		"yaw_deg": yaw_deg,
+		"half_x": 3.05,
+		"half_z": 2.95,
+		"base_y": base_y,
+		"gate_door": gate,
+		"spawn_points": spawn_pts,
+	}
+	farmhouse_pens.append(pen_info)
+	return pen_info
+
+
 func _place_street_lantern(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, style: Dictionary) -> Node3D:
 	var lan := _place_prop_glb(parent, "res://assets/models/props/dorf_laterne.glb", node_name, pos, yaw_deg, style, 1.0, 1.2)
 	if lan == null:
@@ -1580,7 +1878,7 @@ func _populate_village_props(
 		var bz := vc.z + sin(bang) * 6.0
 		var by := generator.get_surface_height_smooth(bx, bz) - 0.02
 		var byaw := rad_to_deg(atan2(vc.x - bx, vc.z - bz))
-		if _place_prop_glb(props_root, "res://assets/models/props/dorf_bank.glb", "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, 1.0, 1.2) != null:
+		if _place_bench_with_seat(props_root, "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, "Dorfbank") != null:
 			bench_cnt += 1
 
 	# 1 Wegweiser am Hauptzugang des Marktplatzes
@@ -2269,6 +2567,10 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 		generator.register_terrain_pad(wx, wz, sz.x * 0.5 + 1.5, sz.z * 0.5 + 1.5, yaw_deg, base_y, 7.5, 2.8, false)
 		var b_node := _place_grounded_building(v_root, b_id, wx, wz, yaw_deg, base_y, 0.0, null, style)
 		placed_sites.append({"wx": wx, "wz": wz, "r": r_this})
+		if b_id == "haus_bauer":
+			var pen_info := _build_farmhouse_pen(v_root, generator, wx, wz, base_y, yaw_deg, style, lm_key, biome_id, farmhouse_pens.size())
+			var pc_v: Vector3 = pen_info.get("center", Vector3.ZERO) as Vector3
+			placed_sites.append({"wx": pc_v.x, "wz": pc_v.z, "r": 5.2})
 		var has_door := (b_node != null and b_node.has_meta("building_door") and b_node.get_meta("building_door") is BuildingDoor)
 		var door_cfg: Dictionary = StructureCatalog.get_info(b_id).get("door", {})
 		var b_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), Vector3(wx, base_y, wz))
@@ -3494,7 +3796,7 @@ func _populate_harbor_outpost(
 
 	# 5) 1x Holzbank mit Blick aufs Meer
 	var br := _find_dry_harbor_spot(generator, land_pos, wd, right_v, [[-3.8, -2.0], [3.8, -4.8], [-6.2, -1.0], [6.4, -0.6]], min_dry_y, used, 1.2)
-	var has_bench := _place_prop_glb(outpost, "res://assets/models/props/dorf_bank.glb", "HafenBank", (br["pos"] as Vector3) - Vector3(0.0, 0.02, 0.0), yaw_deg, style, 1.0, 1.2) != null
+	var has_bench := _place_bench_with_seat(outpost, "HafenBank", (br["pos"] as Vector3) - Vector3(0.0, 0.02, 0.0), yaw_deg, style, "Hafenbank") != null
 	if has_bench:
 		used.append({"x": (br["pos"] as Vector3).x, "z": (br["pos"] as Vector3).z, "r": 1.2})
 

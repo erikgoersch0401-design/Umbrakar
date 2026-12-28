@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.55.1"
-const BUILD_PHASE := "Phase 5.5 · Alle 12 Nutztiere v2 (realistische Anatomie, PBR-Atlas, 27/14-Bone-Rigging & Animationen)"
+const BUILD_VERSION := "v0.56.0"
+const BUILD_PHASE := "Phase 5.6 · Klare Fenster, geschlossene Giebel, Blickrichtungs-Tueren, Betten/Schraenke/Baenke, Bauernhaus-Gehege & Meshy-Rig (17 Animationen)"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

@@ -45,6 +45,7 @@ const CATALOG := {
 		"light_energy": 1.6,
 		"light_range": 7.5,
 		"door": {"x": 0.0, "z": 2.38, "w": 1.22, "h": 2.00, "floor_y": 0.36, "ramp_top_z": 3.38, "ramp_run": 1.55, "double_leaf": false, "open_angle": 98.0, "label": "Haustür"},
+		"back_door": {"x": 0.0, "z": -2.38, "w": 1.16, "h": 2.00, "floor_y": 0.36, "ramp_top_z": -2.72, "ramp_run": 1.35, "double_leaf": false, "open_angle": -98.0, "label": "Gehegetür", "is_back": true},
 	},
 	"haus_zauberer": {
 		"path": "res://assets/models/buildings/haus_zauberer.glb",
@@ -193,10 +194,13 @@ static func instantiate_structure(id: String, add_collision: bool = true, style:
 		inst.scale = Vector3.ONE * sc_f
 	var label := str(info.get("label", id))
 	var door_cfg: Dictionary = info.get("door", {})
-	_configure_structure_meshes(inst, add_collision, id, label, door_cfg)
+	var back_door_cfg: Dictionary = info.get("back_door", {})
+	_configure_structure_meshes(inst, add_collision, id, label, door_cfg, back_door_cfg)
 
 	if add_collision and not door_cfg.is_empty():
 		_attach_door_and_threshold(inst, label, door_cfg, style)
+	if add_collision and not back_door_cfg.is_empty():
+		_attach_door_and_threshold(inst, label, back_door_cfg, style)
 
 	if info.has("light_pos"):
 		var pl := OmniLight3D.new()
@@ -215,10 +219,9 @@ static func instantiate_structure(id: String, add_collision: bool = true, style:
 	return inst
 
 
-static func _build_filtered_door_trimesh(mesh: Mesh, door_cfg: Dictionary) -> ConcavePolygonShape3D:
-	var raw_faces := mesh.get_faces()
-	if raw_faces.is_empty():
-		return null
+static func _triangle_hits_door_box(a: Vector3, b: Vector3, c: Vector3, door_cfg: Dictionary) -> bool:
+	if door_cfg.is_empty():
+		return false
 	var dx := float(door_cfg.get("x", 0.0))
 	var dz := float(door_cfg.get("z", 2.4))
 	var half_w := float(door_cfg.get("w", 1.2)) * 0.5 + 0.04
@@ -230,31 +233,37 @@ static func _build_filtered_door_trimesh(mesh: Mesh, door_cfg: Dictionary) -> Co
 	var y_hi := floor_y + door_h + 0.12
 	var z_lo := dz - 0.70
 	var z_hi := dz + 0.90
+	var cen := (a + b + c) / 3.0
+	var cen_in := (cen.x >= x_lo and cen.x <= x_hi and cen.y >= y_lo and cen.y <= y_hi and cen.z >= z_lo and cen.z <= z_hi)
+	var all_in := (
+		a.x >= x_lo and a.x <= x_hi and a.y >= y_lo and a.y <= y_hi and a.z >= z_lo and a.z <= z_hi
+		and b.x >= x_lo and b.x <= x_hi and b.y >= y_lo and b.y <= y_hi and b.z >= z_lo and b.z <= z_hi
+		and c.x >= x_lo and c.x <= x_hi and c.y >= y_lo and c.y <= y_hi and c.z >= z_lo and c.z <= z_hi
+	)
+	var t_xmin := minf(a.x, minf(b.x, c.x))
+	var t_xmax := maxf(a.x, maxf(b.x, c.x))
+	var t_ymin := minf(a.y, minf(b.y, c.y))
+	var t_ymax := maxf(a.y, maxf(b.y, c.y))
+	var t_zmin := minf(a.z, minf(b.z, c.z))
+	var t_zmax := maxf(a.z, maxf(b.z, c.z))
+	var spans_door := (
+		t_xmin < dx - half_w * 0.6 and t_xmax > dx + half_w * 0.6
+		and t_ymin >= floor_y + 0.05 and t_ymax <= floor_y + door_h - 0.04
+		and t_zmax >= dz - 0.35 and t_zmin <= dz + 0.35
+	)
+	return cen_in or all_in or spans_door
 
+
+static func _build_filtered_door_trimesh(mesh: Mesh, door_cfg: Dictionary, back_door_cfg: Dictionary = {}) -> ConcavePolygonShape3D:
+	var raw_faces := mesh.get_faces()
+	if raw_faces.is_empty():
+		return null
 	var kept := PackedVector3Array()
 	for i in range(0, raw_faces.size(), 3):
 		var a := raw_faces[i]
 		var b := raw_faces[i + 1]
 		var c := raw_faces[i + 2]
-		var cen := (a + b + c) / 3.0
-		var cen_in := (cen.x >= x_lo and cen.x <= x_hi and cen.y >= y_lo and cen.y <= y_hi and cen.z >= z_lo and cen.z <= z_hi)
-		var all_in := (
-			a.x >= x_lo and a.x <= x_hi and a.y >= y_lo and a.y <= y_hi and a.z >= z_lo and a.z <= z_hi
-			and b.x >= x_lo and b.x <= x_hi and b.y >= y_lo and b.y <= y_hi and b.z >= z_lo and b.z <= z_hi
-			and c.x >= x_lo and c.x <= x_hi and c.y >= y_lo and c.y <= y_hi and c.z >= z_lo and c.z <= z_hi
-		)
-		var t_xmin := minf(a.x, minf(b.x, c.x))
-		var t_xmax := maxf(a.x, maxf(b.x, c.x))
-		var t_ymin := minf(a.y, minf(b.y, c.y))
-		var t_ymax := maxf(a.y, maxf(b.y, c.y))
-		var t_zmin := minf(a.z, minf(b.z, c.z))
-		var t_zmax := maxf(a.z, maxf(b.z, c.z))
-		var spans_door := (
-			t_xmin < dx - half_w * 0.6 and t_xmax > dx + half_w * 0.6
-			and t_ymin >= floor_y + 0.05 and t_ymax <= floor_y + door_h - 0.04
-			and t_zmax >= dz - 0.35 and t_zmin <= dz + 0.35
-		)
-		if cen_in or all_in or spans_door:
+		if _triangle_hits_door_box(a, b, c, door_cfg) or _triangle_hits_door_box(a, b, c, back_door_cfg):
 			continue
 		kept.append(a)
 		kept.append(b)
@@ -276,15 +285,17 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 	var dbl := bool(door_cfg.get("double_leaf", false))
 	var o_ang := float(door_cfg.get("open_angle", 98.0))
 	var d_label := str(door_cfg.get("label", "Tür"))
+	var is_back := bool(door_cfg.get("is_back", false))
+	var dir_z := -1.0 if is_back else 1.0
 
-	var bridge_front_z := float(door_cfg.get("ramp_top_z", dz + 0.28))
-	var bridge_back_z := dz - 0.65
-	var bridge_depth := maxf(0.92, bridge_front_z - bridge_back_z)
+	var bridge_front_z := float(door_cfg.get("ramp_top_z", dz + dir_z * 0.28))
+	var bridge_back_z := dz - dir_z * 0.65
+	var bridge_depth := maxf(0.92, absf(bridge_front_z - bridge_back_z))
 	var bridge_mid_z := (bridge_front_z + bridge_back_z) * 0.5
 
 	# Flache Schwellen-Bruecke fuer nahtlosen Uebergang ohne Kanten-Spalt bis zur Rampen-Oberkante
 	var bridge_sb := StaticBody3D.new()
-	bridge_sb.name = "DoorThresholdBridge"
+	bridge_sb.name = "BackDoorThresholdBridge" if is_back else "DoorThresholdBridge"
 	bridge_sb.collision_layer = 1
 	bridge_sb.set_meta("village_structure", true)
 	bridge_sb.set_meta("structure_label", building_label)
@@ -302,10 +313,10 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 		var ramp_run := float(door_cfg.get("ramp_run", maxf(1.50, floor_y * 3.0)))
 		var rise := floor_y + 0.06
 		var slope_len := sqrt(ramp_run * ramp_run + rise * rise)
-		var tilt := atan2(rise, ramp_run) # +X rotation: -Z steigt auf +Y an!
+		var tilt := atan2(rise, ramp_run) * dir_z
 		var thick := 0.16
-		var top_mid := Vector3(dx, (floor_y - 0.06) * 0.5, bridge_front_z + ramp_run * 0.5)
-		var center_pos := top_mid - Vector3(0.0, cos(tilt), sin(tilt)) * (thick * 0.5)
+		var top_mid := Vector3(dx, (floor_y - 0.06) * 0.5, bridge_front_z + dir_z * ramp_run * 0.5)
+		var center_pos := top_mid - Vector3(0.0, cos(absf(tilt)), sin(absf(tilt)) * dir_z) * (thick * 0.5)
 
 		var use_sand := bool(style.get("use_sandstone", false))
 		var base_col: Color = style.get("foundation_color", Color(0.76, 0.72, 0.66))
@@ -329,7 +340,7 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 		ramp_mat.roughness = 0.94
 
 		var ramp_grp := Node3D.new()
-		ramp_grp.name = "EntryRampGroup"
+		ramp_grp.name = "BackEntryRampGroup" if is_back else "EntryRampGroup"
 		ramp_grp.position = center_pos
 		ramp_grp.rotation.x = tilt
 		inst.add_child(ramp_grp)
@@ -357,11 +368,16 @@ static func _attach_door_and_threshold(inst: Node3D, building_label: String, doo
 
 	# Interaktive E-Tuer einsetzen
 	var door := BuildingDoor.new()
-	door.name = "BuildingDoor"
+	door.name = "BackBuildingDoor" if is_back else "BuildingDoor"
 	door.position = Vector3(dx, floor_y, dz)
+	if is_back:
+		door.rotation_degrees.y = 180.0
 	door.setup(d_label, dw, dh, dbl, o_ang, style)
 	inst.add_child(door)
-	inst.set_meta("building_door", door)
+	if is_back:
+		inst.set_meta("back_building_door", door)
+	else:
+		inst.set_meta("building_door", door)
 	HollowMaterials.harden_node_materials(inst, true)
 
 
@@ -413,7 +429,33 @@ static func _get_split_surfaces(src_mesh: Mesh) -> Array:
 	return parts
 
 
-static func _configure_structure_meshes(node: Node, add_collision: bool, struct_id: String, struct_label: String, door_cfg: Dictionary) -> void:
+static var _clear_glass_warm_mat: StandardMaterial3D = null
+static var _clear_glass_arcane_mat: StandardMaterial3D = null
+
+
+static func _get_transparent_window_mat(is_arcane: bool) -> StandardMaterial3D:
+	if is_arcane:
+		if _clear_glass_arcane_mat == null:
+			_clear_glass_arcane_mat = StandardMaterial3D.new()
+			_clear_glass_arcane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_clear_glass_arcane_mat.albedo_color = Color(0.52, 0.80, 0.98, 0.26)
+			_clear_glass_arcane_mat.roughness = 0.08
+			_clear_glass_arcane_mat.metallic = 0.14
+			_clear_glass_arcane_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_clear_glass_arcane_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		return _clear_glass_arcane_mat
+	if _clear_glass_warm_mat == null:
+		_clear_glass_warm_mat = StandardMaterial3D.new()
+		_clear_glass_warm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_clear_glass_warm_mat.albedo_color = Color(0.76, 0.90, 0.98, 0.22)
+		_clear_glass_warm_mat.roughness = 0.08
+		_clear_glass_warm_mat.metallic = 0.14
+		_clear_glass_warm_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_clear_glass_warm_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	return _clear_glass_warm_mat
+
+
+static func _configure_structure_meshes(node: Node, add_collision: bool, struct_id: String, struct_label: String, door_cfg: Dictionary, back_door_cfg: Dictionary = {}) -> void:
 	var orig_children := node.get_children()
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
@@ -423,7 +465,7 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 			mi.visibility_range_end_margin = 0.0
 			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			if add_collision:
-				var has_door := not door_cfg.is_empty()
+				var has_door := (not door_cfg.is_empty()) or (not back_door_cfg.is_empty())
 				var orig_rid_id := mi.mesh.get_rid().get_id()
 				var orig_mat_override := mi.material_override
 				if orig_mat_override != null:
@@ -441,7 +483,8 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 						var sub_mesh: Mesh = p_dict["mesh"]
 						var s_idx := int(p_dict["surf_idx"])
 						var mat_name := str(p_dict["mat_name"])
-						if struct_id == "schacht_eingang" and mat_name.to_lower() == "darktunnel":
+						var mn_l := mat_name.to_lower()
+						if struct_id == "schacht_eingang" and mn_l == "darktunnel":
 							continue
 						if sub_mesh.get_surface_count() > 0:
 							var smat := sub_mesh.surface_get_material(0)
@@ -449,14 +492,18 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 								HollowMaterials.harden_material_sharpness(smat)
 						var part_mi := MeshInstance3D.new()
 						part_mi.name = "Part_%d" % s_idx
-						if mat_name.to_lower().contains("window_warm_glass") or mat_name.to_lower().contains("lantern"):
+						var is_building_window := (struct_id != "schacht_eingang" and (mn_l.contains("window_warm_glass") or mn_l.contains("window_arcane_blue")))
+						if struct_id == "schacht_eingang" and (mn_l.contains("window_warm_glass") or mn_l.contains("lantern")):
 							part_mi.set_meta("is_lantern_glass", true)
 						part_mi.mesh = sub_mesh
 						part_mi.lod_bias = 4.0
 						part_mi.visibility_range_end = 0.0
 						part_mi.visibility_range_end_margin = 0.0
 						part_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-						if orig_mat_override != null:
+						if is_building_window:
+							part_mi.material_override = _get_transparent_window_mat(mn_l.contains("arcane"))
+							part_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						elif orig_mat_override != null:
 							part_mi.material_override = orig_mat_override
 						elif s_idx < orig_surf_overrides.size() and orig_surf_overrides[s_idx] != null:
 							part_mi.set_surface_override_material(0, orig_surf_overrides[s_idx])
@@ -466,7 +513,7 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 						var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
 						if shape == null:
 							if has_door:
-								shape = _build_filtered_door_trimesh(sub_mesh, door_cfg)
+								shape = _build_filtered_door_trimesh(sub_mesh, door_cfg, back_door_cfg)
 							else:
 								shape = sub_mesh.create_trimesh_shape()
 							if shape != null:
@@ -495,7 +542,7 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 					var shape: Shape3D = _trimesh_shape_cache.get(m_key, null)
 					if shape == null:
 						if has_door:
-							shape = _build_filtered_door_trimesh(mi.mesh, door_cfg)
+							shape = _build_filtered_door_trimesh(mi.mesh, door_cfg, back_door_cfg)
 						else:
 							shape = mi.mesh.create_trimesh_shape()
 						if shape != null:
@@ -513,7 +560,7 @@ static func _configure_structure_meshes(node: Node, add_collision: bool, struct_
 			else:
 				HollowMaterials.harden_node_materials(mi, true)
 	for ch in orig_children:
-		_configure_structure_meshes(ch, add_collision, struct_id, struct_label, door_cfg)
+		_configure_structure_meshes(ch, add_collision, struct_id, struct_label, door_cfg, back_door_cfg)
 
 
 ## Prueft, ob eine Grundflaeche (footprint_x x footprint_z) ueber Meeresspiegel und ausreichend eben ist.

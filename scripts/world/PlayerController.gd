@@ -54,6 +54,10 @@ var is_on_ice: bool = false
 var is_swimming: bool = false
 var is_crouching: bool = false
 var is_climbing: bool = false
+var is_sitting: bool = false
+var _seat_pos: Vector3 = Vector3.ZERO
+var _seat_yaw_deg: float = 0.0
+var _seat_label: String = ""
 var ice_layer: String = TerrainGenerator.ICE_NONE
 var thin_ice_cracking: bool = false
 var ice_break_count: int = 0
@@ -407,6 +411,65 @@ func get_eye_position() -> Vector3:
 	if _camera != null:
 		return _camera.global_position
 	return global_position + Vector3(0.0, 1.56, 0.0)
+
+
+func get_camera_origin() -> Vector3:
+	if _camera != null and _camera.is_inside_tree():
+		return _camera.global_position
+	return get_eye_position()
+
+
+func get_camera_forward() -> Vector3:
+	if _camera != null and _camera.is_inside_tree():
+		return (-_camera.global_transform.basis.z).normalized()
+	if _camera_pivot != null and _camera_pivot.is_inside_tree():
+		return (-_camera_pivot.global_transform.basis.z).normalized()
+	return (-global_transform.basis.z).normalized()
+
+
+func sit_on_seat(seat_pos: Vector3, seat_yaw_deg: float, label: String = "Bank") -> void:
+	if not _active_ladder.is_empty():
+		dismount_ladder(false)
+	is_sitting = true
+	is_crouching = false
+	is_climbing = false
+	fly_mode = false
+	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
+	_was_airborne = false
+	_fall_peak_y = -9999.0
+	_seat_pos = seat_pos
+	_seat_yaw_deg = seat_yaw_deg
+	_seat_label = label
+	# Fuesse ruhen auf dem Boden, Huefte sitzt auf der Sitzflaeche (seat_pos.y ~= Boden + 0.48 m)
+	global_position = Vector3(seat_pos.x, seat_pos.y - 0.46, seat_pos.z)
+	_yaw = deg_to_rad(seat_yaw_deg)
+	rotation.y = _yaw
+	if _avatar != null:
+		_avatar.rotation.y = 0.0
+		if _avatar.has_method("set_sitting"):
+			_avatar.set_sitting(true)
+
+
+func stand_up_from_seat() -> void:
+	if not is_sitting:
+		return
+	is_sitting = false
+	# Sicher vor der Bank absetzen (entlang Blickrichtung -Z in Seat-Koordinaten), nie im Kollider feststecken
+	var fwd := Vector3(-sin(deg_to_rad(_seat_yaw_deg)), 0.0, -cos(deg_to_rad(_seat_yaw_deg)))
+	global_position = Vector3(_seat_pos.x + fwd.x * 0.72, _seat_pos.y - 0.45, _seat_pos.z + fwd.z * 0.72)
+	velocity = Vector3.ZERO
+	if _avatar != null and _avatar.has_method("set_sitting"):
+		_avatar.set_sitting(false)
+
+
+func get_seat_label() -> String:
+	return _seat_label
+
+
+func restore_stamina_after_sleep() -> void:
+	stamina = MAX_STAMINA
+	_cold_stamina_mult = 1.0
 
 
 func _get_col_info_cached(ix: int, iz: int) -> Dictionary:
@@ -937,6 +1000,18 @@ func _physics_process(delta: float) -> void:
 			_update_target_ray()
 		return
 
+	if is_sitting:
+		if fwd_p or back_p or left_p or right_p or jump_just:
+			stand_up_from_seat()
+		else:
+			velocity = Vector3.ZERO
+			_update_avatar_and_camera(delta, Vector3.ZERO, true, false, false, false)
+			if run_ray_now:
+				_target_ray_accum = 0.0
+				_target_ray_dirty = false
+				_update_target_ray()
+			return
+
 	chunk_manager.ensure_player_collision_ring(global_position, 2.5)
 
 	var in_water := is_in_open_water()
@@ -1100,7 +1175,7 @@ func _physics_process(delta: float) -> void:
 func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool, swimming: bool = false) -> void:
 	_turn_bank = lerpf(_turn_bank, 0.0, 1.0 - exp(-8.0 * delta))
 	if _camera_pivot != null:
-		var target_cam_y := 1.24 if (is_crouching and not flying and not swimming) else 1.76
+		var target_cam_y := 1.24 if (is_crouching and not flying and not swimming) else (1.28 if is_sitting else 1.76)
 		_camera_pivot.position.y = lerpf(_camera_pivot.position.y, target_cam_y, 1.0 - exp(-10.0 * delta))
 	if _camera != null:
 		_camera.fov = lerpf(_camera.fov, _target_fov, 1.0 - exp(-7.0 * delta))
@@ -1656,16 +1731,22 @@ func resolve_hand_for_action(action: String) -> Dictionary:
 
 
 func trigger_swing_visuals(hand: String = "right", action_kind: String = "chop") -> void:
+	var eff_kind := action_kind
+	if eff_kind == "chop":
+		var eq_id := get_left_equipped_item_id() if hand == "left" else get_right_equipped_item_id()
+		var eq_cat := ItemCatalog.get_tool_category(eq_id)
+		if eq_cat in ["sword", "axe", "shovel", "bow"]:
+			eff_kind = eq_cat
 	if hand == "left":
 		if _fp_tool_rig_left != null:
 			_fp_tool_rig_left.trigger_swing()
 		if _avatar != null:
-			_avatar.trigger_swing("left", action_kind)
+			_avatar.trigger_swing("left", eff_kind)
 	else:
 		if _fp_tool_rig != null:
 			_fp_tool_rig.trigger_swing()
 		if _avatar != null:
-			_avatar.trigger_swing("right", action_kind)
+			_avatar.trigger_swing("right", eff_kind)
 
 
 func _grant_drops(drops: Array, world_pos: Vector3 = Vector3.INF) -> void:

@@ -42,6 +42,26 @@ var difficulty: String = "Normal"
 var base_aggro_range: float = 0.0
 var chunk_manager: ChunkManager = null
 var player_ref: Node3D = null
+var villager_friendly: bool = false
+var pen_enabled: bool = false
+var pen_center: Vector3 = Vector3.ZERO
+var pen_yaw_deg: float = 0.0
+var pen_half_x: float = 3.0
+var pen_half_z: float = 2.9
+var pen_gate_door: BuildingDoor = null
+
+
+func configure_pen(center: Vector3, yaw_deg: float, half_x: float, half_z: float, gate: BuildingDoor = null) -> void:
+	pen_enabled = true
+	villager_friendly = true
+	pen_center = center
+	pen_yaw_deg = yaw_deg
+	pen_half_x = maxf(1.2, half_x)
+	pen_half_z = maxf(1.2, half_z)
+	pen_gate_door = gate
+	spawn_origin = center
+	behavior = "passive"
+	move_speed = minf(move_speed, 1.35)
 
 
 func _get_effective_difficulty() -> String:
@@ -1004,8 +1024,36 @@ func _physics_process(delta: float) -> void:
 			_ug_anim_phase += delta * (9.0 if _state == AIState.CHASE else 5.5)
 			_model_root.position.y = absf(sin(_ug_anim_phase)) * 0.08
 	else:
-		global_position.x += step_h.x * delta
-		global_position.z += step_h.z * delta
+		var dx_step := step_h.x * delta
+		var dz_step := step_h.z * delta
+		var step_vec := Vector3(dx_step, 0.0, dz_step)
+		if not is_flying and step_vec.length_squared() > 0.00001:
+			if _is_surface_path_blocked(global_position, step_vec):
+				# Sanft von Wand/Zaun/Gebaeude wegdrehen statt hindurchzulaufen!
+				_target_dir = (-step_vec.normalized()).rotated(Vector3.UP, _rng.randf_range(-0.9, 0.9))
+				step_vec = Vector3.ZERO
+				step_h = Vector3.ZERO
+		global_position.x += step_vec.x
+		global_position.z += step_vec.z
+		if pen_enabled:
+			var inv_b := Basis(Vector3.UP, -deg_to_rad(pen_yaw_deg))
+			var fwd_b := Basis(Vector3.UP, deg_to_rad(pen_yaw_deg))
+			var loc := inv_b * (global_position - pen_center)
+			var clamped := false
+			if absf(loc.x) > pen_half_x - 0.35:
+				loc.x = clampf(loc.x, -(pen_half_x - 0.35), pen_half_x - 0.35)
+				clamped = true
+			if absf(loc.z) > pen_half_z - 0.35:
+				loc.z = clampf(loc.z, -(pen_half_z - 0.35), pen_half_z - 0.35)
+				clamped = true
+			if clamped:
+				var w_clamped := pen_center + fwd_b * Vector3(loc.x, 0.0, loc.z)
+				global_position.x = w_clamped.x
+				global_position.z = w_clamped.z
+				_target_dir = (pen_center - global_position)
+				_target_dir.y = 0.0
+				if _target_dir.length_squared() > 0.01:
+					_target_dir = _target_dir.normalized()
 
 	if step_h.length_squared() > 0.08:
 		var target_yaw := atan2(-step_h.x, -step_h.z)
@@ -1020,3 +1068,28 @@ func _physics_process(delta: float) -> void:
 		else:
 			var target_gy := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL) + 0.15)
 			global_position.y = lerpf(global_position.y, target_gy, minf(1.0, delta * 14.0))
+
+
+func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:
+	if not is_inside_tree() or get_world_3d() == null:
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var dir := step_vec.normalized()
+	var probe_dist := clampf(step_vec.length() + 0.62, 0.68, 1.40)
+	var exclude_rids: Array[RID] = [get_rid()]
+	for h_off in [0.42, 0.88]:
+		var ray_from := from_pos + Vector3(0.0, float(h_off), 0.0)
+		var ray_to := ray_from + dir * probe_dist
+		var q := PhysicsRayQueryParameters3D.create(ray_from, ray_to)
+		q.collision_mask = 1
+		q.exclude = exclude_rids
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var nrm: Vector3 = hit.get("normal", Vector3.UP)
+			var col: Variant = hit.get("collider", null)
+			var is_struct: bool = (col is Node and (col as Node).has_meta("village_structure"))
+			if is_struct or absf(nrm.y) < 0.62:
+				return true
+	return false

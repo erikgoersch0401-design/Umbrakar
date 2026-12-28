@@ -82,6 +82,7 @@ func _run_all() -> void:
 	await _test_v0545_difficulty_system()
 	await _test_v055_unified_streaming_minimap_and_gamemode()
 	await _test_v0551_nutztiere_v2_models_and_animations()
+	await _test_v056_villages_windows_doors_pens_and_meshy_rig()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4050,7 +4051,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.55.1", "v0.55.1: GameConfig BUILD_VERSION == v0.55.1 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.56.0", "v0.56.0: GameConfig BUILD_VERSION == v0.56.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4058,12 +4059,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.55.1", "v0.55.1: build_info.json version == v0.55.1 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.56.0", "v0.56.0: build_info.json version == v0.56.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.55.1.0\""), "v0.55.1: export_presets.cfg hat 0.55.1.0")
+	_assert(ep_txt.contains("application/file_version=\"0.56.0.0\""), "v0.56.0: export_presets.cfg hat 0.56.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -6992,4 +6993,166 @@ func _test_v0551_nutztiere_v2_models_and_animations() -> void:
 			all_ok = false
 		fc.free()
 	_assert(all_ok, "v0.55.1: Alle 12 Nutztiere v2 vollstaendig bestanden")
+
+
+func _test_v056_villages_windows_doors_pens_and_meshy_rig() -> void:
+	print("--- Test v0.56.0: Klare Fenster, geschlossene Giebel, Blickrichtungs-Tueren, Betten/Schraenke/Baenke, Bauernhaus-Gehege & Meshy-Rig (17 Animationen) ---")
+
+	# 1) Punkt 1 & 2: Transparente Fenster (Modular & Katalog) + geschlossene Dachgiebel
+	var probe_g := StandardMaterial3D.new()
+	probe_g.resource_name = "m_glasswrm"
+	var mod_glass: StandardMaterial3D = ModularBuildingSystem._get_upgraded_module_material(probe_g)
+	_assert(mod_glass != null and mod_glass.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and mod_glass.albedo_color.a < 0.45 and not mod_glass.emission_enabled, "v0.56.0: Modulares Fensterglas (m_glasswrm) ist klares transparentes Glas (a=%.2f)" % (mod_glass.albedo_color.a if mod_glass != null else 1.0))
+
+	var bh := ModularBuildingSystem.build_modular_building("blockhaus_wald", true, {})
+	root.add_child(bh)
+	await process_frame
+	var gables := bh.get_node_or_null("RoofGables")
+	_assert(gables != null and gables.get_node_or_null("RoofGable_0") != null and gables.get_node_or_null("RoofGable_1") != null, "v0.56.0: blockhaus_wald hat geschlossene Dachgiebel (RoofGable_0 & RoofGable_1)")
+	var cab_door_ok := bh.find_child("CabinetDoor_1", true, false) != null and bh.find_child("BrassHandle_1", true, false) != null
+	_assert(cab_door_ok and bh.has_meta("cabinet_slots") and (bh.get_meta("cabinet_slots") as Array).size() >= 1, "v0.56.0: Erkennbarer Doppeltuer-Holzschrank mit Messinggriffen & Interaktions-Slot")
+	bh.queue_free()
+
+	# 2) Punkt 1 & 7 & 8: Katalog-Haeuser (Bauernhaus mit Hintertuer + Kirche mit 4 vorwaerts gerichteten Baenken)
+	var bauer_inst := StructureCatalog.instantiate_structure("haus_bauer", true, {})
+	root.add_child(bauer_inst)
+	var kirche_inst := StructureCatalog.instantiate_structure("haus_kirche_zwei_boegen", true, {})
+	root.add_child(kirche_inst)
+	await process_frame
+	var bauer_back_door := bauer_inst.get_meta("back_building_door", null) as BuildingDoor
+	_assert(bauer_back_door != null and bauer_back_door.door_label == "Gehegetür", "v0.56.0: haus_bauer besitzt interaktive Hintertuer (Gehegetuer)")
+	var has_clear_cat_glass := false
+	for mi in _collect_mesh_instances_recursive(bauer_inst):
+		if mi.mesh != null:
+			for si in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(si)
+				if m is StandardMaterial3D and (m as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and (m as StandardMaterial3D).albedo_color.a < 0.45:
+					has_clear_cat_glass = true
+					break
+	_assert(has_clear_cat_glass, "v0.56.0: haus_bauer nutzt transparentes Klarglas statt blickdichter Scheiben")
+	var pew_slots: Array = kirche_inst.get_meta("seat_slots", []) as Array
+	_assert(pew_slots.size() == 4 and kirche_inst.find_child("ChurchPew_L0", true, false) != null, "v0.56.0: Kirche besitzt 4 vorwaerts zum Altar gerichtete interaktive Kirchenbaenke (%d)" % pew_slots.size())
+	bauer_inst.queue_free()
+	kirche_inst.queue_free()
+	await process_frame
+
+	# 3) Punkt 5: Strenge Blickrichtungs-Tuererkennung (BuildingDoor.can_interact_from)
+	var test_door := BuildingDoor.new()
+	test_door.setup("Haustür", 1.2, 2.0, false, 98.0, {})
+	test_door.position = Vector3(0.0, 0.0, 0.0)
+	root.add_child(test_door)
+	await process_frame
+	var eye_p := Vector3(0.0, 1.55, 2.1)
+	var look_at_door := (Vector3(0.0, 1.0, 0.0) - eye_p).normalized()
+	var look_away := Vector3(0.0, 0.0, 1.0)
+	var look_side := Vector3(1.0, 0.0, 0.0)
+	_assert(test_door.can_interact_from(Vector3(0.0, 0.0, 2.1), 3.4, eye_p, look_at_door), "v0.56.0: Tuer reagiert wenn Kamera direkt auf Tuer zielt")
+	_assert(not test_door.can_interact_from(Vector3(0.0, 0.0, 2.1), 3.4, eye_p, look_away), "v0.56.0: Tuer blockiert bei weggedrehtem Blick (Ruecken zur Tuer)")
+	_assert(not test_door.can_interact_from(Vector3(0.0, 0.0, 2.1), 3.4, eye_p, look_side), "v0.56.0: Tuer blockiert bei 90-Grad-Seitenblick (z. B. auf Bett/Schrank)")
+	test_door.queue_free()
+	await process_frame
+
+	# 4) Punkt 3, 6, 8: Vollstaendige Dorf-Welt -> Parkbaenke mit Kollision + Sitzen, Betten, Schraenke, Bauernhaus-Gehege + liebe Nutztiere
+	var gen := TerrainGenerator.new("v056-dorf-gehege")
+	var spawn_p := gen.find_spawn_position()
+	var ws_struct := WorldStructures.new()
+	root.add_child(ws_struct)
+	ws_struct.populate(gen, spawn_p, true)
+	await process_frame
+	var bench_col := ws_struct.find_child("BenchCollider", true, false)
+	_assert(bench_col is StaticBody3D, "v0.56.0: Parkbaenke (dorf_bank.glb) besitzen festen StaticBody3D-Kollisionskoerper")
+	_assert(ws_struct.interactive_seats.size() >= 6, "v0.56.0: Interaktive Sitzplaetze registriert (Parkbaenke + Kirchenbaenke = %d)" % ws_struct.interactive_seats.size())
+	_assert(ws_struct.interactive_beds.size() >= 3, "v0.56.0: Interaktive Dorfbetten zum Schlafen registriert (%d)" % ws_struct.interactive_beds.size())
+	var schrank_cnt := 0
+	for ch in ws_struct.village_loot_chests:
+		if str(ch.get("container_type", "")) == "schrank":
+			schrank_cnt += 1
+	_assert(schrank_cnt >= 3, "v0.56.0: Interaktive Schraenke als durchsuchbare Behaelter registriert (%d)" % schrank_cnt)
+	_assert(ws_struct.farmhouse_pens.size() >= 1, "v0.56.0: Bauernhaus-Gehege hinter haus_bauer erzeugt (%d)" % ws_struct.farmhouse_pens.size())
+	var gate_found := false
+	for d in ws_struct.building_doors:
+		if d != null and d.door_label == "Gartentor":
+			gate_found = true
+			break
+	_assert(gate_found, "v0.56.0: Bauernhaus-Gehege besitzt interaktives Gartentor")
+
+	# Punkt 8: Gehege-Nutztiere spawnen & bleiben freundlich innerhalb des Geheges
+	var cm56 := ChunkManager.new()
+	root.add_child(cm56)
+	cm56.generator = gen
+	var fm56 := FaunaManager.new()
+	root.add_child(fm56)
+	fm56.chunk_manager = cm56
+	fm56.world_structures = ws_struct
+	if not ws_struct.farmhouse_pens.is_empty():
+		var pen0: Dictionary = ws_struct.farmhouse_pens[0]
+		var pen_c: Vector3 = pen0["center"] as Vector3
+		var spawned_pen := fm56.spawn_farmhouse_pen_animals_near(pen_c, 60.0)
+		await process_frame
+		var pen_species := {}
+		var all_friendly := true
+		for c in fm56._creatures:
+			if is_instance_valid(c) and c.pen_enabled:
+				pen_species[c.species] = true
+				if not c.villager_friendly:
+					all_friendly = false
+		_assert(spawned_pen >= 2 and pen_species.size() >= 2 and all_friendly, "v0.56.0: Bauernhaus-Gehege spawnt >=2 dorfbewohner-freundliche Nutztier-Arten (tiere=%d, arten=%d)" % [spawned_pen, pen_species.size()])
+
+	# Punkt 7b: Oberflaechen-Tiere prallen an Gebaeude-/Zaunwaenden ab statt durchzulaufen
+	var wall_sb := StaticBody3D.new()
+	wall_sb.collision_layer = 1
+	wall_sb.set_meta("village_structure", true)
+	var wall_cs := CollisionShape3D.new()
+	var wall_bs := BoxShape3D.new()
+	wall_bs.size = Vector3(4.0, 3.0, 0.4)
+	wall_cs.shape = wall_bs
+	wall_sb.add_child(wall_cs)
+	wall_sb.position = Vector3(spawn_p.x, spawn_p.y + 1.5, spawn_p.z - 0.85)
+	root.add_child(wall_sb)
+	var pig_test := fm56.spawn_creature("schwein_sau", Vector3(spawn_p.x, spawn_p.y, spawn_p.z), null, "v056_wall_test")
+	await physics_frame
+	await physics_frame
+	var blocked_by_wall := pig_test != null and pig_test._is_surface_path_blocked(pig_test.global_position, Vector3(0.0, 0.0, -0.35))
+	_assert(blocked_by_wall, "v0.56.0: Oberflaechen-Tiere erkennen Gebaeudewaende/Zaeune per Raycast und laufen nicht hindurch")
+	wall_sb.queue_free()
+
+	# 5) Punkt 9 + Chat: Meshy Dorfbewohner_Vorlage Rig (52 Mixamo-Knochen & 17 Ganzkoerper-Animationen) fuer Spieler & Dorfbewohner!
+	var av56 := PlayerAvatar.new()
+	root.add_child(av56)
+	await process_frame
+	var anims56 := av56.get_available_animations()
+	var req56 := ["Idle", "Walk_Run", "Run", "Brustschwimmen", "Hocke", "Springen", "Klettern", "Abbauen", "Axtschwung", "Schwertschwung", "Schwert_Kombo", "Schaufeln", "Schildblock", "Bogen_Schiessen", "Sitzen", "Treffer", "Tod"]
+	var found56 := 0
+	for rname in req56:
+		if anims56.has(rname):
+			found56 += 1
+	_assert(av56.is_loaded() and av56.get_bone_count() >= 50, "v0.56.0: Spieler-Avatar nutzt Meshy Dorfbewohner_Vorlage Rig (>=50 Knochen, ist=%d)" % av56.get_bone_count())
+	_assert(found56 == req56.size(), "v0.56.0: Spieler-Avatar enthaelt alle 17 Ganzkoerper-Animationen (%d/%d)" % [found56, req56.size()])
+	av56.set_sitting(true)
+	av56.update_motion(0.05, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	_assert(av56.current_motion_state == "sit" and av56.get_current_animation_name() == "Sitzen", "v0.56.0: Spieler-Avatar spielt echte Sitzen-Animation (%s)" % av56.get_current_animation_name())
+	av56.set_sitting(false)
+	av56.trigger_swing("right", "sword")
+	av56.update_motion(0.05, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	_assert(av56.get_current_animation_name() in ["Schwertschwung", "Schwert_Kombo"], "v0.56.0: Spieler-Avatar spielt Ganzkoerper-Schwertschwung (%s)" % av56.get_current_animation_name())
+	av56.trigger_swing("right", "axe")
+	av56.update_motion(0.05, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	_assert(av56.get_current_animation_name() == "Axtschwung", "v0.56.0: Spieler-Avatar spielt Ganzkoerper-Axtschwung (%s)" % av56.get_current_animation_name())
+	av56.queue_free()
+
+	var vr56 := VillageResident.new()
+	root.add_child(vr56)
+	var vr_ok := vr56.setup("schmied", "Dorfschmied", spawn_p, [spawn_p], false, {}, cm56, null, "test_v56")
+	await process_frame
+	var vr_anims := vr56._anim_player.get_animation_list() if vr56._anim_player != null else PackedStringArray()
+	_assert(vr_ok and vr_anims.has("Walk_Run") and vr_anims.has("Axtschwung") and vr_anims.has("Sitzen"), "v0.56.0: VillageResident nutzt Meshy Dorfbewohner_Vorlage Rig mit Ganzkoerper-Animationen (anims=%d)" % vr_anims.size())
+	vr56.queue_free()
+
+	fm56.clear_all()
+	fm56.queue_free()
+	ws_struct.queue_free()
+	cm56.shutdown()
+	cm56.queue_free()
+	await process_frame
+
 

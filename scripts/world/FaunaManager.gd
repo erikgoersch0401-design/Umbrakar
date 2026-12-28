@@ -56,6 +56,7 @@ var _ug_mobs: Array[FaunaCreature] = []
 var _spawn_queue: Array[Dictionary] = []
 var _spawned_cells: Dictionary = {} # cell_key -> true
 var _spawned_villages: Dictionary = {} # village_idx -> true
+var _spawned_pens: Dictionary = {} # pen_idx -> true
 var _spawned_resident_keys: Dictionary = {} # plan_key -> true
 var _spawned_ug_zones: Dictionary = {} # zone_key -> true
 var _update_timer: float = 0.0
@@ -153,6 +154,7 @@ func clear_all() -> void:
 	_spawn_queue.clear()
 	_spawned_cells.clear()
 	_spawned_villages.clear()
+	_spawned_pens.clear()
 	_spawned_resident_keys.clear()
 	_spawned_ug_zones.clear()
 
@@ -663,6 +665,7 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 		return
 	var max_c := get_max_active_creatures()
 	spawn_residents_near(center_pos, 105.0)
+	spawn_farmhouse_pen_animals_near(center_pos, 130.0)
 	for idx in world_structures.village_centers.size():
 		if _spawned_villages.has(idx) or (_creatures.size() + _spawn_queue.size()) >= max_c:
 			continue
@@ -685,3 +688,40 @@ func _populate_nearby_villages(center_pos: Vector3) -> void:
 			var sy := chunk_manager.get_surface_height_world(sx, sz)
 			if sy >= float(TerrainGenerator.SEA_LEVEL) + 0.5:
 				_enqueue_spawn(cid, Vector3(sx, sy, sz), null, vkey)
+
+
+func spawn_farmhouse_pen_animals_near(center_pos: Vector3, max_dist: float = 130.0) -> int:
+	if world_structures == null or chunk_manager == null:
+		return 0
+	var pens: Array[Dictionary] = world_structures.get_farmhouse_pens()
+	var spawned_now := 0
+	# Zwei friedliche, dorfbewohner-freundliche Nutztier-Arten pro Bauernhaus-Gehege (v0.56.0)
+	var species_sets := [
+		["schwein_sau", "schwein_ferkel", "schaf_weiblich", "schaf_lamm"],
+		["schaf_weiblich", "schaf_lamm", "huhn_henne", "huhn_kueken"],
+		["schwein_sau", "schwein_ferkel", "huhn_henne", "huhn_hahn"],
+	]
+	for pi in pens.size():
+		if _spawned_pens.has(pi):
+			continue
+		var pen: Dictionary = pens[pi]
+		var pc: Vector3 = pen.get("center", Vector3.ZERO) as Vector3
+		if Vector2(pc.x - center_pos.x, pc.z - center_pos.z).length() > max_dist:
+			continue
+		_spawned_pens[pi] = true
+		var pts: Array = pen.get("spawn_points", [])
+		var chosen: Array = species_sets[pi % species_sets.size()]
+		var pyaw := float(pen.get("yaw_deg", 0.0))
+		var hx := float(pen.get("half_x", 3.0))
+		var hz := float(pen.get("half_z", 2.9))
+		var gate: BuildingDoor = pen.get("gate_door", null) as BuildingDoor
+		for si in mini(pts.size(), chosen.size()):
+			var cid := str(chosen[si])
+			if FaunaCatalog.get_info(cid).is_empty():
+				continue
+			var sp: Vector3 = pts[si] as Vector3
+			var c := spawn_creature(cid, sp, null, "farmhouse_pen_%d" % pi)
+			if c != null:
+				c.configure_pen(pc, pyaw, hx, hz, gate)
+				spawned_now += 1
+	return spawned_now

@@ -67,7 +67,7 @@ func setup(
 
 	door_label = p_label
 	_door_width = maxf(0.75, width)
-	_door_height = maxf(1.60, height)
+	_door_height = maxf(1.05, height)
 	double_leaf = p_double_leaf
 	open_angle_deg = p_open_angle_deg
 	is_open = false
@@ -262,14 +262,53 @@ func _apply_rotation() -> void:
 		_pivot_right.rotation_degrees.y = -_cur_angle_deg
 
 
-func can_interact_from(world_pos: Vector3, max_dist: float = 3.6) -> bool:
+func can_interact_from(
+	world_pos: Vector3,
+	max_dist: float = 3.6,
+	cam_origin: Vector3 = Vector3.ZERO,
+	cam_forward: Vector3 = Vector3.ZERO
+) -> bool:
 	var ipos := get_interact_world_pos()
 	if ipos.distance_to(world_pos) > max_dist:
 		return false
-	if not front_only:
-		return true
-	var lp := to_local(world_pos) if is_inside_tree() else (world_pos - position)
-	return lp.z >= -0.05 and lp.z <= max_front_dist and absf(lp.x) <= max_side_offset and lp.y >= -0.8 and lp.y <= _door_height + 0.8
+	if front_only:
+		var lp := to_local(world_pos) if is_inside_tree() else (world_pos - position)
+		if not (lp.z >= -0.05 and lp.z <= max_front_dist and absf(lp.x) <= max_side_offset and lp.y >= -0.8 and lp.y <= _door_height + 0.8):
+			return false
+	# Blickrichtungs-Pruefung (v0.56.0): Tuer nur ansprechbar, wenn Fadenkreuz direkt auf die Tuer zeigt!
+	if cam_forward.length_squared() > 0.01:
+		var c_dir := cam_forward.normalized()
+		var origin := cam_origin if cam_origin != Vector3.ZERO else (world_pos + Vector3(0.0, 1.55, 0.0))
+		# Pruefe 3 Punkte entlang der Tuerhoehe (unten, mitte, oben), damit man sowohl oben als auch unten anvisieren kann
+		var best_dot := -1.0
+		var best_target := ipos
+		for frac in [0.28, 0.52, 0.78]:
+			var tp := to_global(Vector3(0.0, _door_height * float(frac), 0.0)) if is_inside_tree() else (global_position + Vector3(0.0, _door_height * float(frac), 0.0))
+			var to_tp := tp - origin
+			var d_tp := to_tp.length()
+			if d_tp > 0.05:
+				var dt := c_dir.dot(to_tp / d_tp)
+				if dt > best_dot:
+					best_dot = dt
+					best_target = tp
+		# Strenger Blickkegel (~31 Grad): beim Blick auf Bett, Fenster, Schrank oder Altar wird KEINE Tuer mehr angeboten!
+		if best_dot < 0.855:
+			return false
+		# Sichtlinien-Check: keine fremde Wand oder Moebelstueck darf zwischen Kamera und Tuer stehen
+		if is_inside_tree() and get_world_3d() != null:
+			var space := get_world_3d().direct_space_state
+			if space != null:
+				var q := PhysicsRayQueryParameters3D.create(origin, best_target)
+				q.collision_mask = 1
+				var hit := space.intersect_ray(q)
+				if not hit.is_empty():
+					var h_col: Variant = hit.get("collider", null)
+					var is_self_door: bool = (h_col is Node and (h_col == self or is_ancestor_of(h_col as Node)))
+					if not is_self_door:
+						var h_pos: Vector3 = hit.get("position", best_target)
+						if origin.distance_to(h_pos) + 0.42 < origin.distance_to(best_target):
+							return false
+	return true
 
 
 func get_interact_world_pos() -> Vector3:

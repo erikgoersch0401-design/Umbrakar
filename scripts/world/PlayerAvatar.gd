@@ -1,13 +1,13 @@
 class_name PlayerAvatar
 extends Node3D
 
-## Geriggte 3D-Spielfigur v2 (char_umbrakar_rig_v2.glb, 24-Knochen-Humanoid-Rig, v0.50.0).
-## Spielt 8 eingebettete anatomische Animationen ueber AnimationPlayer ab:
-## Idle, Walk_Run, Brustschwimmen (echter Armzug + Froschbeinschlag), Hocke, Springen,
-## Klettern, Abbauen & Schaufeln — bereit fuer 1:1 Retargeting auf kommende Meshy-AI-Figur!
+## Geriggte 3D-Spielfigur v3 (dorfbewohner_meshy_rig.glb: echte Meshy-AI-Vorlage mit 52 Mixamo-Knochen, v0.56.0).
+## Spielt 17 eingebettete Ganzkoerper-Animationen ueber AnimationPlayer ab:
+## Idle, Walk_Run, Run, Brustschwimmen, Hocke, Springen, Klettern, Abbauen, Axtschwung,
+## Schwertschwung, Schwert_Kombo, Schaufeln, Schildblock, Bogen_Schiessen, Sitzen, Treffer, Tod.
 
-const CHAR_GLB_PATH := "res://assets/characters/char_umbrakar_rig_v2.glb"
-const FALLBACK_CHAR_GLB_PATH := "res://assets/characters/player_umbrakar.glb"
+const CHAR_GLB_PATH := "res://assets/models/npcs/dorfbewohner_meshy_rig.glb"
+const FALLBACK_CHAR_GLB_PATH := "res://assets/characters/char_umbrakar_rig_v2.glb"
 const TARGET_HEIGHT := 1.80
 
 var _model_root: Node3D = null
@@ -25,6 +25,10 @@ var _facing_yaw: float = 0.0
 var _first_person_hidden: bool = false
 var _loaded: bool = false
 var current_motion_state: String = "idle"
+var _is_sitting: bool = false
+var _is_blocking: bool = false
+var _is_bow_drawing: bool = false
+var _combo_toggle: bool = false
 var _hand_attach: BoneAttachment3D = null
 var _tool_rig: EquippedToolRig = null
 var _has_equipped_tool: bool = false
@@ -62,13 +66,16 @@ func _load_character() -> void:
 
 	# Modell-Vorwaertsrichtung auf Godot -Z drehen (GLB aus Blender -Y zeigt nach +Z in Y-up!)
 	_model_root.rotation.y = PI
+	if load_path == CHAR_GLB_PATH:
+		# Meshy Dorfbewohner_Vorlage ist 1.90 m gross -> sauber auf 1.80 m Spielergroesse skalieren
+		_model_root.scale = Vector3.ONE * (TARGET_HEIGHT / 1.90)
 
 	if _anim_player != null:
 		var anim_list := _anim_player.get_animation_list()
 		_has_baked_anims = anim_list.size() >= 6
 		for aname in anim_list:
 			var an := _anim_player.get_animation(aname)
-			if an != null and aname != "Springen":
+			if an != null and aname not in ["Springen", "Treffer", "Tod"]:
 				an.loop_mode = Animation.LOOP_LINEAR
 
 	if _skeleton != null:
@@ -78,7 +85,11 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
-		var r_hand_bone := "Hand_R" if _bone_idx.has("Hand_R") else ("Hand.R" if _bone_idx.has("Hand.R") else "")
+		var r_hand_bone := ""
+		for cand in ["mixamorig_RightHand", "mixamorig:RightHand", "RightHand", "Hand_R", "Hand.R"]:
+			if _bone_idx.has(cand):
+				r_hand_bone = cand
+				break
 		if not r_hand_bone.is_empty():
 			_hand_attach = BoneAttachment3D.new()
 			_hand_attach.name = "RightHandAttachment"
@@ -88,7 +99,11 @@ func _load_character() -> void:
 			_tool_rig.name = "ThirdPersonToolRig"
 			_tool_rig.configure(false, false)
 			_hand_attach.add_child(_tool_rig)
-		var l_hand_bone := "Hand_L" if _bone_idx.has("Hand_L") else ("Hand.L" if _bone_idx.has("Hand.L") else "")
+		var l_hand_bone := ""
+		for cand in ["mixamorig_LeftHand", "mixamorig:LeftHand", "LeftHand", "Hand_L", "Hand.L"]:
+			if _bone_idx.has(cand):
+				l_hand_bone = cand
+				break
 		if not l_hand_bone.is_empty():
 			_hand_attach_left = BoneAttachment3D.new()
 			_hand_attach_left.name = "LeftHandAttachment"
@@ -104,6 +119,21 @@ func _load_character() -> void:
 		_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false, 1.0)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
+
+
+func set_sitting(sitting: bool) -> void:
+	_is_sitting = sitting
+	if sitting and _has_baked_anims and _anim_player != null and _anim_player.has_animation("Sitzen"):
+		current_motion_state = "sit"
+		_play_baked_anim("Sitzen", 1.0, 0.14)
+
+
+func set_blocking(blocking: bool) -> void:
+	_is_blocking = blocking
+
+
+func set_bow_drawing(drawing: bool) -> void:
+	_is_bow_drawing = drawing
 
 
 func get_available_animations() -> PackedStringArray:
@@ -147,7 +177,9 @@ func set_equipped_items(right_id: String, left_id: String) -> void:
 
 func trigger_swing(hand: String = "right", action_kind: String = "chop") -> void:
 	_swing_action = action_kind
-	var dur := 0.85 if action_kind == "shovel" else 0.56
+	if action_kind in ["sword", "attack"]:
+		_combo_toggle = not _combo_toggle
+	var dur := 0.85 if action_kind == "shovel" else (0.72 if action_kind in ["sword", "axe", "bow"] else 0.56)
 	_swing_duration = dur
 	if hand == "left":
 		_swing_timer_left = dur
@@ -220,12 +252,16 @@ func update_motion(
 	if _swing_timer_left > 0.0:
 		_swing_timer_left = maxf(0.0, _swing_timer_left - delta)
 
-	# Sanfte Modell-Neigung (bei v2-Rig steckt die horizontale Schwimmlage bereits im Brustschwimmen-Clip!)
+	# Sanfte Modell-Neigung (bei v2/v3-Rig steckt die horizontale Schwimmlage bereits im Brustschwimmen-Clip!)
 	var target_pitch := 0.0
 	var target_roll := clampf(turn_bank, -0.24, 0.24)
 	var target_y_off := 0.0
 	var target_model_yaw := PI
-	if is_swimming:
+	if _is_sitting:
+		target_pitch = 0.0
+		target_roll = 0.0
+		target_y_off = 0.0
+	elif is_swimming:
 		if not _has_baked_anims:
 			target_pitch = 1.30 if h_speed > 0.35 else 0.18
 			target_y_off = 0.80 if h_speed > 0.35 else 0.0
@@ -250,7 +286,10 @@ func update_motion(
 
 	if _has_baked_anims:
 		var swinging := (_swing_timer > 0.0 or _swing_timer_left > 0.0)
-		if is_swimming:
+		if _is_sitting and _anim_player != null and _anim_player.has_animation("Sitzen"):
+			current_motion_state = "sit"
+			_play_baked_anim("Sitzen", 1.0, 0.14)
+		elif is_swimming:
 			if h_speed > 0.35:
 				current_motion_state = "swim"
 				_play_baked_anim("Brustschwimmen", 1.15)
@@ -264,9 +303,25 @@ func update_motion(
 			if _swing_action == "shovel":
 				current_motion_state = "shovel"
 				_play_baked_anim("Schaufeln", 1.55, 0.10)
+			elif _swing_action in ["sword", "attack"] and _anim_player != null and _anim_player.has_animation("Schwertschwung"):
+				current_motion_state = "attack"
+				var sw_clip := "Schwert_Kombo" if (_combo_toggle and _anim_player.has_animation("Schwert_Kombo")) else "Schwertschwung"
+				_play_baked_anim(sw_clip, 1.35, 0.08)
+			elif _swing_action == "axe" and _anim_player != null and _anim_player.has_animation("Axtschwung"):
+				current_motion_state = "harvest"
+				_play_baked_anim("Axtschwung", 1.35, 0.08)
+			elif _swing_action == "bow" and _anim_player != null and _anim_player.has_animation("Bogen_Schiessen"):
+				current_motion_state = "bow"
+				_play_baked_anim("Bogen_Schiessen", 1.25, 0.10)
 			else:
 				current_motion_state = "harvest"
-				_play_baked_anim("Abbauen", 1.65, 0.10)
+				_play_baked_anim("Abbauen", 1.45, 0.10)
+		elif _is_blocking and _anim_player != null and _anim_player.has_animation("Schildblock"):
+			current_motion_state = "block"
+			_play_baked_anim("Schildblock", 1.0, 0.10)
+		elif _is_bow_drawing and _anim_player != null and _anim_player.has_animation("Bogen_Schiessen"):
+			current_motion_state = "bow"
+			_play_baked_anim("Bogen_Schiessen", 1.0, 0.12)
 		elif is_flying:
 			current_motion_state = "fly"
 			_play_baked_anim("Idle", 0.75)
@@ -278,7 +333,10 @@ func update_motion(
 			_play_baked_anim("Hocke", 1.15 if h_speed > 0.25 else 0.35)
 		elif h_speed > 0.3:
 			current_motion_state = "sprint" if is_sprinting else "walk"
-			_play_baked_anim("Walk_Run", clampf(h_speed / 5.4, 0.72, 1.55), 0.14)
+			if is_sprinting and _anim_player != null and _anim_player.has_animation("Run"):
+				_play_baked_anim("Run", clampf(h_speed / 7.2, 0.85, 1.45), 0.14)
+			else:
+				_play_baked_anim("Walk_Run", clampf(h_speed / 5.0, 0.75, 1.50), 0.14)
 		else:
 			current_motion_state = "idle"
 			_play_baked_anim("Idle", 1.0, 0.16)

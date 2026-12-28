@@ -853,6 +853,10 @@ func _force_dismount_boat() -> void:
 func _handle_interact_key() -> bool:
 	if player == null:
 		return false
+	if player.is_sitting:
+		player.stand_up_from_seat()
+		world_hud.show_status_toast("Aufgestanden.", 1.5)
+		return true
 	if player.is_on_ladder():
 		player.dismount_ladder(false)
 		world_hud.show_status_toast("Von der Schachtleiter gelöst.", 1.8)
@@ -863,10 +867,14 @@ func _handle_interact_key() -> bool:
 			return true
 	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
 	var ppos := player.global_position
+	var cam_orig := player.get_camera_origin()
+	var cam_fwd := player.get_camera_forward()
 	var near_res: VillageResident = fauna_manager.find_nearest_resident(ppos, 3.2) if fauna_manager != null else null
-	var near_door: BuildingDoor = ws_l.find_nearest_building_door(ppos, 3.4) if ws_l != null else null
+	var near_door: BuildingDoor = ws_l.find_nearest_building_door(ppos, 3.4, cam_orig, cam_fwd) if ws_l != null else null
 	var near_chest: Dictionary = ws_l.find_nearest_village_chest(ppos, 3.2) if ws_l != null else {}
 	var near_well: Dictionary = ws_l.find_nearest_village_well(ppos, 3.6) if ws_l != null else {}
+	var near_seat: Dictionary = ws_l.find_nearest_seat(ppos, 2.6, cam_orig, cam_fwd) if ws_l != null else {}
+	var near_bed: Dictionary = ws_l.find_nearest_bed(ppos, 2.8, cam_orig, cam_fwd) if ws_l != null else {}
 
 	var best_kind := ""
 	var best_dist := INF
@@ -894,6 +902,16 @@ func _handle_interact_key() -> bool:
 		if d_w < best_dist:
 			best_dist = d_w
 			best_kind = "well"
+	if not near_seat.is_empty():
+		var d_s := (near_seat.get("pos", Vector3.ZERO) as Vector3).distance_to(ppos)
+		if d_s < best_dist:
+			best_dist = d_s
+			best_kind = "seat"
+	if not near_bed.is_empty():
+		var d_b := (near_bed.get("pos", Vector3.ZERO) as Vector3).distance_to(ppos)
+		if d_b < best_dist:
+			best_dist = d_b
+			best_kind = "bed"
 
 	if ws_l == null:
 		if near_res != null:
@@ -920,6 +938,22 @@ func _handle_interact_key() -> bool:
 		var w_msg := str(w_res.get("message", ""))
 		if not w_msg.is_empty():
 			world_hud.show_status_toast(w_msg, 3.0)
+		return true
+	if best_kind == "bed":
+		if day_night != null:
+			var next_day := day_night.day_count + (1 if day_night.time_of_day >= (6.5 / 24.0) else 0)
+			day_night.set_time_state(6.5 / 24.0, next_day)
+			ws_l.update_day_night_lights(day_night.time_of_day)
+			if fauna_manager != null:
+				fauna_manager.set_time_of_day(day_night.time_of_day)
+		player.restore_stamina_after_sleep()
+		var bed_lbl := str(near_bed.get("label", "Bett"))
+		world_hud.show_status_toast("Ausgeruht im %s · Guten Morgen (06:30, Ausdauer voll)." % bed_lbl, 3.2)
+		return true
+	if best_kind == "seat":
+		var s_lbl := str(near_seat.get("label", "Bank"))
+		player.sit_on_seat(near_seat.get("pos", ppos) as Vector3, float(near_seat.get("yaw_deg", 0.0)), s_lbl)
+		world_hud.show_status_toast("Auf %s gesetzt · [E] oder Bewegung zum Aufstehen" % s_lbl, 2.4)
 		return true
 	if best_kind == "chest":
 		var c_msg := ws_l.open_village_chest(near_chest, inventory)
@@ -1017,6 +1051,8 @@ func _step_structures_and_interactions(delta: float) -> void:
 		var prompt_str := ""
 		if _active_boat != null and is_instance_valid(_active_boat):
 			prompt_str = "Fischerboot  ·  W/S Gas  ·  A/D Lenken  ·  [%s] Aussteigen" % interact_key_lbl
+		elif player.is_sitting:
+			prompt_str = "%s  ·  [%s] oder Bewegung zum Aufstehen" % [player.get_seat_label(), interact_key_lbl]
 		elif player.is_on_ladder():
 			prompt_str = "%s  ·  Schachtleiter  ·  W/Leertaste Hoch  ·  S/Strg Runter  ·  [%s] Lösen" % [WorldStructures.SHAFT_LIFT_DISPLAY_NAME, interact_key_lbl]
 		else:
@@ -1038,10 +1074,14 @@ func _step_structures_and_interactions(delta: float) -> void:
 					prompt_str = "[%s] Technik-Konsole untersuchen (Notiz / Schlüsselkarte)" % interact_key_lbl
 				else:
 					var p_cur := player.global_position
+					var c_orig := player.get_camera_origin()
+					var c_fwd := player.get_camera_forward()
 					var near_res := fauna_manager.find_nearest_resident(p_cur, 3.2) if fauna_manager != null else null
-					var near_door := ws_l.find_nearest_building_door(p_cur, 3.4)
+					var near_door := ws_l.find_nearest_building_door(p_cur, 3.4, c_orig, c_fwd)
 					var near_chest := ws_l.find_nearest_village_chest(p_cur, 3.2)
 					var near_well := ws_l.find_nearest_village_well(p_cur, 3.6)
+					var near_seat := ws_l.find_nearest_seat(p_cur, 2.6, c_orig, c_fwd)
+					var near_bed := ws_l.find_nearest_bed(p_cur, 2.8, c_orig, c_fwd)
 					var p_kind := ""
 					var p_dist := INF
 					if near_res != null:
@@ -1064,8 +1104,20 @@ func _step_structures_and_interactions(delta: float) -> void:
 						var dw := wp_p.distance_to(p_cur)
 						if dw < p_dist:
 							p_dist = dw; p_kind = "well"
+					if not near_seat.is_empty():
+						var ds := (near_seat.get("pos", Vector3.ZERO) as Vector3).distance_to(p_cur)
+						if ds < p_dist:
+							p_dist = ds; p_kind = "seat"
+					if not near_bed.is_empty():
+						var db := (near_bed.get("pos", Vector3.ZERO) as Vector3).distance_to(p_cur)
+						if db < p_dist:
+							p_dist = db; p_kind = "bed"
 					if p_kind == "well":
 						prompt_str = "[%s] Dorfbrunnen · Quellwasser schöpfen" % interact_key_lbl
+					elif p_kind == "bed":
+						prompt_str = "[%s] %s · Schlafen (bis Morgen 06:30)" % [interact_key_lbl, str(near_bed.get("label", "Holzbett"))]
+					elif p_kind == "seat":
+						prompt_str = "[%s] %s · Hinsetzen" % [interact_key_lbl, str(near_seat.get("label", "Bank"))]
 					elif p_kind == "chest":
 						prompt_str = "[%s] %s öffnen" % [interact_key_lbl, str(near_chest.get("label", "Dorf-Vorratstruhe"))]
 					elif p_kind == "door" and near_door != null:

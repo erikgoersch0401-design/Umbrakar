@@ -464,7 +464,16 @@ static func _get_upgraded_module_material(base_mat: StandardMaterial3D) -> Stand
 		"m_iron":
 			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_iron_vault_steel", "png", Color(0.86, 0.88, 0.92), 0.44, 0.76)
 		"m_glasswrm":
-			_apply_pbr_set(m, "res://assets/models/buildings/haus_bauer_window_warm_glass", "png", Color.WHITE, 0.22, 0.0, "res://assets/models/buildings/haus_bauer_window_warm_glass_emis.jpg", 0.85)
+			m.albedo_texture = null
+			m.normal_enabled = false
+			m.roughness_texture = null
+			m.emission_enabled = false
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color = Color(0.76, 0.90, 0.98, 0.22)
+			m.roughness = 0.08
+			m.metallic = 0.14
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		"m_ember":
 			_apply_pbr_set(m, "res://assets/models/buildings/haus_schmied_forge_ember", "png", Color.WHITE, 0.55, 0.0, "res://assets/models/buildings/haus_schmied_forge_ember_emis.jpg", 1.6)
 	HollowMaterials.harden_material_sharpness(m)
@@ -592,12 +601,115 @@ static func build_modular_building(building_id: String, add_collision: bool = tr
 		var sails := _build_windmill_sails_node()
 		root.add_child(sails)
 
+	# Geschlossene Dachgiebel fuer alle Satteldach-Modulgebaeude (kein offenes Himmels-Dreieck mehr!)
+	_attach_roof_gables(building_id, root, add_collision)
+
 	if not style.is_empty() and bool(style.get("use_sandstone", false)) and building_id in ["wachturm", "metzger"]:
 		VillageBiomeStyles.apply_tint_recursive(root, style)
 
 	BuildingInteriors.populate_modular_interior(building_id, root, add_collision, style)
 	BuildingInteriors.attach_modular_door_and_ramp(building_id, root, add_collision, style)
 	return root
+
+
+static func _make_gable_prism_mesh(base_width_z: float, peak_height: float, thickness_x: float) -> ArrayMesh:
+	var hz := base_width_z * 0.5
+	var hx := thickness_x * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# +X face
+	var p0 := Vector3(hx, 0.0, -hz)
+	var p1 := Vector3(hx, 0.0, hz)
+	var p2 := Vector3(hx, peak_height, 0.0)
+	# -X face
+	var q0 := Vector3(-hx, 0.0, -hz)
+	var q1 := Vector3(-hx, 0.0, hz)
+	var q2 := Vector3(-hx, peak_height, 0.0)
+	# Outer +X triangle
+	st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p0)
+	st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p1)
+	st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(p2)
+	# Inner -X triangle (reversed winding)
+	st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(q1)
+	st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(q0)
+	st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(q2)
+	# Bottom edge + two sloped edges
+	var quads := [
+		[q0, q1, p1, p0],
+		[p1, q1, q2, p2],
+		[q0, p0, p2, q2],
+	]
+	for q in quads:
+		st.set_uv(Vector2(0, 0)); st.add_vertex(q[0])
+		st.set_uv(Vector2(1, 0)); st.add_vertex(q[1])
+		st.set_uv(Vector2(1, 1)); st.add_vertex(q[2])
+		st.set_uv(Vector2(0, 0)); st.add_vertex(q[0])
+		st.set_uv(Vector2(1, 1)); st.add_vertex(q[2])
+		st.set_uv(Vector2(0, 1)); st.add_vertex(q[3])
+	st.generate_normals()
+	return st.commit()
+
+
+static func _attach_roof_gables(building_id: String, root: Node3D, add_collision: bool) -> void:
+	var gable_specs: Array[Dictionary] = []
+	var is_log := (building_id == "blockhaus_wald")
+	match building_id:
+		"blockhaus_wald", "fachwerk_haus", "metzger":
+			gable_specs = [
+				{"x": -1.96, "y": 3.30, "z": 0.0, "w": 4.24, "h": 1.62},
+				{"x": 1.96, "y": 3.30, "z": 0.0, "w": 4.24, "h": 1.62},
+			]
+		"bauernhof_scheune":
+			gable_specs = [
+				{"x": -3.96, "y": 3.30, "z": 0.0, "w": 4.24, "h": 1.62},
+				{"x": -0.04, "y": 3.30, "z": 0.0, "w": 4.24, "h": 1.62},
+			]
+		"windmuehle":
+			gable_specs = [
+				{"x": -0.94, "y": 6.20, "z": 0.0, "w": 2.26, "h": 1.15},
+				{"x": 0.94, "y": 6.20, "z": 0.0, "w": 2.26, "h": 1.15},
+			]
+		_:
+			return
+
+	var mat := StandardMaterial3D.new()
+	if is_log:
+		_apply_pbr_set(mat, "res://assets/models/buildings/haus_bauer_timber_oak_beam", "png", Color(0.76, 0.58, 0.42), 0.90)
+	else:
+		_apply_pbr_set(mat, "res://assets/models/buildings/haus_schmied_fachwerk_plaster", "png", Color(0.95, 0.92, 0.86), 0.92)
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.65
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	HollowMaterials.harden_material_sharpness(mat)
+
+	var grp := Node3D.new()
+	grp.name = "RoofGables"
+	root.add_child(grp)
+	var b_lbl := str(BUILDING_SHORT_NAMES.get(building_id, building_id)) + " · Dachgiebel"
+	for gi in gable_specs.size():
+		var gs: Dictionary = gable_specs[gi]
+		var gw := float(gs["w"])
+		var gh := float(gs["h"])
+		var mi := MeshInstance3D.new()
+		mi.name = "RoofGable_%d" % gi
+		mi.mesh = _make_gable_prism_mesh(gw, gh, 0.24)
+		mi.material_override = mat
+		mi.position = Vector3(float(gs["x"]), float(gs["y"]), float(gs["z"]))
+		grp.add_child(mi)
+		if add_collision:
+			var sb := StaticBody3D.new()
+			sb.name = "GableCollider_%d" % gi
+			sb.collision_layer = 1
+			sb.position = mi.position + Vector3(0.0, gh * 0.42, 0.0)
+			sb.set_meta("village_structure", true)
+			sb.set_meta("structure_label", b_lbl)
+			make_breakable_part(mi, sb, b_lbl, 3, "holzbretter", 2)
+			var cs := CollisionShape3D.new()
+			var bx := BoxShape3D.new()
+			bx.size = Vector3(0.26, gh * 0.85, gw * 0.82)
+			cs.shape = bx
+			sb.add_child(cs)
+			grp.add_child(sb)
 
 
 static func _build_windmill_sails_node() -> Node3D:
