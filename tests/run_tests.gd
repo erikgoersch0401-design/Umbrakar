@@ -5538,28 +5538,28 @@ func _test_v0525_sharp_pbr_and_synced_render_distance() -> void:
 	wm.free()
 	_assert(mod_ok and sails_ok, "v0.52.5: Modulare Gebaeude & Windmuehlenfluegel nutzen echte PBR-Sets + AF + Mipmaps (%s)" % ("OK" if (mod_ok and sails_ok) else mod_fail + (" sails_fail" if not sails_ok else "")))
 
-	# 5) ChunkManager Prop-Sichtweiten 1:1 mit Boden synchronisiert + kein Dither-Fade + lod_bias>=2
+	# 5) ChunkManager Prop-Sichtweiten abgestuft (v0.63.0 60-FPS-Optimierung) + weiches Fade + lod_bias>=2
 	var cm := ChunkManager.new()
 	cm.target_render_distance = 20
 	var vr := cm.get_prop_visibility_ranges()
 	var exp_end := float(20 + ChunkManager.KEEP_VISIBLE_MARGIN) * float(ChunkManager.CHUNK_SIZE) + 32.0
 	_assert(
 		float(vr["tree_end"]) == exp_end
-		and float(vr["rock_end"]) == exp_end
-		and float(vr["ground_end"]) == exp_end
-		and float(vr["crystal_end"]) == exp_end
-		and float(vr["ground_margin"]) == 0.0
+		and float(vr["rock_end"]) == minf(exp_end, 240.0)
+		and float(vr["crystal_end"]) == minf(exp_end, 160.0)
+		and float(vr["ground_end"]) == minf(exp_end, 128.0)
+		and float(vr["ground_margin"]) >= 20.0
 		and exp_end == 384.0,
-		"v0.52.5: Prop-Sichtweiten (Baeume/Felsen/Pflanzen/Kristalle) 1:1 synchron bei %.0f m ohne 96m-Loch" % exp_end
+		"v0.63.0: Prop-Sichtweiten abgestuft fuer 60 FPS (Baeume=%.0fm, Felsen=%.0fm, Kristalle=%.0fm, Boden=%.0fm)" % [float(vr["tree_end"]), float(vr["rock_end"]), float(vr["crystal_end"]), float(vr["ground_end"])]
 	)
 	var dummy_p := Node3D.new()
-	var mmi_t := cm._spawn_multimesh(dummy_p, BoxMesh.new(), [Transform3D.IDENTITY], false, exp_end, 0.0)
-	var mmi_r := cm._spawn_rock_multimesh(dummy_p, BoxMesh.new(), [{"transform": Transform3D.IDENTITY, "color": Color.WHITE, "custom": Color(0.8, 0.2, 0.0, 0.0)}], false, exp_end, 0.0)
+	var mmi_t := cm._spawn_multimesh(dummy_p, BoxMesh.new(), [Transform3D.IDENTITY], false, exp_end, 48.0)
+	var mmi_r := cm._spawn_rock_multimesh(dummy_p, BoxMesh.new(), [{"transform": Transform3D.IDENTITY, "color": Color.WHITE, "custom": Color(0.8, 0.2, 0.0, 0.0)}], false, 240.0, 40.0)
 	_assert(
-		mmi_t.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		and mmi_r.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		mmi_t.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		and mmi_r.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		and mmi_t.lod_bias >= 2.0 and mmi_r.lod_bias >= 2.0,
-		"v0.52.5: MultiMesh Pflanzen/Baeume/Steine ohne Dither-Verzoegerung & mit lod_bias=%.1f" % mmi_t.lod_bias
+		"v0.63.0: MultiMesh mit sanftem Fade (VISIBILITY_RANGE_FADE_SELF) & lod_bias=%.1f" % mmi_t.lod_bias
 	)
 	dummy_p.free()
 	cm.free()
