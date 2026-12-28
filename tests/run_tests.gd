@@ -7503,3 +7503,50 @@ func _test_v059_living_village() -> void:
 
 	ws59.queue_free()
 	await process_frame
+
+
+func _test_v060_audio_system() -> void:
+	print("--- Test v0.60.0: Audio-System (Schritte ueber Erde, Tierlaute, Elemente abbauen) ---")
+	var sm := root.get_node_or_null("SoundManager")
+	_assert(sm != null, "v0.60.0: SoundManager-Autoload registriert")
+	if sm == null:
+		return
+	sm.reset_telemetry()
+
+	# 1) Alle registrierten WAV-Dateien existieren & laden als gueltiges AudioStreamWAV
+	var paths: Array = sm.get_registered_sound_paths()
+	var valid_cnt := 0
+	for p_v in paths:
+		var p := str(p_v)
+		if ResourceLoader.exists(p):
+			var st := ResourceLoader.load(p)
+			if st is AudioStreamWAV:
+				valid_cnt += 1
+	_assert(paths.size() >= 75 and valid_cnt == paths.size(), "v0.60.0: Alle WAV-Dateien vorhanden & gueltig (%d/%d)" % [valid_cnt, paths.size()])
+
+	# 2) Fuss-Schritte (Erde, Gras, Stein, Sand, Holz, Wasser + Landung)
+	for surf in ["earth", "grass", "stone", "sand", "wood", "water"]:
+		var fp := str(sm.play_footstep(surf, false, false, false))
+		_assert(fp != "" and fp.contains(surf), "v0.60.0: Schritt-SFX '%s' abspielbar (%s)" % [surf, fp.get_file()])
+	var lp := str(sm.play_footstep("earth", false, false, true))
+	_assert(lp.contains("earth") and sm.get_category_play_count("footstep") == 7, "v0.60.0: Landungs-SFX auf Erde gezaehlt (%d)" % sm.get_category_play_count("footstep"))
+
+	# 3) Tierlaute (Nutz- & Wildtiere inkl. Hahn, Kueken, Jungtier-Pitch & Schaden)
+	for sp in ["schwein", "kuh", "schaf", "huhn", "baer", "husky", "schlange", "papagei", "hase", "fliege"]:
+		var ap := str(sm.play_animal_sound(sp, "weiblich", Vector3(2.0, 0.0, 2.0), "idle"))
+		_assert(ap != "", "v0.60.0: Tierlaut '%s' 3D abspielbar (%s)" % [sp, ap.get_file()])
+	var rooster_p := str(sm.play_animal_sound("huhn", "maennlich", Vector3.ZERO, "idle"))
+	var chick_p := str(sm.play_animal_sound("huhn", "kind", Vector3.ZERO, "idle"))
+	_assert(rooster_p.contains("rooster") and chick_p.contains("chick"), "v0.60.0: Hahn & Kueken nutzen eigene Tierlaute")
+	var calf_p := str(sm.play_animal_sound("kuh", "kind", Vector3(1.0, 0.0, 1.0), "hurt"))
+	_assert(calf_p.contains("cow") and float(sm.get_last_played().get("pitch", 1.0)) > 1.3, "v0.60.0: Jungtier-Laut (Kalb) erhoeht Tonhoehe korrekt")
+
+	# 4) Elemente abbauen (Erde, Holz, Stein, Erz, Kristall, Pflanzen, blockiert)
+	for mat in ["earth", "wood", "stone", "ore", "crystal", "plant"]:
+		var hp := str(sm.play_harvest_sound(mat, false, Vector3(1.0, 0.5, 1.0)))
+		var bp := str(sm.play_harvest_sound(mat, true, Vector3(1.0, 0.5, 1.0)))
+		_assert(hp != "" and bp != "", "v0.60.0: Abbau-SFX '%s' (Hit & Break) abspielbar" % mat)
+	var blk := str(sm.play_harvest_sound("blocked", false, Vector3.ZERO))
+	_assert(blk.contains("blocked"), "v0.60.0: Blockiert-SFX fuer geschuetzte Strukturen vorhanden")
+	_assert(sm.get_category_play_count("harvest") == 13 and sm.get_category_play_count("animal") == 13, "v0.60.0: Audio-Telemetrie vollstaendig (harvest=%d, animal=%d)" % [sm.get_category_play_count("harvest"), sm.get_category_play_count("animal")])
+	await process_frame

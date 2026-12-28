@@ -99,6 +99,7 @@ var _hp_fill_mi: MeshInstance3D = null
 var _hp_fill_mat: ShaderMaterial = null
 var _current_clip: String = ""
 var _rng := RandomNumberGenerator.new()
+var _vocal_timer: float = 6.0
 
 
 func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player: Node3D = null, p_cell_key: String = "") -> bool:
@@ -751,6 +752,9 @@ func take_damage(amount: float, attacker_pos: Vector3, _source_name: String = ""
 	_hit_flash_timer = 0.16
 	set_hit_flash(true)
 	_update_hp_bar()
+	var sm_d := get_node_or_null("/root/SoundManager") if is_inside_tree() else null
+	if sm_d != null and sm_d.has_method("play_animal_sound"):
+		sm_d.play_animal_sound(species, str(info.get("variant", "")), global_position, "hurt")
 
 	var kb := global_position - attacker_pos
 	kb.y = 0.0

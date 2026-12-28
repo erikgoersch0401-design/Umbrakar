@@ -1173,7 +1173,9 @@ func _physics_process(delta: float) -> void:
 		velocity.x += wp.x * 0.45
 		velocity.z += wp.z * 0.45
 
+	var _pre_move_vy := velocity.y
 	move_and_slide()
+	_tick_footstep_audio(delta, _pre_move_vy, in_water, sprinting)
 	_update_steep_slope_contact()
 	_anti_stuck_depenetrate()
 	_check_movement_stuck_watchdog(delta, move_dir, in_water)
@@ -1190,6 +1192,70 @@ func _physics_process(delta: float) -> void:
 		_target_ray_accum = 0.0
 		_target_ray_dirty = false
 		_update_target_ray()
+
+
+# --- Audio-Integration (v0.60.0): Schritte ueber Erde/Gras/Stein/Sand/Holz/Wasser & Abbau-SFX ---
+var _footstep_dist_accum: float = 0.0
+var _was_on_floor_audio: bool = true
+
+
+func _detect_footstep_surface(in_water: bool) -> String:
+	if in_water:
+		return "water"
+	var slide_cnt := get_slide_collision_count()
+	for i in slide_cnt:
+		var col := get_slide_collision(i)
+		if col == null or col.get_normal().y < 0.65:
+			continue
+		var obj := col.get_collider()
+		if obj is Object:
+			var o := obj as Object
+			if o.has_meta("structure_label") or o.has_meta("module_label"):
+				var lbl := str(o.get_meta("structure_label", o.get_meta("module_label", ""))).to_lower()
+				if lbl.contains("holz") or lbl.contains("steg") or lbl.contains("bruecke") or lbl.contains("brücke") or lbl.contains("bank") or lbl.contains("boden"):
+					return "wood"
+				return "stone"
+	if chunk_manager != null and chunk_manager.generator != null:
+		var gen := chunk_manager.generator
+		if gen.has_method("get_biome_at"):
+			var bid := int(gen.get_biome_at(global_position.x, global_position.z))
+			if bid == TerrainGenerator.BIOME_SHORE or bid == TerrainGenerator.BIOME_CRYSTAL_SHORE or bid == TerrainGenerator.BIOME_SAND_MOUNTAIN:
+				return "sand"
+			elif bid == TerrainGenerator.BIOME_MOUNTAIN or bid == TerrainGenerator.BIOME_GIGANT or bid == TerrainGenerator.BIOME_FIRE_CAVE or bid == TerrainGenerator.BIOME_FAUST_CAVE or bid == TerrainGenerator.BIOME_ORVEX_CAVERN:
+				return "stone"
+		if global_position.y <= float(TerrainGenerator.SEA_LEVEL) + 1.6:
+			return "sand"
+		if global_position.y >= 118.0:
+			return "stone"
+	return "earth"
+
+
+func _tick_footstep_audio(delta: float, pre_move_vy: float, in_water: bool, sprinting: bool) -> void:
+	var sm := get_node_or_null("/root/SoundManager") if is_inside_tree() else null
+	if sm == null or not sm.has_method("play_footstep"):
+		_was_on_floor_audio = is_on_floor()
+		return
+	var grounded := is_on_floor()
+	if grounded and not _was_on_floor_audio and pre_move_vy < -3.0:
+		sm.play_footstep(_detect_footstep_surface(in_water), false, false, true)
+		_footstep_dist_accum = 0.0
+	_was_on_floor_audio = grounded
+	if not grounded and not in_water:
+		return
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if horiz_speed <= 0.45:
+		return
+	_footstep_dist_accum += horiz_speed * delta
+	var stride := 1.55 if sprinting else (2.15 if is_crouching else 1.85)
+	if _footstep_dist_accum >= stride:
+		_footstep_dist_accum = fmod(_footstep_dist_accum, stride)
+		sm.play_footstep(_detect_footstep_surface(in_water), sprinting, is_crouching, false)
+
+
+func _play_harvest_sfx(material: String, is_break: bool, pos: Vector3) -> void:
+	var sm := get_node_or_null("/root/SoundManager") if is_inside_tree() else null
+	if sm != null and sm.has_method("play_harvest_sound"):
+		sm.play_harvest_sound(material, is_break, pos)
 
 
 func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, flying: bool, sprinting: bool, swimming: bool = false) -> void:
@@ -1910,6 +1976,7 @@ func _try_primary_action() -> void:
 
 	# 2) Unzerstoerbarer Vorgrath-Monolith (nicht abbaubar fuer Spieler!)
 	if collider is Object and (collider as Object).has_meta("unbreakable_block"):
+		_play_harvest_sfx("blocked", false, hp)
 		status_message.emit("Unzerstörbarer Vorgrath-Monolith — nur ein Superboss kann dieses Siegel brechen.")
 		return
 
@@ -1925,6 +1992,9 @@ func _try_primary_action() -> void:
 			var m_res := ModularBuildingSystem.damage_module_part(part_node as Node3D, dmg_pts)
 			if bool(m_res.get("hit", false)):
 				var hud_m := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
+				var mb_lbl := str(m_res.get("label", "")).to_lower()
+				var mb_mat := "wood" if (mb_lbl.contains("holz") or mb_lbl.contains("tür") or mb_lbl.contains("tuer") or mb_lbl.contains("brett")) else "stone"
+				_play_harvest_sfx(mb_mat, bool(m_res.get("broken", false)), hp)
 				if bool(m_res.get("broken", false)):
 					status_message.emit("Bauteil abgebaut: %s (3D-Drop erzeugt)" % str(m_res["label"]))
 					var drop_p: Vector3 = m_res.get("drop_pos", hp + Vector3(0.0, 0.5, 0.0)) as Vector3
@@ -1941,6 +2011,7 @@ func _try_primary_action() -> void:
 
 	# 2b) Dorfgebaeude / Strukturen sind geschuetzt (kein Loch hinter Waenden graben!)
 	if collider is Object and (collider as Object).has_meta("village_structure"):
+		_play_harvest_sfx("blocked", false, hp)
 		status_message.emit("Gebäude sind geschützt und können nicht abgebaut werden.")
 		return
 
@@ -1955,6 +2026,7 @@ func _try_primary_action() -> void:
 		_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_st["item_id"]))
 		trigger_swing_visuals(str(ch_st["hand"]), "chop")
 		_spawn_dust_at(hp + hn * 0.12)
+		_play_harvest_sfx("wood", cur_st >= max_st, hp)
 		var hud_st := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 		if hud_st != null and hud_st.has_method("show_harvest_progress"):
 			hud_st.show_harvest_progress("Baumstumpf", cur_st, max_st, "Kerbe")
@@ -1975,6 +2047,7 @@ func _try_primary_action() -> void:
 			trigger_swing_visuals(str(chop_f["hand"]), "chop")
 			var f_res: Dictionary = ft.take_chop_hit()
 			_spawn_dust_at(hp + hn * 0.12)
+			_play_harvest_sfx("wood", bool(f_res.get("harvested", false)), hp)
 			var hud_f := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 			if hud_f != null and hud_f.has_method("show_harvest_progress"):
 				hud_f.show_harvest_progress("Liegender Stamm", int(f_res["hits"]), int(f_res["max_hits"]), "Schnitt")
@@ -1996,6 +2069,7 @@ func _try_primary_action() -> void:
 			trigger_swing_visuals(str(m_act["hand"]), "chop")
 			var r_tier := str(m_act["tier"]) if str(m_act["tool_cat"]) == "pickaxe" else "hand"
 			var r_res := chunk_manager.hit_rock_record(cc, rec, r_tier)
+			_play_harvest_sfx("stone", bool(r_res.get("broken", false)), el_wp)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(r_res["label"]), int(r_res["hits"]), int(r_res["max_hits"]), "Riss")
 			if bool(r_res.get("broken", false)):
@@ -2006,6 +2080,7 @@ func _try_primary_action() -> void:
 			trigger_swing_visuals(str(o_act["hand"]), "chop")
 			var o_tier := str(o_act["tier"]) if str(o_act["tool_cat"]) == "pickaxe" else "hand"
 			var o_res := chunk_manager.hit_ore_or_crystal(cc, rec, etype, o_tier)
+			_play_harvest_sfx("ore" if etype == "ore" else "crystal", bool(o_res.get("broken", false)), el_wp)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(o_res["label"]), int(o_res["hits"]), int(o_res["max_hits"]), "Abbau")
 			if bool(o_res.get("broken", false)):
@@ -2018,6 +2093,7 @@ func _try_primary_action() -> void:
 			var want_cat := "axe" if h_type == "tree" else "pickaxe"
 			var poi_tier := str(poi_act["tier"]) if str(poi_act["tool_cat"]) == want_cat else "hand"
 			var poi_res := chunk_manager.hit_poi_element(cc, rec, poi_tier)
+			_play_harvest_sfx("wood" if h_type == "tree" else "stone", bool(poi_res.get("broken", false)), el_wp)
 			if hud_e != null and hud_e.has_method("show_harvest_progress"):
 				hud_e.show_harvest_progress(str(poi_res["label"]), int(poi_res["hits"]), int(poi_res["max_hits"]), "Abbau")
 			if bool(poi_res.get("broken", false)):
@@ -2032,6 +2108,8 @@ func _try_primary_action() -> void:
 			if bool(tr_res.get("hit", false)):
 				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(t_act["item_id"]))
 				trigger_swing_visuals(str(t_act["hand"]), "chop")
+				var t_sfx_mat := "crystal" if t_sp == "glass_tree" else ("ore" if is_pylon else "wood")
+				_play_harvest_sfx(t_sfx_mat, bool(tr_res.get("felled", false)), el_wp)
 				if hud_e != null and hud_e.has_method("show_harvest_progress"):
 					hud_e.show_harvest_progress(str(tr_res["label"]), int(tr_res["hits"]), int(tr_res["max_hits"]), "Abbau" if is_pylon else "Kerbe")
 				if bool(tr_res.get("felled", false)):
@@ -2057,6 +2135,7 @@ func _try_primary_action() -> void:
 			_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(p_act["item_id"]))
 			trigger_swing_visuals(str(p_act["hand"]), "chop")
 			var g_res := chunk_manager.pick_ground_element(cc, rec, str(p_act["tier"]))
+			_play_harvest_sfx("plant", bool(g_res.get("picked", false)), el_wp)
 			if hud_e != null and hud_e.has_method("show_harvest_progress") and int(g_res["max_hits"]) > 1:
 				hud_e.show_harvest_progress(str(g_res["label"]), int(g_res["hits"]), int(g_res["max_hits"]), "Schnitt")
 			if bool(g_res.get("picked", false)):
@@ -2079,6 +2158,8 @@ func _try_primary_action() -> void:
 				_attack_cooldown_timer = ItemCatalog.get_attack_cooldown(str(ch_act["item_id"]))
 				trigger_swing_visuals(str(ch_act["hand"]), "chop")
 				_spawn_dust_at(hp + hn * 0.12)
+				var fb_mat := "crystal" if fb_sp == "glass_tree" else ("ore" if fb_pylon else "wood")
+				_play_harvest_sfx(fb_mat, bool(hit_res.get("felled", false)), hp)
 				var hud_node := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 				if hud_node != null and hud_node.has_method("show_harvest_progress"):
 					hud_node.show_harvest_progress(str(hit_res["label"]), int(hit_res["hits"]), int(hit_res["max_hits"]), "Abbau" if fb_pylon else "Kerbe")
@@ -2112,15 +2193,18 @@ func _try_primary_action() -> void:
 		var dig_anim := "shovel" if str(dig_act["tool_cat"]) == "shovel" else "chop"
 		trigger_swing_visuals(str(dig_act["hand"]), dig_anim)
 		if fly_mode:
+			_play_harvest_sfx("earth", true, hp)
 			_try_sculpt(true)
 			return
 		var center := hp - hn * 0.35
 		if chunk_manager != null and chunk_manager.has_method("hit_terrain_at"):
 			var t_res: Dictionary = chunk_manager.hit_terrain_at(center, eff_tier, hp, hn)
 			if not bool(t_res.get("allowed", false)):
+				_play_harvest_sfx("blocked", false, hp)
 				status_message.emit(str(t_res.get("reason", "Unzerstörbares Gestein.")))
 				return
 			_spawn_dust_at(hp + hn * 0.12)
+			_play_harvest_sfx("earth", bool(t_res.get("broken", false)), hp)
 			var hud_d := get_parent().get_node_or_null("UILayer/WorldHUD") if get_parent() != null else null
 			if hud_d != null and hud_d.has_method("show_harvest_progress"):
 				hud_d.show_harvest_progress(str(t_res.get("layer_label", "Boden")), int(t_res.get("hits", 1)), int(t_res.get("max_hits", 1)), "Graben")
@@ -2129,6 +2213,7 @@ func _try_primary_action() -> void:
 			else:
 				_update_target_ray()
 		else:
+			_play_harvest_sfx("earth", true, hp)
 			_try_sculpt(true)
 		return
 

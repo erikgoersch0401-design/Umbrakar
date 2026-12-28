@@ -18,9 +18,21 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 28.12.2026, 17:16 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 28.12.2026, 19:28 Uhr MEZ)
 
-> **Status (ehrlich): Umgesetzt & in Godot 4.8-VM verifiziert (Eriks Live-Test auf Ziel-PC steht aus)** — **`v0.59.0` (`Lebendiges Dorfleben · 11 Dorfbewohner auf M/W-Vorlagen, separate Kleidungsteile, Dual-Sitzplätze, deutsche 3D-Sprechblasen, hohle 15/8/3-Slot-Behälter, Marktstand-Zyklus, Dorflaternen 06:00 AN / 18:30 AUS & selbstgespielter Dorftag`)**:
+> **Status (ehrlich): Umgesetzt & in Godot 4.8-VM verifiziert (Hörtest durch Erik auf Ziel-PC steht aus)** — **`v0.60.0` (`Audio-System · 79 mehrschichtige WAV-Geräusche: Schritte über Erde/Gras/Stein/Sand/Holz/Wasser, 3D-Tierlaute & Elemente abbauen + v0.59.0 Dual-Bank-CI-Fix`)**:
+> 1. **`SoundManager`-Autoload ([`SoundManager.gd`](scripts/autoload/SoundManager.gd), `project.godot`):** 2D- & 3D-Voice-Pooling (`8` 2D + `16` 3D Stimmen, `SFX`-Bus), subtile Pitch-/Lautstärke-Variation und Telemetrie.
+> 2. **79 mehrschichtige 16-bit-WAVs (`assets/audio/`, erzeugt mit [`generate_umbrakar_sounds.py`](tools/generate_umbrakar_sounds.py)):**
+>    - **Schritte (`24` WAVs):** `earth`, `grass`, `stone`, `sand`, `wood`, `water` (je `4` Variationen + Landungs-Thud).
+>    - **Tiere (`21` WAVs):** `schwein` (Grunzen), `kuh` (Muhen), `schaf` (Blöken mit Vibrato), `huhn`/`hahn`/`kueken` (Gackern/Krähen/Piepen), `baer`, `husky`/`polarfuchs`, `schlange` (Zischen), `papagei`, `hase`, `fliege`/`schmetterling`. Jungtiere automatisch höher gepitcht (`×1,42`), Männchen tiefer (`×0,82`).
+>    - **Elemente abbauen (`34` WAVs):** `earth`, `wood`, `stone`, `ore`, `crystal` (jeweils Hit & Break), `plant` (Pflücken) und `blocked` (Vorgrath-Monolith / geschützte Gebäude).
+> 3. **Integration:** [`PlayerController.gd`](scripts/world/PlayerController.gd) (Schritte per zurückgelegter Wegstrecke + Oberflächenerkennung + alle Abbau-Zweige) und [`FaunaCreature.gd`](scripts/world/FaunaCreature.gd) (periodische 3D-Tierlaute in `28 m` Hörweite, Treffer- & Angriffslaute).
+> 4. **CI-Fix `v0.59.0`:** Dual-Sitzplätze (`±0,44 m`) in `_place_bench_with_seat` (`WorldStructures.gd:1867`) nachgezogen (behebt den einzigen `1/1602`-Fehler aus CI-Run `52349681415`).
+> - **Google Drive (`Audio_v060_2026-12-28`, ID `1gnCGl2rZNqU-2valoyVAyGEFRvJhInsk`):**
+>   - Wellenform-Übersicht (blaues Umbrakar-Design): `v060_audio_wellenformen.png` (ID `1n6mz0H5s41e3lGM0SsFG5Ey7Or8c2ZBK`)
+>   - Kombinierte Hörprobe (`18,7 s`, MP3): `umbrakar_v060_hoerprobe.mp3` (ID `1znx2WJm8QnhJsNwmVCnSOZAPNKlaQb-7`)
+>
+> **Vorheriger Stand (`v0.59.0` — 28.12.2026, 17:16 Uhr MEZ):** **`v0.59.0` (`Lebendiges Dorfleben · 11 Dorfbewohner auf M/W-Vorlagen, separate Kleidungsteile, Dual-Sitzplätze, deutsche 3D-Sprechblasen, hohle 15/8/3-Slot-Behälter, Marktstand-Zyklus, Dorflaternen 06:00 AN / 18:30 AUS & selbstgespielter Dorftag`)**:
 > 1. **Vorlagen & separate Kleidung (`data/npc_outfits.json`, `tools/build_npc_templates_and_clothing.py`):** Männliche und bartbereinigte weibliche Basisvorlage (`21` Animationen inkl. korrigiertem `Sitzen` & `Gruessen`), **11 Berufe** (`8` männlich, `3` weiblich) mit separaten `teil_*.glb`-Kleidungsteilen ohne Körpergeometrie.
 > 2. **Realistisches Sitzen (`BuildingInteriors.gd`, `WorldStructures.gd`, `VillageResident.gd`):** Dual-Sitzplätze (`±0,44 m`) auf Dorf- und Kirchenbänken, registrierte Stuhl-/Hocker-/Brunnenrand-Plätze mit Belegungssperre (`claim_seat` / `release_seat`) und kalibrierter Sitzhöhe (`sp.y - 0,48`).
 > 3. **Begrüßungen & Gruppengespräche (`data/village_dialogues.json`, `VillageResident.gd`):** Lesbare deutsche `Label3D`-Sprechblasen im blauen Umbrakar-Stil (ohne Audio/Sprachausgabe), `25 s` Begrüßungs-Cooldown gegen Spam.

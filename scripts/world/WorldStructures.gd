@@ -1864,14 +1864,19 @@ func _place_bench_with_seat(
 	cs_back.position = Vector3(0.0, 0.72, -0.26)
 	sb.add_child(cs_back)
 	inst.add_child(sb)
-	# dorf_bank.glb hat die Rueckenlehne bei -Z -> sitzender Spieler blickt nach +Z lokal (yaw_deg + 180)
+	# dorf_bank.glb hat die Rueckenlehne bei -Z -> sitzender Spieler/NPC blickt nach +Z lokal (yaw_deg + 180)
 	var seat_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos)
-	interactive_seats.append({
-		"pos": seat_xform * Vector3(0.0, 0.48, 0.04),
-		"yaw_deg": yaw_deg + 180.0,
-		"label": seat_label,
-		"building_id": "dorf_bank",
-	})
+	for si in 2:
+		var sx := -0.44 if si == 0 else 0.44
+		interactive_seats.append({
+			"seat_id": "%s_seat_%d_%d" % [node_name, si, interactive_seats.size()],
+			"pos": seat_xform * Vector3(sx, 0.48, 0.08),
+			"yaw_deg": yaw_deg + 180.0,
+			"label": seat_label,
+			"building_id": "dorf_bank",
+			"seat_type": "bench",
+			"occupied_by": "",
+		})
 	return inst
 
 
