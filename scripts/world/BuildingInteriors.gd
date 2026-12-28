@@ -278,7 +278,7 @@ static func _add_table(parent: Node3D, node_name: String, origin: Vector3, size_
 		_add_cyl(g, "Bowl", 0.13, 0.08, 0.08, Vector3(size_xz.x * 0.18, h + 0.04, -0.05), pal["wood"], false, lbl, "holz", 12)
 
 
-static func _add_chair(parent: Node3D, node_name: String, origin: Vector3, yaw_deg: float, pal: Dictionary, add_col: bool, lbl: String) -> void:
+static func _add_chair(parent: Node3D, node_name: String, origin: Vector3, yaw_deg: float, pal: Dictionary, add_col: bool, lbl: String, root_for_meta: Node3D = null) -> void:
 	var g := Node3D.new()
 	g.name = node_name
 	g.position = origin
@@ -289,13 +289,16 @@ static func _add_chair(parent: Node3D, node_name: String, origin: Vector3, yaw_d
 		for lz in [-0.18, 0.18]:
 			_add_box(g, "Leg", Vector3(0.06, 0.45, 0.06), Vector3(float(lx), 0.225, float(lz)), pal["oak"], false, lbl)
 	_add_box(g, "Back", Vector3(0.46, 0.48, 0.06), Vector3(0.0, 0.72, -0.20), pal["oak"], false, lbl)
+	if root_for_meta != null:
+		# Backrest is at -Z local, so sitter looks toward +Z local (yaw_deg + 180)
+		_register_seat_slot(root_for_meta, origin + Vector3(0.0, 0.48, 0.04), yaw_deg + 180.0, lbl, "chair")
 
 
-static func _register_seat_slot(root_node: Node3D, local_pos: Vector3, seat_yaw_deg: float, label: String) -> void:
+static func _register_seat_slot(root_node: Node3D, local_pos: Vector3, seat_yaw_deg: float, label: String, seat_type: String = "bench") -> void:
 	if root_node == null:
 		return
 	var arr: Array = root_node.get_meta("seat_slots", []) as Array
-	arr.append({"local_pos": local_pos, "yaw_deg": seat_yaw_deg, "label": label})
+	arr.append({"local_pos": local_pos, "yaw_deg": seat_yaw_deg, "label": label, "seat_type": seat_type})
 	root_node.set_meta("seat_slots", arr)
 
 
@@ -423,7 +426,8 @@ static func populate_catalog_interior(building_id: String, root: Node3D, add_col
 		_add_box(furn, "CoalFill", Vector3(0.64, 0.10, 0.50), Vector3(0.95, fy + 0.52, 1.35), pal["coal"], false, "Schmiede · Kohle")
 		_add_shelf(furn, "ToolShelf", Vector3(-2.95, fy, -0.25), 90.0, 1.15, 1.65, pal, add_collision, "Schmiede · Werkzeugschrank", root)
 		_add_box(furn, "WoodStool", Vector3(0.36, 0.44, 0.36), Vector3(-2.15, fy + 0.22, -0.85), pal["oak"], add_collision, "Schmiede · Hocker")
-		_add_bed(furn, Vector3(-2.42, fy, 1.38), 90.0, pal, add_collision, "Schmiede", "fabric_red", root, "WoodenBed", Vector2(0.90, 0.86))
+		_register_seat_slot(root, Vector3(-2.15, fy + 0.46, -0.85), 90.0, "Schmiede · Hocker", "stool")
+		_add_bunk_bed(furn, root, "WoodenBunkBed", Vector3(-2.42, fy, 1.38), 90.0, pal, add_collision, "Schmiede", "fabric_red", "fabric_blue", Vector2(0.90, 0.86))
 		# Arbeitsplatz am offenen Aussen-Amboss des GLBs (x=3.60, z=0.55)
 		root.set_meta("work_pos_local", Vector3(3.60, fy, 1.48))
 		root.set_meta("work_look_local", Vector3(3.60, 1.05, 0.55))
@@ -436,7 +440,7 @@ static func populate_catalog_interior(building_id: String, root: Node3D, add_col
 		# Durchgang x in [-0.75, +0.75], z in [-2.38, +2.38] (Front- zu Gehegetuer hinten!) bleibt komplett frei!
 		_add_bed(furn, Vector3(-2.22, fy, -1.15), 0.0, pal, add_collision, "Bauernhaus", "fabric_blue", root, "WoodenBed")
 		_add_bed(furn, Vector3(-1.26, fy, -1.15), 0.0, pal, add_collision, "Bauernhaus", "fabric_red", root, "WoodenBed_1", Vector2(0.86, 0.90))
-		_add_bed(furn, Vector3(-1.86, fy, 1.25), 90.0, pal, add_collision, "Bauernhaus", "fabric_sand", root, "WoodenBed_2", Vector2(0.92, 0.90))
+		_add_bunk_bed(furn, root, "WoodenBunkBed_2", Vector3(-1.86, fy, 1.25), 90.0, pal, add_collision, "Bauernhaus", "fabric_sand", "fabric_blue", Vector2(0.92, 0.90))
 		_add_table(furn, "DiningTable", Vector3(1.85, fy, 0.45), Vector2(1.04, 0.76), 0.76, pal, add_collision, "Bauernhaus · Esstisch", true)
 		_add_chair(furn, "Chair_0", Vector3(1.18, fy, 0.45), 90.0, pal, add_collision, "Bauernhaus · Holzstuhl")
 		_add_chair(furn, "Chair_1", Vector3(1.85, fy, 1.08), 180.0, pal, add_collision, "Bauernhaus · Holzstuhl")
@@ -530,9 +534,9 @@ static func populate_modular_interior(building_id: String, root: Node3D, add_col
 		var b_hi := "fabric_sand" if building_id == "wuesten_karawanserei" else "fabric_red"
 		# Tuer bei (-1.0, 0.55, 2.0) -> Durchgang x in [-1.70, -0.30], z in [0.40, 2.0] bleibt frei!
 		_add_bunk_bed(furn, root, "WoodenBunkBed", Vector3(0.82, fy, -1.18), -90.0, pal, add_collision, lbl_p, b_key, b_hi, Vector2(0.92, 0.94))
-		_add_bed(furn, Vector3(-1.22, fy, -0.82), 0.0, pal, add_collision, lbl_p, b_key, root, "WoodenBed_2", Vector2(0.90, 0.88))
+		_add_bunk_bed(furn, root, "WoodenBunkBed_2", Vector3(-1.22, fy, -0.82), 0.0, pal, add_collision, lbl_p, b_key, b_hi, Vector2(0.90, 0.88))
 		_add_table(furn, "Table", Vector3(1.04, fy, 0.94), Vector2(0.84, 0.60), 0.75, pal, add_collision, lbl_p + " · Tisch", true)
-		_add_chair(furn, "Chair", Vector3(0.36, fy, 0.94), 90.0, pal, add_collision, lbl_p + " · Stuhl")
+		_add_chair(furn, "Chair", Vector3(0.36, fy, 0.94), 90.0, pal, add_collision, lbl_p + " · Stuhl", root)
 		_add_shelf(furn, "Shelf", Vector3(1.52, fy, 0.02), -90.0, 0.92, 1.70, pal, add_collision, lbl_p + " · Holzschrank", root)
 		_add_box(furn, "Rug", Vector3(1.55, 0.025, 1.25), Vector3(0.0, fy + 0.013, 0.0), pal["fabric_red" if building_id != "wuesten_karawanserei" else "fabric_sand"], false, lbl_p + " · Teppich")
 		if building_id == "blockhaus_wald":
@@ -549,9 +553,9 @@ static func populate_modular_interior(building_id: String, root: Node3D, add_col
 		var fy := 0.55
 		# Wohnhaus-Seite: Tuer (-3.0, 0.55, 2.0) -> x in [-3.70, -2.30], z in [0.40, 2.0] frei!
 		_add_bunk_bed(furn, root, "WoodenBunkBed", Vector3(-1.18, fy, -1.18), -90.0, pal, add_collision, "Bauernhof & Scheune", "fabric_blue", "fabric_red", Vector2(0.92, 0.94))
-		_add_bed(furn, Vector3(-3.22, fy, -0.82), 0.0, pal, add_collision, "Bauernhof & Scheune", "fabric_blue", root, "WoodenBed_2", Vector2(0.90, 0.88))
+		_add_bunk_bed(furn, root, "WoodenBunkBed_2", Vector3(-3.22, fy, -0.82), 0.0, pal, add_collision, "Bauernhof & Scheune", "fabric_blue", "fabric_red", Vector2(0.90, 0.88))
 		_add_table(furn, "DiningTable", Vector3(-0.96, fy, 0.94), Vector2(0.84, 0.60), 0.76, pal, add_collision, "Bauernhof & Scheune · Esstisch", true)
-		_add_chair(furn, "Chair_0", Vector3(-1.64, fy, 0.94), 90.0, pal, add_collision, "Bauernhof & Scheune · Stuhl")
+		_add_chair(furn, "Chair_0", Vector3(-1.64, fy, 0.94), 90.0, pal, add_collision, "Bauernhof & Scheune · Stuhl", root)
 		_add_shelf(furn, "Cupboard", Vector3(-0.48, fy, 0.02), -90.0, 0.92, 1.72, pal, add_collision, "Bauernhof & Scheune · Vorratsschrank", root)
 		_add_box(furn, "Rug", Vector3(1.50, 0.025, 1.25), Vector3(-2.0, fy + 0.013, 0.0), pal["fabric_red"], false, "Bauernhof & Scheune · Teppich")
 		# Scheunen-Seite: Heuballen, Futtertrog, Werkbank

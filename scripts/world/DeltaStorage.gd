@@ -27,6 +27,7 @@ var _rock_damage: Dictionary = {}
 var _terrain_damage: Dictionary = {}
 var _picked_props: Dictionary = {}
 var _fallen_trees: Array = []
+var _containers: Dictionary = {}
 var _objects_dirty: bool = false
 ## key: Vector2i(cx, cz) -> { "dirty": bool, "cells": Dictionary (lx + lz*16 -> float) }
 var _height_deltas: Dictionary = {}
@@ -370,6 +371,9 @@ func load_world_objects() -> void:
 				var ft = parsed.get("fallen_trees", [])
 				if typeof(ft) == TYPE_ARRAY:
 					_fallen_trees = ft.duplicate(true)
+				var cnts = parsed.get("containers", {})
+				if typeof(cnts) == TYPE_DICTIONARY:
+					_containers = cnts.duplicate(true)
 	_mutex.unlock()
 
 
@@ -386,7 +390,8 @@ func save_world_objects(force: bool = false) -> bool:
 		"rock_damage": _rock_damage.duplicate(),
 		"terrain_damage": _terrain_damage.duplicate(),
 		"picked_props": _picked_props.keys(),
-		"fallen_trees": _fallen_trees.duplicate(true)
+		"fallen_trees": _fallen_trees.duplicate(true),
+		"containers": _containers.duplicate(true)
 	}
 	_objects_dirty = false
 	_mutex.unlock()
@@ -399,6 +404,30 @@ func save_world_objects(force: bool = false) -> bool:
 	file.store_string(JSON.stringify(payload, "\t"))
 	file.close()
 	return true
+
+
+func has_container_state(container_id: String) -> bool:
+	_mutex.lock()
+	var ok := _containers.has(container_id)
+	_mutex.unlock()
+	return ok
+
+
+func get_container_slots(container_id: String) -> Array:
+	_mutex.lock()
+	var raw = _containers.get(container_id, [])
+	var res: Array = (raw as Array).duplicate(true) if raw is Array else []
+	_mutex.unlock()
+	return res
+
+
+func set_container_slots(container_id: String, slots: Array) -> void:
+	if container_id.is_empty():
+		return
+	_mutex.lock()
+	_containers[container_id] = slots.duplicate(true)
+	_objects_dirty = true
+	_mutex.unlock()
 
 
 func mark_tree_chopped(key: String) -> void:

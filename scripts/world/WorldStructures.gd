@@ -555,6 +555,54 @@ func get_seats_near(world_pos: Vector3, max_dist: float = 38.0) -> Array[Diction
 	return out
 
 
+func find_free_seat_near(world_pos: Vector3, max_dist: float = 38.0, preferred_type: String = "") -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist + 1.0
+	for seat in interactive_seats:
+		if str(seat.get("occupied_by", "")) != "":
+			continue
+		if preferred_type != "" and str(seat.get("seat_type", "bench")) != preferred_type:
+			continue
+		var d := (seat.get("pos", Vector3.ZERO) as Vector3).distance_to(world_pos)
+		if d <= max_dist and d < best_d:
+			best_d = d
+			best = seat
+	return best
+
+
+func claim_seat(seat: Dictionary, occupant_id: String) -> bool:
+	if seat.is_empty() or occupant_id == "":
+		return false
+	var sid := str(seat.get("seat_id", ""))
+	for i in interactive_seats.size():
+		if sid != "" and str(interactive_seats[i].get("seat_id", "")) == sid:
+			var cur := str(interactive_seats[i].get("occupied_by", ""))
+			if cur != "" and cur != occupant_id:
+				return false
+			interactive_seats[i]["occupied_by"] = occupant_id
+			seat["occupied_by"] = occupant_id
+			return true
+	var cur_d := str(seat.get("occupied_by", ""))
+	if cur_d != "" and cur_d != occupant_id:
+		return false
+	seat["occupied_by"] = occupant_id
+	return true
+
+
+func release_seat(seat: Dictionary, occupant_id: String = "") -> void:
+	if seat.is_empty():
+		return
+	var sid := str(seat.get("seat_id", ""))
+	for i in interactive_seats.size():
+		if sid != "" and str(interactive_seats[i].get("seat_id", "")) == sid:
+			var cur := str(interactive_seats[i].get("occupied_by", ""))
+			if occupant_id == "" or cur == occupant_id:
+				interactive_seats[i]["occupied_by"] = ""
+			break
+	if occupant_id == "" or str(seat.get("occupied_by", "")) == occupant_id:
+		seat["occupied_by"] = ""
+
+
 func find_nearest_bed(
 	world_pos: Vector3,
 	max_dist: float = 2.8,
@@ -1123,6 +1171,257 @@ func _add_lantern_fixture(
 		_apply_night_lamp_entry(lamp_entry, is_night_lamp_time(_last_lamp_time_of_day))
 
 
+## Dorflaternen fuer die Laternenmeisterin (strikt nach Eriks Regel: morgens 06:00 AN, abends 18:30 AUS!)
+var village_lanterns: Array[Dictionary] = []
+
+
+func build_village_lantern(
+	parent: Node3D,
+	lantern_id: String,
+	kind: String,
+	pos: Vector3,
+	yaw_deg: float = 0.0,
+	light_col: Color = Color(1.0, 0.80, 0.42),
+	initial_lit: bool = false,
+	village_key: String = ""
+) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "VillageLantern_%s" % lantern_id
+	root.position = pos
+	root.rotation_degrees.y = yaw_deg
+	parent.add_child(root)
+
+	var iron_m := StandardMaterial3D.new()
+	iron_m.albedo_color = Color(0.14, 0.16, 0.20)
+	iron_m.roughness = 0.56
+	iron_m.metallic = 0.78
+
+	var lantern_offset := Vector3(0.0, 2.25, 0.0)
+	if kind == "standing":
+		# Standlaterne: Sockel + Pfosten + geschwungener Ausleger
+		var base := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.11; bm.bottom_radius = 0.18; bm.height = 0.36; bm.radial_segments = 8
+		base.mesh = bm; base.material_override = iron_m; base.position = Vector3(0.0, 0.18, 0.0)
+		root.add_child(base)
+		var post := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.055; pm.bottom_radius = 0.075; pm.height = 2.38; pm.radial_segments = 8
+		post.mesh = pm; post.material_override = iron_m; post.position = Vector3(0.0, 1.35, 0.0)
+		root.add_child(post)
+		var arm := MeshInstance3D.new()
+		var am := BoxMesh.new(); am.size = Vector3(0.06, 0.06, 0.48)
+		arm.mesh = am; arm.material_override = iron_m; arm.position = Vector3(0.0, 2.48, 0.22)
+		root.add_child(arm)
+		lantern_offset = Vector3(0.0, 2.22, 0.40)
+	elif kind == "wall":
+		# Wandlaterne: Mauerplatte + schraeger Eisenarm
+		var plate := MeshInstance3D.new()
+		var plm := BoxMesh.new(); plm.size = Vector3(0.18, 0.36, 0.05)
+		plate.mesh = plm; plate.material_override = iron_m; plate.position = Vector3(0.0, 1.98, 0.025)
+		root.add_child(plate)
+		var arm_w := MeshInstance3D.new()
+		var awm := BoxMesh.new(); awm.size = Vector3(0.05, 0.05, 0.40)
+		arm_w.mesh = awm; arm_w.material_override = iron_m; arm_w.position = Vector3(0.0, 2.08, 0.20)
+		root.add_child(arm_w)
+		lantern_offset = Vector3(0.0, 1.84, 0.36)
+	else:
+		# Haengelaterne: Kette von oben
+		var chain := MeshInstance3D.new()
+		var chm := CylinderMesh.new()
+		chm.top_radius = 0.018; chm.bottom_radius = 0.018; chm.height = 0.52; chm.radial_segments = 6
+		chain.mesh = chm; chain.material_override = iron_m; chain.position = Vector3(0.0, 2.52, 0.0)
+		root.add_child(chain)
+		lantern_offset = Vector3(0.0, 2.10, 0.0)
+
+	# Laternengehaeuse (Hut, Rahmen, Boden, eigenes Glasmaterial pro Laterne!)
+	var cap := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.05; cm.bottom_radius = 0.19; cm.height = 0.11; cm.radial_segments = 8
+	cap.mesh = cm; cap.material_override = iron_m; cap.position = lantern_offset + Vector3(0.0, 0.18, 0.0)
+	root.add_child(cap)
+	var foot := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.14; fm.bottom_radius = 0.10; fm.height = 0.06; fm.radial_segments = 8
+	foot.mesh = fm; foot.material_override = iron_m; foot.position = lantern_offset + Vector3(0.0, -0.16, 0.0)
+	root.add_child(foot)
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.roughness = 0.22
+	glass_mat.emission_enabled = true
+	var glass := MeshInstance3D.new()
+	glass.name = "LanternGlass"
+	var gm := BoxMesh.new(); gm.size = Vector3(0.18, 0.24, 0.18)
+	glass.mesh = gm; glass.material_override = glass_mat; glass.position = lantern_offset
+	root.add_child(glass)
+
+	var pl := OmniLight3D.new()
+	pl.name = "LanternLight"
+	pl.position = lantern_offset
+	pl.light_color = light_col
+	pl.omni_range = 9.5
+	pl.shadow_enabled = false
+	pl.distance_fade_enabled = true
+	pl.distance_fade_begin = 32.0
+	pl.distance_fade_length = 12.0
+	root.add_child(pl)
+
+	var world_pos := (root.global_position if root.is_inside_tree() else pos)
+	var stand_pos := world_pos + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * Vector3(0.0, 0.0, 0.85)
+	var entry := {
+		"lantern_id": lantern_id,
+		"village_key": village_key,
+		"kind": kind,
+		"node": root,
+		"light": pl,
+		"glass_mat": glass_mat,
+		"on_color": light_col,
+		"on_energy": 2.15,
+		"pos": world_pos,
+		"stand_pos": stand_pos,
+		"is_lit": initial_lit,
+	}
+	set_lantern_lit(entry, initial_lit)
+	village_lanterns.append(entry)
+	return entry
+
+
+func set_lantern_lit(entry: Dictionary, lit: bool) -> void:
+	if entry.is_empty():
+		return
+	entry["is_lit"] = lit
+	var pl := entry.get("light") as OmniLight3D
+	var gm := entry.get("glass_mat") as StandardMaterial3D
+	var on_col: Color = entry.get("on_color", Color(1.0, 0.80, 0.42)) as Color
+	if pl != null and is_instance_valid(pl):
+		pl.visible = lit
+		pl.light_energy = float(entry.get("on_energy", 2.15)) if lit else 0.0
+	if gm != null:
+		if lit:
+			gm.albedo_color = on_col
+			gm.emission = on_col
+			gm.emission_energy_multiplier = 2.4
+		else:
+			gm.albedo_color = Color(0.24, 0.28, 0.34)
+			gm.emission = Color(0.0, 0.0, 0.0)
+			gm.emission_energy_multiplier = 0.0
+
+
+func get_lanterns_for_village(village_key: String = "") -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for le in village_lanterns:
+		if village_key == "" or str(le.get("village_key", "")) == village_key:
+			out.append(le)
+	return out
+
+
+## Marktstaende mit einzelnen 3D-Waren (Tag) und Lagerkiste/Ladenklappe (Abend/Nacht)
+var market_stalls: Array[Dictionary] = []
+
+
+func populate_market_stall_goods(
+	parent: Node3D,
+	stall_id: String,
+	stall_pos: Vector3,
+	yaw_deg: float,
+	village_key: String = ""
+) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "MarketGoodsRoot_%s" % stall_id
+	root.position = stall_pos
+	root.rotation_degrees.y = yaw_deg
+	parent.add_child(root)
+
+	var goods_root := Node3D.new()
+	goods_root.name = "Goods"
+	root.add_child(goods_root)
+
+	var items: Array[Node3D] = []
+	var make_mat := func(col: Color, rough: float = 0.72) -> StandardMaterial3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = rough
+		return m
+
+	# 1) Brotlaibe
+	for bi in 2:
+		var bread := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(0.24, 0.12, 0.16)
+		bread.mesh = bm; bread.material_override = make_mat.call(Color(0.72, 0.50, 0.26), 0.85)
+		bread.position = Vector3(-0.72 + float(bi) * 0.28, 0.98, 0.22)
+		goods_root.add_child(bread); items.append(bread)
+	# 2) Apfel-Kiste mit einzelnen Aepfeln
+	var crate := Node3D.new()
+	crate.position = Vector3(-0.08, 0.92, 0.22)
+	var cbox := MeshInstance3D.new()
+	var cbm := BoxMesh.new(); cbm.size = Vector3(0.42, 0.14, 0.30)
+	cbox.mesh = cbm; cbox.material_override = make_mat.call(Color(0.44, 0.30, 0.18), 0.88)
+	cbox.position = Vector3(0.0, 0.07, 0.0)
+	crate.add_child(cbox)
+	for ai in 3:
+		var ap := MeshInstance3D.new()
+		var sm := SphereMesh.new(); sm.radius = 0.055; sm.height = 0.11; sm.radial_segments = 8; sm.rings = 5
+		ap.mesh = sm; ap.material_override = make_mat.call(Color(0.78, 0.20, 0.16), 0.48)
+		ap.position = Vector3(-0.11 + float(ai) * 0.11, 0.15, 0.0)
+		crate.add_child(ap)
+	goods_root.add_child(crate); items.append(crate)
+	# 3) Wasserkruege
+	for ji in 2:
+		var jug := MeshInstance3D.new()
+		var jm := CylinderMesh.new(); jm.top_radius = 0.055; jm.bottom_radius = 0.085; jm.height = 0.24; jm.radial_segments = 8
+		jug.mesh = jm; jug.material_override = make_mat.call(Color(0.62, 0.42, 0.30), 0.65)
+		jug.position = Vector3(0.42 + float(ji) * 0.22, 1.04, 0.20)
+		goods_root.add_child(jug); items.append(jug)
+	# 4) Stoffrolle (Umbrakar-Blau)
+	var roll := MeshInstance3D.new()
+	var rm := CylinderMesh.new(); rm.top_radius = 0.07; rm.bottom_radius = 0.07; rm.height = 0.42; rm.radial_segments = 10
+	roll.mesh = rm; roll.material_override = make_mat.call(Color(0.114, 0.388, 0.722), 0.86)
+	roll.position = Vector3(0.86, 1.00, 0.22)
+	roll.rotation_degrees.z = 90.0
+	goods_root.add_child(roll); items.append(roll)
+	# 5) Holzladen / Nachtabdeckung (vor dem Tresen wenn geschlossen)
+	var shutter := MeshInstance3D.new()
+	shutter.name = "NightShutter"
+	var shm := BoxMesh.new(); shm.size = Vector3(2.25, 0.92, 0.08)
+	shutter.mesh = shm; shutter.material_override = make_mat.call(Color(0.28, 0.19, 0.12), 0.90)
+	shutter.position = Vector3(0.0, 1.38, 0.56)
+	shutter.visible = false
+	root.add_child(shutter)
+
+	var b := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var entry := {
+		"stall_id": stall_id,
+		"village_key": village_key,
+		"root": root,
+		"goods_root": goods_root,
+		"goods_items": items,
+		"shutter": shutter,
+		"counter_pos": stall_pos + b * Vector3(0.0, 0.0, -0.75),
+		"storage_pos": stall_pos + b * Vector3(-1.85, 0.0, -1.65),
+		"is_open": true,
+		"visible_count": items.size(),
+	}
+	market_stalls.append(entry)
+	return entry
+
+
+func set_market_stall_open(entry: Dictionary, is_open: bool, visible_count: int = -1) -> void:
+	if entry.is_empty():
+		return
+	var items: Array = entry.get("goods_items", []) as Array
+	var show_n := visible_count if visible_count >= 0 else (items.size() if is_open else 0)
+	show_n = clampi(show_n, 0, items.size())
+	for i in items.size():
+		var n := items[i] as Node3D
+		if n != null and is_instance_valid(n):
+			n.visible = (i < show_n)
+	var sh := entry.get("shutter") as Node3D
+	if sh != null and is_instance_valid(sh):
+		sh.visible = (not is_open) and (show_n == 0)
+	entry["is_open"] = is_open
+	entry["visible_count"] = show_n
+
+
 func _ensure_shared_mats() -> void:
 	if _bunker_mat == null:
 		_bunker_mat = _make_pbr_mat(
@@ -1296,10 +1595,13 @@ func _place_grounded_building(parent: Node3D, id: String, wx: float, wz: float, 
 				var ss_d: Dictionary = ss_v
 				var sl_pos := (ss_d.get("local_pos", Vector3.ZERO) as Vector3) * b_scale
 				interactive_seats.append({
+					"seat_id": "%s_%d" % [id, interactive_seats.size()],
 					"pos": b_xform * sl_pos,
 					"yaw_deg": yaw_deg + float(ss_d.get("yaw_deg", 0.0)),
 					"label": str(ss_d.get("label", "Sitzbank")),
 					"building_id": id,
+					"seat_type": str(ss_d.get("seat_type", "bench")),
+					"occupied_by": "",
 				})
 	if node.has_meta("bed_slots_local"):
 		for bs_v in (node.get_meta("bed_slots_local") as Array):
@@ -2118,6 +2420,8 @@ func _build_openable_crate(
 	c_root.add_child(col_sb)
 
 	var wpos := (c_root.global_position + Vector3(0.0, h * 0.5, 0.0)) if c_root.is_inside_tree() else (local_pos + Vector3(0.0, h * 0.5, 0.0))
+	var slot_spec := get_container_slot_spec(container_type)
+	var cid := "%s_%s" % [lm_key, node_name]
 	var entry := {
 		"node": c_root,
 		"lid": lid_pivot,
@@ -2126,13 +2430,26 @@ func _build_openable_crate(
 		"pos": wpos,
 		"opened": false,
 		"label": label,
+		"container_id": cid,
 		"container_type": container_type,
+		"slot_count": int(slot_spec["slots"]),
+		"columns": int(slot_spec["cols"]),
+		"rows": int(slot_spec["rows"]),
 		"loot": _build_container_loot(container_type, sk, salt),
 		"village_key": lm_key,
 	}
 	col_sb.set_meta("container_entry", entry)
 	village_loot_chests.append(entry)
 	return entry
+
+
+static func get_container_slot_spec(container_type: String) -> Dictionary:
+	var t := container_type.to_lower()
+	if t == "fass" or t == "barrel":
+		return {"slots": 3, "cols": 3, "rows": 1}
+	elif t == "kleine_kiste" or t == "chest_small" or t == "markt_vorrat":
+		return {"slots": 8, "cols": 4, "rows": 2}
+	return {"slots": 15, "cols": 5, "rows": 3}
 
 
 func _build_openable_barrel(
@@ -2543,6 +2860,25 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 			(rc as StaticBody3D).set_meta("well_entry", well_entry)
 			(rc as StaticBody3D).set_meta("structure_label", "Dorfbrunnen")
 	village_wells.append(well_entry)
+	# Zwei Sitzplaetze auf dem steinernen Brunnenrand (ost & west)
+	interactive_seats.append({
+		"seat_id": "well_rim_w_%s_%d" % [village_key, interactive_seats.size()],
+		"pos": Vector3(wx - 1.02, wy + 0.72, wz),
+		"yaw_deg": 90.0,
+		"label": "Brunnenrand",
+		"building_id": "dorfbrunnen",
+		"seat_type": "well_rim",
+		"occupied_by": "",
+	})
+	interactive_seats.append({
+		"seat_id": "well_rim_e_%s_%d" % [village_key, interactive_seats.size()],
+		"pos": Vector3(wx + 1.02, wy + 0.72, wz),
+		"yaw_deg": -90.0,
+		"label": "Brunnenrand",
+		"building_id": "dorfbrunnen",
+		"seat_type": "well_rim",
+		"occupied_by": "",
+	})
 	return wy
 
 
@@ -2904,6 +3240,8 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 	})
 	resident_defs.append({"role": "bauer", "name": "Bauer", "gender": "male", "dwarf": false, "wps": [farm_p, well_side, stall_b_fb, well_front], "home": farm_p, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "haus_bauer"})
 	resident_defs.append({"role": "bauer", "name": "Bäuerin", "gender": "female", "dwarf": false, "wps": [well_side, farm_p, well_front, stall_b_fb], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "haus_bauer"})
+	resident_defs.append({"role": "laternenmeisterin", "name": "Laternenmeisterin", "gender": "female", "dwarf": false, "wps": [well_front, well_side, mayor_p, stall_b_fb], "home": well_front, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "lantern", "pref_bid": "blockhaus_wald"})
+	resident_defs.append({"role": "prediger", "name": "Gläubiger-Prediger", "gender": "male", "dwarf": false, "wps": [well_side, mayor_p, well_front], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "preach", "pref_bid": "fachwerk_haus"})
 	resident_defs.append({"role": "handwerker", "name": "Dorfhandwerker", "gender": "male", "dwarf": false, "wps": [well_side, well_front, smith_p.lerp(well_front, 0.55)], "home": well_side, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": "blockhaus_wald"})
 
 	# Jedem Bewohner eindeutig ein freies Bett zuweisen (bevorzugt im eigenen Gebaeude!)

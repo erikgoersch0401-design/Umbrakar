@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "description": "Datengetriebenes 11-NPC-System & einstellbare Tagesablauf-Tabelle (Umbrakar: Hollow, Etappe 3). Eriks Laternen-Regel gilt strikt: morgens AN (06:00), abends AUS (18:30).",
+  "schedule_table": [
+    { "time": "06:00", "hour": 6.0, "roles": ["laternenmeisterin"], "activity": "laternen_an", "location": "Dorfplatz & Wege", "animation": "Laterne_Bedienen" },
+    { "time": "06:30", "hour": 6.5, "roles": ["all"], "activity": "aufstehen", "location": "Wohnhaeuser", "animation": "Walk_Run" },
+    { "time": "07:00", "hour": 7.0, "roles": ["haendler"], "activity": "markt_aufbau", "location": "Marktstand & Lager", "animation": "Tragen" },
+    { "time": "07:30-12:00", "hour": 7.5, "roles": ["all"], "activity": "arbeit", "location": "Arbeitsplaetze", "animation": "Work" },
+    { "time": "12:00-13:30", "hour": 12.0, "roles": ["all_civil"], "activity": "mittagspause_sitzen_gespraech", "location": "Dorfplatz, Brunnen, Kirche", "animation": "Sitzen" },
+    { "time": "13:30-18:00", "hour": 13.5, "roles": ["all"], "activity": "arbeit_nachmittag", "location": "Arbeitsplaetze & Markt", "animation": "Work" },
+    { "time": "18:00", "hour": 18.0, "roles": ["haendler"], "activity": "markt_abbau", "location": "Marktstand & Lager", "animation": "Tragen" },
+    { "time": "18:30", "hour": 18.5, "roles": ["laternenmeisterin"], "activity": "laternen_aus", "location": "Dorfplatz & Wege", "animation": "Laterne_Bedienen" },
+    { "time": "19:30-06:00", "hour": 19.5, "roles": ["all_civil"], "activity": "schlafen", "location": "Eigenes Bett", "animation": "Idle" }
+  ],
+  "villagers": [
+    { "id": "npc_zauberer", "name": "Dorfzauberer", "role": "zauberer", "gender": "male", "outfit_id": "zauberer", "home_building": "haus_zauberer", "workplace": "haus_zauberer" },
+    { "id": "npc_bauer", "name": "Bauer", "role": "bauer", "gender": "male", "outfit_id": "bauer", "home_building": "haus_bauer", "workplace": "bauernhof" },
+    { "id": "npc_wache", "name": "Dorfwache", "role": "wache", "gender": "male", "outfit_id": "wache", "home_building": "wachturm", "workplace": "wachturm" },
+    { "id": "npc_buergermeister", "name": "Bürgermeister", "role": "buergermeister", "gender": "male", "outfit_id": "buergermeister", "home_building": "fachwerk_haus", "workplace": "dorfplatz" },
+    { "id": "npc_schmied", "name": "Dorfschmied", "role": "schmied", "gender": "male", "outfit_id": "schmied", "home_building": "haus_schmied", "workplace": "haus_schmied" },
+    { "id": "npc_metzger", "name": "Dorfmetzger", "role": "metzger", "gender": "male", "outfit_id": "metzger", "home_building": "metzger", "workplace": "metzger" },
+    { "id": "npc_haendler", "name": "Markthändler", "role": "haendler", "gender": "male", "outfit_id": "haendler", "home_building": "haus_bauer", "workplace": "haus_marktstand" },
+    { "id": "npc_prediger", "name": "Gläubiger-Prediger", "role": "hueter", "gender": "male", "outfit_id": "prediger", "home_building": "haus_kirche_zwei_boegen", "workplace": "haus_kirche_zwei_boegen" },
+    { "id": "npc_hexe", "name": "Dorfhexe", "role": "hexe", "gender": "female", "outfit_id": "hexe", "home_building": "haus_zauberer", "workplace": "haus_zauberer" },
+    { "id": "npc_baeuerin", "name": "Bäuerin", "role": "bauer", "gender": "female", "outfit_id": "baeuerin", "home_building": "haus_bauer", "workplace": "bauernhof" },
+    { "id": "npc_laternenmeisterin", "name": "Laternenmeisterin", "role": "laternenmeisterin", "gender": "female", "outfit_id": "laternenmeisterin", "home_building": "blockhaus_wald", "workplace": "dorfplatz_laternen" }
+  ]
+}

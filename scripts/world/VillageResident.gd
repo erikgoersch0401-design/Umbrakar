@@ -176,6 +176,32 @@ const ROLE_CONFIG := {
 			"Dorfhexe: „Bring mir Quellwasser, Beeren oder Pilze — ich tausche gern fertige Tränke mit dir.“",
 		],
 	},
+	"laternenmeisterin": {
+		"title": "Laternenmeisterin",
+		"tunic": Color(0.11, 0.39, 0.72),
+		"accent": Color(0.84, 0.66, 0.24),
+		"hair": Color(0.28, 0.18, 0.12),
+		"skin": Color(0.92, 0.76, 0.64),
+		"speed": 1.48,
+		"dialogue": "Laternenmeisterin: „Morgens um 06:00 Uhr mache ich alle Laternen an, abends um 18:30 Uhr wieder aus — jede einzelne auf meiner Runde!“",
+		"dialogues": [
+			"Laternenmeisterin: „Morgens um 06:00 Uhr mache ich alle Laternen an, abends um 18:30 Uhr wieder aus — jede einzelne auf meiner Runde!“",
+			"Laternenmeisterin: „Ölkanne und Zündstab sind immer dabei. So bleibt keine Laterne vergessen.“",
+		],
+	},
+	"prediger": {
+		"title": "Gläubiger-Prediger",
+		"tunic": Color(0.54, 0.49, 0.41),
+		"accent": Color(0.18, 0.42, 0.72),
+		"hair": Color(0.45, 0.40, 0.36),
+		"skin": Color(0.90, 0.76, 0.64),
+		"speed": 1.24,
+		"dialogue": "Gläubiger-Prediger: „In Ruhe und Ordnung liegt die Kraft unseres Dorfes.“",
+		"dialogues": [
+			"Gläubiger-Prediger: „In Ruhe und Ordnung liegt die Kraft unseres Dorfes.“",
+			"Gläubiger-Prediger: „Die Zwei Bögen weisen uns den Weg zwischen Tag und Tiefe.“",
+		],
+	},
 }
 
 const WIZARD_RECIPES: Array[Dictionary] = [
@@ -295,6 +321,9 @@ var _work_prop: Node3D = null
 var _shield_prop: Node3D = null
 var _guard_gear: Node3D = null
 var _role_gear: Node3D = null
+var _outfit_id: String = ""
+var _modular_clothing_root: Node3D = null
+var _clothing_slots: Dictionary = {}
 var _water_bucket_prop: Node3D = null
 var _tool_stowed: bool = false
 var _current_anim: String = ""
@@ -964,6 +993,12 @@ func _attach_role_props(model: Node3D) -> void:
 		wcn_m.top_radius = 0.018; wcn_m.bottom_radius = 0.155; wcn_m.height = 0.52; wcn_m.radial_segments = 14
 		wcone.mesh = wcn_m; wcone.position = Vector3(0.0, hy + 0.28, -0.05); wcone.rotation_degrees.x = -16.0; wcone.material_override = robe_purp
 		wg.add_child(wcone)
+		var braid := MeshInstance3D.new()
+		braid.name = "WitchBraid"
+		var brm := CylinderMesh.new()
+		brm.top_radius = 0.036; brm.bottom_radius = 0.018; brm.height = 0.34; brm.radial_segments = 8
+		braid.mesh = brm; braid.position = Vector3(0.08, hy - 0.18, -0.09); braid.rotation_degrees.x = 12.0; braid.material_override = _make_mat(Color(0.24, 0.15, 0.10), 0.85)
+		wg.add_child(braid)
 		head_parent.add_child(wg)
 		_role_gear = wg
 
@@ -1113,6 +1148,15 @@ func _attach_role_props(model: Node3D) -> void:
 		_hand_grip_slot.add_child(mallet)
 		_work_prop = mallet
 
+	elif role_id in ["laternenmeisterin", "prediger"]:
+		var oid := role_id
+		apply_outfit(oid)
+		var w_node := torso_parent.get_node_or_null("Clothing_werkzeug") as Node3D
+		if w_node == null and _hand_grip_slot != null:
+			w_node = _hand_grip_slot.get_node_or_null("Clothing_werkzeug") as Node3D
+		if w_node != null:
+			_work_prop = w_node
+
 
 func set_tool_stowed(stowed: bool) -> void:
 	_tool_stowed = stowed
@@ -1150,6 +1194,84 @@ func has_back_holster() -> bool:
 
 func is_female_model() -> bool:
 	return loaded_model_path == VILLAGER_FEMALE_GLB
+
+
+func get_outfit_id() -> String:
+	return _outfit_id
+
+
+func get_loaded_clothing_slots() -> Dictionary:
+	return _clothing_slots.duplicate()
+
+
+## Tauscht separate GLB-Kleidungsteile am bestehenden Rig aus (kein neues Koerper-GLB noetig!).
+func apply_outfit(outfit_id: String, variant: Dictionary = {}) -> bool:
+	var outfit := NpcClothingCatalog.get_outfit(outfit_id)
+	if outfit.is_empty():
+		return false
+	_outfit_id = outfit_id
+	if _modular_clothing_root != null and is_instance_valid(_modular_clothing_root):
+		_modular_clothing_root.queue_free()
+	_modular_clothing_root = Node3D.new()
+	_modular_clothing_root.name = "ModularClothingRoot"
+	_clothing_slots.clear()
+
+	var head_parent: Node3D = _head_attach if (_head_attach != null and is_instance_valid(_head_attach)) else _model_root
+	var torso_parent: Node3D = _torso_attach if (_torso_attach != null and is_instance_valid(_torso_attach)) else _model_root
+	var hand_parent: Node3D = _hand_grip_slot if (_hand_grip_slot != null and is_instance_valid(_hand_grip_slot)) else _model_root
+	var left_parent: Node3D = _left_grip_slot if (_left_grip_slot != null and is_instance_valid(_left_grip_slot)) else _model_root
+	if head_parent == null or torso_parent == null:
+		return false
+
+	# Entferne alte modulare Slot-Knoten sowie doppelte prozedurale Platzhalter-Props falls vorhanden
+	for leg_n in [_role_gear, _work_prop, _shield_prop, _guard_gear]:
+		if leg_n != null and is_instance_valid(leg_n):
+			leg_n.queue_free()
+	_role_gear = null
+	_work_prop = null
+	_shield_prop = null
+	_guard_gear = null
+	for p_node in [head_parent, torso_parent, hand_parent, left_parent]:
+		if p_node == null:
+			continue
+		for old_n in p_node.get_children():
+			if old_n.has_meta("npc_clothing_slot"):
+				old_n.queue_free()
+
+	var slot_map := {
+		"oberteil": {"parent": torso_parent, "pos": Vector3(0.0, 0.0, 0.0) if _torso_attach != null else Vector3(0.0, 1.24, 0.0), "rot": Vector3.ZERO},
+		"kopfbedeckung": {"parent": head_parent, "pos": Vector3(0.0, 0.14, 0.0) if _head_attach != null else Vector3(0.0, 1.72, 0.0), "rot": Vector3.ZERO},
+		"accessoire": {"parent": torso_parent, "pos": Vector3(0.0, 0.0, 0.0) if _torso_attach != null else Vector3(0.0, 1.24, 0.0), "rot": Vector3.ZERO},
+		"werkzeug": {"parent": hand_parent, "pos": Vector3.ZERO, "rot": Vector3.ZERO},
+		"werkzeug_zweit": {"parent": left_parent, "pos": Vector3.ZERO, "rot": Vector3.ZERO},
+	}
+
+	var loaded_any := false
+	for slot_name in slot_map.keys():
+		var part_path := str(outfit.get(slot_name, ""))
+		if part_path.is_empty():
+			continue
+		var inst := NpcClothingCatalog.load_part_instance(part_path)
+		if inst == null:
+			continue
+		var cfg: Dictionary = slot_map[slot_name]
+		var target_p: Node3D = cfg["parent"] as Node3D
+		inst.name = "Clothing_%s" % slot_name
+		inst.set_meta("npc_clothing_slot", slot_name)
+		inst.set_meta("part_path", part_path)
+		inst.position = cfg["pos"] as Vector3
+		inst.rotation_degrees = cfg["rot"] as Vector3
+		if target_p != null:
+			target_p.add_child(inst)
+			_clothing_slots[slot_name] = part_path
+			loaded_any = true
+			if slot_name == "werkzeug" and bool(outfit.get("werkzeug_nur_am_arbeitsplatz", false)):
+				inst.visible = is_working
+	if variant.has("koerper_skala") and _model_root != null:
+		_model_root.scale = Vector3.ONE * clampf(float(variant["koerper_skala"]), 0.88, 1.12)
+	elif outfit.has("koerper_skala") and _model_root != null:
+		_model_root.scale = Vector3.ONE * clampf(float(outfit["koerper_skala"]), 0.88, 1.12)
+	return loaded_any
 
 
 func _apply_role_tints(root: Node, cfg: Dictionary, biome_style: Dictionary) -> void:
@@ -1223,7 +1345,11 @@ func _play_anim(anim_name: String, force: bool = false) -> void:
 			"Guard": "Schildblock",
 			"Attack": "Schwertschwung",
 			"Sit": "Sitzen",
-			"Wave": "Idle",
+			"Wave": "Gruessen",
+			"Greet": "Gruessen",
+			"Talk": "Reden",
+			"Carry": "Tragen",
+			"Lantern": "Laterne_Bedienen",
 		}
 		if alias_map.has(anim_name) and _anim_player.has_animation(str(alias_map[anim_name])):
 			target = str(alias_map[anim_name])
@@ -1363,10 +1489,13 @@ func execute_trade(offer_idx: int, inv: PlayerInventory) -> Dictionary:
 	return {"ok": true, "message": msg, "water_depleted": water_depleted, "give_id": give_id, "give_qty": added}
 
 
-# --- Autonomes Hinsetzen auf Dorf- oder Kirchenbaenken ---
+# --- Autonomes Hinsetzen auf Dorf-, Kirchenbank, Stuhl, Hocker oder Brunnenrand ---
 func start_sitting_on_seat(seat: Dictionary) -> void:
 	if seat.is_empty() or is_dead or is_sleeping:
 		return
+	if _world_structures != null and is_instance_valid(_world_structures):
+		if not _world_structures.claim_seat(seat, display_name):
+			return
 	var sp: Vector3 = seat.get("pos", Vector3.ZERO) as Vector3
 	var syaw := float(seat.get("yaw_deg", 0.0))
 	# PlayerController nutzt -Z als Vorwaertsrichtung, Mixamo-VillageResident nutzt +Z -> +180 Grad drehen!
@@ -1377,7 +1506,8 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 	_target_seat = seat
 	_sit_timer = 10.0 + _rng_phase * 8.0
 	is_working = false
-	global_position = Vector3(sp.x + fwd.x * 0.14, sp.y - 0.22, sp.z + fwd.z * 0.14)
+	# Kalibrierte Sitzen-Animation: Gesaess liegt bei ~0.48m ueber NPC-Ursprung!
+	global_position = Vector3(sp.x + fwd.x * 0.10, sp.y - 0.48, sp.z + fwd.z * 0.10)
 	rotation.y = face_rad
 	set_tool_stowed(true)
 	_play_anim("Sit", true)
@@ -1386,12 +1516,119 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 func stop_sitting() -> void:
 	if not is_sitting and not _walking_to_seat:
 		return
+	if not _target_seat.is_empty() and _world_structures != null and is_instance_valid(_world_structures):
+		_world_structures.release_seat(_target_seat, display_name)
 	is_sitting = false
 	_walking_to_seat = false
 	_target_seat.clear()
 	_sit_timer = 0.0
 	_sit_cooldown = 18.0 + _rng_phase * 14.0
 	_play_anim("Idle", true)
+
+
+# --- Lesbare 3D-Sprechblasen, Begruessungen (25s Cooldown) & Gruppengespraeche ---
+var _speech_bubble: Label3D = null
+var _speech_timer: float = 0.0
+var _greet_cooldown: float = 0.0
+var _group_talk_lines: Array[String] = []
+var _group_talk_idx: int = 0
+var _group_talk_line_timer: float = 0.0
+var is_in_group_talk: bool = false
+
+
+func _ensure_speech_bubble() -> Label3D:
+	if _speech_bubble != null and is_instance_valid(_speech_bubble):
+		return _speech_bubble
+	var lbl := Label3D.new()
+	lbl.name = "SpeechBubble3D"
+	lbl.position = Vector3(0.0, 2.22, 0.0)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.fixed_size = false
+	lbl.pixel_size = 0.0042
+	lbl.font_size = 34
+	lbl.outline_size = 10
+	lbl.modulate = Color(0.902, 0.957, 1.0, 1.0) # Ice Blue #E6F4FF
+	lbl.outline_modulate = Color(0.043, 0.145, 0.271, 0.96) # Deep Navy #0B2545
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.width = 460.0
+	lbl.visible = false
+	add_child(lbl)
+	_speech_bubble = lbl
+	return lbl
+
+
+func show_speech_bubble(text: String, duration: float = 3.8) -> void:
+	var clean := text.strip_edges()
+	if clean == "" or is_dead:
+		return
+	var lbl := _ensure_speech_bubble()
+	lbl.text = clean
+	lbl.visible = true
+	_speech_timer = maxf(1.0, duration)
+
+
+func clear_speech_bubble() -> void:
+	if _speech_bubble != null and is_instance_valid(_speech_bubble):
+		_speech_bubble.visible = false
+		_speech_bubble.text = ""
+	_speech_timer = 0.0
+
+
+func can_greet() -> bool:
+	return (not is_dead) and (not is_sleeping) and (not is_hostile_to_player) and _greet_cooldown <= 0.0
+
+
+func greet_target(target_pos: Vector3, text: String) -> bool:
+	if not can_greet():
+		return false
+	_greet_cooldown = 25.0
+	var to_t := target_pos - global_position
+	if Vector2(to_t.x, to_t.z).length_squared() > 0.04:
+		_target_yaw = atan2(to_t.x, to_t.z)
+		rotation.y = _target_yaw
+	_is_waving = true
+	_play_anim("Gruessen", true)
+	show_speech_bubble(text, 3.6)
+	return true
+
+
+func start_group_talk(partner_pos: Vector3, lines: Array[String], duration: float = 10.0) -> void:
+	if is_dead or is_sleeping or is_hostile_to_player or lines.is_empty():
+		return
+	is_in_group_talk = true
+	_group_talk_lines = lines.duplicate()
+	_group_talk_idx = 0
+	_group_talk_line_timer = 3.6
+	_talk_look_pos = partner_pos
+	_talk_timer = maxf(3.6, duration)
+	var to_t := partner_pos - global_position
+	if Vector2(to_t.x, to_t.z).length_squared() > 0.04:
+		_target_yaw = atan2(to_t.x, to_t.z)
+		rotation.y = _target_yaw
+	if not is_sitting:
+		_play_anim("Reden", true)
+	show_speech_bubble(_group_talk_lines[0], 3.5)
+
+
+func _tick_speech_and_social(delta: float) -> void:
+	if _greet_cooldown > 0.0:
+		_greet_cooldown = maxf(0.0, _greet_cooldown - delta)
+	if _speech_timer > 0.0:
+		_speech_timer -= delta
+		if _speech_timer <= 0.0:
+			clear_speech_bubble()
+	if is_in_group_talk:
+		_group_talk_line_timer -= delta
+		if _talk_timer <= 0.0:
+			is_in_group_talk = false
+			_group_talk_lines.clear()
+		elif _group_talk_line_timer <= 0.0 and _group_talk_lines.size() > 1:
+			_group_talk_idx = (_group_talk_idx + 1) % _group_talk_lines.size()
+			_group_talk_line_timer = 3.6
+			show_speech_bubble(_group_talk_lines[_group_talk_idx], 3.5)
 
 
 # --- Beschwerde-System beim Buergermeister ---
@@ -1693,7 +1930,7 @@ func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist:
 	if well_pos != Vector3.ZERO and not force_elevated:
 		var w_xz := Vector2(well_pos.x, well_pos.z)
 		var next_xz := cur_xz + dir * step_dist
-		var safe_r := maxf(1.58, well_radius)
+		var safe_r := maxf(1.24, well_radius - 0.34) if is_fetching_water else maxf(1.58, well_radius)
 		var from_well := next_xz - w_xz
 		var d_next := from_well.length()
 		if d_next < safe_r:
@@ -1703,7 +1940,8 @@ func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist:
 			var best_t := tang_a if tang_a.dot(dir) >= tang_b.dot(dir) else tang_b
 			dir = (best_t * 0.85 + radial * 0.45).normalized()
 	# 2) Physik-Raycast gegen feste Hindernisse (Waende, Zaeune, Brunnenring) auf Layer 1
-	if not force_elevated and is_inside_tree():
+	var directed_task := is_fetching_water or _lantern_round_active or _market_task != ""
+	if not force_elevated and not directed_task and is_inside_tree():
 		var world := get_world_3d()
 		if world != null and world.direct_space_state != null:
 			var orig := global_position + Vector3(0.0, 0.85, 0.0)
@@ -1737,7 +1975,7 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 	# Hard-Clamp ausserhalb des Brunnenrings
 	if well_pos != Vector3.ZERO and not force_elevated:
 		var dv := Vector2(next_x - well_pos.x, next_z - well_pos.z)
-		var min_well_r := maxf(1.48, well_radius - 0.10)
+		var min_well_r := maxf(1.22, well_radius - 0.36) if is_fetching_water else maxf(1.48, well_radius - 0.10)
 		if dv.length() < min_well_r:
 			var push := dv.normalized() if dv.length_squared() > 0.001 else Vector2(0.0, 1.0)
 			next_x = well_pos.x + push.x * min_well_r
@@ -1935,10 +2173,11 @@ func _physics_process(delta: float) -> void:
 			_wake_leaving_bed = false
 		return
 
-	# 4) Ruhiges Gespraech nach [E]
+	# 4) Ruhiges Gespraech nach [E] oder Gruppengespraech
+	_tick_speech_and_social(delta)
 	if _talk_timer > 0.0:
 		_talk_timer -= delta
-		if _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_to(global_position) > 6.5:
+		if not is_in_group_talk and _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_to(global_position) > 6.5:
 			_talk_timer = 0.0
 		else:
 			var to_p := _talk_look_pos - global_position
@@ -1946,7 +2185,7 @@ func _physics_process(delta: float) -> void:
 				_target_yaw = atan2(to_p.x, to_p.z)
 				rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 5.0))
 			_is_waving = false
-			_play_anim("Idle")
+			_play_anim("Reden" if is_in_group_talk else "Idle")
 			velocity = Vector3.ZERO
 			return
 
@@ -1967,6 +2206,12 @@ func _physics_process(delta: float) -> void:
 	if _sit_cooldown > 0.0:
 		_sit_cooldown -= delta
 
+	# 4c) Laternenmeisterin-Rundgang (06:00 AN, 18:30 AUS) & Marktstand-Auf/Abbau
+	if _step_lantern_round(delta):
+		return
+	if _step_market_stall_task(delta):
+		return
+
 	# 5) Wasser am Dorfbrunnen nachholen (Haendler / Zauberer / Hexe)
 	if is_fetching_water or needs_water_refill():
 		if not is_fetching_water:
@@ -1976,7 +2221,8 @@ func _physics_process(delta: float) -> void:
 				_fetch_stage = 1
 			return
 		elif _fetch_stage == 1:
-			if _move_toward_point(well_stand_pos, delta, false):
+			var d_ws := Vector2(global_position.x - well_stand_pos.x, global_position.z - well_stand_pos.z).length()
+			if d_ws <= 1.15 or _move_toward_point(well_stand_pos, delta, false):
 				_fetch_stage = 2
 				_fetch_timer = 2.4
 				if well_pos != Vector3.ZERO:
@@ -2106,3 +2352,187 @@ func force_wave_for_preview() -> void:
 func force_walk_for_preview() -> void:
 	_is_waving = false
 	_play_anim("Walk", true)
+
+
+# --- Etappe 7: Marktstand Tag/Abend (07:00 Aufbau, 18:00 Abbau mit Tragen-Animation) ---
+var _market_stall: Dictionary = {}
+var _market_task: String = "" # "", "pack_to_storage", "pack_to_counter", "unpack_to_counter", "unpack_to_storage"
+var _market_steps_left: int = 0
+var _market_carry_prop: MeshInstance3D = null
+var market_cycles_completed: int = 0
+
+
+func set_market_stall(stall_entry: Dictionary) -> void:
+	_market_stall = stall_entry
+
+
+func _ensure_market_carry_prop() -> MeshInstance3D:
+	if _market_carry_prop != null and is_instance_valid(_market_carry_prop):
+		return _market_carry_prop
+	var mi := MeshInstance3D.new()
+	mi.name = "CarriedMarketCrate"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.42, 0.28, 0.34)
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.50, 0.33, 0.18)
+	mat.roughness = 0.86
+	mi.material_override = mat
+	mi.position = Vector3(0.0, 1.05, 0.42)
+	mi.visible = false
+	add_child(mi)
+	_market_carry_prop = mi
+	return mi
+
+
+func trigger_market_packup() -> bool:
+	if _market_stall.is_empty() or is_dead or is_sleeping:
+		return false
+	stop_sitting()
+	var items: Array = _market_stall.get("goods_items", []) as Array
+	_market_steps_left = maxi(1, int(_market_stall.get("visible_count", items.size())))
+	_market_task = "pack_to_storage"
+	is_working = false
+	set_tool_stowed(true)
+	_ensure_market_carry_prop().visible = true
+	if _world_structures != null and is_instance_valid(_world_structures):
+		_market_steps_left = maxi(0, _market_steps_left - 1)
+		_world_structures.set_market_stall_open(_market_stall, _market_steps_left > 0, _market_steps_left)
+	return true
+
+
+func trigger_market_buildup() -> bool:
+	if _market_stall.is_empty() or is_dead or is_sleeping:
+		return false
+	stop_sitting()
+	var items: Array = _market_stall.get("goods_items", []) as Array
+	_market_steps_left = maxi(1, items.size())
+	_market_task = "unpack_to_counter"
+	is_working = false
+	set_tool_stowed(true)
+	_ensure_market_carry_prop().visible = true
+	return true
+
+
+func is_market_busy() -> bool:
+	return _market_task != ""
+
+
+func _step_market_stall_task(delta: float) -> bool:
+	if _market_task == "" or _market_stall.is_empty():
+		return false
+	var counter_p: Vector3 = _market_stall.get("counter_pos", work_pos) as Vector3
+	var storage_p: Vector3 = _market_stall.get("storage_pos", counter_p) as Vector3
+	var prop := _ensure_market_carry_prop()
+	if _market_task == "pack_to_storage":
+		prop.visible = true
+		if _move_toward_point(storage_p, delta, false, 1.0):
+			prop.visible = false
+			if _market_steps_left <= 0:
+				if _world_structures != null and is_instance_valid(_world_structures):
+					_world_structures.set_market_stall_open(_market_stall, false, 0)
+				_market_task = ""
+				market_cycles_completed += 1
+				_play_anim("Idle")
+			else:
+				_market_task = "pack_to_counter"
+		else:
+			_play_anim("Tragen")
+		return true
+	elif _market_task == "pack_to_counter":
+		prop.visible = false
+		if _move_toward_point(counter_p, delta, false, 1.0):
+			_market_steps_left = maxi(0, _market_steps_left - 1)
+			if _world_structures != null and is_instance_valid(_world_structures):
+				_world_structures.set_market_stall_open(_market_stall, _market_steps_left > 0, _market_steps_left)
+			_market_task = "pack_to_storage"
+			prop.visible = true
+		return true
+	elif _market_task == "unpack_to_counter":
+		prop.visible = true
+		if _move_toward_point(counter_p, delta, false, 1.0):
+			prop.visible = false
+			var items: Array = _market_stall.get("goods_items", []) as Array
+			var cur_vis := mini(items.size(), int(_market_stall.get("visible_count", 0)) + 1)
+			if _world_structures != null and is_instance_valid(_world_structures):
+				_world_structures.set_market_stall_open(_market_stall, true, cur_vis)
+			if cur_vis >= items.size():
+				_market_task = ""
+				is_working = true
+				market_cycles_completed += 1
+				_play_anim("Idle")
+			else:
+				_market_task = "unpack_to_storage"
+		else:
+			_play_anim("Tragen")
+		return true
+	elif _market_task == "unpack_to_storage":
+		prop.visible = false
+		if _move_toward_point(storage_p, delta, false, 1.0):
+			_market_task = "unpack_to_counter"
+			prop.visible = true
+		return true
+	return false
+
+
+# --- Etappe 8: Laternenmeisterin (strikt nach Eriks Regel: morgens 06:00 AN, abends 18:30 AUS!) ---
+var _lantern_route: Array[Dictionary] = []
+var _lantern_idx: int = 0
+var _lantern_round_active: bool = false
+var _lantern_target_lit: bool = false
+var _lantern_op_timer: float = 0.0
+var lantern_toggles_completed: int = 0
+var lantern_toggle_log: Array[Dictionary] = []
+
+
+func set_lantern_route(lanterns: Array[Dictionary]) -> void:
+	_lantern_route = lanterns.duplicate()
+
+
+func trigger_lantern_round(turn_on: bool) -> bool:
+	if _lantern_route.is_empty() or is_dead or is_sleeping:
+		return false
+	stop_sitting()
+	_lantern_round_active = true
+	_lantern_target_lit = turn_on
+	_lantern_idx = 0
+	_lantern_op_timer = 0.0
+	is_working = false
+	set_tool_stowed(true)
+	return true
+
+
+func is_lantern_round_active() -> bool:
+	return _lantern_round_active
+
+
+func _step_lantern_round(delta: float) -> bool:
+	if not _lantern_round_active or _lantern_idx >= _lantern_route.size():
+		_lantern_round_active = false
+		return false
+	var le: Dictionary = _lantern_route[_lantern_idx]
+	var sp: Vector3 = le.get("stand_pos", le.get("pos", Vector3.ZERO)) as Vector3
+	if _lantern_op_timer > 0.0:
+		_lantern_op_timer -= delta
+		_play_anim("Laterne_Bedienen")
+		var lp: Vector3 = le.get("pos", sp) as Vector3
+		var tl := lp - global_position
+		if Vector2(tl.x, tl.z).length_squared() > 0.01:
+			rotation.y = atan2(tl.x, tl.z)
+		if _lantern_op_timer <= 0.0:
+			if _world_structures != null and is_instance_valid(_world_structures):
+				_world_structures.set_lantern_lit(le, _lantern_target_lit)
+			lantern_toggles_completed += 1
+			lantern_toggle_log.append({
+				"lantern_id": str(le.get("lantern_id", "")),
+				"lit": _lantern_target_lit,
+				"time_sec": Time.get_ticks_msec() / 1000.0,
+			})
+			_lantern_idx += 1
+			if _lantern_idx >= _lantern_route.size():
+				_lantern_round_active = false
+		return true
+	if _move_toward_point(sp, delta, false, 1.0):
+		_lantern_op_timer = 1.4
+		_play_anim("Laterne_Bedienen", true)
+	return true

@@ -1,0 +1,96 @@
+{
+  "version": "1.0",
+  "description": "Datengetriebene kurze deutsche Dialog- und Gruss-Saetze fuer Umbrakar: Hollow (Etappe 5). Keine endlosen Wiederholungen dank Ringpuffer und Cooldown.",
+  "greetings": [
+    "Guten Tag!",
+    "Hallo zusammen.",
+    "Alles ruhig heute.",
+    "Schön dich zu sehen.",
+    "Gutes Schaffen!"
+  ],
+  "greetings_morning": [
+    "Guten Morgen!",
+    "Frischer Morgen heute.",
+    "Die Laternen brennen schon."
+  ],
+  "greetings_evening": [
+    "Guten Abend!",
+    "Bald geht es heim.",
+    "Ein ruhiger Abend."
+  ],
+  "by_role": {
+    "zauberer": [
+      "Die Strömungen sind heute ruhig.",
+      "Ein guter Trank braucht reines Quellwasser.",
+      "Die Zwei Bögen stehen klar am Himmel."
+    ],
+    "hexe": [
+      "Die Kräuter am Waldrand sind frisch.",
+      "Wer Tränke sucht, findet mich am Turm.",
+      "Ein klarer Sud wirkt wahre Wunder."
+    ],
+    "bauer": [
+      "Die Ernte sieht dieses Jahr gut aus.",
+      "Nach der Arbeit tut eine Pause gut.",
+      "Der Boden ist feucht genug für die Saat."
+    ],
+    "baeuerin": [
+      "Der Korb ist schon fast voll.",
+      "Die Tiere im Gehege sind heute friedlich.",
+      "Ein warmes Brot wartet auf dem Tisch."
+    ],
+    "wache": [
+      "Alles ruhig an den Dorfwegen.",
+      "Ich halte den Platz im Blick.",
+      "Bleib wachsam am Abend."
+    ],
+    "buergermeister": [
+      "Schön, dass unser Dorf so lebendig ist.",
+      "Sagt Bescheid, wenn etwas repariert werden muss.",
+      "Ordnung und Zusammenhalt tragen uns durch."
+    ],
+    "schmied": [
+      "Der Amboss wird heute nicht kalt.",
+      "Gutes Eisen braucht Geduld und Glut.",
+      "Ein scharfes Werkzeug spart viel Mühe."
+    ],
+    "metzger": [
+      "Frische Vorräte liegen hinten bereit.",
+      "Im Fass hält sich das Fleisch besonders gut.",
+      "Am Hackblock wird sauber gearbeitet."
+    ],
+    "haendler": [
+      "Kommt zum Stand, frische Ware!",
+      "Morgens wird aufgebaut, abends ordentlich eingeräumt.",
+      "Brot, Obst und Werkzeuge sind da."
+    ],
+    "prediger": [
+      "Ruhe und Frieden liegen über dem Dorf.",
+      "Die Zwei Bögen erinnern uns an Maß und Weg.",
+      "Möge dein Tag gesegnet sein."
+    ],
+    "laternenmeisterin": [
+      "Morgens um sechs mache ich alle Laternen an.",
+      "Abends um halb sieben lösche ich jede einzeln.",
+      "Ölkanne und Zündstab sind immer bereit."
+    ]
+  },
+  "group_topics": [
+    [
+      "Habt ihr heute schon am Brunnen vorbeigeschaut?",
+      "Ja, das Quellwasser ist angenehm kühl."
+    ],
+    [
+      "Der Marktstand sieht heute wieder ordentlich aus.",
+      "Stimmt, abends räumt der Händler alles sauber weg."
+    ],
+    [
+      "Morgens brennen die Laternen immer pünktlich.",
+      "Unsere Laternenmeisterin lässt keine einzige aus."
+    ],
+    [
+      "Heute Mittag ist es richtig ruhig auf der Bank.",
+      "Tut gut, kurz die Beine auszuruhen."
+    ]
+  ]
+}

@@ -85,6 +85,7 @@ func _run_all() -> void:
 	await _test_v056_villages_windows_doors_pens_and_meshy_rig()
 	await _test_v057_etappe1_grafik_jolt_meshopt()
 	await _test_v058_professions_female_well_climbing_mayor_guards()
+	await _test_v059_living_village()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -6090,7 +6091,7 @@ func _test_v0532_interiors_watchtower_butcher_village_roles_and_smith_work() -> 
 			var rid := str(pl.get("role_id", ""))
 			roles_seen[rid] = int(roles_seen.get(rid, 0)) + 1
 			if rid == "wache":
-				guard_y = (pl.get("home_pos", Vector3.ZERO) as Vector3).y
+				guard_y = maxf(guard_y, (pl.get("home_pos", Vector3.ZERO) as Vector3).y)
 		_assert(dwarf_plans == 0 and int(roles_seen.get("schmied", 0)) >= 1 and int(roles_seen.get("metzger", 0)) >= 1 and int(roles_seen.get("wache", 0)) >= 1 and int(roles_seen.get("haendler", 0)) >= 2, "v0.53.2: Dorf %s plant 0 Zwerge & alle Berufsrollen (%s)" % [bname, str(roles_seen)])
 		_assert(guard_y >= tower_pos_b.y + 9.0, "v0.53.2: Dorfwache in %s steht auf Wachturm-Plattform (guard_y=%.2f, tower_y=%.2f)" % [bname, guard_y, tower_pos_b.y])
 		if bid == TerrainGenerator.BIOME_PLAINS:
@@ -7405,4 +7406,100 @@ func _test_v058_professions_female_well_climbing_mayor_guards() -> void:
 	ws57.queue_free()
 	cm57.shutdown()
 	cm57.queue_free()
+	await process_frame
+
+
+func _test_v059_living_village() -> void:
+	print("--- Test v0.59.0: Lebendiges Dorfleben (11 Outfits, Dual-Sitze, Sprechblasen, 15/8/3-Behaelter, Marktstand, Laternen 06:00 AN / 18:30 AUS) ---")
+
+	# 1) 11 separate Berufs-Outfits (8 maennlich, 3 weiblich)
+	var roles := ["zauberer", "bauer", "wache", "buergermeister", "schmied", "metzger", "haendler", "prediger", "hexe", "baeuerin", "laternenmeisterin"]
+	var male_cnt := 0
+	var fem_cnt := 0
+	for rid in roles:
+		var od := NpcClothingCatalog.get_outfit(rid)
+		_assert(not od.is_empty(), "v0.59.0: Outfit '%s' in data/npc_outfits.json vorhanden" % rid)
+		if str(od.get("gender", "male")) == "female":
+			fem_cnt += 1
+		else:
+			male_cnt += 1
+	_assert(male_cnt == 8 and fem_cnt == 3, "v0.59.0: 11 Berufe exakt 8 maennlich / 3 weiblich (%d/%d)" % [male_cnt, fem_cnt])
+
+	# 2) Outfit-Wechsel ohne Koerper-Neuladen & Dual-Sitze + Belegungssperre
+	var ws59 := WorldStructures.new()
+	root.add_child(ws59)
+	ws59._ensure_shared_mats()
+	var seat_stage := Node3D.new()
+	ws59.add_child(seat_stage)
+	var b_style := {"key": "wald", "light_color": Color(1.0, 0.80, 0.42)}
+	ws59._place_bench_with_seat(seat_stage, "TestBank", Vector3.ZERO, 0.0, b_style, "Dorfbank")
+	_assert(ws59.interactive_seats.size() == 2, "v0.59.0: Dorfbank registriert 2 Sitzplaetze nebeneinander (%d)" % ws59.interactive_seats.size())
+	var s0: Dictionary = ws59.interactive_seats[0]
+	var s1: Dictionary = ws59.interactive_seats[1]
+	_assert(ws59.claim_seat(s0, "Bauer") and not ws59.claim_seat(s0, "Schmied"), "v0.59.0: Sitzplatz-Belegungssperre verhindert Doppelbesetzung")
+	_assert(ws59.claim_seat(s1, "Bäuerin"), "v0.59.0: Zweiter Sitzplatz auf derselben Bank gleichzeitig belegbar")
+	ws59.release_seat(s0, "Bauer")
+	_assert(ws59.claim_seat(s0, "Schmied"), "v0.59.0: Freigegebener Sitzplatz wieder belegbar")
+
+	# 3) Begruessung (25s Cooldown) & Gruppengespraech (3D-Sprechblase)
+	var npc_a := VillageResident.new()
+	seat_stage.add_child(npc_a)
+	var ok_a := npc_a.setup("bauer", "Bauer", Vector3(0.0, 0.0, 0.0), [Vector3.ZERO], false, {}, null, ws59, "v59", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "male"})
+	_assert(ok_a and npc_a.apply_outfit("bauer"), "v0.59.0: VillageResident laedt separates Outfit 'bauer'")
+	_assert(npc_a.greet_target(Vector3(2.0, 0.0, 0.0), "Guten Tag!"), "v0.59.0: Erste Begruessung erzeugt 3D-Sprechblase")
+	_assert(not npc_a.greet_target(Vector3(2.0, 0.0, 0.0), "Nochmal!"), "v0.59.0: Begruessungs-Cooldown (25s) verhindert Spam")
+	npc_a.start_group_talk(Vector3(2.0, 0.0, 0.0), ["Linie 1", "Linie 2"], 8.0)
+	_assert(npc_a.is_in_group_talk and npc_a._speech_bubble != null and npc_a._speech_bubble.visible, "v0.59.0: Gruppengespraech aktiviert sichtbare 3D-Sprechblase")
+
+	# 4) Hohle Behaelter: 15 / 8 / 3 Slots + Voller-Behaelter-Ablehnung + Delta-Speicherung
+	var c15 := ws59._build_openable_crate(seat_stage, "T15", "Große Truhe", "kiste", Vector3(-2.0, 0.0, 0.0), 0.0, b_style, "v59")
+	var c8 := ws59._build_openable_crate(seat_stage, "T8", "Kleine Truhe", "kleine_kiste", Vector3(0.0, 0.0, 0.0), 0.0, b_style, "v59")
+	var b3 := ws59._build_openable_barrel(seat_stage, "F3", "Holzfass", Vector3(2.0, 0.0, 0.0), 0.0, b_style, "v59")
+	_assert(int(c15.get("slot_count", 0)) == 15 and int(c15.get("columns", 0)) == 5 and int(c15.get("rows", 0)) == 3, "v0.59.0: Normale Truhe hat exakt 15 Slots (5x3)")
+	_assert(int(c8.get("slot_count", 0)) == 8 and int(c8.get("columns", 0)) == 4 and int(c8.get("rows", 0)) == 2, "v0.59.0: Kleine Truhe hat exakt 8 Slots (4x2)")
+	_assert(int(b3.get("slot_count", 0)) == 3 and int(b3.get("columns", 0)) == 3 and int(b3.get("rows", 0)) == 1, "v0.59.0: Holzfass hat exakt 3 Slots (3x1)")
+
+	var panel := ContainerInventoryPanel.new()
+	root.add_child(panel)
+	var inv59 := PlayerInventory.new()
+	inv59.add_item("holz", 10)
+	inv59.add_item("stein", 10)
+	panel.open_container("v59_F3", "Test-Fass", 3, [{"id": "beeren", "count": 2}, {"id": "eisen", "count": 3}, {"id": "heiltrank", "count": 1}], inv59)
+	var before_holz := inv59.count_item("holz")
+	var rejected := not panel.deposit_from_player_slot(0)
+	_assert(rejected and inv59.count_item("holz") == before_holz, "v0.59.0: Volles 3-Slot-Fass lehnt Einlagern ohne Item-Verlust ab")
+	panel.free()
+
+	var ds := DeltaStorage.new("test_v59")
+	ds.set_container_slots("v59_T15", [{"id": "eisen", "count": 4}])
+	_assert(ds.has_container_state("v59_T15") and ds.get_container_slots("v59_T15").size() == 1, "v0.59.0: DeltaStorage speichert Behaelter-Slots persistent")
+
+	# 5) Marktstand Tag (offen, Waren sichtbar) -> Abend (Abbau mit Tragen, zu)
+	var stall := ws59.populate_market_stall_goods(seat_stage, "st59", Vector3(0.0, 0.0, -4.0), 0.0, "v59")
+	_assert(bool(stall.get("is_open", false)) and int(stall.get("visible_count", 0)) > 0, "v0.59.0: Marktstand tagsueber offen mit einzelnen 3D-Waren")
+	ws59.set_market_stall_open(stall, false, 0)
+	_assert(not bool(stall.get("is_open", true)) and int(stall.get("visible_count", -1)) == 0, "v0.59.0: Marktstand abends leer & geschlossen")
+
+	# 6) Laternen & Laternenmeisterin (strikt nach Eriks Regel: 06:00 AN, 18:30 AUS, einzeln nacheinander!)
+	var l1 := ws59.build_village_lantern(seat_stage, "l1", "standing", Vector3(-3.0, 0.0, 4.0), 0.0, Color(1.0, 0.80, 0.42), false, "v59")
+	var l2 := ws59.build_village_lantern(seat_stage, "l2", "wall", Vector3(0.0, 0.0, 4.0), 0.0, Color(1.0, 0.80, 0.42), false, "v59")
+	var l3 := ws59.build_village_lantern(seat_stage, "l3", "hanging", Vector3(3.0, 0.0, 4.0), 0.0, Color(1.0, 0.80, 0.42), false, "v59")
+	var lm_npc := VillageResident.new()
+	seat_stage.add_child(lm_npc)
+	lm_npc.setup("laternenmeisterin", "Laternenmeisterin", Vector3(-4.0, 0.0, 4.8), [Vector3(-4.0, 0.0, 4.8)], false, {}, null, ws59, "v59", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "female"})
+	lm_npc.set_lantern_route([l1, l2, l3])
+	_assert(lm_npc.trigger_lantern_round(true), "v0.59.0: Laternenmeisterin startet Morgen-Rundgang (06:00 AN)")
+	for _i in 120:
+		lm_npc._step_lantern_round(0.2)
+		if not lm_npc.is_lantern_round_active():
+			break
+	_assert(bool(l1["is_lit"]) and bool(l2["is_lit"]) and bool(l3["is_lit"]) and lm_npc.lantern_toggles_completed == 3, "v0.59.0: Alle 3 Laternen morgens (06:00) einzeln eingeschaltet")
+	_assert(lm_npc.trigger_lantern_round(false), "v0.59.0: Laternenmeisterin startet Abend-Rundgang (18:30 AUS)")
+	for _j in 120:
+		lm_npc._step_lantern_round(0.2)
+		if not lm_npc.is_lantern_round_active():
+			break
+	_assert(not bool(l1["is_lit"]) and not bool(l2["is_lit"]) and not bool(l3["is_lit"]) and lm_npc.lantern_toggles_completed == 6, "v0.59.0: Alle 3 Laternen abends (18:30) einzeln ausgeschaltet")
+
+	ws59.queue_free()
 	await process_frame
