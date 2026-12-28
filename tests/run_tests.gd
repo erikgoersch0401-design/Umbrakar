@@ -88,6 +88,7 @@ func _run_all() -> void:
 	await _test_v059_living_village()
 	await _test_v060_audio_system()
 	await _test_v061_smith_armor_crafting()
+	await _test_v062_furnace_butcher_and_spoilage()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -7621,3 +7622,92 @@ func _test_v061_smith_armor_crafting() -> void:
 	pc_arm.free()
 	smith.queue_free()
 	await process_frame
+
+
+func _test_v062_furnace_butcher_and_spoilage() -> void:
+	# 1. Schmiedehaus besitzt sichtbaren Schmelzofen mit Glut, Schornstein & Licht
+	var smith_house := Node3D.new()
+	smith_house.name = "TestSmithHouse"
+	root.add_child(smith_house)
+	BuildingInteriors.populate_catalog_interior("haus_schmied", smith_house, true)
+	var furn_node := smith_house.find_child("SmeltingFurnace", true, false)
+	_assert(furn_node != null, "v0.62.0: Schmiedehaus besitzt SmeltingFurnace")
+	if furn_node != null:
+		_assert(furn_node.find_child("FurnaceEmber", true, false) != null, "v0.62.0: Schmelzofen besitzt Glutkammer (FurnaceEmber)")
+		_assert(furn_node.find_child("FurnaceChimney", true, false) != null, "v0.62.0: Schmelzofen besitzt Schornstein (FurnaceChimney)")
+		_assert(furn_node.find_child("FurnaceLight", true, false) != null, "v0.62.0: Schmelzofen besitzt Ofenlicht (FurnaceLight)")
+		_assert(bool(furn_node.get_meta("smelting_furnace", false)) and bool(furn_node.get_meta("cooking_station", false)), "v0.62.0: Schmelzofen als Kochstation markiert")
+	smith_house.queue_free()
+
+	# 2. Lagerfeuer-Helfer erzeugt Kochstation
+	var ws := WorldStructures.new()
+	root.add_child(ws)
+	var cf := ws.build_village_campfire(ws, "TestCampfire", Vector3.ZERO)
+	_assert(cf != null and bool(cf.get_meta("campfire", false)) and bool(cf.get_meta("cooking_station", false)), "v0.62.0: build_village_campfire erzeugt Lagerfeuer-Kochstation")
+	ws.queue_free()
+
+	# 3. Alle Tiere in FaunaCatalog droppen NUR rohes Fleisch (kein gebratenes)
+	var cooked_drop_found := false
+	var raw_drop_animals := 0
+	for cid in FaunaCatalog.CREATURES.keys():
+		var cd: Dictionary = FaunaCatalog.CREATURES[cid]
+		var drops: Array = cd.get("drops", [])
+		for dr in drops:
+			var did := str((dr as Dictionary).get("id", ""))
+			if did == "gebratenes_fleisch" or did == "gebratenes_gefluegel" or did == "poekelfleisch" or did == "raeucherfleisch":
+				cooked_drop_found = true
+			if did == "rohes_fleisch" or did == "gefluegel":
+				raw_drop_animals += 1
+	_assert(not cooked_drop_found and raw_drop_animals > 0, "v0.62.0: Gejagte Tiere droppen ausschliesslich rohes Fleisch (%d Drops)" % raw_drop_animals)
+
+	# 4. Braten am Lagerfeuer / Schmelzofen
+	var inv := PlayerInventory.new()
+	inv.add_item("rohes_fleisch", 2)
+	inv.add_item("gefluegel", 1)
+	var cook1 := inv.cook_raw_meat_at_fire()
+	_assert(bool(cook1.get("ok", false)) and str(cook1.get("output_id", "")) == "gebratenes_fleisch" and inv.count_item("gebratenes_fleisch") == 1, "v0.62.0: Rohes Fleisch laesst sich am Feuer/Ofen braten")
+	var cook2 := inv.cook_raw_meat_at_fire() # noch 1 rohes_fleisch
+	_assert(bool(cook2.get("ok", false)) and inv.count_item("gebratenes_fleisch") == 2, "v0.62.0: Zweites rohes Fleisch gebraten")
+	var cook3 := inv.cook_raw_meat_at_fire()
+	_assert(bool(cook3.get("ok", false)) and str(cook3.get("output_id", "")) == "gebratenes_gefluegel" and inv.count_item("gebratenes_gefluegel") == 1, "v0.62.0: Gefluegel laesst sich am Feuer/Ofen braten")
+
+	# 5. Metzger verarbeitet rohes Fleisch zu laenger haltbarem Poekel- & Raeucherfleisch
+	var butcher := VillageResident.new()
+	root.add_child(butcher)
+	butcher.setup("metzger", "Dorfmetzger", Vector3.ZERO, [Vector3.ZERO], false, {}, null, null, "v62", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "male"})
+	_assert(butcher.trade_offers.size() == 4 and butcher.merchant_profile == "metzger_verarbeitung", "v0.62.0: Metzger bietet 4 Fleischverarbeitungs-Angebote")
+	var b_inv := PlayerInventory.new()
+	b_inv.add_item("rohes_fleisch", 4)
+	b_inv.add_item("gefluegel", 2)
+	var tr1 := butcher.execute_trade(0, b_inv) # 2 rohes -> 2 poekelfleisch
+	_assert(bool(tr1.get("ok", false)) and b_inv.count_item("poekelfleisch") == 2, "v0.62.0: Metzger poekelt rohes Fleisch")
+	var tr2 := butcher.execute_trade(1, b_inv) # 2 rohes -> 2 raeucherfleisch
+	_assert(bool(tr2.get("ok", false)) and b_inv.count_item("raeucherfleisch") == 2, "v0.62.0: Metzger raeuchert rohes Fleisch")
+	var tr3 := butcher.execute_trade(2, b_inv) # 2 gefluegel -> 2 raeucherfleisch
+	_assert(bool(tr3.get("ok", false)) and b_inv.count_item("raeucherfleisch") == 4, "v0.62.0: Metzger raeuchert Gefluegel")
+	butcher.queue_free()
+
+	# 6. Haltbarkeitshierarchie & universelles Vergammeln
+	var s_raw := ItemCatalog.get_spoil_seconds("rohes_fleisch")
+	var s_cook := ItemCatalog.get_spoil_seconds("gebratenes_fleisch")
+	var s_cure := ItemCatalog.get_spoil_seconds("poekelfleisch")
+	var s_smoke := ItemCatalog.get_spoil_seconds("raeucherfleisch")
+	_assert(s_raw > 0.0 and s_raw < s_cook and s_cook < s_cure and s_cure < s_smoke, "v0.62.0: Haltbarkeit steigt (roh %.0fs < gebraten %.0fs < gepoekelt %.0fs < geraeuchert %.0fs)" % [s_raw, s_cook, s_cure, s_smoke])
+	_assert(not ItemCatalog.is_perishable_meat("verdorbenes_fleisch"), "v0.62.0: verdorbenes_fleisch verdirbt nicht weiter")
+
+	var sp_inv := PlayerInventory.new()
+	sp_inv.add_item("rohes_fleisch", 1)
+	sp_inv.add_item("gebratenes_fleisch", 1)
+	sp_inv.add_item("poekelfleisch", 1)
+	sp_inv.add_item("raeucherfleisch", 1)
+	var s1 := sp_inv.tick_spoilage(310.0)
+	_assert(s1.size() == 1 and sp_inv.count_item("rohes_fleisch") == 0 and sp_inv.count_item("gebratenes_fleisch") == 1, "v0.62.0: Rohes Fleisch verdirbt zuerst nach 310s")
+	var s2 := sp_inv.tick_spoilage(420.0)
+	_assert(s2.size() == 1 and sp_inv.count_item("gebratenes_fleisch") == 0 and sp_inv.count_item("poekelfleisch") == 1, "v0.62.0: Gebratenes Fleisch verdirbt nach 730s")
+	var s3 := sp_inv.tick_spoilage(800.0)
+	_assert(s3.size() == 1 and sp_inv.count_item("poekelfleisch") == 0 and sp_inv.count_item("raeucherfleisch") == 1, "v0.62.0: Poekelfleisch verdirbt nach 1530s")
+	var s4 := sp_inv.tick_spoilage(900.0)
+	_assert(s4.size() == 1 and sp_inv.count_item("raeucherfleisch") == 0, "v0.62.0: Auch Raeucherfleisch verdirbt nach 2430s")
+	_assert(sp_inv.count_item("verdorbenes_fleisch") == 4, "v0.62.0: Alle 4 Fleischarten werden zu verdorbenes_fleisch")
+	await process_frame
+

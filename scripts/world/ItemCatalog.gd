@@ -108,10 +108,13 @@ const ITEMS := {
 	"beeren": {"name": "Waldbeeren", "category": "consumable", "stack": 32, "heal": 1.0, "icon_path": "res://assets/icons/items/beeren.png", "desc": "Heilt +1,0 LP (RMB oder Inventar)."},
 	"pilz": {"name": "Waldpilz", "category": "consumable", "stack": 32, "heal": 1.0, "icon_path": "res://assets/icons/items/pilz.png", "desc": "Heilt +1,0 LP."},
 	"heilkraeuter": {"name": "Heilkräuter", "category": "consumable", "stack": 32, "heal": 1.5, "icon_path": "res://assets/icons/items/heilkraeuter.png", "desc": "Heilt +1,5 LP oder Zutat für Verbände."},
-	"rohes_fleisch": {"name": "Rohes Fleisch", "category": "consumable", "stack": 24, "heal": 1.0, "icon_path": "res://assets/icons/items/rohes_fleisch.png", "desc": "Heilt +1,0 LP (gebraten deutlich besser!)."},
-	"gefluegel": {"name": "Rohes Geflügel", "category": "consumable", "stack": 24, "heal": 0.5, "icon_path": "res://assets/icons/items/gefluegel.png", "desc": "Heilt +0,5 LP (gebraten deutlich besser!)."},
-	"gebratenes_fleisch": {"name": "Gebratenes Fleisch", "category": "consumable", "stack": 24, "heal": 3.5, "icon_path": "res://assets/icons/items/gebratenes_fleisch.png", "desc": "Herzhaft! Heilt +3,5 LP."},
-	"gebratenes_gefluegel": {"name": "Gebr. Geflügel", "category": "consumable", "stack": 24, "heal": 2.5, "icon_path": "res://assets/icons/items/gebratenes_gefluegel.png", "desc": "Heilt +2,5 LP."},
+	"rohes_fleisch": {"name": "Rohes Fleisch", "category": "consumable", "stack": 24, "heal": 1.0, "spoil_seconds": 300.0, "icon_path": "res://assets/icons/items/rohes_fleisch.png", "desc": "Heilt +1,0 LP. Vergammelt nach 5 Min. — am Lagerfeuer/Ofen braten oder beim Metzger haltbar machen!"},
+	"gefluegel": {"name": "Rohes Geflügel", "category": "consumable", "stack": 24, "heal": 0.5, "spoil_seconds": 300.0, "icon_path": "res://assets/icons/items/gefluegel.png", "desc": "Heilt +0,5 LP. Vergammelt nach 5 Min. — am Lagerfeuer/Ofen braten oder beim Metzger haltbar machen!"},
+	"gebratenes_fleisch": {"name": "Gebratenes Fleisch", "category": "consumable", "stack": 24, "heal": 3.5, "spoil_seconds": 720.0, "icon_path": "res://assets/icons/items/gebratenes_fleisch.png", "desc": "Herzhaft! Heilt +3,5 LP (hält 12 Min., kann trotzdem vergammeln)."},
+	"gebratenes_gefluegel": {"name": "Gebr. Geflügel", "category": "consumable", "stack": 24, "heal": 2.5, "spoil_seconds": 720.0, "icon_path": "res://assets/icons/items/gebratenes_gefluegel.png", "desc": "Heilt +2,5 LP (hält 12 Min., kann trotzdem vergammeln)."},
+	"poekelfleisch": {"name": "Pökelfleisch", "category": "consumable", "stack": 24, "heal": 3.0, "spoil_seconds": 1500.0, "icon_path": "res://assets/icons/items/gebratenes_fleisch.png", "desc": "Vom Metzger gepökelt: hält 5× länger (25 Min., +3,0 LP), kann aber trotzdem vergammeln."},
+	"raeucherfleisch": {"name": "Räucherfleisch", "category": "consumable", "stack": 24, "heal": 4.0, "spoil_seconds": 2400.0, "icon_path": "res://assets/icons/items/gebratenes_fleisch.png", "desc": "Vom Metzger geräuchert: hält 8× länger (40 Min., +4,0 LP), kann aber trotzdem vergammeln."},
+	"verdorbenes_fleisch": {"name": "Verdorbenes Fleisch", "category": "resource", "stack": 24, "heal": 0.0, "spoil_seconds": 0.0, "icon_path": "res://assets/icons/items/rohes_fleisch.png", "desc": "Vergammeltes Fleisch — ungenießbar."},
 	"heilverband": {"name": "Heilverband", "category": "consumable", "stack": 16, "heal": 4.0, "icon_path": "res://assets/icons/items/heilverband.png", "desc": "Wichtige Heilung: +4,0 LP sofort."},
 	"heiltrank": {"name": "Heiltrank", "category": "consumable", "stack": 8, "heal": 7.0, "icon_path": "res://assets/icons/items/heiltrank.png", "desc": "Starkes Elixier: +7,0 LP sofort."},
 	"leder": {"name": "Leder", "category": "resource", "stack": 48, "icon_path": "res://assets/icons/items/leder.png", "desc": "Robuste Tierhaut."},
@@ -170,6 +173,15 @@ static func get_armor_reduction(item_id: String) -> float:
 	if str(d.get("category", "")) != "armor":
 		return 0.0
 	return clampf(float(d.get("armor_reduction", 0.0)), 0.0, 0.75)
+
+
+static func get_spoil_seconds(item_id: String) -> float:
+	var d: Dictionary = ITEMS.get(item_id, {})
+	return maxf(0.0, float(d.get("spoil_seconds", 0.0)))
+
+
+static func is_perishable_meat(item_id: String) -> bool:
+	return get_spoil_seconds(item_id) > 0.0
 
 
 static func get_all_ids() -> Array[String]:

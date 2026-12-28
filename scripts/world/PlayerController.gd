@@ -130,6 +130,7 @@ var _current_element: Dictionary = {"found": false}
 var _current_fauna: FaunaCreature = null
 var _current_resident: VillageResident = null
 var _target_ray_accum: float = 0.0
+var _spoil_tick_accum: float = 0.0
 var _target_ray_dirty: bool = true
 var _cached_col_pos := Vector2i(999999, 999999)
 var _cached_col_info: Dictionary = {}
@@ -899,6 +900,14 @@ func _physics_process(delta: float) -> void:
 	# Ausdauer und LP (je Schwierigkeit; Umbrakar = aus) regenerieren sich hier.
 	_update_underground_hazards(delta)
 	_step_health_regen(delta)
+	if inventory != null:
+		_spoil_tick_accum += delta
+		if _spoil_tick_accum >= 2.0:
+			var sp_dt := _spoil_tick_accum
+			_spoil_tick_accum = 0.0
+			var spoiled_msgs: Array[String] = inventory.tick_spoilage(sp_dt)
+			if not spoiled_msgs.is_empty():
+				status_message.emit(spoiled_msgs[0] if spoiled_msgs.size() == 1 else "%s (+%d weitere)" % [spoiled_msgs[0], spoiled_msgs.size() - 1])
 	var sprint_held := _is_sprint_pressed()
 	var moving_any := fwd_p or back_p or left_p or right_p
 	if _sprint_toggle_mode:
@@ -1642,6 +1651,13 @@ func _update_target_ray() -> void:
 					hud_mp.show_harvest_progress(mlbl, p_done, p_max, "Abbau", 0.35)
 		target_lbl = "[Bauteil] %s%s · LMB Abbauen" % [mlbl, mp_prog]
 		_set_ring_color(Color("#2E86DE"))
+	# 3d) Schmelzofen & Lagerfeuer (Fleisch braten, v0.62.0)
+	elif collider is Object and (collider as Object).has_meta("smelting_furnace"):
+		target_lbl = "[Schmelzofen] Schmiedeofen · [E] Rohes Fleisch braten"
+		_set_ring_color(Color(1.0, 0.56, 0.20, 0.92))
+	elif collider is Object and (collider as Object).has_meta("cooking_station"):
+		target_lbl = "[Lagerfeuer] Feuerstelle · [E] Rohes Fleisch braten"
+		_set_ring_color(Color(1.0, 0.62, 0.24, 0.92))
 	# 4) Geschuetzte Dorfstruktur / Gebaeude / Steg / Tuer
 	elif collider is Object and (collider as Object).has_meta("village_structure"):
 		var slbl := str((collider as Object).get_meta("structure_label", "Gebäude"))
@@ -2490,3 +2506,23 @@ func _ensure_input_actions() -> void:
 				var ev_log := InputEventKey.new()
 				ev_log.keycode = kc
 				InputMap.action_add_event(action, ev_log)
+
+
+func try_cook_at_aimed_station() -> String:
+	var col = _current_hit.get("collider", null)
+	if not (col is Object) or not (col as Object).has_meta("cooking_station"):
+		return ""
+	var station_lbl := "Schmelzofen" if (col as Object).has_meta("smelting_furnace") else "Lagerfeuer"
+	if inventory == null:
+		return ""
+	var res: Dictionary = inventory.cook_raw_meat_at_fire()
+	if not bool(res.get("ok", false)):
+		return "%s: %s" % [station_lbl, str(res.get("message", "Kein rohes Fleisch im Inventar."))]
+	if is_inside_tree():
+		var sm := get_node_or_null("/root/SoundManager")
+		if sm != null and sm.has_method("play_harvest_hit"):
+			sm.play_harvest_hit("holz")
+	var msg := "%s: %s" % [station_lbl, str(res.get("message", "Fleisch gebraten."))]
+	status_message.emit(msg)
+	return msg
+

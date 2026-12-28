@@ -18,9 +18,18 @@
 
 ---
 
-## Aktueller Stand (Ehrliche Übersicht — 28.12.2026, 19:28 Uhr MEZ)
+## Aktueller Stand (Ehrliche Übersicht — 28.12.2026)
 
-> **Status (ehrlich): Umgesetzt & in Godot 4.8-VM verifiziert (Hörtest durch Erik auf Ziel-PC steht aus)** — **`v0.60.0` (`Audio-System · 79 mehrschichtige WAV-Geräusche: Schritte über Erde/Gras/Stein/Sand/Holz/Wasser, 3D-Tierlaute & Elemente abbauen + v0.59.0 Dual-Bank-CI-Fix`)**:
+> **Status (ehrlich): Umgesetzt & in Godot 4.8-VM verifiziert (Live-Test auf Ziel-PC durch Erik steht aus)** — **`v0.62.0` (`Schmelzofen im Schmiedehaus, Lagerfeuer-Braten, Metzger-Fleischverarbeitung & Fleisch-Vergammeln`)**:
+> 1. **Schmelzofen (`SmeltingFurnace`) im Schmiedehaus ([`BuildingInteriors.gd`](scripts/world/BuildingInteriors.gd)):** Steinsockel, Rück-/Seitenwände, Bogen, Schornstein (`FurnaceChimney`), glühende Glutkammer (`FurnaceEmber`), Eisenrost, Schmelztiegel, Blasebalg und warmes Ofenlicht (`FurnaceLight`), markiert als `smelting_furnace` & `cooking_station`.
+> 2. **Lagerfeuer & Braten (`build_village_campfire`, `cook_raw_meat_at_fire`):** Spieler können rohes Fleisch/Geflügel per `[E]` am **Lagerfeuer** oder **Schmelzofen** braten (`rohes_fleisch` → `gebratenes_fleisch`, `gefluegel` → `gebratenes_gefluegel`) und verzehren.
+> 3. **Gejagte Tiere droppen nur rohes Fleisch:** Alle 17 Fleisch-Drops in `FaunaCatalog.CREATURES` sind roh (`rohes_fleisch` / `gefluegel`), kein gebratenes oder haltbar gemachtes Fleisch.
+> 4. **Metzger-Fleischverarbeitung ([`VillageResident.gd`](scripts/world/VillageResident.gd)):** `metzger_verarbeitung` bietet 4 Verarbeitungs-Angebote (Pökeln zu `poekelfleisch`, Räuchern zu `raeucherfleisch`).
+> 5. **Generelles Vergammeln ([`ItemCatalog.gd`](scripts/world/ItemCatalog.gd), [`PlayerInventory.gd`](scripts/world/PlayerInventory.gd), [`PlayerController.gd`](scripts/world/PlayerController.gd)):** Jedes Fleisch verdirbt mit der Zeit zu `verdorbenes_fleisch`: roh `300s` < gebraten `720s` < gepökelt `1500s` < geräuchert `2400s`.
+> - **Live-Test-Screenshot (Google Drive):** `v062_schmiede_ofen_lagerfeuer_metzger.png` (`1T0CltL9dCruhyRvU6AnciziFipAN4OAs`, Ordner `Schmiede_Metzger_v062_2026-12-28`: `1jKWmFEPH0Ou2LeaeCCDI2sSpxWa1JYvg`).
+> - **Vorherige Meilensteine:** `v0.61.0` (Dorfschmied Erz→Rüstung), `v0.60.1` (Erze abbaubar), `v0.60.0` (79 WAV-Geräusche + `SoundManager`), `v0.59.0` (Lebendiges Dorfleben).
+
+> **Archiv `v0.60.0` (`Audio-System · 79 mehrschichtige WAV-Geräusche`):**
 > 1. **`SoundManager`-Autoload ([`SoundManager.gd`](scripts/autoload/SoundManager.gd), `project.godot`):** 2D- & 3D-Voice-Pooling (`8` 2D + `16` 3D Stimmen, `SFX`-Bus), subtile Pitch-/Lautstärke-Variation und Telemetrie.
 > 2. **79 mehrschichtige 16-bit-WAVs (`assets/audio/`, erzeugt mit [`generate_umbrakar_sounds.py`](tools/generate_umbrakar_sounds.py)):**
 >    - **Schritte (`24` WAVs):** `earth`, `grass`, `stone`, `sand`, `wood`, `water` (je `4` Variationen + Landungs-Thud).

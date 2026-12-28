@@ -53,10 +53,10 @@ const ROLE_CONFIG := {
 		"hair": Color(0.18, 0.14, 0.12),
 		"skin": Color(0.84, 0.64, 0.50),
 		"speed": 1.35,
-		"dialogue": "Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — ich schmiede dir daraus echte Rüstung!“",
+		"dialogue": "Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — in meinem Schmelzofen verarbeite ich sie zu echter Rüstung!“",
 		"dialogues": [
-			"Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — ich schmiede dir daraus echte Rüstung!“",
-			"Dorfschmied: „Mit [E] kannst du direkt am Amboss Erze gegen Rüstungen tauschen.“",
+			"Dorfschmied: „Bring mir deine Erze (Kupfer, Eisen, Silber, Gold oder Umbrakit) — in meinem Schmelzofen verarbeite ich sie zu echter Rüstung!“",
+			"Dorfschmied: „Mit [E] kannst du direkt am Amboss Erze gegen Rüstungen tauschen — oder am Schmelzofen rohes Fleisch braten.“",
 		],
 	},
 	"hueter": {
@@ -118,10 +118,10 @@ const ROLE_CONFIG := {
 		"hair": Color(0.28, 0.18, 0.12),
 		"skin": Color(0.88, 0.70, 0.56),
 		"speed": 1.28,
-		"dialogue": "Dorfmetzger: „Frisch zerlegtes Fleisch für deine Reisen! Am Hackblock bin ich fast den ganzen Tag zugange.“",
+		"dialogue": "Dorfmetzger: „Rohes Fleisch verdirbt schnell! Bring es mir — ich pökle oder räuchere es, damit es viel länger hält. Vergammeln kann aber jedes Fleisch!“",
 		"dialogues": [
-			"Dorfmetzger: „Frisch zerlegtes Fleisch für deine Reisen! Am Hackblock bin ich fast den ganzen Tag zugange.“",
-			"Dorfmetzger: „Im Pökelfass hinten hält sich der Proviant auch für lange Touren in die Tiefe.“",
+			"Dorfmetzger: „Rohes Fleisch verdirbt schnell! Bring es mir — ich pökle oder räuchere es, damit es viel länger hält. Vergammeln kann aber jedes Fleisch!“",
+			"Dorfmetzger: „Am Lagerfeuer oder im Schmelzofen kannst du es braten — aber gepökeltes und geräuchertes Fleisch hält am längsten.“",
 		],
 	},
 	"wache": {
@@ -218,6 +218,12 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "silber_ruestung", "give_qty": 1, "cost_id": "silber", "cost_qty": 4, "stock": 3, "max_stock": 3},
 		{"give_id": "gold_ruestung", "give_qty": 1, "cost_id": "gold", "cost_qty": 4, "stock": 3, "max_stock": 3},
 		{"give_id": "umbrakit_ruestung", "give_qty": 1, "cost_id": "umbrakit", "cost_qty": 3, "stock": 2, "max_stock": 2},
+	],
+	"metzger_verarbeitung": [
+		{"give_id": "poekelfleisch", "give_qty": 2, "cost_id": "rohes_fleisch", "cost_qty": 2, "stock": 8, "max_stock": 8},
+		{"give_id": "raeucherfleisch", "give_qty": 2, "cost_id": "rohes_fleisch", "cost_qty": 2, "stock": 8, "max_stock": 8},
+		{"give_id": "raeucherfleisch", "give_qty": 2, "cost_id": "gefluegel", "cost_qty": 2, "stock": 6, "max_stock": 6},
+		{"give_id": "poekelfleisch", "give_qty": 1, "cost_id": "rohes_fleisch", "cost_qty": 1, "stock": 10, "max_stock": 10},
 	],
 	"markt_a": [
 		{"give_id": "wasser", "give_qty": 1, "cost_id": "holz", "cost_qty": 2, "stock": 2, "max_stock": 4, "is_water": true},
@@ -535,6 +541,8 @@ func setup(
 
 	if role_id == "schmied" and merchant_profile.is_empty():
 		merchant_profile = "schmied_ruestung"
+	elif role_id == "metzger" and merchant_profile.is_empty():
+		merchant_profile = "metzger_verarbeitung"
 	trade_offers.clear()
 	if not merchant_profile.is_empty() and MERCHANT_OFFER_TEMPLATES.has(merchant_profile):
 		var tmpl: Array = MERCHANT_OFFER_TEMPLATES[merchant_profile]

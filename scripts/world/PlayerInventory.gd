@@ -415,3 +415,54 @@ func get_active_armor_id() -> String:
 
 func get_armor_damage_reduction() -> float:
 	return clampf(ItemCatalog.get_armor_reduction(get_active_armor_id()), 0.0, 0.75)
+
+
+# --- Fleisch-Verderben & Braten am Lagerfeuer/Ofen (v0.62.0) ---
+func tick_spoilage(delta: float) -> Array[String]:
+	var msgs: Array[String] = []
+	if delta <= 0.0:
+		return msgs
+	var changed := false
+	for i in _slots.size():
+		var s: Dictionary = _slots[i]
+		if s.is_empty():
+			continue
+		var iid := str(s.get("id", ""))
+		if not ItemCatalog.is_perishable_meat(iid):
+			continue
+		var max_s := ItemCatalog.get_spoil_seconds(iid)
+		var left := float(s.get("spoil_left", max_s)) - delta
+		if left <= 0.0:
+			var cnt := int(s.get("count", 1))
+			msgs.append("%d× %s ist vergammelt!" % [cnt, ItemCatalog.get_item_name(iid)])
+			_slots[i] = {"id": "verdorbenes_fleisch", "count": cnt}
+			changed = true
+		else:
+			s["spoil_left"] = left
+	if not _left_hand.is_empty():
+		var lid := str(_left_hand.get("id", ""))
+		if ItemCatalog.is_perishable_meat(lid):
+			var lmax := ItemCatalog.get_spoil_seconds(lid)
+			var lleft := float(_left_hand.get("spoil_left", lmax)) - delta
+			if lleft <= 0.0:
+				var lcnt := int(_left_hand.get("count", 1))
+				msgs.append("%d× %s ist vergammelt!" % [lcnt, ItemCatalog.get_item_name(lid)])
+				_left_hand = {"id": "verdorbenes_fleisch", "count": lcnt}
+				changed = true
+			else:
+				_left_hand["spoil_left"] = lleft
+	if changed:
+		inventory_changed.emit()
+	return msgs
+
+
+func cook_raw_meat_at_fire() -> Dictionary:
+	if has_item("rohes_fleisch", 1):
+		remove_item("rohes_fleisch", 1)
+		add_item("gebratenes_fleisch", 1)
+		return {"ok": true, "output_id": "gebratenes_fleisch", "message": "1× Rohes Fleisch zu Gebratenem Fleisch gebraten!"}
+	elif has_item("gefluegel", 1):
+		remove_item("gefluegel", 1)
+		add_item("gebratenes_gefluegel", 1)
+		return {"ok": true, "output_id": "gebratenes_gefluegel", "message": "1× Rohes Geflügel zu Gebratenem Geflügel gebraten!"}
+	return {"ok": false, "message": "Kein rohes Fleisch zum Braten im Inventar."}

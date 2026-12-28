@@ -937,6 +937,11 @@ func _handle_interact_key() -> bool:
 	if bool(b_int.get("handled", false)):
 		world_hud.show_status_toast(str(b_int.get("message", "")), 3.4 if bool(b_int.get("alarm", false)) else 2.6)
 		return true
+	if player != null and player.has_method("try_cook_at_aimed_station"):
+		var cook_msg: String = str(player.try_cook_at_aimed_station())
+		if not cook_msg.is_empty():
+			world_hud.show_status_toast(cook_msg, 3.0)
+			return true
 	if best_kind == "well":
 		var w_res := ws_l.interact_village_well(near_well, inventory)
 		var w_msg := str(w_res.get("message", ""))

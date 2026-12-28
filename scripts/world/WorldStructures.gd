@@ -1175,6 +1175,93 @@ func _add_lantern_fixture(
 var village_lanterns: Array[Dictionary] = []
 
 
+func build_village_campfire(
+	parent: Node3D,
+	node_name: String,
+	pos: Vector3,
+	_style: Dictionary = {}
+) -> Node3D:
+	var root := Node3D.new()
+	root.name = node_name
+	root.position = pos
+	root.set_meta("cooking_station", true)
+	root.set_meta("campfire", true)
+	root.set_meta("village_structure", true)
+	root.set_meta("structure_label", "Lagerfeuer")
+	parent.add_child(root)
+
+	# Steinkreis
+	var stone_m := StandardMaterial3D.new()
+	stone_m.albedo_color = Color(0.36, 0.37, 0.40)
+	stone_m.roughness = 0.88
+	for i in range(8):
+		var ang := float(i) * TAU / 8.0
+		var st := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(0.24, 0.16, 0.22)
+		st.mesh = sb
+		st.material_override = stone_m
+		st.position = Vector3(cos(ang) * 0.52, 0.08, sin(ang) * 0.52)
+		st.rotation_degrees.y = -rad_to_deg(ang)
+		root.add_child(st)
+
+	# Gekreuzte Holzscheite
+	var log_m := StandardMaterial3D.new()
+	log_m.albedo_color = Color(0.32, 0.20, 0.12)
+	log_m.roughness = 0.92
+	for li in range(3):
+		var lg := MeshInstance3D.new()
+		var cy := CylinderMesh.new()
+		cy.top_radius = 0.055; cy.bottom_radius = 0.065; cy.height = 0.72; cy.radial_segments = 8
+		lg.mesh = cy
+		lg.material_override = log_m
+		lg.position = Vector3(0.0, 0.10, 0.0)
+		lg.rotation_degrees = Vector3(72.0, float(li) * 60.0, 0.0)
+		root.add_child(lg)
+
+	# Glutkern + Flamme
+	var flame_m := StandardMaterial3D.new()
+	flame_m.albedo_color = Color(1.0, 0.50, 0.12)
+	flame_m.emission_enabled = true
+	flame_m.emission = Color(1.0, 0.45, 0.08)
+	flame_m.emission_energy_multiplier = 3.0
+	flame_m.roughness = 0.5
+	var flame := MeshInstance3D.new()
+	flame.name = "CampfireFlame"
+	var fc := CylinderMesh.new()
+	fc.top_radius = 0.02; fc.bottom_radius = 0.20; fc.height = 0.46; fc.radial_segments = 8
+	flame.mesh = fc
+	flame.material_override = flame_m
+	flame.position = Vector3(0.0, 0.28, 0.0)
+	root.add_child(flame)
+
+	var fl := OmniLight3D.new()
+	fl.name = "CampfireLight"
+	fl.position = Vector3(0.0, 0.58, 0.0)
+	fl.light_color = Color(1.0, 0.56, 0.20)
+	fl.light_energy = 2.4
+	fl.omni_range = 7.0
+	fl.omni_attenuation = 1.4
+	root.add_child(fl)
+
+	var col_sb := StaticBody3D.new()
+	col_sb.name = "Campfire_Col"
+	col_sb.collision_layer = 1
+	col_sb.set_meta("cooking_station", true)
+	col_sb.set_meta("campfire", true)
+	col_sb.set_meta("village_structure", true)
+	col_sb.set_meta("structure_label", "Lagerfeuer")
+	var cs := CollisionShape3D.new()
+	var cy_s := CylinderShape3D.new()
+	cy_s.radius = 0.62
+	cy_s.height = 0.45
+	cs.shape = cy_s
+	cs.position = Vector3(0.0, 0.22, 0.0)
+	col_sb.add_child(cs)
+	root.add_child(col_sb)
+	return root
+
+
 func build_village_lantern(
 	parent: Node3D,
 	lantern_id: String,

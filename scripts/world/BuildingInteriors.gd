@@ -404,6 +404,69 @@ static func _add_anvil_block(parent: Node3D, node_name: String, origin: Vector3,
 	_add_box(g, "AnvilHorn", Vector3(0.24, 0.11, 0.14), Vector3(-0.36, 0.95, 0.0), pal["iron"], false, lbl, "eisen")
 
 
+static func _add_smelting_furnace(parent: Node3D, node_name: String, origin: Vector3, yaw_deg: float, pal: Dictionary, add_col: bool, lbl: String) -> Node3D:
+	var g := Node3D.new()
+	g.name = node_name
+	g.position = origin
+	g.rotation_degrees.y = yaw_deg
+	g.set_meta("smelting_furnace", true)
+	g.set_meta("cooking_station", true)
+	g.set_meta("village_structure", true)
+	g.set_meta("structure_label", lbl)
+	parent.add_child(g)
+
+	# Steinsockel und Rueck-/Seitenwaende (Schmelzofen-Kuppel)
+	_add_box(g, "FurnaceBase", Vector3(1.18, 0.34, 0.96), Vector3(0.0, 0.17, 0.0), pal["stone"], false, lbl, "stein", 4, 3)
+	_add_box(g, "FurnaceBack", Vector3(1.12, 1.12, 0.24), Vector3(0.0, 0.88, -0.34), pal["stone"], false, lbl, "stein", 4, 3)
+	_add_box(g, "FurnaceSideL", Vector3(0.24, 1.06, 0.88), Vector3(-0.44, 0.86, 0.0), pal["stone"], false, lbl, "stein", 4, 3)
+	_add_box(g, "FurnaceSideR", Vector3(0.24, 1.06, 0.88), Vector3(0.44, 0.86, 0.0), pal["stone"], false, lbl, "stein", 4, 3)
+	_add_box(g, "FurnaceArch", Vector3(1.14, 0.32, 0.92), Vector3(0.0, 1.40, 0.0), pal["stone"], false, lbl, "stein", 4, 3)
+	# Rauchabzug / Schornstein nach oben
+	_add_box(g, "FurnaceChimney", Vector3(0.56, 1.90, 0.52), Vector3(0.0, 2.38, -0.14), pal["stone"], false, lbl, "stein", 4, 3)
+	_add_box(g, "ChimneyRim", Vector3(0.68, 0.12, 0.64), Vector3(0.0, 3.34, -0.14), pal["iron"], false, lbl, "eisen")
+	# Gluehende Glutkammer + Eisenrost + Schmelztiegel
+	var ember_mat := StandardMaterial3D.new()
+	ember_mat.albedo_color = Color(1.0, 0.42, 0.08)
+	ember_mat.emission_enabled = true
+	ember_mat.emission = Color(1.0, 0.38, 0.06)
+	ember_mat.emission_energy_multiplier = 3.2
+	ember_mat.roughness = 0.72
+	_add_box(g, "FurnaceEmber", Vector3(0.62, 0.24, 0.52), Vector3(0.0, 0.46, 0.06), ember_mat, false, lbl)
+	# Eisenrost vorne
+	for bi in range(-2, 3):
+		_add_box(g, "GrateBar_%d" % (bi + 2), Vector3(0.04, 0.44, 0.04), Vector3(float(bi) * 0.12, 0.76, 0.36), pal["iron"], false, lbl, "eisen")
+	_add_cyl(g, "Crucible", 0.14, 0.10, 0.26, Vector3(0.0, 0.68, 0.05), pal["iron"], false, lbl, "eisen", 10)
+	# Blasebalg seitlich
+	_add_box(g, "BellowsBase", Vector3(0.46, 0.18, 0.32), Vector3(-0.78, 0.56, 0.05), pal["oak"], false, lbl, "holz", 2, 1, Vector3(0.0, 0.0, 14.0))
+	_add_box(g, "BellowsNozzle", Vector3(0.28, 0.08, 0.08), Vector3(-0.56, 0.60, 0.05), pal["iron"], false, lbl, "eisen")
+	# Warmes Ofenlicht
+	var fl := OmniLight3D.new()
+	fl.name = "FurnaceLight"
+	fl.position = Vector3(0.0, 0.88, 0.58)
+	fl.light_color = Color(1.0, 0.52, 0.18)
+	fl.light_energy = 2.8
+	fl.omni_range = 7.5
+	fl.omni_attenuation = 1.4
+	g.add_child(fl)
+
+	if add_col:
+		var sb := StaticBody3D.new()
+		sb.name = "Furnace_Col"
+		sb.collision_layer = 1
+		sb.set_meta("smelting_furnace", true)
+		sb.set_meta("cooking_station", true)
+		sb.set_meta("village_structure", true)
+		sb.set_meta("structure_label", lbl)
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(1.24, 1.56, 1.02)
+		cs.shape = bx
+		cs.position = Vector3(0.0, 0.78, 0.0)
+		sb.add_child(cs)
+		g.add_child(sb)
+	return g
+
+
 static func populate_catalog_interior(building_id: String, root: Node3D, add_collision: bool, style: Dictionary = {}) -> void:
 	if root == null or root.get_node_or_null("InteriorFurniture") != null:
 		return
@@ -421,6 +484,7 @@ static func populate_catalog_interior(building_id: String, root: Node3D, add_col
 		_add_box(furn, "HammerHead", Vector3(0.18, 0.08, 0.09), Vector3(-2.90, fy + 0.92, -1.38), pal["iron"], false, "Schmiede · Hammer")
 		_add_box(furn, "HammerShaft", Vector3(0.34, 0.04, 0.04), Vector3(-2.76, fy + 0.90, -1.38), pal["oak"], false, "Schmiede · Hammer")
 		_add_weapon_rack(furn, "WeaponRack", Vector3(0.55, fy, -1.85), 0.0, pal, add_collision, "Schmiede · Waffenständer")
+		_add_smelting_furnace(furn, "SmeltingFurnace", Vector3(2.35, fy, -1.25), -20.0, pal, add_collision, "Schmiede · Schmelzofen")
 		_add_anvil_block(furn, "InnerAnvilBlock", Vector3(0.95, fy, -0.35), -90.0, pal, add_collision, "Schmiede · Innen-Amboss")
 		_add_box(furn, "CoalBin", Vector3(0.76, 0.52, 0.62), Vector3(0.95, fy + 0.26, 1.35), pal["oak"], add_collision, "Schmiede · Kohlenkiste", "holzbretter", 2, 2)
 		_add_box(furn, "CoalFill", Vector3(0.64, 0.10, 0.50), Vector3(0.95, fy + 0.52, 1.35), pal["coal"], false, "Schmiede · Kohle")
