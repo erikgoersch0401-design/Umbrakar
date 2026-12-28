@@ -687,8 +687,22 @@ func sync_equipped_tool() -> void:
 	_update_fp_rig_visibility()
 	if _avatar != null:
 		_avatar.set_equipped_items(r_id, l_id)
+		var active_armor := inventory.get_active_armor_id() if inventory != null and inventory.has_method("get_active_armor_id") else ""
+		if _avatar.has_method("set_equipped_armor"):
+			_avatar.set_equipped_armor(active_armor)
 		_avatar.set_first_person_hidden(not third_person)
 	hands_changed.emit(r_id, l_id)
+
+
+func get_equipped_shield_reduction() -> float:
+	var l_id := get_left_equipped_item_id()
+	var r_id := get_right_equipped_item_id()
+	var best := maxf(ItemCatalog.get_shield_reduction(l_id), ItemCatalog.get_shield_reduction(r_id))
+	if best <= 0.0:
+		return 0.0
+	# Aktives Blocken (rechte Maustaste mit Schild in linker Hand) -> voller Schildschutz, sonst passiver Schutz (55 %)
+	var actively_blocking := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	return best if actively_blocking else (best * 0.55)
 
 
 func apply_damage(raw_amount: float, source_label: String = "", knockback: Vector3 = Vector3.ZERO) -> float:
@@ -696,7 +710,9 @@ func apply_damage(raw_amount: float, source_label: String = "", knockback: Vecto
 		return 0.0
 	var mult := get_difficulty_damage_multiplier(difficulty)
 	var armor_red := inventory.get_armor_damage_reduction() if inventory != null and inventory.has_method("get_armor_damage_reduction") else 0.0
-	var final_dmg := maxf(0.1, raw_amount * mult * (1.0 - armor_red))
+	var shield_red := get_equipped_shield_reduction()
+	var total_red := clampf(1.0 - (1.0 - armor_red) * (1.0 - shield_red), 0.0, 0.85)
+	var final_dmg := maxf(0.1, raw_amount * mult * (1.0 - total_red))
 	current_hp = maxf(0.0, current_hp - final_dmg)
 	_invuln_timer = INVULN_SECONDS
 	if knockback.length_squared() > 0.001:
@@ -1902,6 +1918,10 @@ func trigger_swing_visuals(hand: String = "right", action_kind: String = "chop")
 		var eq_cat := ItemCatalog.get_tool_category(eq_id)
 		if eq_cat in ["sword", "axe", "shovel", "bow"]:
 			eff_kind = eq_cat
+		elif eq_cat == "warhammer":
+			eff_kind = "axe"
+		elif eq_cat in ["dagger", "spear"]:
+			eff_kind = "sword"
 	if hand == "left":
 		if _fp_tool_rig_left != null:
 			_fp_tool_rig_left.trigger_swing()

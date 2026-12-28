@@ -6,8 +6,8 @@ extends Node
 const GAME_TITLE := "Umbrakar"
 const WORLD_SUBTITLE := "Hollow"
 const FULL_TITLE := "Umbrakar: Hollow"
-const BUILD_VERSION := "v0.58.0"
-const BUILD_PHASE := "Phase 6.2 · Weibliche Standardvorlage (Hexe), Berufs-Outfits & Hand/Rueckentrage, tiefer Brunnen, Klettern/Dach, Sitzen, Buergermeister & 50-Chunk-Wachensuche"
+const BUILD_VERSION := "v0.66.0"
+const BUILD_PHASE := "Phase 6.6 · 7 3D-Ruestungs-Sets (Leder + 6 Erze) & 36 Erz-Waffen/Schilde"
 const ENGINE_LABEL := "Godot 4.8"
 const BUILD_INFO_PATH := "res://build_info.json"
 

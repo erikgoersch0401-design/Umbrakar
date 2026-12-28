@@ -42,6 +42,12 @@ var _left_is_torch: bool = false
 var _swing_timer_left: float = 0.0
 var _swing_duration: float = 0.42
 var _cur_bone_euler: Dictionary = {}
+var _head_attach: BoneAttachment3D = null
+var _torso_attach: BoneAttachment3D = null
+var _hips_attach: BoneAttachment3D = null
+var _equipped_armor_id: String = ""
+var _armor_nodes: Array[Node3D] = []
+var _armor_scene_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -113,12 +119,37 @@ func _load_character() -> void:
 			_tool_rig_left.name = "ThirdPersonLeftToolRig"
 			_tool_rig_left.configure(false, true)
 			_hand_attach_left.add_child(_tool_rig_left)
+		for cand in ["mixamorig_Head", "mixamorig:Head", "Head"]:
+			if _bone_idx.has(cand):
+				_head_attach = BoneAttachment3D.new()
+				_head_attach.name = "HeadArmorAttachment"
+				_head_attach.bone_name = cand
+				_skeleton.add_child(_head_attach)
+				break
+		for cand in ["mixamorig_Spine1", "mixamorig:Spine1", "mixamorig_Spine2", "mixamorig:Spine2", "Spine1", "Spine2"]:
+			if _bone_idx.has(cand):
+				_torso_attach = BoneAttachment3D.new()
+				_torso_attach.name = "TorsoArmorAttachment"
+				_torso_attach.bone_name = cand
+				_skeleton.add_child(_torso_attach)
+				break
+		for cand in ["mixamorig_Hips", "mixamorig:Hips", "Hips"]:
+			if _bone_idx.has(cand):
+				_hips_attach = BoneAttachment3D.new()
+				_hips_attach.name = "HipsArmorAttachment"
+				_hips_attach.bone_name = cand
+				_skeleton.add_child(_hips_attach)
+				break
 	if _has_baked_anims:
 		_play_baked_anim("Idle", 1.0, 0.0)
 	else:
 		_apply_relaxed_pose(0.0, 0.0, false, false, false, 0.0, 0.0, false, 1.0)
 	set_first_person_hidden(_first_person_hidden)
 	_loaded = true
+	if not _equipped_armor_id.is_empty():
+		var pending_a := _equipped_armor_id
+		_equipped_armor_id = ""
+		set_equipped_armor(pending_a)
 
 
 func set_sitting(sitting: bool) -> void:
@@ -175,11 +206,86 @@ func set_equipped_items(right_id: String, left_id: String) -> void:
 	set_left_equipped_item(left_id)
 
 
+func get_equipped_armor_id() -> String:
+	return _equipped_armor_id
+
+
+func has_visible_armor() -> bool:
+	return not _armor_nodes.is_empty()
+
+
+func _clear_armor_nodes() -> void:
+	for an in _armor_nodes:
+		if an != null and is_instance_valid(an):
+			an.queue_free()
+	_armor_nodes.clear()
+
+
+func _load_armor_scene(res_path: String) -> PackedScene:
+	if res_path.is_empty() or not ResourceLoader.exists(res_path):
+		return null
+	if not _armor_scene_cache.has(res_path):
+		_armor_scene_cache[res_path] = ResourceLoader.load(res_path)
+	return _armor_scene_cache[res_path] as PackedScene
+
+
+func set_equipped_armor(armor_item_id: String) -> void:
+	var norm_id := armor_item_id if ItemCatalog.is_armor(armor_item_id) else ""
+	if _equipped_armor_id == norm_id and (norm_id.is_empty() or not _armor_nodes.is_empty()):
+		return
+	_equipped_armor_id = norm_id
+	_clear_armor_nodes()
+	if not _loaded or norm_id.is_empty() or _model_root == null:
+		return
+
+	var mount_plan := [
+		{
+			"part": "helm",
+			"parent": _head_attach if _head_attach != null else _model_root,
+			"pos": Vector3(0.0, 0.135, 0.008) if _head_attach != null else Vector3(0.0, 1.76, 0.0),
+			"scale": Vector3(1.12, 1.10, 1.14),
+		},
+		{
+			"part": "brustpanzer",
+			"parent": _torso_attach if _torso_attach != null else _model_root,
+			"pos": Vector3(0.0, -0.025, 0.028) if _torso_attach != null else Vector3(0.0, 1.24, 0.0),
+			"scale": Vector3(1.24, 1.16, 1.40),
+		},
+		{
+			"part": "beinschutz",
+			"parent": _hips_attach if _hips_attach != null else _model_root,
+			"pos": Vector3(0.0, -0.04, 0.018) if _hips_attach != null else Vector3(0.0, 0.943, 0.0),
+			"scale": Vector3(1.38, 1.08, 1.34),
+		},
+		{
+			"part": "stiefel",
+			"parent": _model_root,
+			"pos": Vector3(0.0, 0.0, 0.012),
+			"scale": Vector3(1.30, 1.05, 1.24),
+		},
+	]
+	for entry in mount_plan:
+		var ppath := ItemCatalog.get_armor_part_path(norm_id, str(entry["part"]))
+		var ps := _load_armor_scene(ppath)
+		if ps == null:
+			continue
+		var inst := ps.instantiate() as Node3D
+		if inst == null:
+			continue
+		inst.name = "PlayerArmor_%s" % str(entry["part"])
+		inst.position = entry["pos"] as Vector3
+		inst.scale = entry["scale"] as Vector3
+		inst.visible = not _first_person_hidden
+		var parent_n: Node3D = entry["parent"] as Node3D
+		parent_n.add_child(inst)
+		_armor_nodes.append(inst)
+
+
 func trigger_swing(hand: String = "right", action_kind: String = "chop") -> void:
 	_swing_action = action_kind
-	if action_kind in ["sword", "attack"]:
+	if action_kind in ["sword", "attack", "dagger", "spear"]:
 		_combo_toggle = not _combo_toggle
-	var dur := 0.85 if action_kind == "shovel" else (0.72 if action_kind in ["sword", "axe", "bow"] else 0.56)
+	var dur := 0.85 if action_kind == "shovel" else (0.72 if action_kind in ["sword", "axe", "warhammer", "spear", "bow"] else (0.44 if action_kind == "dagger" else 0.56))
 	_swing_duration = dur
 	if hand == "left":
 		_swing_timer_left = dur
@@ -215,6 +321,9 @@ func set_first_person_hidden(hidden: bool) -> void:
 	for mi in _mesh_instances:
 		if mi != null and is_instance_valid(mi):
 			mi.visible = not hidden
+	for an in _armor_nodes:
+		if an != null and is_instance_valid(an):
+			an.visible = not hidden
 	if _tool_rig != null:
 		_tool_rig.visible = (not hidden) and _tool_rig.has_tool_model()
 	if _tool_rig_left != null:

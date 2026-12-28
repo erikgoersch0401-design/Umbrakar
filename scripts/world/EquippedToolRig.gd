@@ -110,8 +110,22 @@ func set_equipped_item(item_id: String) -> void:
 			_model_root = packed.instantiate() as Node3D
 			if _model_root != null:
 				# Fackel minimal tiefer in den Griff schieben, damit Flamme klar ueber Daumen steht
-				if ItemCatalog.get_tool_category(item_id) == "torch":
+				var tcat := ItemCatalog.get_tool_category(item_id)
+				if tcat == "torch":
 					_model_root.position = Vector3(0.0, -0.02, 0.0)
+				elif tcat == "shield":
+					if _is_viewmodel:
+						if _is_left_hand:
+							_model_root.position = Vector3(0.06, -0.05, -0.09)
+							_model_root.rotation_degrees = Vector3(-8.0, 152.0, 10.0)
+						else:
+							_model_root.position = Vector3(-0.06, -0.05, -0.09)
+							_model_root.rotation_degrees = Vector3(-8.0, -152.0, -10.0)
+						_model_root.scale = Vector3.ONE * 0.68
+					else:
+						_model_root.position = Vector3(0.0, 0.02, -0.06)
+						_model_root.rotation_degrees = Vector3(12.0, 90.0 if _is_left_hand else -90.0, 0.0)
+						_model_root.scale = Vector3.ONE * 0.96
 				_enhance_tool_pbr_materials(_model_root)
 				if _is_viewmodel:
 					_set_visual_layer_recursive(_model_root, 2, true)
@@ -198,6 +212,10 @@ func _enhance_tool_pbr_materials(root_node: Node) -> void:
 						var dup := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 						var mname := dup.resource_name.to_lower()
 						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						# Neue v0.66.0 Waffen-GLBs tragen bereits eigene gebackene PBR-Maps -> nicht ueberschreiben!
+						if dup.albedo_texture != null or mname.begins_with("pbr_"):
+							mi.set_surface_override_material(s, dup)
+							continue
 						if mname.contains("flame"):
 							dup.albedo_color = Color(1.0, 0.44, 0.06)
 							dup.emission_enabled = true

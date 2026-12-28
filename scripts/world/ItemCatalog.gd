@@ -72,8 +72,8 @@ const ITEMS := {
 	"eisenschwert": {
 		"name": "Eisenschwert", "category": "weapon", "tool_type": "sword", "tier": "eisen",
 		"stack": 1, "damage": 5.5, "range": 3.8, "cooldown": 0.44,
-		"model_path": "res://assets/models/tools/tool_eisenschwert.glb",
-		"icon_path": "res://assets/icons/items/eisenschwert.png",
+		"model_path": "res://assets/models/weapons/eisen/schwert_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_eisen.png",
 		"desc": "Hochwertige Eisenklinge mit hohem Schaden.",
 	},
 	"fackel": {
@@ -135,12 +135,307 @@ const ITEMS := {
 	"ausdauertrank": {"name": "Ausdauertrank", "category": "consumable", "stack": 8, "heal": 2.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/ausdauertrank.png", "desc": "Alchemie-Trank auf Wasserbasis: +2,0 LP und volle Ausdauer."},
 	"kraeuter_sud": {"name": "Kräuter-Sud", "category": "consumable", "stack": 12, "heal": 4.5, "stamina": 50.0, "icon_path": "res://assets/icons/items/kraeuter_sud.png", "desc": "Hexen-Aufguss aus Quellwasser, Heilkräutern & Pilzen: +4,5 LP."},
 	"kristall_elixier": {"name": "Kristall-Elixier", "category": "consumable", "stack": 8, "heal": 9.0, "stamina": 100.0, "icon_path": "res://assets/icons/items/kristall_elixier.png", "desc": "Starkes Zauberer-Elixier aus Quellwasser & Kristall: +9,0 LP und volle Ausdauer."},
-	# === Geschmiedete Erz-Ruestungen (v0.61.0, beim Dorfschmied aus Erzen) ===
-	"kupfer_ruestung": {"name": "Kupferrüstung", "category": "armor", "stack": 1, "defense": 2, "armor_reduction": 0.15, "icon_path": "res://assets/icons/items/kupfer.png", "desc": "Leichte Rüstung aus Kupfererz. Reduziert Schaden um 15 %."},
-	"eisen_ruestung": {"name": "Eisenrüstung", "category": "armor", "stack": 1, "defense": 4, "armor_reduction": 0.28, "icon_path": "res://assets/icons/items/eisen.png", "desc": "Solide Rüstung aus Eisenerz. Reduziert Schaden um 28 %."},
-	"silber_ruestung": {"name": "Silberrüstung", "category": "armor", "stack": 1, "defense": 5, "armor_reduction": 0.36, "icon_path": "res://assets/icons/items/silber.png", "desc": "Gehärtete Rüstung aus Silbererz. Reduziert Schaden um 36 %."},
-	"gold_ruestung": {"name": "Goldrüstung", "category": "armor", "stack": 1, "defense": 6, "armor_reduction": 0.44, "icon_path": "res://assets/icons/items/gold.png", "desc": "Prächtige Schutzrüstung aus Golderz. Reduziert Schaden um 44 %."},
-	"umbrakit_ruestung": {"name": "Umbrakit-Rüstung", "category": "armor", "stack": 1, "defense": 8, "armor_reduction": 0.55, "icon_path": "res://assets/icons/items/umbrakit.png", "desc": "Meisterrüstung aus seltenem Umbrakit. Reduziert Schaden um 55 %."},
+	# === 7 Modulare 3D-Ruestungs-Sets (v0.66.0: Leder + 6 Erze, ohne Kohle) ===
+	"leder_ruestung": {
+		"name": "Lederrüstung", "category": "armor", "armor_set": "leder", "stack": 1, "defense": 1, "armor_reduction": 0.10,
+		"model_path": "res://assets/models/armor/leder/ruestung_leder_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/leder_ruestung.png",
+		"desc": "Leichte Waldläufer-Rüstung aus gegerbtem Leder. Reduziert Schaden um 10 %.",
+	},
+	"kupfer_ruestung": {
+		"name": "Kupferrüstung", "category": "armor", "armor_set": "kupfer", "stack": 1, "defense": 2, "armor_reduction": 0.15,
+		"model_path": "res://assets/models/armor/kupfer/ruestung_kupfer_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/kupfer_ruestung.png",
+		"desc": "Gehämmerte Rüstung aus Kupfererz mit Nasalhelm. Reduziert Schaden um 15 %.",
+	},
+	"eisen_ruestung": {
+		"name": "Eisenrüstung", "category": "armor", "armor_set": "eisen", "stack": 1, "defense": 4, "armor_reduction": 0.28,
+		"model_path": "res://assets/models/armor/eisen/ruestung_eisen_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/eisen_ruestung.png",
+		"desc": "Solide Ritterrüstung aus gebürstetem Eisen. Reduziert Schaden um 28 %.",
+	},
+	"silber_ruestung": {
+		"name": "Silberrüstung", "category": "armor", "armor_set": "silber", "stack": 1, "defense": 5, "armor_reduction": 0.36,
+		"model_path": "res://assets/models/armor/silber/ruestung_silber_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/silber_ruestung.png",
+		"desc": "Gehärtete Paladin-Rüstung aus poliertem Silber. Reduziert Schaden um 36 %.",
+	},
+	"gold_ruestung": {
+		"name": "Goldrüstung", "category": "armor", "armor_set": "gold", "stack": 1, "defense": 6, "armor_reduction": 0.44,
+		"model_path": "res://assets/models/armor/gold/ruestung_gold_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/gold_ruestung.png",
+		"desc": "Prächtige Herrscher-Rüstung aus gehärtetem Gold. Reduziert Schaden um 44 %.",
+	},
+	"kristall_ruestung": {
+		"name": "Kristallrüstung", "category": "armor", "armor_set": "kristall", "stack": 1, "defense": 7, "armor_reduction": 0.50,
+		"model_path": "res://assets/models/armor/kristall/ruestung_kristall_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/kristall_ruestung.png",
+		"desc": "Facettierte Eisblau-Kristallrüstung mit Silberfassung. Reduziert Schaden um 50 %.",
+	},
+	"umbrakit_ruestung": {
+		"name": "Umbrakit-Rüstung", "category": "armor", "armor_set": "umbrakit", "stack": 1, "defense": 8, "armor_reduction": 0.55,
+		"model_path": "res://assets/models/armor/umbrakit/ruestung_umbrakit_komplett.glb",
+		"icon_path": "res://assets/icons/items_equipment/umbrakit_ruestung.png",
+		"desc": "Meisterrüstung aus seltenem Orvex-Umbrakit mit Runenadern. Reduziert Schaden um 55 %.",
+	},
+
+	# === 36 Erz-Waffen (v0.66.0: Kupfer, Eisen, Silber, Gold, Kristall, Umbrakit — ohne Kohle & Leder) ===
+	# --- Kupfer ---
+	"kupferschwert": {
+		"name": "Kupferschwert", "category": "weapon", "tool_type": "sword", "tier": "kupfer", "stack": 1,
+		"damage": 4.5, "range": 3.7, "cooldown": 0.46,
+		"model_path": "res://assets/models/weapons/kupfer/schwert_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_kupfer.png",
+		"desc": "Geschmiedete Kupferklinge mit Bronzeschutz.",
+	},
+	"kupfer_streitaxt": {
+		"name": "Kupfer-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "kupfer", "stack": 1,
+		"damage": 5.2, "range": 3.5, "cooldown": 0.54,
+		"model_path": "res://assets/models/weapons/kupfer/streitaxt_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_kupfer.png",
+		"desc": "Schwere gehämmerte Kupfer-Kampfaxt.",
+	},
+	"kupferspeer": {
+		"name": "Kupferspeer", "category": "weapon", "tool_type": "spear", "tier": "kupfer", "stack": 1,
+		"damage": 4.4, "range": 4.6, "cooldown": 0.52,
+		"model_path": "res://assets/models/weapons/kupfer/speer_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_kupfer.png",
+		"desc": "Langer Stoßspeer mit gehärteter Kupferspitze.",
+	},
+	"kupfer_kriegshammer": {
+		"name": "Kupfer-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "kupfer", "stack": 1,
+		"damage": 5.6, "range": 3.5, "cooldown": 0.60,
+		"model_path": "res://assets/models/weapons/kupfer/kriegshammer_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_kupfer.png",
+		"desc": "Wuchtiger Kupfer-Kriegshammer mit Rüstungsdorn.",
+	},
+	"kupferdolch": {
+		"name": "Kupferdolch", "category": "weapon", "tool_type": "dagger", "tier": "kupfer", "stack": 1,
+		"damage": 3.4, "range": 3.1, "cooldown": 0.30,
+		"model_path": "res://assets/models/weapons/kupfer/dolch_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_kupfer.png",
+		"desc": "Schneller Nahkampfdolch aus Kupfer.",
+	},
+	"kupferschild": {
+		"name": "Kupferschild", "category": "weapon", "tool_type": "shield", "tier": "kupfer", "stack": 1,
+		"damage": 2.0, "range": 3.0, "cooldown": 0.55, "block_reduction": 0.32,
+		"model_path": "res://assets/models/weapons/kupfer/schild_kupfer.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_kupfer.png",
+		"desc": "Genieteter Kupfer-Rundschild. In der Hand reduziert er Trefferschaden spürbar.",
+	},
+
+	# --- Eisen (eisenschwert oben!) ---
+	"eisen_streitaxt": {
+		"name": "Eisen-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "eisen", "stack": 1,
+		"damage": 6.4, "range": 3.6, "cooldown": 0.52,
+		"model_path": "res://assets/models/weapons/eisen/streitaxt_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_eisen.png",
+		"desc": "Kräftige Eisen-Streitaxt mit Durchschlagsdorn.",
+	},
+	"eisenspeer": {
+		"name": "Eisenspeer", "category": "weapon", "tool_type": "spear", "tier": "eisen", "stack": 1,
+		"damage": 5.4, "range": 4.7, "cooldown": 0.50,
+		"model_path": "res://assets/models/weapons/eisen/speer_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_eisen.png",
+		"desc": "Flügelspeer aus geschmiedetem Eisen.",
+	},
+	"eisen_kriegshammer": {
+		"name": "Eisen-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "eisen", "stack": 1,
+		"damage": 6.8, "range": 3.6, "cooldown": 0.58,
+		"model_path": "res://assets/models/weapons/eisen/kriegshammer_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_eisen.png",
+		"desc": "Schwerer Ritter-Kriegshammer aus gehärtetem Stahl.",
+	},
+	"eisendolch": {
+		"name": "Eisendolch", "category": "weapon", "tool_type": "dagger", "tier": "eisen", "stack": 1,
+		"damage": 4.2, "range": 3.1, "cooldown": 0.28,
+		"model_path": "res://assets/models/weapons/eisen/dolch_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_eisen.png",
+		"desc": "Blitzschneller geschmiedeter Eisendolch.",
+	},
+	"eisenschild": {
+		"name": "Eisenschild", "category": "weapon", "tool_type": "shield", "tier": "eisen", "stack": 1,
+		"damage": 2.4, "range": 3.0, "cooldown": 0.55, "block_reduction": 0.42,
+		"model_path": "res://assets/models/weapons/eisen/schild_eisen.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_eisen.png",
+		"desc": "Robuster Eisen-Wappenschild mit starkem Blockwert.",
+	},
+
+	# --- Silber ---
+	"silberschwert": {
+		"name": "Silberschwert", "category": "weapon", "tool_type": "sword", "tier": "silber", "stack": 1,
+		"damage": 6.8, "range": 3.9, "cooldown": 0.42,
+		"model_path": "res://assets/models/weapons/silber/schwert_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_silber.png",
+		"desc": "Polierte Paladin-Silberklinge mit goldener Parierstange.",
+	},
+	"silber_streitaxt": {
+		"name": "Silber-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "silber", "stack": 1,
+		"damage": 7.6, "range": 3.7, "cooldown": 0.50,
+		"model_path": "res://assets/models/weapons/silber/streitaxt_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_silber.png",
+		"desc": "Ausbalancierte Doppelblatt-Streitaxt aus gehärtetem Silber.",
+	},
+	"silberspeer": {
+		"name": "Silberspeer", "category": "weapon", "tool_type": "spear", "tier": "silber", "stack": 1,
+		"damage": 6.5, "range": 4.8, "cooldown": 0.48,
+		"model_path": "res://assets/models/weapons/silber/speer_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_silber.png",
+		"desc": "Präziser Paladin-Flügelspeer aus Silber.",
+	},
+	"silber_kriegshammer": {
+		"name": "Silber-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "silber", "stack": 1,
+		"damage": 8.0, "range": 3.7, "cooldown": 0.56,
+		"model_path": "res://assets/models/weapons/silber/kriegshammer_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_silber.png",
+		"desc": "Wuchtiger Paladin-Kriegshammer mit blauem Schaft.",
+	},
+	"silberdolch": {
+		"name": "Silberdolch", "category": "weapon", "tool_type": "dagger", "tier": "silber", "stack": 1,
+		"damage": 5.0, "range": 3.2, "cooldown": 0.26,
+		"model_path": "res://assets/models/weapons/silber/dolch_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_silber.png",
+		"desc": "Fein geschliffener Silberdolch mit höchster Schlagfrequenz.",
+	},
+	"silberschild": {
+		"name": "Silberschild", "category": "weapon", "tool_type": "shield", "tier": "silber", "stack": 1,
+		"damage": 2.8, "range": 3.0, "cooldown": 0.54, "block_reduction": 0.48,
+		"model_path": "res://assets/models/weapons/silber/schild_silber.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_silber.png",
+		"desc": "Geweihter Silber-Wappenschild mit goldenem Ring.",
+	},
+
+	# --- Gold ---
+	"goldschwert": {
+		"name": "Goldschwert", "category": "weapon", "tool_type": "sword", "tier": "gold", "stack": 1,
+		"damage": 7.8, "range": 3.9, "cooldown": 0.41,
+		"model_path": "res://assets/models/weapons/gold/schwert_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_gold.png",
+		"desc": "Prunkvolles Herrscher-Schwert aus gehärtetem Gold.",
+	},
+	"gold_streitaxt": {
+		"name": "Gold-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "gold", "stack": 1,
+		"damage": 8.6, "range": 3.7, "cooldown": 0.49,
+		"model_path": "res://assets/models/weapons/gold/streitaxt_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_gold.png",
+		"desc": "Prunk-Doppelaxt aus schwerem Gold.",
+	},
+	"goldspeer": {
+		"name": "Goldspeer", "category": "weapon", "tool_type": "spear", "tier": "gold", "stack": 1,
+		"damage": 7.4, "range": 4.9, "cooldown": 0.47,
+		"model_path": "res://assets/models/weapons/gold/speer_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_gold.png",
+		"desc": "Königlicher Stoßspeer mit goldener Flügelklinge.",
+	},
+	"gold_kriegshammer": {
+		"name": "Gold-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "gold", "stack": 1,
+		"damage": 9.2, "range": 3.7, "cooldown": 0.55,
+		"model_path": "res://assets/models/weapons/gold/kriegshammer_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_gold.png",
+		"desc": "Monumentaler Doppelkopf-Kriegshammer aus Gold.",
+	},
+	"golddolch": {
+		"name": "Golddolch", "category": "weapon", "tool_type": "dagger", "tier": "gold", "stack": 1,
+		"damage": 5.8, "range": 3.2, "cooldown": 0.25,
+		"model_path": "res://assets/models/weapons/gold/dolch_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_gold.png",
+		"desc": "Rasiermesserscharfer Zeremonien- und Kampfdolch aus Gold.",
+	},
+	"goldschild": {
+		"name": "Goldschild", "category": "weapon", "tool_type": "shield", "tier": "gold", "stack": 1,
+		"damage": 3.2, "range": 3.0, "cooldown": 0.52, "block_reduction": 0.54,
+		"model_path": "res://assets/models/weapons/gold/schild_gold.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_gold.png",
+		"desc": "Prunkvoller Umbrakar-Goldschild mit hohem Schutzwert.",
+	},
+
+	# --- Kristall ---
+	"kristallschwert": {
+		"name": "Kristallschwert", "category": "weapon", "tool_type": "sword", "tier": "kristall", "stack": 1,
+		"damage": 9.2, "range": 4.0, "cooldown": 0.39,
+		"model_path": "res://assets/models/weapons/kristall/schwert_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_kristall.png",
+		"desc": "Facettierte eisblaue Kristallklinge mit innerem Glanz.",
+	},
+	"kristall_streitaxt": {
+		"name": "Kristall-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "kristall", "stack": 1,
+		"damage": 10.4, "range": 3.8, "cooldown": 0.48,
+		"model_path": "res://assets/models/weapons/kristall/streitaxt_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_kristall.png",
+		"desc": "Messerscharfe Kristall-Doppelaxt in Silberfassung.",
+	},
+	"kristallspeer": {
+		"name": "Kristallspeer", "category": "weapon", "tool_type": "spear", "tier": "kristall", "stack": 1,
+		"damage": 8.8, "range": 5.0, "cooldown": 0.46,
+		"model_path": "res://assets/models/weapons/kristall/speer_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_kristall.png",
+		"desc": "Leuchtender Kristall-Stoßspeer mit großer Reichweite.",
+	},
+	"kristall_kriegshammer": {
+		"name": "Kristall-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "kristall", "stack": 1,
+		"damage": 11.0, "range": 3.8, "cooldown": 0.54,
+		"model_path": "res://assets/models/weapons/kristall/kriegshammer_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_kristall.png",
+		"desc": "Schwerer Kristall-Brechhammer mit Silberstiel.",
+	},
+	"kristalldolch": {
+		"name": "Kristalldolch", "category": "weapon", "tool_type": "dagger", "tier": "kristall", "stack": 1,
+		"damage": 6.8, "range": 3.2, "cooldown": 0.24,
+		"model_path": "res://assets/models/weapons/kristall/dolch_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_kristall.png",
+		"desc": "Ultraschneller geschliffener Kristalldolch.",
+	},
+	"kristallschild": {
+		"name": "Kristallschild", "category": "weapon", "tool_type": "shield", "tier": "kristall", "stack": 1,
+		"damage": 3.6, "range": 3.1, "cooldown": 0.50, "block_reduction": 0.60,
+		"model_path": "res://assets/models/weapons/kristall/schild_kristall.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_kristall.png",
+		"desc": "Geflügelter Kristall-Großschild mit schimmerndem Schildkern.",
+	},
+
+	# --- Umbrakit (Orvex) ---
+	"umbrakitschwert": {
+		"name": "Umbrakit-Schwert", "category": "weapon", "tool_type": "sword", "tier": "umbrakit", "stack": 1,
+		"damage": 11.5, "range": 4.2, "cooldown": 0.38,
+		"model_path": "res://assets/models/weapons/umbrakit/schwert_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/schwert_umbrakit.png",
+		"desc": "Legendäre Orvex-Runenklinge aus tiefstem Umbrakit.",
+	},
+	"umbrakit_streitaxt": {
+		"name": "Umbrakit-Streitaxt", "category": "weapon", "tool_type": "axe", "tier": "umbrakit", "stack": 1,
+		"damage": 13.0, "range": 3.9, "cooldown": 0.47,
+		"model_path": "res://assets/models/weapons/umbrakit/streitaxt_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/streitaxt_umbrakit.png",
+		"desc": "Verheerende Orvex-Doppelaxt mit leuchtenden Runenadern.",
+	},
+	"umbrakitspeer": {
+		"name": "Umbrakit-Speer", "category": "weapon", "tool_type": "spear", "tier": "umbrakit", "stack": 1,
+		"damage": 10.8, "range": 5.2, "cooldown": 0.45,
+		"model_path": "res://assets/models/weapons/umbrakit/speer_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/speer_umbrakit.png",
+		"desc": "Legendärer Orvex-Kriegsspeer mit maximaler Reichweite.",
+	},
+	"umbrakit_kriegshammer": {
+		"name": "Umbrakit-Kriegshammer", "category": "weapon", "tool_type": "warhammer", "tier": "umbrakit", "stack": 1,
+		"damage": 14.0, "range": 3.9, "cooldown": 0.52,
+		"model_path": "res://assets/models/weapons/umbrakit/kriegshammer_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/kriegshammer_umbrakit.png",
+		"desc": "Zerschmetternder Orvex-Kriegshammer mit Kristallkern.",
+	},
+	"umbrakitdolch": {
+		"name": "Umbrakit-Dolch", "category": "weapon", "tool_type": "dagger", "tier": "umbrakit", "stack": 1,
+		"damage": 8.4, "range": 3.3, "cooldown": 0.22,
+		"model_path": "res://assets/models/weapons/umbrakit/dolch_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/dolch_umbrakit.png",
+		"desc": "Tödlicher Orvex-Runendolch mit blitzschneller Schlagfolge.",
+	},
+	"umbrakitschild": {
+		"name": "Umbrakit-Schild", "category": "weapon", "tool_type": "shield", "tier": "umbrakit", "stack": 1,
+		"damage": 4.2, "range": 3.2, "cooldown": 0.48, "block_reduction": 0.68,
+		"model_path": "res://assets/models/weapons/umbrakit/schild_umbrakit.glb",
+		"icon_path": "res://assets/icons/items_equipment/schild_umbrakit.png",
+		"desc": "Gehörnter Orvex-Großschild mit höchstem Schutz im Spiel.",
+	},
 }
 
 static var _icon_cache: Dictionary = {}
@@ -248,9 +543,34 @@ static func get_harvest_tier(item_id: String) -> String:
 	if item_id.is_empty() or not ITEMS.has(item_id):
 		return "hand"
 	var t := str(ITEMS[item_id].get("tier", "hand"))
-	if t == "eisen" or t == "stein":
-		return t
+	if t in ["eisen", "silber", "gold", "kristall", "umbrakit"]:
+		return "eisen"
+	if t in ["stein", "kupfer"]:
+		return "stein"
 	return "hand"
+
+
+static func get_armor_set_id(item_id: String) -> String:
+	if not is_armor(item_id):
+		return ""
+	return str(ITEMS.get(item_id, {}).get("armor_set", ""))
+
+
+static func get_armor_part_path(item_id: String, part: String = "komplett") -> String:
+	var aset := get_armor_set_id(item_id)
+	if aset.is_empty():
+		return ""
+	return "res://assets/models/armor/%s/ruestung_%s_%s.glb" % [aset, aset, part]
+
+
+static func is_shield(item_id: String) -> bool:
+	return get_tool_category(item_id) == "shield"
+
+
+static func get_shield_reduction(item_id: String) -> float:
+	if not is_shield(item_id):
+		return 0.0
+	return clampf(float(ITEMS.get(item_id, {}).get("block_reduction", 0.30)), 0.0, 0.75)
 
 
 static func can_dig_earth(item_id: String) -> bool:

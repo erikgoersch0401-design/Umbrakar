@@ -250,7 +250,13 @@ func _build_ui() -> void:
 	_consume_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_consume_btn.visible = false
 	_consume_btn.pressed.connect(func():
-		if _selected_slot >= 0:
+		if _selected_slot >= 0 and _inventory != null:
+			var sl_c := _inventory.get_slot(_selected_slot)
+			var cid := str(sl_c.get("id", ""))
+			if ItemCatalog.is_armor(cid):
+				_inventory.equip_armor(cid)
+				refresh()
+				return
 			slot_consume_requested.emit(_selected_slot)
 	)
 	info_hb.add_child(_consume_btn)
@@ -442,8 +448,13 @@ func refresh() -> void:
 				var iid := str(sl["id"])
 				var info := ItemCatalog.get_item(iid)
 				var extra := ""
-				if ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool_item(iid):
+				if ItemCatalog.is_shield(iid):
+					extra = " · Schaden: %.1f · Blockschutz: -%d %%" % [ItemCatalog.get_attack_damage(iid), int(round(ItemCatalog.get_shield_reduction(iid) * 100.0))]
+				elif ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool_item(iid):
 					extra = " · Schaden: %.1f" % ItemCatalog.get_attack_damage(iid)
+				elif ItemCatalog.is_armor(iid):
+					var is_eq := (_inventory.get_active_armor_id() == iid)
+					extra = " · Schutz: -%d %%%s" % [int(round(ItemCatalog.get_armor_reduction(iid) * 100.0)), " · Angelegt" if is_eq else ""]
 				elif ItemCatalog.is_consumable(iid):
 					var stam_v := ItemCatalog.get_stamina_amount(iid)
 					extra = " · Heilt +%.1f LP" % ItemCatalog.get_heal_amount(iid)
@@ -452,7 +463,12 @@ func refresh() -> void:
 				var prefix := "[Linke Hand] " if is_left_sel else ""
 				var q_lbl := "∞" if is_inf else ("×%d" % int(sl["count"]))
 				_info_label.text = "%s%s (%s)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), q_lbl, extra, str(info.get("desc", ""))]
-				_consume_btn.visible = ItemCatalog.is_consumable(iid)
+				if ItemCatalog.is_armor(iid):
+					_consume_btn.text = "Angelegt" if (_inventory.get_active_armor_id() == iid) else "Rüstung anlegen"
+					_consume_btn.visible = true
+				else:
+					_consume_btn.text = "Essen / Heilen"
+					_consume_btn.visible = ItemCatalog.is_consumable(iid)
 				if _drop_btn != null:
 					_drop_btn.visible = true
 				if _left_hand_action_btn != null:

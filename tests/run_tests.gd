@@ -89,6 +89,7 @@ func _run_all() -> void:
 	await _test_v060_audio_system()
 	await _test_v061_smith_armor_crafting()
 	await _test_v062_furnace_butcher_and_spoilage()
+	await _test_v066_armors_and_ore_weapons()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -2103,7 +2104,7 @@ func _test_v040_phase4_fauna_elements_survival() -> void:
 			if not ResourceLoader.exists(mpath):
 				models_missing += 1
 	_assert(icons_missing == 0, "v0.40.0: Alle 2D-Item-Icons existieren (fehlend=%d)" % icons_missing)
-	_assert(tool_cnt == 11 and models_missing == 0, "v0.40.0: Alle 11 eigenen 3D-Werkzeug-/Waffen-GLBs existieren (cnt=%d, fehlend=%d)" % [tool_cnt, models_missing])
+	_assert(tool_cnt >= 11 and models_missing == 0, "v0.40.0: Alle 11+ eigenen 3D-Werkzeug-/Waffen-GLBs existieren (cnt=%d, fehlend=%d)" % [tool_cnt, models_missing])
 
 	# 4) Unzerstoerbarer Block (MASTERPLAN Phase 4 / Vorgrath)
 	_assert(BlockRegistry.UNBREAKABLE == 12, "v0.40.0: BlockRegistry.UNBREAKABLE ist ID 12")
@@ -2347,7 +2348,7 @@ func _test_v041_performance_optimizations() -> void:
 	p_dummy.queue_free()
 
 	# 6) Version check & v0.41.1 (kein 12-Chunks-Hinweis, ruhiger Aufbau, Fauna-Pause waehrend Preload)
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.41.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.41.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	_assert(ChunkManager.FAR_CHUNK_COMMIT_INTERVAL >= 0.03 and ChunkManager.NEAR_URGENT_RADIUS >= 4, "v0.41.1: ChunkManager nutzt ruhiges Distant-Commit-Pacing")
 	var ws_ui := (load("res://scenes/world/WorldScene.tscn") as PackedScene).instantiate()
 	root.add_child(ws_ui)
@@ -2368,7 +2369,7 @@ func _test_v041_performance_optimizations() -> void:
 
 func _test_v042_dual_hands() -> void:
 	print("-- Test v0.42.0: Symmetrisches Rechte-Hand- & Linke-Hand-System (Dual-Wield) --")
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.42.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.42.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 
 	# 1) Alle 3 gespiegelten Linke-Hand-GLBs existieren & instanziieren sauber
 	var lh_paths := [
@@ -2506,13 +2507,13 @@ func _test_v042_dual_hands() -> void:
 func _test_v043_full_cave_layers() -> void:
 	print("-- Test v0.43.0: 6-Ebenen-Hoehlensystem, lokalisierte Hoehlenteiche & Massiv-Untergrund --")
 	# 1) Version & build_info.json
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.43.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.43.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5") or str(bi_d.get("version", "")).begins_with("v0.6"))
 	_assert(bi_ok, "v0.43.0: build_info.json enthaelt v0.4x")
 
 	# 2) Alle 6 Ebenen + Weltboden (WORLD_MIN_Y = -56, unzerstoerbarer Bedrock <= -52)
@@ -2647,13 +2648,13 @@ func _test_v043_full_cave_layers() -> void:
 
 func _test_v044_biome_grounds_pbr() -> void:
 	print("-- Test v0.44.0: 16 Einheitliche 1K-PBR-Biom-Boeden (Texture2DArray) --")
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.44.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.44.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5") or str(bi_d.get("version", "")).begins_with("v0.6"))
 	_assert(bi_ok, "v0.44.0: build_info.json enthaelt v0.4x")
 
 	var mp_f := FileAccess.open("res://assets/textures/biome_grounds/BIOME_GROUNDS_MAPPING.json", FileAccess.READ)
@@ -2726,13 +2727,13 @@ func _test_v044_biome_grounds_pbr() -> void:
 
 func _test_v0441_seamless_shore_water() -> void:
 	print("-- Test v0.44.1: Nahtloser Wasser-Nachfluss am Ufer (Seed 970462140, Chunk -2, -7) --")
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.44.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.44.1: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5") or str(bi_d.get("version", "")).begins_with("v0.6"))
 	_assert(bi_ok, "v0.44.1: build_info.json enthaelt v0.4x")
 
 	var ds := DeltaStorage.new("test_v0441_shore")
@@ -2834,13 +2835,13 @@ func _test_v0441_seamless_shore_water() -> void:
 
 func _test_v045_auto_updater_and_windows_release() -> void:
 	print("-- Test v0.45.0: Eigenstaendige Windows-App, Inno Setup & In-Game Auto-Updater --")
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.45.0: GameConfig BUILD_VERSION ist v0.4.x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.45.0: GameConfig BUILD_VERSION ist v0.4.x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ok := false
 	if bi_f != null:
 		var bi_d = JSON.parse_string(bi_f.get_as_text())
 		bi_f.close()
-		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5"))
+		bi_ok = typeof(bi_d) == TYPE_DICTIONARY and (str(bi_d.get("version", "")).begins_with("v0.4") or str(bi_d.get("version", "")).begins_with("v0.5") or str(bi_d.get("version", "")).begins_with("v0.6"))
 	_assert(bi_ok, "v0.45.0: build_info.json enthaelt v0.4.x")
 
 	var updater := root.get_node_or_null("AutoUpdater")
@@ -2940,8 +2941,8 @@ func _test_v045_auto_updater_and_windows_release() -> void:
 	if ep_f != null:
 		ep_f.close()
 	_assert(
-		ep_txt.contains("application/file_version=\"0.5") and ep_txt.contains("binary_format/embed_pck=true"),
-		"v0.50.0: export_presets.cfg hat 0.5x & embed_pck=true"
+		(ep_txt.contains("application/file_version=\"0.5") or ep_txt.contains("application/file_version=\"0.6")) and ep_txt.contains("binary_format/embed_pck=true"),
+		"v0.50.0: export_presets.cfg hat 0.5x/0.6x & embed_pck=true"
 	)
 
 
@@ -3099,7 +3100,7 @@ func _test_v0451_movement_and_focus_fixes() -> void:
 
 func _test_v046_settings_and_multimonitor_focus() -> void:
 	print("--- Test v0.46.0: Umfangreiche Einstellungen (Schema v2) & Dual-Monitor-Fokus ---")
-	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5")), "v0.46.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
+	_assert((GameConfig.BUILD_VERSION.begins_with("v0.4") or GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6")), "v0.46.0: GameConfig BUILD_VERSION ist v0.4x (%s)" % GameConfig.BUILD_VERSION)
 	var ss := root.get_node_or_null("SettingsStore")
 	_assert(ss != null, "v0.46.0: Autoload SettingsStore vorhanden")
 	if ss == null:
@@ -3553,7 +3554,7 @@ func _test_v047_elements_villages_doors_and_piers() -> void:
 
 func _test_v048_video_fixes_caves_and_tempzones() -> void:
 	print("--- Test v0.48.0: Video-Ladefehler, 6-Ebenen-Hoehlenplan, Wuesten-Fauna & Temperaturzonen ---")
-	_assert(GameConfig.BUILD_VERSION.begins_with("v0.5"), "v0.50.0: GameConfig BUILD_VERSION == v0.5x (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION.begins_with("v0.5") or GameConfig.BUILD_VERSION.begins_with("v0.6"), "v0.50.0: GameConfig BUILD_VERSION == v0.5x/v0.6x (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -3561,7 +3562,7 @@ func _test_v048_video_fixes_caves_and_tempzones() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver.begins_with("v0.5"), "v0.50.0: build_info.json version == v0.5x (%s)" % bi_ver)
+	_assert(bi_ver.begins_with("v0.5") or bi_ver.begins_with("v0.6"), "v0.50.0: build_info.json version == v0.5x/v0.6x (%s)" % bi_ver)
 
 	# 1) Shader-Insets & DistantTerrain-Aufloesung gegen Risse am Horizont
 	_assert(DistantTerrain.GRID_N >= 113, "v0.48.0: DistantTerrain.GRID_N >= 113 (%d)" % DistantTerrain.GRID_N)
@@ -4057,7 +4058,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.58.0", "v0.58.0: GameConfig BUILD_VERSION == v0.58.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.66.0", "v0.66.0: GameConfig BUILD_VERSION == v0.66.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4065,12 +4066,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.58.0", "v0.58.0: build_info.json version == v0.58.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.66.0", "v0.66.0: build_info.json version == v0.66.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.58.0.0\""), "v0.58.0: export_presets.cfg hat 0.58.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.66.0.0\""), "v0.66.0: export_presets.cfg hat 0.66.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -7592,7 +7593,7 @@ func _test_v061_smith_armor_crafting() -> void:
 	var smith := VillageResident.new()
 	root.add_child(smith)
 	smith.setup("schmied", "Dorfschmied", Vector3.ZERO, [Vector3.ZERO], false, {}, null, null, "v61", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "male"})
-	_assert(smith.is_trader() and smith.trade_offers.size() == 5, "v0.61.0: Dorfschmied ist Haendler mit 5 Erz-Ruestungs-Angeboten (%d)" % smith.trade_offers.size())
+	_assert(smith.is_trader() and smith.trade_offers.size() >= 5, "v0.61.0: Dorfschmied ist Haendler mit mindestens 5 Erz-Ruestungs-Angeboten (%d)" % smith.trade_offers.size())
 
 	var inv := PlayerInventory.new()
 	# Fehlendes Erz -> sauber abgelehnt
@@ -7710,4 +7711,118 @@ func _test_v062_furnace_butcher_and_spoilage() -> void:
 	_assert(s4.size() == 1 and sp_inv.count_item("raeucherfleisch") == 0, "v0.62.0: Auch Raeucherfleisch verdirbt nach 2430s")
 	_assert(sp_inv.count_item("verdorbenes_fleisch") == 4, "v0.62.0: Alle 4 Fleischarten werden zu verdorbenes_fleisch")
 	await process_frame
+
+
+func _test_v066_armors_and_ore_weapons() -> void:
+	print("--- Test v0.66.0: 7 3D-Ruestungs-Sets (Leder + 6 Erze, ohne Kohle) & 36 Erz-Waffen/Schilde ---")
+
+	# 1) Strikte Pruefung: KEINE Kohle-Ruestung/Waffen und KEINE Lederwaffen!
+	_assert(not ItemCatalog.has_item("kohle_ruestung") and not ItemCatalog.has_item("kohleschwert") and not ItemCatalog.has_item("lederschwert"), "v0.66.0: Keine Kohle-Ruestung/-Waffen und keine Lederwaffen im Katalog")
+
+	# 2) Alle 7 freigegebenen Ruestungs-Sets (35 modulare GLBs + 7 Icons + 7 Crafting-Rezepte)
+	var armor_ids := ["leder_ruestung", "kupfer_ruestung", "eisen_ruestung", "silber_ruestung", "gold_ruestung", "kristall_ruestung", "umbrakit_ruestung"]
+	var armor_glbs_ok := 0
+	var armor_icons_ok := 0
+	var armor_recipes_ok := 0
+	for aid in armor_ids:
+		if not ItemCatalog.is_armor(aid):
+			continue
+		if ItemCatalog.get_icon_texture(aid) != null:
+			armor_icons_ok += 1
+		if not CraftingCatalog.get_recipe(aid).is_empty():
+			armor_recipes_ok += 1
+		for part in ["helm", "brustpanzer", "beinschutz", "stiefel", "komplett"]:
+			var ppath := ItemCatalog.get_armor_part_path(aid, part)
+			if ResourceLoader.exists(ppath):
+				armor_glbs_ok += 1
+	_assert(armor_glbs_ok == 35, "v0.66.0: Alle 35 modularen Ruestungs-GLBs (7 Sets x 5 Teile) vorhanden (%d/35)" % armor_glbs_ok)
+	_assert(armor_icons_ok == 7, "v0.66.0: Alle 7 Ruestungs-Icons ladbar (%d/7)" % armor_icons_ok)
+	_assert(armor_recipes_ok == 7, "v0.66.0: Alle 7 Ruestungs-Rezepte in CraftingCatalog vorhanden (%d/7)" % armor_recipes_ok)
+
+	# 3) Alle 36 Erz-Waffen (6 Erze x 6 Typen) inkl. GLB, Icon & Crafting-Rezept
+	var weapon_ids := [
+		"kupferschwert", "kupfer_streitaxt", "kupferspeer", "kupfer_kriegshammer", "kupferdolch", "kupferschild",
+		"eisenschwert", "eisen_streitaxt", "eisenspeer", "eisen_kriegshammer", "eisendolch", "eisenschild",
+		"silberschwert", "silber_streitaxt", "silberspeer", "silber_kriegshammer", "silberdolch", "silberschild",
+		"goldschwert", "gold_streitaxt", "goldspeer", "gold_kriegshammer", "golddolch", "goldschild",
+		"kristallschwert", "kristall_streitaxt", "kristallspeer", "kristall_kriegshammer", "kristalldolch", "kristallschild",
+		"umbrakitschwert", "umbrakit_streitaxt", "umbrakitspeer", "umbrakit_kriegshammer", "umbrakitdolch", "umbrakitschild",
+	]
+	var w_glbs_ok := 0
+	var w_icons_ok := 0
+	var w_recipes_ok := 0
+	for wid in weapon_ids:
+		if not ItemCatalog.is_weapon(wid):
+			continue
+		if ResourceLoader.exists(ItemCatalog.get_model_path(wid)):
+			w_glbs_ok += 1
+		if ItemCatalog.get_icon_texture(wid) != null:
+			w_icons_ok += 1
+		if not CraftingCatalog.get_recipe(wid).is_empty():
+			w_recipes_ok += 1
+	_assert(w_glbs_ok == 36, "v0.66.0: Alle 36 Erz-Waffen-GLBs (6 Erze x 6 Typen) vorhanden (%d/36)" % w_glbs_ok)
+	_assert(w_icons_ok == 36, "v0.66.0: Alle 36 Erz-Waffen-Icons ladbar (%d/36)" % w_icons_ok)
+	_assert(w_recipes_ok == 36, "v0.66.0: Alle 36 Erz-Waffen in CraftingCatalog herstellbar (%d/36)" % w_recipes_ok)
+
+	# 4) Sichtbare 3D-Ruestung am PlayerAvatar (montiert 4 Teile an Head/Spine1/Hips/Feet & blendet in 1st-Person aus)
+	var av66 := PlayerAvatar.new()
+	root.add_child(av66)
+	await process_frame
+	av66.set_first_person_hidden(false)
+	av66.set_equipped_armor("umbrakit_ruestung")
+	await process_frame
+	_assert(av66.get_equipped_armor_id() == "umbrakit_ruestung" and av66.has_visible_armor() and av66._armor_nodes.size() == 4, "v0.66.0: PlayerAvatar montiert alle 4 3D-Ruestungsteile (Helm/Brust/Beine/Stiefel)")
+	av66.set_first_person_hidden(true)
+	var all_hidden := true
+	for an in av66._armor_nodes:
+		if an.visible:
+			all_hidden = false
+	_assert(all_hidden, "v0.66.0: 3D-Ruestung wird in 1st-Person sauber ausgeblendet")
+	av66.set_equipped_armor("leder_ruestung")
+	_assert(av66.get_equipped_armor_id() == "leder_ruestung" and av66._armor_nodes.size() == 4, "v0.66.0: Wechsel auf Lederrueestung tauscht 3D-Teile sauber aus")
+	av66.queue_free()
+
+	# 5) EquippedToolRig laedt neue Erz-Waffen & Schilde mit gebackenen PBR-Texturen
+	var rig_w := EquippedToolRig.new()
+	root.add_child(rig_w)
+	rig_w.configure(true, false)
+	rig_w.set_equipped_item("kristallschwert")
+	var rig_s := EquippedToolRig.new()
+	root.add_child(rig_s)
+	rig_s.configure(true, true)
+	rig_s.set_equipped_item("umbrakitschild")
+	await process_frame
+	_assert(rig_w.has_tool_model() and rig_s.has_tool_model(), "v0.66.0: EquippedToolRig laedt Kristallschwert (R) & Umbrakit-Schild (L) sauber")
+	rig_w.queue_free()
+	rig_s.queue_free()
+
+	# 6) Reale kombinierte Schadensreduktion (Ruestung + Schild in der Hand) & Dorfschmied-Angebote
+	var pc66 := PlayerController.new()
+	root.add_child(pc66)
+	var inv66 := PlayerInventory.new()
+	inv66.add_item("umbrakit_ruestung", 1)
+	inv66.equip_armor("umbrakit_ruestung")
+	inv66.set_left_hand("umbrakitschild", 1)
+	pc66.bind_inventory(inv66)
+	pc66.difficulty = "Normal"
+	var dmg_combined := pc66.apply_damage(4.0, "TestTreffer")
+	# 55% Ruestung + 37.4% passiver Schild -> ~71.8% Reduktion -> ~1.13 Schaden statt 4.0!
+	_assert(dmg_combined < 1.40 and dmg_combined > 0.2, "v0.66.0: Umbrakit-Ruestung + Umbrakit-Schild reduzieren 4.0 Schaden auf %.2f" % dmg_combined)
+	pc66.queue_free()
+
+	var smith_offers: Array = VillageResident.MERCHANT_OFFER_TEMPLATES.get("schmied_ruestung", [])
+	var has_leder_o := false
+	var has_kristall_o := false
+	var has_weapon_o := false
+	for off in smith_offers:
+		var gid := str(off.get("give_id", ""))
+		if gid == "leder_ruestung":
+			has_leder_o = true
+		elif gid == "kristall_ruestung":
+			has_kristall_o = true
+		elif gid == "umbrakitschwert":
+			has_weapon_o = true
+	_assert(has_leder_o and has_kristall_o and has_weapon_o, "v0.66.0: Dorfschmied schmiedet Leder-, Kristall- & alle Erz-Ruestungen sowie Erz-Waffen")
+	await process_frame
+
 
