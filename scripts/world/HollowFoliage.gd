@@ -229,13 +229,13 @@ static func get_ground_mesh(kind: String) -> ArrayMesh:
 		"wildflower": mesh = _build_wildflower()
 		"reeds": mesh = _build_reeds()
 		"driftwood": mesh = _build_driftwood()
-		"daisy": mesh = _build_flower_cluster(Color(0.24, 0.44, 0.18), Color(0.96, 0.96, 0.92), Color(0.95, 0.80, 0.18), 0.0, 0.0)
-		"rose": mesh = _build_flower_cluster(Color(0.18, 0.36, 0.16), Color(0.76, 0.12, 0.20), Color(0.42, 0.05, 0.08), 0.0, 0.0)
+		"daisy": mesh = _build_flower_cluster(Color(0.20, 0.36, 0.16), Color(0.84, 0.84, 0.78), Color(0.76, 0.64, 0.22), 0.0, 0.0)
+		"rose": mesh = _build_flower_cluster(Color(0.16, 0.30, 0.14), Color(0.58, 0.16, 0.20), Color(0.34, 0.07, 0.09), 0.0, 0.0)
 		"dead_rose": mesh = _build_flower_cluster(Color(0.22, 0.19, 0.17), Color(0.32, 0.25, 0.24), Color(0.16, 0.13, 0.12), 0.55, 0.0)
-		"bluebell": mesh = _build_flower_cluster(Color(0.20, 0.42, 0.18), Color(0.24, 0.44, 0.92), Color(0.72, 0.84, 1.0), 0.22, 0.0)
-		"dandelion": mesh = _build_flower_cluster(Color(0.26, 0.46, 0.18), Color(0.98, 0.82, 0.14), Color(0.84, 0.56, 0.08), 0.0, 0.0)
+		"bluebell": mesh = _build_flower_cluster(Color(0.18, 0.34, 0.16), Color(0.26, 0.40, 0.68), Color(0.58, 0.68, 0.84), 0.22, 0.0)
+		"dandelion": mesh = _build_flower_cluster(Color(0.22, 0.38, 0.16), Color(0.78, 0.64, 0.18), Color(0.64, 0.44, 0.10), 0.0, 0.0)
 		"lavender": mesh = _build_lavender_cluster()
-		"poppy": mesh = _build_flower_cluster(Color(0.22, 0.40, 0.18), Color(0.88, 0.16, 0.10), Color(0.12, 0.08, 0.08), 0.05, 0.0)
+		"poppy": mesh = _build_flower_cluster(Color(0.18, 0.32, 0.15), Color(0.68, 0.20, 0.14), Color(0.12, 0.08, 0.08), 0.05, 0.0)
 		"crystal_blossom": mesh = _build_flower_cluster(Color(0.68, 0.84, 0.86), Color(0.72, 0.98, 0.96), Color(0.96, 1.0, 1.0), 0.0, 0.85)
 		"glass_lotus": mesh = _build_glass_lotus()
 		"ash_mound": mesh = _build_ash_mound()
@@ -445,12 +445,21 @@ static func _build_bush() -> ArrayMesh:
 
 static func _build_grass_tuft() -> ArrayMesh:
 	var st := _new_st()
-	for i in 4:
-		var ang := float(i) * (PI / 4.0) + 0.15
-		_add_upright_card(st, Vector3(0.0, 0.0, 0.0), ang, 1.05, 0.92, 0.16)
+	var base_t := Color(0.42, 0.48, 0.34)
+	var tip_t := Color(0.92, 1.00, 0.78)
+	var specs := [
+		[0.08, 0.00, 0.00, 1.05, 0.90, 0.16],
+		[0.62, 0.14, 0.06, 0.92, 0.72, 0.20],
+		[1.14, -0.12, 0.10, 0.98, 0.84, 0.18],
+		[1.68, 0.08, -0.14, 0.86, 0.62, 0.22],
+		[2.22, -0.10, -0.08, 1.02, 0.95, 0.17],
+		[2.76, 0.06, 0.12, 0.84, 0.56, 0.21],
+	]
+	for sp in specs:
+		_add_upright_card(st, Vector3(float(sp[1]), 0.0, float(sp[2])), float(sp[0]), float(sp[3]), float(sp[4]), float(sp[5]), base_t, tip_t)
 	st.generate_normals()
 	var m := st.commit()
-	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("grass_blades", Color(0.76, 0.82, 0.66), 0.22, 0.05))
+	m.surface_set_material(0, HollowMaterials.get_foliage_card_material("grass_blades", Color(0.76, 0.84, 0.64), 0.22, 0.05))
 	return m
 
 

@@ -21,11 +21,12 @@ void vertex() {
 }
 
 void fragment() {
-	// Pro-Instanz Farbvariation via COLOR + dezente Verdunklung bei Regen
-	vec3 col = v_col * mix(1.0, 0.76, u_rain_wetness);
+	// Pro-Instanz Farbvariation via COLOR, Wurzel-AO & dezente Verdunklung bei Regen
+	float root_ao = mix(0.55, 1.0, v_height);
+	vec3 col = v_col * root_ao * mix(1.0, 0.74, u_rain_wetness);
 	ALBEDO = col;
-	ROUGHNESS = mix(0.76, 0.34, u_rain_wetness);
+	ROUGHNESS = mix(0.72, 0.34, u_rain_wetness);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.22, 0.45, u_rain_wetness);
-	BACKLIGHT = col * 0.28;
+	BACKLIGHT = col * vec3(0.40, 0.50, 0.24) * mix(0.55, 1.0, v_height);
 }

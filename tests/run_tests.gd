@@ -83,6 +83,7 @@ func _run_all() -> void:
 	await _test_v055_unified_streaming_minimap_and_gamemode()
 	await _test_v0551_nutztiere_v2_models_and_animations()
 	await _test_v056_villages_windows_doors_pens_and_meshy_rig()
+	await _test_v057_etappe1_grafik_jolt_meshopt()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -534,7 +535,7 @@ func _test_singleplayer_start_e2e() -> void:
 	await process_frame
 
 	var status_lbl := menu.find_child("TopStatusLabel", true, false) as Label
-	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and (status_lbl.text.contains("Phase 4.") or status_lbl.text.contains("Phase 5.")), "E2E: Build-Banner zeigt %s und Phase 4" % GameConfig.BUILD_VERSION)
+	_assert(status_lbl != null and status_lbl.text.contains(GameConfig.BUILD_VERSION) and (status_lbl.text.contains("Phase 4.") or status_lbl.text.contains("Phase 5.") or status_lbl.text.contains("Phase 6.")), "E2E: Build-Banner zeigt %s und Phase 4" % GameConfig.BUILD_VERSION)
 	# v0.27.0: Alle 12 Gebaeude- & Struktur-GLBs pruefen (Dorf, Mine, Schienen, Tresor, Iglu)
 	var struct_ids := StructureCatalog.get_all_ids()
 	_assert(struct_ids.size() == 12, "v0.27.0: Genau 12 Gebaeude-/Struktur-GLBs im Katalog (ist=%d)" % struct_ids.size())
@@ -2312,11 +2313,11 @@ func _test_v041_performance_optimizations() -> void:
 	_assert(not env_t.ssil_enabled and not env_t.ssr_enabled and not env_t.volumetric_fog_enabled, "v0.41.0: Preset Mittel schaltet SSIL/SSR/VolFog aus")
 	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 110.0) < 0.1, "v0.41.0: Preset Mittel Shadow-Distanz 110m")
 	ws_scene._apply_performance_preset("Hoch")
-	_assert(not env_t.ssil_enabled and not env_t.ssr_enabled and not env_t.volumetric_fog_enabled, "v0.41.0: Preset Hoch schaltet SSIL/SSR/VolFog aus")
-	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 140.0) < 0.1, "v0.41.0: Preset Hoch Shadow-Distanz 140m")
+	_assert(env_t.ssil_enabled and env_t.ssr_enabled and env_t.volumetric_fog_enabled, "v0.57.0: Preset Hoch aktiviert SSIL/SSR/VolFog")
+	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 160.0) < 0.1, "v0.57.0: Preset Hoch Shadow-Distanz 160m")
 	ws_scene._apply_performance_preset("Ultra")
 	_assert(env_t.ssil_enabled and env_t.ssr_enabled and env_t.volumetric_fog_enabled, "v0.41.0: Preset Ultra aktiviert SSIL/SSR/VolFog")
-	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 200.0) < 0.1, "v0.41.0: Preset Ultra Shadow-Distanz 200m")
+	_assert(absf(ws_scene.sun_moon_light.directional_shadow_max_distance - 220.0) < 0.1, "v0.57.0: Preset Ultra Shadow-Distanz 220m")
 	ws_scene.queue_free()
 
 	# 5) FaunaManager gestaffelte Spawn-Queue + MAX_ACTIVE_CREATURES <= 24
@@ -4051,7 +4052,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.56.0", "v0.56.0: GameConfig BUILD_VERSION == v0.56.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.57.0", "v0.57.0: GameConfig BUILD_VERSION == v0.57.0 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4059,12 +4060,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.56.0", "v0.56.0: build_info.json version == v0.56.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.57.0", "v0.57.0: build_info.json version == v0.57.0 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.56.0.0\""), "v0.56.0: export_presets.cfg hat 0.56.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.57.0.0\""), "v0.57.0: export_presets.cfg hat 0.57.0.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -7156,3 +7157,120 @@ func _test_v056_villages_windows_doors_pens_and_meshy_rig() -> void:
 	await process_frame
 
 
+func _test_v057_etappe1_grafik_jolt_meshopt() -> void:
+	print("--- Test v0.57.0: Etappe 1 (Jolt Physics, meshoptimizer LODs, AgX/SSIL/SSR/VolFog, Brechungs-Wasser, Foliage AO & Werkzeug-PBR) ---")
+
+	# 1) project.godot: Jolt Physics & mesh_lod_threshold
+	var proj_txt := FileAccess.get_file_as_string("res://project.godot")
+	_assert(proj_txt.contains("3d/physics_engine=\"Jolt Physics\""), "v0.57.0: project.godot aktiviert Jolt Physics 3D")
+	_assert(proj_txt.contains("jolt_physics_3d/limits/max_bodies=65536"), "v0.57.0: project.godot erhoeht Jolt max_bodies auf 65536")
+	_assert(proj_txt.contains("mesh_lod/lod_change/threshold_pixels=1.25"), "v0.57.0: project.godot aktiviert meshoptimizer Auto-LOD (1.25 px)")
+
+	# 2) WorldScene Environment, AgX, Sky ambient, Shadows & Preset LOD-Thresholds
+	var ws_packed := load("res://scenes/world/WorldScene.tscn") as PackedScene
+	_assert(ws_packed != null, "v0.57.0: WorldScene.tscn ladbar")
+	if ws_packed != null:
+		var ws := ws_packed.instantiate()
+		root.add_child(ws)
+		await process_frame
+		var env: Environment = ws.world_env.environment
+		var sun: DirectionalLight3D = ws.sun_moon_light
+		_assert(env != null and env.tonemap_mode == Environment.TONE_MAPPER_AGX, "v0.57.0: WorldScene nutzt AgX Tonemapping (mode=%d)" % (env.tonemap_mode if env != null else -1))
+		_assert(env != null and env.ambient_light_source == Environment.AMBIENT_SOURCE_SKY, "v0.57.0: WorldScene nutzt Sky-Ambient-Bounce (src=%d)" % (env.ambient_light_source if env != null else -1))
+		_assert(sun != null and sun.shadow_normal_bias <= 1.0 and sun.directional_shadow_blend_splits, "v0.57.0: SunMoonLight hat geerdete Schatten (normal_bias=%.2f, blend_splits=%s)" % [sun.shadow_normal_bias if sun != null else 9.9, str(sun.directional_shadow_blend_splits if sun != null else false)])
+
+		ws._apply_performance_preset("Hoch")
+		_assert(root.mesh_lod_threshold >= 1.2 and env.ssil_enabled and env.ssr_enabled and env.volumetric_fog_enabled, "v0.57.0: Preset Hoch aktiviert SSIL/SSR/VolFog & LOD=%.2f" % root.mesh_lod_threshold)
+		ws._apply_performance_preset("Mittel")
+		_assert(root.mesh_lod_threshold >= 1.9 and not env.ssil_enabled and not env.ssr_enabled, "v0.57.0: Preset Mittel skaliert SSIL/SSR aus & LOD=%.2f" % root.mesh_lod_threshold)
+		ws._apply_performance_preset("Ultra")
+		_assert(root.mesh_lod_threshold > 0.0 and root.mesh_lod_threshold <= 0.8 and env.ssr_max_steps >= 48, "v0.57.0: Preset Ultra nutzt hohe SSR-Steps & LOD=%.2f" % root.mesh_lod_threshold)
+
+		# 3) DayNightCycle Sky-Leak-Guard (Ueber Wasser/Oberflaeche = SKY, Unterwasser & Hoehle = COLOR)
+		var dn: DayNightCycle = ws.day_night
+		if dn != null:
+			dn.set_time_state(12.0 / 24.0, 1)
+			dn.set_underwater(false, 0.0)
+			dn.set_underground_layer("oberboden", false)
+			var amb_surf := env.ambient_light_source
+			var aer_surf := env.fog_aerial_perspective
+			dn.set_underwater(true, 3.0)
+			var amb_uw := env.ambient_light_source
+			var aer_uw := env.fog_aerial_perspective
+			dn.set_underwater(false, 0.0)
+			dn.set_underground_layer("tiefenfels", true)
+			var amb_cave := env.ambient_light_source
+			var aer_cave := env.fog_aerial_perspective
+			_assert(amb_surf == Environment.AMBIENT_SOURCE_SKY and aer_surf > 0.2, "v0.57.0: DayNightCycle aktiviert Sky-Ambient & Aerial Perspective ueber Tage")
+			_assert(amb_uw == Environment.AMBIENT_SOURCE_COLOR and aer_uw == 0.0, "v0.57.0: DayNightCycle sperrt Sky-Ambient & Aerial Perspective unter Wasser")
+			_assert(amb_cave == Environment.AMBIENT_SOURCE_COLOR and aer_cave == 0.0, "v0.57.0: DayNightCycle sperrt Sky-Ambient & Aerial Perspective in Hoehlen")
+
+		ws.queue_free()
+		await process_frame
+
+	# 4) Water & Foliage Shaders
+	var water_src := FileAccess.get_file_as_string("res://shaders/hollow_water.gdshader")
+	_assert(
+		water_src.contains("hint_depth_texture")
+		and water_src.contains("hint_screen_texture")
+		and water_src.contains("CURRENT_RENDERER")
+		and water_src.contains("foam_mask"),
+		"v0.57.0: hollow_water.gdshader nutzt Tiefe, Screen-Brechung, Renderer-Guard & Uferschaum"
+	)
+	_assert(water_src.contains("mix(0.60, 0.94, depth_t)") and water_src.contains("0.40 : 0.18") and water_src.contains("4.0"), "v0.57.0: hollow_water.gdshader behaelt v0.53.0/v0.48.0 Kompatibilitaets-Tokens")
+
+	var fol_card_src := FileAccess.get_file_as_string("res://shaders/hollow_foliage_card.gdshader")
+	_assert(fol_card_src.contains("root_ao") and fol_card_src.contains("dome_view") and fol_card_src.contains("BACKLIGHT"), "v0.57.0: hollow_foliage_card.gdshader nutzt Root-AO, Krone-Normalen & warmes Backlight")
+
+	# 5) EquippedToolRig PBR & Fackellicht-Fix (Layer 2 ausgeklammert, Flammen-Emission gedeckelt)
+	var rig_axe := EquippedToolRig.new()
+	root.add_child(rig_axe)
+	rig_axe.configure(true, false)
+	rig_axe.set_equipped_item("steinaxt")
+	_assert(rig_axe.has_tool_model() and rig_axe.has_enhanced_pbr_materials(), "v0.57.0: EquippedToolRig wertet Steinaxt mit Triplanar-PBR-Materialien auf")
+	rig_axe.queue_free()
+
+	var rig_torch := EquippedToolRig.new()
+	root.add_child(rig_torch)
+	rig_torch.configure(true, true)
+	rig_torch.set_equipped_item("fackel")
+	var flame_ok := false
+	if rig_torch._model_root != null:
+		var stk: Array[Node] = [rig_torch._model_root]
+		while not stk.is_empty():
+			var n: Node = stk.pop_back()
+			if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+				var mi := n as MeshInstance3D
+				for s in mi.mesh.get_surface_count():
+					var mat := mi.get_surface_override_material(s)
+					if mat is StandardMaterial3D and (mat as StandardMaterial3D).resource_name.to_lower().contains("flame"):
+						flame_ok = (mat as StandardMaterial3D).emission_energy_multiplier <= 2.5
+			for c in n.get_children():
+				stk.append(c)
+	var mask_ok := rig_torch.has_torch_light() and ((rig_torch._torch_light.light_cull_mask & 2) == 0)
+	_assert(flame_ok and mask_ok, "v0.57.0: Fackel deckelt Flammen-Emission & blendet Viewmodel-Layer 2 aus (flame_ok=%s, mask_ok=%s)" % [str(flame_ok), str(mask_ok)])
+	rig_torch.queue_free()
+
+	# 6) Optimierte modulare GLBs weiter sauber instanziierbar
+	var sample_glbs := [
+		"res://assets/models/modular_buildings/mod_wand_fachwerk_fenster.glb",
+		"res://assets/models/modular_buildings/mod_wand_stein.glb",
+		"res://assets/models/buildings/haus_schmied.glb",
+		"res://assets/models/props/dorf_zaun_blumen.glb",
+	]
+	var glbs_ok := true
+	var bad_glb := ""
+	for gp in sample_glbs:
+		var ps := ResourceLoader.load(gp) as PackedScene
+		if ps == null:
+			glbs_ok = false
+			bad_glb = gp
+			break
+		var inst := ps.instantiate()
+		if inst == null:
+			glbs_ok = false
+			bad_glb = gp
+			break
+		inst.free()
+	_assert(glbs_ok, "v0.57.0: gltfpack-optimierte GLBs laden & instanziieren sauber (%s)" % ("OK" if bad_glb.is_empty() else bad_glb))
+	await process_frame

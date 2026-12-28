@@ -38,8 +38,13 @@ textures/canvas_textures/default_texture_filter=2
 textures/default_filters/anisotropic_filtering_level=4
 anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/screen_space_aa=0
-mesh_lod/lod_change/threshold_pixels=0.0
+mesh_lod/lod_change/threshold_pixels=1.25
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/positional_shadow/atlas_size=2048
 environment/defaults/default_clear_color=Color(0.055, 0.145, 0.245, 1)
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+jolt_physics_3d/limits/max_bodies=65536

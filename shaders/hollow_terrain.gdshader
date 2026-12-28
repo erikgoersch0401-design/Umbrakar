@@ -230,8 +230,8 @@ void fragment() {
 	vec3 wn = normalize(v_world_norm);
 	float slope = clamp(wn.y, -1.0, 1.0);
 	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
-	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 95.0);
-	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 88.0);
+	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 140.0);
+	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 170.0);
 
 	// Scharfe, weiche Triplanar-Gewichte -> kein UV-Strecken an steilen Klippen
 	vec3 blend = pow(abs(wn), vec3(4.5));
@@ -272,21 +272,29 @@ void fragment() {
 	if (b_l2 != b_l1 && b_w2 >= 0.01) {
 		vec3 col2; vec3 nor2; float rough2; vec3 emis2;
 		sample_biome_layer(b_l2, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, col2, nor2, rough2, emis2);
-		float feather = clamp(b_w2 + (n_patch - 0.5) * 0.14 + (n_fine - 0.5) * 0.06, 0.0, 1.0);
+		float h1_proxy = dot(col, vec3(0.299, 0.587, 0.114)) + (1.0 - base_rough) * 0.25;
+		float h2_proxy = dot(col2, vec3(0.299, 0.587, 0.114)) + (1.0 - rough2) * 0.25;
+		float raw_f = clamp(b_w2 + (n_patch - 0.5) * 0.14 + (n_fine - 0.5) * 0.06, 0.0, 1.0);
+		float feather = clamp((raw_f + (h2_proxy - h1_proxy) * 0.38 - 0.5) * 2.4 + 0.5, 0.0, 1.0);
 		col = mix(col, col2, feather);
 		norm_mix = mix(norm_mix, nor2, feather);
 		base_rough = mix(base_rough, rough2, feather);
 		emissive_out = mix(emissive_out, emis2, feather);
 	}
 
-	// Leichte Mikro-Tiefe ohne die originalen 1K-PBR-Farben zu vermatschen
-	col *= mix(0.92, 1.06, n_micro);
+	// Leichte Mikro-Tiefe & sanfte Spalten-AO ohne die originalen 1K-PBR-Farben zu vermatschen
+	col *= mix(0.90, 1.06, n_micro);
+	float luma_ao = dot(col, vec3(0.30, 0.59, 0.11));
+	col *= mix(0.84, 1.04, clamp(luma_ao * 1.15 + 0.15, 0.0, 1.0));
 	// Sandgebirge (10): warmes Gold-Ocker gegen ueberbelichteten weissen Sand
 	if (b_l1 == 10 && cave_mask < 0.2) {
-		col *= vec3(0.82, 0.72, 0.56);
+		col *= vec3(0.80, 0.70, 0.54);
 	} else if ((b_l1 == 0 || b_l1 == 2 || b_l1 == 4) && cave_mask < 0.2) {
 		// Sattes natuerliches Wiesen-/Almgruen statt grellem Pastell-Weissgruen
-		col *= vec3(0.60, 0.72, 0.46);
+		col *= vec3(0.54, 0.68, 0.40);
+	} else if (b_l1 == 1 && cave_mask < 0.2) {
+		// Fichtenwald: erdig-moosiger Nadelboden statt blassem Graubeige
+		col *= vec3(0.68, 0.74, 0.54);
 	} else if (b_l1 == 6 && cave_mask < 0.2) {
 		col = min(col, vec3(0.76, 0.80, 0.84));
 	} else if (b_l1 == 15 && cave_mask < 0.2) {
@@ -296,6 +304,13 @@ void fragment() {
 		norm_mix = mix(norm_mix, vec3(0.5, 0.5, 1.0), 0.82);
 		base_rough = max(base_rough, 0.96);
 		emissive_out *= smoothstep(0.58, 0.90, n_patch) * 0.52;
+	}
+
+	// Fern-Relief-Modulation gegen flache Plastik-Huegel im DistantTerrain
+	if (u_is_distant_terrain > 0.5 && cave_mask < 0.2) {
+		float dist_strata = mix(0.86, 1.10, strata * 0.6 + n_macro * 0.4);
+		float dist_slope_shade = mix(0.78, 1.04, smoothstep(0.35, 0.85, slope));
+		col *= dist_strata * dist_slope_shade;
 	}
 
 	// 2) Fels & Erde fuer Steilwaende / gegrabene Flaechen / Untergrund
@@ -347,10 +362,13 @@ void fragment() {
 			c_rock_use = mix(col, rock_col, 0.38);
 			n_rock_use = mix(norm_mix, rock_n, 0.38);
 		}
-		col = mix(col, c_rock_use, cliff_mask * 0.88);
-		norm_mix = mix(norm_mix, n_rock_use, cliff_mask * 0.88);
-		base_rough = mix(base_rough, 0.90, cliff_mask * 0.7);
-		emissive_out *= (1.0 - cliff_mask * 0.85);
+		float h_grass = dot(col, vec3(0.299, 0.587, 0.114));
+		float h_rock = dot(c_rock_use, vec3(0.299, 0.587, 0.114)) + 0.12 * strata;
+		float cliff_hb = clamp((cliff_mask * 0.92 + (h_rock - h_grass) * 0.32 - 0.5) * 2.2 + 0.5, 0.0, 1.0);
+		col = mix(col, c_rock_use, cliff_hb * 0.94);
+		norm_mix = mix(norm_mix, n_rock_use, cliff_hb * 0.92);
+		base_rough = mix(base_rough, 0.90, cliff_hb * 0.74);
+		emissive_out *= (1.0 - cliff_hb * 0.85);
 	}
 	if (earth_slope_mask > 0.01) {
 		col = mix(col, earth_col, earth_slope_mask * 0.65);

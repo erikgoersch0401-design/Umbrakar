@@ -112,15 +112,31 @@ func set_equipped_item(item_id: String) -> void:
 				# Fackel minimal tiefer in den Griff schieben, damit Flamme klar ueber Daumen steht
 				if ItemCatalog.get_tool_category(item_id) == "torch":
 					_model_root.position = Vector3(0.0, -0.02, 0.0)
+				_enhance_tool_pbr_materials(_model_root)
+				if _is_viewmodel:
+					_set_visual_layer_recursive(_model_root, 2, true)
 				_rig_pivot.add_child(_model_root)
 				if ItemCatalog.get_tool_category(item_id) == "torch":
 					_torch_light = OmniLight3D.new()
-					_torch_light.position = Vector3(0.0, 0.62, 0.0)
-					_torch_light.light_color = Color(1.0, 0.66, 0.28)
-					_torch_light.light_energy = 2.8
-					_torch_light.omni_range = 15.0
+					_torch_light.position = Vector3(0.0, 0.65, -0.45)
+					_torch_light.light_color = Color(1.0, 0.62, 0.22)
+					_torch_light.light_energy = 1.65
+					_torch_light.omni_range = 16.0
+					_torch_light.omni_attenuation = 1.40
+					_torch_light.light_cull_mask = 0xFFFFFFFD # Layer 2 (1st-Person Viewmodels) aussparen -> kein Gelb-Ausbrennen!
 					_torch_light.shadow_enabled = false
 					_model_root.add_child(_torch_light)
+					if _is_viewmodel:
+						var vm_fill := OmniLight3D.new()
+						vm_fill.name = "TorchViewmodelFill"
+						vm_fill.position = Vector3(0.0, 0.45, 0.0)
+						vm_fill.light_color = Color(1.0, 0.62, 0.28)
+						vm_fill.light_energy = 0.14
+						vm_fill.omni_range = 0.95
+						vm_fill.omni_attenuation = 2.0
+						vm_fill.light_cull_mask = 2 # NUR Layer 2 Viewmodels -> dezentes warmes Fackel-Streiflicht bei Nacht/Schatten
+						vm_fill.shadow_enabled = false
+						_model_root.add_child(vm_fill)
 
 		var hand_path := ""
 		if _is_viewmodel:
@@ -131,6 +147,8 @@ func set_equipped_item(item_id: String) -> void:
 		if hand_packed != null:
 			_arm_root = hand_packed.instantiate() as Node3D
 			if _arm_root != null:
+				if _is_viewmodel:
+					_set_visual_layer_recursive(_arm_root, 2, true)
 				_rig_pivot.add_child(_arm_root)
 		visible = _model_root != null
 	else:
@@ -145,10 +163,117 @@ func set_equipped_item(item_id: String) -> void:
 			if open_packed != null:
 				_arm_root = open_packed.instantiate() as Node3D
 				if _arm_root != null:
+					_set_visual_layer_recursive(_arm_root, 2, true)
 					_rig_pivot.add_child(_arm_root)
 			visible = _arm_root != null
 		else:
 			visible = false
+
+
+func _set_visual_layer_recursive(node: Node, layer_mask: int, no_shadow: bool = false) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.layers = layer_mask
+		if no_shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_set_visual_layer_recursive(ch, layer_mask, no_shadow)
+
+
+func _enhance_tool_pbr_materials(root_node: Node) -> void:
+	if root_node == null:
+		return
+	HollowMaterials.ensure_initialized()
+	var stack: Array[Node] = [root_node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in mi.mesh.get_surface_count():
+					var base_mat := mi.get_active_material(s)
+					if base_mat is StandardMaterial3D:
+						var dup := (base_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						var mname := dup.resource_name.to_lower()
+						dup.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+						if mname.contains("flame"):
+							dup.albedo_color = Color(1.0, 0.44, 0.06)
+							dup.emission_enabled = true
+							dup.emission = Color(1.0, 0.40, 0.04)
+							dup.emission_energy_multiplier = 1.25
+							dup.roughness = 0.25
+						elif mname.contains("ember"):
+							dup.albedo_color = Color(0.68, 0.16, 0.03)
+							dup.emission_enabled = true
+							dup.emission = Color(0.95, 0.26, 0.03)
+							dup.emission_energy_multiplier = 0.95
+							dup.roughness = 0.72
+						elif mname.contains("wood"):
+							dup.albedo_texture = HollowMaterials._tex_pbr.get("bark_dark_diff", null)
+							dup.normal_enabled = true
+							dup.normal_texture = HollowMaterials._tex_pbr.get("bark_dark_nor", null)
+							dup.normal_scale = 1.15
+							dup.roughness_texture = HollowMaterials._tex_pbr.get("bark_dark_rough", null)
+							dup.roughness = 0.88
+							dup.metallic = 0.0
+							dup.albedo_color = Color(0.72, 0.56, 0.42) if mname.contains("dark") else Color(0.86, 0.70, 0.54)
+							dup.uv1_triplanar = true
+							dup.uv1_scale = Vector3(2.8, 2.8, 2.8)
+						elif mname.contains("stone"):
+							dup.albedo_texture = HollowMaterials._tex_pbr.get("rock_diff", null)
+							dup.normal_enabled = true
+							dup.normal_texture = HollowMaterials._tex_pbr.get("rock_nor", null)
+							dup.normal_scale = 1.35
+							dup.roughness_texture = HollowMaterials._tex_pbr.get("rock_rough", null)
+							dup.roughness = 0.84
+							dup.metallic = 0.04
+							dup.albedo_color = Color(0.78, 0.80, 0.82)
+							dup.uv1_triplanar = true
+							dup.uv1_scale = Vector3(3.2, 3.2, 3.2)
+						elif mname.contains("iron") or mname.contains("gold"):
+							dup.normal_enabled = true
+							dup.normal_texture = HollowMaterials._tex_pbr.get("rock_nor", null)
+							dup.normal_scale = 0.40
+							dup.roughness_texture = HollowMaterials._tex_pbr.get("rock_rough", null)
+							dup.metallic = 0.90 if mname.contains("gold") else 0.86
+							dup.roughness = 0.34 if mname.contains("gold") else (0.44 if mname.contains("dark") else 0.36)
+							dup.uv1_triplanar = true
+							dup.uv1_scale = Vector3(2.6, 2.6, 2.6)
+						elif mname.contains("leather") or mname.contains("rope"):
+							dup.albedo_texture = HollowMaterials._tex_pbr.get("earth_diff", null)
+							dup.normal_enabled = true
+							dup.normal_texture = HollowMaterials._tex_pbr.get("earth_nor", null)
+							dup.normal_scale = 0.90
+							dup.roughness = 0.90
+							dup.metallic = 0.0
+							dup.albedo_color = Color(0.62, 0.48, 0.32) if mname.contains("rope") else Color(0.50, 0.34, 0.22)
+							dup.uv1_triplanar = true
+							dup.uv1_scale = Vector3(3.8, 3.8, 3.8)
+						mi.set_surface_override_material(s, dup)
+		for ch in cur.get_children():
+			stack.append(ch)
+
+
+func has_enhanced_pbr_materials() -> bool:
+	if _model_root == null or not is_instance_valid(_model_root):
+		return false
+	var stack: Array[Node] = [_model_root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				for s in mi.mesh.get_surface_count():
+					var mat := mi.get_surface_override_material(s)
+					if mat is StandardMaterial3D:
+						var sm := mat as StandardMaterial3D
+						if sm.normal_enabled or sm.uv1_triplanar or (sm.emission_enabled and sm.emission_energy_multiplier <= 2.5):
+							return true
+		for ch in cur.get_children():
+			stack.append(ch)
+	return false
 
 
 func has_gripping_hand() -> bool:
@@ -188,7 +313,7 @@ func _process(delta: float) -> void:
 	var bob_x := (cos(_bob_phase * 0.5) * (0.010 * move_factor) * side_sign) if _is_viewmodel else 0.0
 	var bob_y := (sin(_bob_phase) * (0.008 + 0.012 * move_factor)) if _is_viewmodel else 0.0
 	if _torch_light != null and is_instance_valid(_torch_light):
-		_torch_light.light_energy = 2.6 + sin(_bob_phase * 3.1) * 0.35 + cos(_bob_phase * 5.3) * 0.18
+		_torch_light.light_energy = 1.50 + sin(_bob_phase * 3.1) * 0.22 + cos(_bob_phase * 5.3) * 0.12
 
 	if _swing_timer > 0.0:
 		_swing_timer = maxf(0.0, _swing_timer - delta)

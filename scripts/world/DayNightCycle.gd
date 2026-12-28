@@ -199,7 +199,7 @@ func _apply_lighting() -> void:
 		_sun_light.rotation = Vector3(pitch, yaw, 0.0)
 		var warm_col := Color("#FF9D52").lerp(Color("#FFF5E4"), clampf(sun_height * 2.0, 0.0, 1.0))
 		_sun_light.light_color = warm_col
-		_sun_light.light_energy = lerpf(0.52, 1.18, day_factor) * weather_sun_mult
+		_sun_light.light_energy = lerpf(0.62, 1.48, day_factor) * weather_sun_mult
 		_sun_light.shadow_enabled = true
 	else:
 		_sun_light.rotation = Vector3(-0.72, -0.65, 0.0)
@@ -208,8 +208,8 @@ func _apply_lighting() -> void:
 		_sun_light.shadow_enabled = false
 
 	# Satte, natuerliche Tages- und warm-goldene Abendstimmung (nicht ausgewaschen!)
-	var day_sky_top := Color("#1B589E")
-	var day_sky_hor := Color("#7FAECF")
+	var day_sky_top := Color("#134B96")
+	var day_sky_hor := Color("#6DA5D1")
 	var dusk_sky_top := Color("#213560")
 	var dusk_sky_hor := Color("#D88952")
 	var night_sky_top := Color("#071426")
@@ -252,28 +252,37 @@ func _apply_lighting() -> void:
 	if is_underwater:
 		var uw_t := clampf(underwater_depth / 10.0, 0.0, 1.0)
 		var uw_col := Color("#0E5D85").lerp(Color("#052842"), uw_t)
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		_env.ambient_light_color = Color("#2480A8").lerp(Color("#0D3B56"), uw_t)
 		_env.ambient_light_energy = 0.72
 		_env.fog_light_color = uw_col
 		_env.fog_density = lerpf(0.046, 0.092, uw_t)
+		_env.fog_aerial_perspective = 0.0
 		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.96
 	elif _is_underground_cave or is_fire_cave:
 		var prof := UndergroundLayerSystem.get_layer_visual_profile(_underground_layer_id if _is_underground_cave else "hollow")
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		_env.ambient_light_color = prof.get("ambient_color", Color(0.28, 0.32, 0.38))
 		_env.ambient_light_energy = float(prof.get("ambient_energy", 0.58))
 		_env.fog_light_color = prof.get("fog_color", Color(0.06, 0.08, 0.11))
 		_env.fog_density = float(prof.get("fog_density", 0.011))
+		_env.fog_aerial_perspective = 0.0
 		_env.fog_height_density = 0.0
 		_env.fog_sky_affect = 0.98
 		_sun_light.light_energy *= float(prof.get("sun_energy_mult", 0.0))
 		_sun_light.shadow_enabled = false
 	else:
+		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_env.ambient_light_sky_contribution = 0.85
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#93B2CE"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
-		_env.ambient_light_energy = lerpf(0.22, 0.30, day_factor) * weather_ambient_mult
+		_env.ambient_light_energy = lerpf(0.20, 0.36, day_factor) * weather_ambient_mult
 		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.4, base_fog_density, day_factor) * weather_fog_mult, 0.00045, 0.020)
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.25, base_fog_density * 0.82, day_factor) * weather_fog_mult, 0.00032, 0.018)
+		_env.fog_aerial_perspective = 0.58
+		_env.fog_sun_scatter = 0.28
 		_env.fog_height = 46.0
 		_env.fog_height_density = clampf(0.0085 * weather_fog_mult, 0.0, 0.06)
 		_env.fog_sky_affect = 0.12
+		_env.volumetric_fog_albedo = sky_hor.lerp(Color(0.95, 0.90, 0.84), dusk_factor * 0.45)
 	HollowMaterials.set_water_sky_reflect(sky_hor.lerp(sky_top, 0.45))

@@ -1305,24 +1305,41 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 	var env := world_env.environment
 	var ss := get_node_or_null("/root/SettingsStore")
 	var preset := preset_override if not preset_override.is_empty() else (str(ss.performance_preset) if ss != null else "Hoch")
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	var vp := get_viewport()
+	var lod_thresh := 1.25
 	match preset:
 		"Mittel":
 			env.ssil_enabled = false
 			env.ssr_enabled = false
 			env.volumetric_fog_enabled = false
 			env.ssao_radius = 1.1
+			env.ssao_intensity = 1.35
+			lod_thresh = 2.0
 		"Ultra":
 			env.ssil_enabled = true
+			env.ssil_radius = 6.0
+			env.ssil_intensity = 0.90
 			env.ssr_enabled = true
-			env.ssr_max_steps = 24
+			env.ssr_max_steps = 48
 			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = 0.0016
+			env.volumetric_fog_length = 180.0
 			env.ssao_radius = 1.6
+			env.ssao_intensity = 1.85
+			lod_thresh = 0.75
 		_:
-			env.ssil_enabled = false
-			env.ssr_enabled = false
-			env.volumetric_fog_enabled = false
-			env.ssao_radius = 1.4
+			env.ssil_enabled = true
+			env.ssil_radius = 4.5
+			env.ssil_intensity = 0.72
+			env.ssr_enabled = true
+			env.ssr_max_steps = 28
+			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = 0.0014
+			env.volumetric_fog_length = 140.0
+			env.ssao_radius = 1.35
+			env.ssao_intensity = 1.65
+			lod_thresh = 1.25
 
 	var use_ssao: bool = true if ss == null else bool(ss.ssao_enabled)
 	env.ssao_enabled = use_ssao
@@ -1333,6 +1350,7 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 
 	var use_override := not preset_override.is_empty()
 	if sun_moon_light != null:
+		sun_moon_light.directional_shadow_blend_splits = true
 		var sq: String = preset if (use_override or ss == null) else str(ss.shadow_quality)
 		match sq:
 			"Niedrig":
@@ -1342,10 +1360,10 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 				sun_moon_light.directional_shadow_max_distance = 110.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			"Ultra":
-				sun_moon_light.directional_shadow_max_distance = 200.0
+				sun_moon_light.directional_shadow_max_distance = 220.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 			_:
-				sun_moon_light.directional_shadow_max_distance = 140.0
+				sun_moon_light.directional_shadow_max_distance = 160.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 
 	if vp != null:
@@ -1357,7 +1375,7 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 				vp.msaa_3d = Viewport.MSAA_4X
 			_:
 				vp.msaa_3d = Viewport.MSAA_2X
-		vp.mesh_lod_threshold = 0.0
+		vp.mesh_lod_threshold = lod_thresh
 		vp.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
 		vp.texture_mipmap_bias = -0.35
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if ms >= 2 else Viewport.SCREEN_SPACE_AA_FXAA

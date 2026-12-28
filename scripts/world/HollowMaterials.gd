@@ -121,6 +121,8 @@ static func ensure_initialized() -> void:
 	_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
+	_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.28, 0.32))
+	_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.055, 0.125))
 	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_water_mat.set_shader_parameter("u_is_distant", 0.0)
@@ -160,6 +162,8 @@ static func ensure_initialized() -> void:
 	_distant_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_distant_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_distant_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
+	_distant_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.26, 0.30))
+	_distant_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.052, 0.120))
 	_distant_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_distant_water_mat.set_shader_parameter("u_is_distant", 1.0)
 	_distant_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
@@ -180,8 +184,8 @@ static func ensure_initialized() -> void:
 	_grass_mat.set_shader_parameter("u_sway_scale", 0.20)
 	_grass_mat.set_shader_parameter("u_height_bias", 0.05)
 
-	_bark_dark_mat = _build_bark_material("bark_dark", Color(0.84, 0.78, 0.72), 0.92)
-	_bark_light_mat = _build_bark_material("bark_light", Color(1.06, 1.05, 1.02), 0.88)
+	_bark_dark_mat = _build_bark_material("bark_dark", Color(0.76, 0.70, 0.64), 0.92)
+	_bark_light_mat = _build_bark_material("bark_light", Color(1.02, 1.00, 0.97), 0.88)
 
 
 static func get_terrain_material() -> ShaderMaterial:
@@ -579,7 +583,7 @@ static func _build_bark_material(prefix: String, tint: Color, rough: float) -> S
 	mat.albedo_texture = _tex_pbr[prefix + "_diff"]
 	mat.normal_enabled = true
 	mat.normal_texture = _tex_pbr[prefix + "_nor"]
-	mat.normal_scale = 1.25
+	mat.normal_scale = 1.45
 	mat.roughness = rough
 	mat.roughness_texture = _tex_pbr[prefix + "_rough"]
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
