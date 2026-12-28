@@ -1242,6 +1242,7 @@ func build_village_campfire(
 	fl.light_energy = 2.4
 	fl.omni_range = 7.0
 	fl.omni_attenuation = 1.4
+	fl.shadow_enabled = false
 	root.add_child(fl)
 
 	var col_sb := StaticBody3D.new()

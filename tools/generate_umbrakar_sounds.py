@@ -132,40 +132,40 @@ def gen_footsteps(rng: np.random.Generator) -> dict:
         w = rng.standard_normal(t.shape[0])
         p = _pink_noise(t.shape[0], rng)
 
-        # earth: dull heel thud + gritty soil crunch + short toe-off
-        thud = _sine_sweep(t, 128 + rng.uniform(-12, 12), 54) * _env_ad(t, 0.006, 26.0)
-        grit = _bandpass(w, 850, 3100) * _env_ad(t, 0.012, 19.0)
-        toe = _bandpass(p, 320, 1400) * np.exp(-((t - 0.11) / 0.04) ** 2)
-        out[d / f"step_earth_0{i+1}.wav"] = _normalize(thud * 0.72 + grit * 0.36 + toe * 0.28)
+        # earth: light natural heel + soil crunch (no heavy sub-bass boom)
+        thud = _bandpass(p, 160, 420) * _env_ad(t, 0.008, 30.0)
+        grit = _bandpass(w, 900, 3600) * _env_ad(t, 0.012, 22.0)
+        toe = _bandpass(p, 520, 1800) * np.exp(-((t - 0.10) / 0.036) ** 2)
+        out[d / f"step_earth_0{i+1}.wav"] = _normalize(thud * 0.28 + grit * 0.52 + toe * 0.30, target_db=-11.0)
 
-        # grass: soft thump + crisp rustle
-        thump_g = _sine_sweep(t, 105 + rng.uniform(-8, 8), 50) * _env_ad(t, 0.010, 28.0)
-        rustle = _bandpass(w, 2100, 5600) * _env_ad(t, 0.018, 16.0)
-        out[d / f"step_grass_0{i+1}.wav"] = _normalize(thump_g * 0.48 + rustle * 0.58)
+        # grass: gentle soft brush + crisp rustle
+        thump_g = _bandpass(p, 180, 440) * _env_ad(t, 0.010, 32.0)
+        rustle = _bandpass(w, 2200, 6200) * _env_ad(t, 0.016, 18.0)
+        out[d / f"step_grass_0{i+1}.wav"] = _normalize(thump_g * 0.22 + rustle * 0.68, target_db=-11.5)
 
-        # stone: sharp sole clack
-        clack = _biquad_bp(w, 1650 + rng.uniform(-180, 180), 4.0) * _env_ad(t, 0.002, 52.0)
-        heel = _sine_sweep(t, 240 + rng.uniform(-20, 20), 95) * _env_ad(t, 0.002, 46.0)
-        taps = _bandpass(w, 3200, 6800) * _env_ad(t, 0.002, 68.0)
-        out[d / f"step_stone_0{i+1}.wav"] = _normalize(clack * 0.75 + heel * 0.55 + taps * 0.30)
+        # stone: crisp subtle sole tap
+        clack = _biquad_bp(w, 1750 + rng.uniform(-160, 160), 4.0) * _env_ad(t, 0.002, 54.0)
+        heel = _bandpass(p, 260, 720) * _env_ad(t, 0.003, 48.0)
+        taps = _bandpass(w, 3200, 7000) * _env_ad(t, 0.002, 68.0)
+        out[d / f"step_stone_0{i+1}.wav"] = _normalize(clack * 0.68 + heel * 0.28 + taps * 0.32, target_db=-11.0)
 
         # sand: soft dry granular hiss/crunch
-        sand_c = _bandpass(w, 1200, 4800) * _env_ad(t, 0.025, 13.5)
-        sand_l = _one_pole_lp(p, 260) * _env_ad(t, 0.018, 18.0)
-        out[d / f"step_sand_0{i+1}.wav"] = _normalize(sand_c * 0.70 + sand_l * 0.38)
+        sand_c = _bandpass(w, 1350, 5200) * _env_ad(t, 0.022, 15.0)
+        sand_l = _bandpass(p, 280, 900) * _env_ad(t, 0.016, 20.0)
+        out[d / f"step_sand_0{i+1}.wav"] = _normalize(sand_c * 0.72 + sand_l * 0.24, target_db=-12.0)
 
-        # wood: hollow warm plank thud
-        wood_r1 = _biquad_bp(w, 210 + rng.uniform(-25, 25), 5.5) * _env_ad(t, 0.003, 32.0)
-        wood_r2 = _sine_sweep(t, 165 + rng.uniform(-15, 15), 88) * _env_ad(t, 0.003, 28.0)
-        wood_t = _bandpass(w, 900, 2400) * _env_ad(t, 0.002, 45.0)
-        out[d / f"step_wood_0{i+1}.wav"] = _normalize(wood_r1 * 0.72 + wood_r2 * 0.65 + wood_t * 0.25)
+        # wood: warm hollow plank tap (reduced low boom)
+        wood_r1 = _biquad_bp(w, 260 + rng.uniform(-25, 25), 5.0) * _env_ad(t, 0.003, 36.0)
+        wood_r2 = _bandpass(p, 190, 520) * _env_ad(t, 0.003, 32.0)
+        wood_t = _bandpass(w, 950, 2600) * _env_ad(t, 0.002, 46.0)
+        out[d / f"step_wood_0{i+1}.wav"] = _normalize(wood_r1 * 0.48 + wood_r2 * 0.30 + wood_t * 0.34, target_db=-11.0)
 
-        # water: splashy bandpass bursts
-        tw = _t(0.32)
+        # water: soft splashy bandpass bursts
+        tw = _t(0.30)
         ww = rng.standard_normal(tw.shape[0])
-        splash = _bandpass(ww, 650, 4600) * _env_ad(tw, 0.014, 11.5)
-        bloop = _sine_sweep(tw, 280 + rng.uniform(-30, 40), 620) * np.exp(-((tw - 0.09) / 0.035) ** 2)
-        out[d / f"step_water_0{i+1}.wav"] = _normalize(splash * 0.78 + bloop * 0.26)
+        splash = _bandpass(ww, 750, 4800) * _env_ad(tw, 0.014, 12.5)
+        bloop = _sine_sweep(tw, 340 + rng.uniform(-30, 40), 660) * np.exp(-((tw - 0.09) / 0.032) ** 2)
+        out[d / f"step_water_0{i+1}.wav"] = _normalize(splash * 0.72 + bloop * 0.14, target_db=-10.5)
     return out
 
 

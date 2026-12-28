@@ -20,11 +20,11 @@ const CHUNK_HEIGHT := 256
 const COLLISION_RADIUS := 3
 const PRECOMPUTE_COL_RADIUS := 4
 const MAX_CONCURRENT_JOBS := 16
-const MAX_COMMITS_PER_FRAME := 6
-const OVERVIEW_COMMITS_PER_FRAME := 14
+const MAX_COMMITS_PER_FRAME := 4
+const OVERVIEW_COMMITS_PER_FRAME := 6
 const PRELOAD_COMMITS_PER_FRAME := 20
-const COMMIT_TIME_BUDGET_USEC := 8000
-const OVERVIEW_COMMIT_TIME_BUDGET_USEC := 11000
+const COMMIT_TIME_BUDGET_USEC := 4500
+const OVERVIEW_COMMIT_TIME_BUDGET_USEC := 6000
 const FAR_CHUNK_COMMIT_INTERVAL := 0.03
 const NEAR_URGENT_RADIUS := 14
 const LOD0_RADIUS := 4
@@ -841,7 +841,7 @@ func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow
 	mmi.lod_bias = 4.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	parent.add_child(mmi)
 	return mmi
 
@@ -865,7 +865,7 @@ func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shad
 	mmi.lod_bias = 4.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	parent.add_child(mmi)
 	return mmi
 
@@ -874,13 +874,13 @@ func get_prop_visibility_ranges() -> Dictionary:
 	var full_end := maxf(352.0, float(target_render_distance + KEEP_VISIBLE_MARGIN) * float(CHUNK_SIZE) + 32.0)
 	return {
 		"tree_end": full_end,
-		"tree_margin": 0.0,
-		"rock_end": full_end,
-		"rock_margin": 0.0,
-		"ground_end": full_end,
-		"ground_margin": 0.0,
-		"crystal_end": full_end,
-		"crystal_margin": 0.0
+		"tree_margin": 48.0,
+		"rock_end": minf(full_end, 240.0),
+		"rock_margin": 40.0,
+		"ground_end": minf(full_end, 128.0),
+		"ground_margin": 28.0,
+		"crystal_end": minf(full_end, 160.0),
+		"crystal_margin": 28.0
 	}
 
 
@@ -895,7 +895,7 @@ func _apply_prop_visibility_to_loaded_chunks() -> void:
 				var grp := str(ch.get_meta("prop_group"))
 				var mmi := ch as MultiMeshInstance3D
 				mmi.lod_bias = 4.0
-				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 				match grp:
 					"tree":
 						mmi.visibility_range_end = float(vr["tree_end"])

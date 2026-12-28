@@ -447,6 +447,7 @@ static func _add_smelting_furnace(parent: Node3D, node_name: String, origin: Vec
 	fl.light_energy = 2.8
 	fl.omni_range = 7.5
 	fl.omni_attenuation = 1.4
+	fl.shadow_enabled = false
 	g.add_child(fl)
 
 	if add_col:

@@ -917,13 +917,23 @@ func _physics_process(delta: float) -> void:
 			_sprint_toggled_on = false
 	_prev_sprint_phys = sprint_held
 	var sprinting := (_sprint_toggled_on if _sprint_toggle_mode else sprint_held) and stamina > 2.0
+	var is_peaceful_diff := difficulty.to_lower() in ["sanft", "friedlich"]
 	if not fly_mode:
-		if sprinting and moving_any:
+		if is_peaceful_diff:
+			if stamina < MAX_STAMINA:
+				stamina = MAX_STAMINA
+				stamina_changed.emit(stamina, MAX_STAMINA)
+		elif sprinting and moving_any:
 			stamina = maxf(0.0, stamina - 18.0 * _cold_stamina_mult * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
 		elif stamina < MAX_STAMINA:
 			stamina = minf(MAX_STAMINA, stamina + 14.0 * delta)
 			stamina_changed.emit(stamina, MAX_STAMINA)
+	# LMB gedrueckt halten baut dauerhaft weiter ab
+	if not paused and not is_dead and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and _attack_cooldown_timer <= 0.0:
+		_target_ray_dirty = true
+		_try_primary_action()
+	if not fly_mode:
 		if is_in_lava():
 			_lava_dmg_timer += delta
 			if _lava_dmg_timer >= 0.50:
