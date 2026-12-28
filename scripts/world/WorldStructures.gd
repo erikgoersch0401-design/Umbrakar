@@ -2656,7 +2656,11 @@ func _build_openable_barrel(
 		"pos": wpos,
 		"opened": false,
 		"label": label,
+		"container_id": "%s_%s" % [lm_key, node_name],
 		"container_type": "fass",
+		"slot_count": 3,
+		"columns": 3,
+		"rows": 1,
 		"loot": _build_container_loot("fass", sk, salt),
 		"village_key": lm_key,
 	}

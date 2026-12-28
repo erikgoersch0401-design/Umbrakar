@@ -7489,7 +7489,7 @@ func _test_v059_living_village() -> void:
 	var l3 := ws59.build_village_lantern(seat_stage, "l3", "hanging", Vector3(3.0, 0.0, 4.0), 0.0, Color(1.0, 0.80, 0.42), false, "v59")
 	var lm_npc := VillageResident.new()
 	seat_stage.add_child(lm_npc)
-	lm_npc.setup("laternenmeisterin", "Laternenmeisterin", Vector3(-4.0, 0.0, 4.8), [Vector3(-4.0, 0.0, 4.8)], false, {}, null, ws59, "v59", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "female"})
+	lm_npc.setup("laternenmeisterin", "Laternenmeisterin", Vector3(-4.0, 0.0, 4.8), [Vector3(-4.0, 0.0, 4.8)], false, {}, null, null, "v59", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "female", "world_structures": ws59})
 	lm_npc.set_lantern_route([l1, l2, l3])
 	_assert(lm_npc.trigger_lantern_round(true), "v0.59.0: Laternenmeisterin startet Morgen-Rundgang (06:00 AN)")
 	for _i in 120:
