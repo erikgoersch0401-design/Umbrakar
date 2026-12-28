@@ -39,6 +39,8 @@ var _hand_attach_left: BoneAttachment3D = null
 var _tool_rig_left: EquippedToolRig = null
 var _has_left_tool: bool = false
 var _left_is_torch: bool = false
+var _left_is_shield: bool = false
+var _hand_grip_mod: HandGripModifier = null
 var _swing_timer_left: float = 0.0
 var _swing_duration: float = 0.42
 var _cur_bone_euler: Dictionary = {}
@@ -91,6 +93,10 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
+		_hand_grip_mod = HandGripModifier.new()
+		_hand_grip_mod.name = "HandGripModifier"
+		_skeleton.add_child(_hand_grip_mod)
+		var use_skel_fist := _hand_grip_mod.has_mixamo_fingers(_skeleton)
 		var r_hand_bone := ""
 		for cand in ["mixamorig_RightHand", "mixamorig:RightHand", "RightHand", "Hand_R", "Hand.R"]:
 			if _bone_idx.has(cand):
@@ -103,6 +109,7 @@ func _load_character() -> void:
 			_skeleton.add_child(_hand_attach)
 			_tool_rig = EquippedToolRig.new()
 			_tool_rig.name = "ThirdPersonToolRig"
+			_tool_rig.set_use_skeletal_fist(use_skel_fist)
 			_tool_rig.configure(false, false)
 			_hand_attach.add_child(_tool_rig)
 		var l_hand_bone := ""
@@ -117,6 +124,7 @@ func _load_character() -> void:
 			_skeleton.add_child(_hand_attach_left)
 			_tool_rig_left = EquippedToolRig.new()
 			_tool_rig_left.name = "ThirdPersonLeftToolRig"
+			_tool_rig_left.set_use_skeletal_fist(use_skel_fist)
 			_tool_rig_left.configure(false, true)
 			_hand_attach_left.add_child(_tool_rig_left)
 		for cand in ["mixamorig_Head", "mixamorig:Head", "Head"]:
@@ -152,15 +160,32 @@ func _load_character() -> void:
 		set_equipped_armor(pending_a)
 
 
+func _sync_hand_grip_modifier(instant: bool = false) -> void:
+	if _hand_grip_mod == null or not is_instance_valid(_hand_grip_mod):
+		return
+	var r_hold := _has_equipped_tool and (_tool_rig != null and _tool_rig.has_tool_model())
+	var l_hold := _has_left_tool and (_tool_rig_left != null and _tool_rig_left.has_tool_model())
+	var s_guard := l_hold and _left_is_shield and (not _is_sitting)
+	_hand_grip_mod.is_blocking = _is_blocking
+	if instant:
+		_hand_grip_mod.set_instant_weights(r_hold, l_hold, s_guard)
+	else:
+		_hand_grip_mod.grip_right = r_hold
+		_hand_grip_mod.grip_left = l_hold
+		_hand_grip_mod.left_shield_guard = s_guard
+
+
 func set_sitting(sitting: bool) -> void:
 	_is_sitting = sitting
 	if sitting and _has_baked_anims and _anim_player != null and _anim_player.has_animation("Sitzen"):
 		current_motion_state = "sit"
 		_play_baked_anim("Sitzen", 1.0, 0.14)
+	_sync_hand_grip_modifier()
 
 
 func set_blocking(blocking: bool) -> void:
 	_is_blocking = blocking
+	_sync_hand_grip_modifier()
 
 
 func set_bow_drawing(drawing: bool) -> void:
@@ -191,14 +216,18 @@ func set_equipped_item(item_id: String) -> void:
 	if _tool_rig != null:
 		_tool_rig.set_equipped_item(item_id)
 		_tool_rig.visible = (not _first_person_hidden) and _tool_rig.has_tool_model()
+	_sync_hand_grip_modifier(true)
 
 
 func set_left_equipped_item(item_id: String) -> void:
 	_has_left_tool = not ItemCatalog.get_model_path(item_id).is_empty()
-	_left_is_torch = (ItemCatalog.get_tool_category(item_id) == "torch")
+	var lcat := ItemCatalog.get_tool_category(item_id)
+	_left_is_torch = (lcat == "torch")
+	_left_is_shield = (lcat == "shield")
 	if _tool_rig_left != null:
 		_tool_rig_left.set_equipped_item(item_id)
 		_tool_rig_left.visible = (not _first_person_hidden) and _tool_rig_left.has_tool_model()
+	_sync_hand_grip_modifier(true)
 
 
 func set_equipped_items(right_id: String, left_id: String) -> void:

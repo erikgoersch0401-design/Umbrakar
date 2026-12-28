@@ -12,6 +12,8 @@ const FP_ARM_GRIP_LEFT_PATH := "res://assets/models/tools/fp_arm_grip_left.glb"
 const FP_ARM_OPEN_LEFT_PATH := "res://assets/models/tools/fp_arm_open_left.glb"
 const TP_FIST_WRAP_LEFT_PATH := "res://assets/models/tools/tp_fist_wrap_left.glb"
 
+const SHIELD_GRIP_LOCAL := Vector3(0.0, 0.0, -0.046)
+
 var _current_item_id: String = "__uninitialized__"
 var _rig_pivot: Node3D = null
 var _model_root: Node3D = null
@@ -19,6 +21,7 @@ var _arm_root: Node3D = null
 var _torch_light: OmniLight3D = null
 var _is_viewmodel: bool = true
 var _is_left_hand: bool = false
+var _use_skeletal_fist: bool = false
 var _swing_timer: float = 0.0
 var _swing_duration: float = 0.34
 var _base_pos := Vector3.ZERO
@@ -34,6 +37,10 @@ func _ensure_pivot() -> void:
 		_rig_pivot = Node3D.new()
 		_rig_pivot.name = "RigPivot"
 		add_child(_rig_pivot)
+
+
+func set_use_skeletal_fist(enabled: bool) -> void:
+	_use_skeletal_fist = enabled
 
 
 func configure(is_viewmodel: bool, is_left_hand: bool = false) -> void:
@@ -53,25 +60,31 @@ func configure(is_viewmodel: bool, is_left_hand: bool = false) -> void:
 		_rig_pivot.scale = Vector3.ONE * 0.62
 	else:
 		if _is_left_hand:
-			# Verifizierte Hand.L-Basis (det = +1): +Y_tool (Flamme/Klinge) zeigt nach vorn-oben (-Z/+Y)!
-			_base_pos = Vector3(0.0, 0.048, -0.004)
-			_base_basis = Basis(
-				Vector3(0.9928, 0.0750, 0.0937),
-				Vector3(0.1200, -0.6202, -0.7752),
-				Vector3(0.0, 0.7808, -0.6247)
-			).orthonormalized()
+			# Exakte Mixamo LeftHand-Handflaechen-Mitte (Finger kruemmen um -X nach +Z):
+			# +Y_tool (Schaft/Klinge/Schild-Oberkante) laeuft exakt durch den Faustkanal (Kleinfinger +X -> Daumen -X),
+			# +Z_tool (Schneide/Parierstange) zeigt nach vorn ueber die Knoechel (+Y_hand),
+			# +X_tool zeigt nach aussen ueber den Handruecken (-Z_hand -> Schild-Vorderseite!).
+			_base_pos = Vector3(0.002, 0.094, 0.025)
+			var y_col := Vector3(-0.985, 0.170, 0.020).normalized()
+			var z_col := Vector3(0.170, 0.985, 0.000).normalized()
+			var x_col := y_col.cross(z_col).normalized()
+			z_col = x_col.cross(y_col).normalized()
+			_base_basis = Basis(x_col, y_col, z_col).orthonormalized()
 		else:
-			# Verifizierte Hand.R-Basis (det = +1): +Y_tool (Klinge/Schaufel/Schwert) zeigt nach vorn-oben (-Z/+Y)!
-			_base_pos = Vector3(0.0, 0.048, -0.004)
-			_base_basis = Basis(
-				Vector3(-0.9928, 0.0750, 0.0937),
-				Vector3(-0.1200, -0.6202, -0.7752),
-				Vector3(0.0, -0.7808, 0.6247)
-			).orthonormalized()
+			# Exakte Mixamo RightHand-Handflaechen-Mitte (Finger kruemmen um -X nach +Z):
+			# +Y_tool (Schwertklinge/Axt/Hammer) tritt exakt an Daumen/Zeigefinger (+X_hand) aus,
+			# +Z_tool (Schneide/Parierstange) zeigt exakt nach vorn ueber die Knoechel (+Y_hand),
+			# +X_tool zeigt zur Handflaeche (+Z_hand), -X_tool nach aussen ueber den Handruecken (-Z_hand).
+			_base_pos = Vector3(-0.002, 0.098, 0.025)
+			var y_col := Vector3(0.985, 0.170, 0.020).normalized()
+			var z_col := Vector3(-0.170, 0.985, 0.000).normalized()
+			var x_col := y_col.cross(z_col).normalized()
+			z_col = x_col.cross(y_col).normalized()
+			_base_basis = Basis(x_col, y_col, z_col).orthonormalized()
 		_base_rot = _base_basis.get_euler()
 		position = _base_pos
 		basis = _base_basis
-		_rig_pivot.scale = Vector3.ONE * 0.84
+		_rig_pivot.scale = Vector3.ONE * 0.92
 
 
 func _load_cached_scene(path: String) -> PackedScene:
@@ -105,32 +118,46 @@ func set_equipped_item(item_id: String) -> void:
 	var has_tool := (not mpath.is_empty()) and ResourceLoader.exists(mpath)
 
 	if has_tool:
+		var tcat := ItemCatalog.get_tool_category(item_id)
 		var packed := _load_cached_scene(mpath)
 		if packed != null:
 			_model_root = packed.instantiate() as Node3D
 			if _model_root != null:
-				# Fackel minimal tiefer in den Griff schieben, damit Flamme klar ueber Daumen steht
-				var tcat := ItemCatalog.get_tool_category(item_id)
 				if tcat == "torch":
 					_model_root.position = Vector3(0.0, -0.02, 0.0)
 				elif tcat == "shield":
 					if _is_viewmodel:
-						if _is_left_hand:
-							_model_root.position = Vector3(0.06, -0.05, -0.09)
-							_model_root.rotation_degrees = Vector3(-8.0, 152.0, 10.0)
-						else:
-							_model_root.position = Vector3(-0.06, -0.05, -0.09)
-							_model_root.rotation_degrees = Vector3(-8.0, -152.0, -10.0)
-						_model_root.scale = Vector3.ONE * 0.68
+						# 1st-Person: Hinteren Ledergriff (SHIELD_GRIP_LOCAL) EXAKT auf (0,0,0) in die geschlossene Faust sperren!
+						var s_fp := 0.72
+						var rot_fp := Vector3(
+							deg_to_rad(-4.0),
+							deg_to_rad(132.0 if _is_left_hand else -132.0),
+							deg_to_rad(4.0 if _is_left_hand else -4.0)
+						)
+						var b_fp := Basis.from_euler(rot_fp)
+						_model_root.basis = b_fp
+						_model_root.scale = Vector3.ONE * s_fp
+						_model_root.position = -(b_fp * (SHIELD_GRIP_LOCAL * s_fp))
 					else:
-						_model_root.position = Vector3(0.0, 0.02, -0.06)
-						_model_root.rotation_degrees = Vector3(12.0, 90.0 if _is_left_hand else -90.0, 0.0)
-						_model_root.scale = Vector3.ONE * 0.96
+						# 3rd-Person: Schild aufrecht (Spitze nach unten, Oberkante oben, Wappen nach aussen),
+						# Griffstange (SHIELD_GRIP_LOCAL) exakt im geschlossenen Faustkanal (0,0,0)!
+						var s_tp := 0.94
+						var b_tp := (
+							Basis(Vector3.UP, deg_to_rad(90.0)) * Basis(Vector3.BACK, deg_to_rad(-90.0))
+							if _is_left_hand else
+							Basis(Vector3.UP, deg_to_rad(-90.0)) * Basis(Vector3.BACK, deg_to_rad(90.0))
+						)
+						_model_root.basis = b_tp
+						_model_root.scale = Vector3.ONE * s_tp
+						_model_root.position = -(b_tp * (SHIELD_GRIP_LOCAL * s_tp))
+				elif tcat in ["sword", "dagger"]:
+					# Parierstange buendig direkt an Zeigefinger & Daumen ohne Griff-Luecke
+					_model_root.position = Vector3(0.0, 0.012 if _is_viewmodel else -0.026, 0.0)
 				_enhance_tool_pbr_materials(_model_root)
 				if _is_viewmodel:
 					_set_visual_layer_recursive(_model_root, 2, true)
 				_rig_pivot.add_child(_model_root)
-				if ItemCatalog.get_tool_category(item_id) == "torch":
+				if tcat == "torch":
 					_torch_light = OmniLight3D.new()
 					_torch_light.position = Vector3(0.0, 0.65, -0.45)
 					_torch_light.light_color = Color(1.0, 0.62, 0.22)
@@ -152,18 +179,25 @@ func set_equipped_item(item_id: String) -> void:
 						vm_fill.shadow_enabled = false
 						_model_root.add_child(vm_fill)
 
-		var hand_path := ""
-		if _is_viewmodel:
-			hand_path = FP_ARM_GRIP_LEFT_PATH if _is_left_hand else FP_ARM_GRIP_PATH
-		else:
-			hand_path = TP_FIST_WRAP_LEFT_PATH if _is_left_hand else TP_FIST_WRAP_PATH
-		var hand_packed := _load_cached_scene(hand_path)
-		if hand_packed != null:
-			_arm_root = hand_packed.instantiate() as Node3D
-			if _arm_root != null:
-				if _is_viewmodel:
-					_set_visual_layer_recursive(_arm_root, 2, true)
-				_rig_pivot.add_child(_arm_root)
+		# In 3rd-Person auf Mixamo-Skeletten schliessen die echten 30 Fingerknochen (HandGripModifier)
+		# direkt um den Griff -> KEINE doppelte aufgeklebte TP_FIST_WRAP-Attrappe!
+		var spawn_hand_mesh := _is_viewmodel or (not _use_skeletal_fist)
+		if spawn_hand_mesh:
+			var hand_path := ""
+			if _is_viewmodel:
+				hand_path = FP_ARM_GRIP_LEFT_PATH if _is_left_hand else FP_ARM_GRIP_PATH
+			else:
+				hand_path = TP_FIST_WRAP_LEFT_PATH if _is_left_hand else TP_FIST_WRAP_PATH
+			var hand_packed := _load_cached_scene(hand_path)
+			if hand_packed != null:
+				_arm_root = hand_packed.instantiate() as Node3D
+				if _arm_root != null:
+					if _is_viewmodel:
+						if tcat in ["sword", "dagger", "shield", "axe", "warhammer", "spear"]:
+							# Finger in 1st-Person enger um die schlanken Ledergriffe schliessen (kein Luftspalt!)
+							_arm_root.scale = Vector3(0.92, 0.97, 0.92)
+						_set_visual_layer_recursive(_arm_root, 2, true)
+					_rig_pivot.add_child(_arm_root)
 		visible = _model_root != null
 	else:
 		# Unbewaffnet / Verbrauchsgut:
@@ -295,7 +329,7 @@ func has_enhanced_pbr_materials() -> bool:
 
 
 func has_gripping_hand() -> bool:
-	return _arm_root != null and is_instance_valid(_arm_root)
+	return (_arm_root != null and is_instance_valid(_arm_root)) or (_use_skeletal_fist and has_tool_model())
 
 
 func has_tool_model() -> bool:

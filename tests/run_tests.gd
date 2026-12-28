@@ -90,6 +90,7 @@ func _run_all() -> void:
 	await _test_v061_smith_armor_crafting()
 	await _test_v062_furnace_butcher_and_spoilage()
 	await _test_v066_armors_and_ore_weapons()
+	await _test_v0661_anatomical_hand_grip()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -4058,7 +4059,7 @@ func _collect_mesh_instances_recursive(node: Node) -> Array[MeshInstance3D]:
 func _test_v0501_streaming_pause_and_prop_collision() -> void:
 	print("--- Test v0.50.1: Streaming-Stabilitaet, Voll-Pause inkl. Shader-Freeze & Fels-/Busch-Kollision ---")
 	# 0) Versionspruefung
-	_assert(GameConfig.BUILD_VERSION == "v0.66.0", "v0.66.0: GameConfig BUILD_VERSION == v0.66.0 (%s)" % GameConfig.BUILD_VERSION)
+	_assert(GameConfig.BUILD_VERSION == "v0.66.1", "v0.66.1: GameConfig BUILD_VERSION == v0.66.1 (%s)" % GameConfig.BUILD_VERSION)
 	var bi_f := FileAccess.open("res://build_info.json", FileAccess.READ)
 	var bi_ver := ""
 	if bi_f != null:
@@ -4066,12 +4067,12 @@ func _test_v0501_streaming_pause_and_prop_collision() -> void:
 		bi_f.close()
 		if typeof(bi_d) == TYPE_DICTIONARY:
 			bi_ver = str(bi_d.get("version", ""))
-	_assert(bi_ver == "v0.66.0", "v0.66.0: build_info.json version == v0.66.0 (%s)" % bi_ver)
+	_assert(bi_ver == "v0.66.1", "v0.66.1: build_info.json version == v0.66.1 (%s)" % bi_ver)
 	var ep_f := FileAccess.open("res://export_presets.cfg", FileAccess.READ)
 	var ep_txt := ep_f.get_as_text() if ep_f != null else ""
 	if ep_f != null:
 		ep_f.close()
-	_assert(ep_txt.contains("application/file_version=\"0.66.0.0\""), "v0.66.0: export_presets.cfg hat 0.66.0.0")
+	_assert(ep_txt.contains("application/file_version=\"0.66.1.0\""), "v0.66.1: export_presets.cfg hat 0.66.1.0")
 
 	# 1) Bug 1: Cache-Reserve, 2-Tier-Prioritaet, sichtbarer Fortschritt, is_mask_dirty & DistantTerrain-Trockenland-Clamp
 	var ss := root.get_node_or_null("SettingsStore")
@@ -7824,5 +7825,57 @@ func _test_v066_armors_and_ore_weapons() -> void:
 			has_weapon_o = true
 	_assert(has_leder_o and has_kristall_o and has_weapon_o, "v0.66.0: Dorfschmied schmiedet Leder-, Kristall- & alle Erz-Ruestungen sowie Erz-Waffen")
 	await process_frame
+
+
+func _test_v0661_anatomical_hand_grip() -> void:
+	print("--- Test v0.66.1: Anatomischer Handgriff (30 Mixamo-Fingerknochen), Schild-Griffstange & NPC-Griffe ---")
+	var av := PlayerAvatar.new()
+	root.add_child(av)
+	await process_frame
+	av.set_equipped_items("umbrakitschwert", "kristallschild")
+	await process_frame
+	await process_frame
+
+	_assert(av._hand_grip_mod != null and av._hand_grip_mod.has_mixamo_fingers(av._skeleton), "v0.66.1: PlayerAvatar besitzt aktiven HandGripModifier mit 30 Mixamo-Fingerknochen")
+	_assert(av._hand_grip_mod.grip_right and av._hand_grip_mod.grip_left and av._hand_grip_mod.left_shield_guard, "v0.66.1: HandGripModifier schliesst beide Faeuste & aktiviert Schild-Bereitschaft")
+	_assert(av._tool_rig != null and av._tool_rig._use_skeletal_fist and av._tool_rig._arm_root == null and av._tool_rig.has_gripping_hand(), "v0.66.1: 3rd-Person nutzt echte Mixamo-Faust ohne doppelte TP_FIST_WRAP-Attrappe")
+
+	# Pruefe dass der Mittelfinger tatsaechlich deutlich nach +Z in die Handflaeche gekruemmt ist!
+	var r_hand_idx := av._skeleton.find_bone("mixamorig_RightHand")
+	var r_mid3_idx := av._skeleton.find_bone("mixamorig_RightHandMiddle3")
+	var r_inv := av._skeleton.get_bone_global_pose(r_hand_idx).affine_inverse()
+	var mid3_local := (r_inv * av._skeleton.get_bone_global_pose(r_mid3_idx)).origin
+	_assert(mid3_local.z > 0.020, "v0.66.1: Rechter Mittelfinger schliesst anatomisch um den Schwertgriff (local_z=%.3f > 0.020)" % mid3_local.z)
+
+	# Pruefe dass Schild-Hintergriff in 3rd-Person & 1st-Person exakt auf (0,0,0) im Faustkanal liegt!
+	var tp_sh_root := av._tool_rig_left._model_root
+	var tp_grip_in_fist := tp_sh_root.transform * EquippedToolRig.SHIELD_GRIP_LOCAL if tp_sh_root != null else Vector3(9, 9, 9)
+	_assert(tp_grip_in_fist.length() < 0.005, "v0.66.1: 3rd-Person Schild-Griffstange sitzt exakt im Faustkanal (err=%.4f m)" % tp_grip_in_fist.length())
+
+	var fp_sh := EquippedToolRig.new()
+	fp_sh.configure(true, true)
+	root.add_child(fp_sh)
+	fp_sh.set_equipped_item("kristallschild")
+	var fp_grip_in_fist := fp_sh._model_root.transform * EquippedToolRig.SHIELD_GRIP_LOCAL if fp_sh._model_root != null else Vector3(9, 9, 9)
+	_assert(fp_grip_in_fist.length() < 0.005, "v0.66.1: 1st-Person Schild-Griffstange sitzt exakt in geschlossener Faust (err=%.4f m)" % fp_grip_in_fist.length())
+	fp_sh.queue_free()
+
+	# Pruefe dass Finger bei leerer Hand sauber wieder oeffnen
+	av.set_equipped_items("", "")
+	_assert(not av._hand_grip_mod.grip_right and not av._hand_grip_mod.grip_left and not av._hand_grip_mod.left_shield_guard, "v0.66.1: Leere Haende loesen Finger-Griff & Schildhaltung sauber auf")
+	av.queue_free()
+
+	# Pruefe Dorfwache (VillageResident role "wache")
+	var guard := VillageResident.new()
+	root.add_child(guard)
+	guard.setup("wache", "Dorfwache", Vector3.ZERO, [Vector3.ZERO], false, {}, null, null)
+	guard.set_tool_stowed(false)
+	await process_frame
+	_assert(guard._hand_grip_mod != null and guard._hand_grip_mod.grip_right and guard._hand_grip_mod.grip_left and guard._hand_grip_mod.left_shield_guard, "v0.66.1: Dorfwache schliesst Faeuste um Eisenschwert & Eisenschild")
+	guard.set_tool_stowed(true)
+	_assert(not guard._hand_grip_mod.grip_right and not guard._hand_grip_mod.grip_left, "v0.66.1: Dorfwache oeffnet Haende beim Verstauen auf den Ruecken")
+	guard.queue_free()
+	await process_frame
+
 
 

@@ -330,6 +330,7 @@ var _chunk_manager: ChunkManager = null
 var _player_ref: Node3D = null
 var _model_root: Node3D = null
 var _skeleton: Skeleton3D = null
+var _hand_grip_mod: HandGripModifier = null
 var _anim_player: AnimationPlayer = null
 var _col_shape: CollisionShape3D = null
 var _head_attach: BoneAttachment3D = null
@@ -693,18 +694,26 @@ func _attach_role_props(model: Node3D) -> void:
 	var water_mat := _make_mat(Color(0.24, 0.76, 0.98), 0.18, 0.0, Color(0.16, 0.62, 0.92), 0.6)
 
 	_skeleton = _find_skeleton(model)
+	if _skeleton != null:
+		_hand_grip_mod = HandGripModifier.new()
+		_hand_grip_mod.name = "HandGripModifier"
+		_skeleton.add_child(_hand_grip_mod)
 	_head_attach = _make_bone_attach(_skeleton, "HeadAttachment", ["mixamorig_Head", "mixamorig:Head", "Head"])
 	_torso_attach = _make_bone_attach(_skeleton, "TorsoAttachment", ["mixamorig_Spine2", "mixamorig:Spine2", "Spine2"])
 	_right_hand_attach = _make_bone_attach(_skeleton, "RightHandAttachment", ["mixamorig_RightHand", "mixamorig:RightHand", "RightHand"])
 	_left_hand_attach = _make_bone_attach(_skeleton, "LeftHandAttachment", ["mixamorig_LeftHand", "mixamorig:LeftHand", "LeftHand"])
 
-	# Exakter Handgriff-Slot IN der Handflaeche von mixamorig_RightHand / mixamorig_LeftHand (kein Schweben!)
+	# Exakter Handgriff-Slot IN der geschlossenen Faust von mixamorig_RightHand / mixamorig_LeftHand
+	# (+Y_tool tritt an Daumen/Zeigefinger aus, +Z_tool zeigt nach vorn ueber die Knoechel!)
 	_hand_grip_slot = Node3D.new()
 	_hand_grip_slot.name = "RightHandGripSlot"
 	if _right_hand_attach != null:
-		# Mixamo RightHand: +Y zeigt vom Handgelenk in die Finger, +Z nach innen -> Griff aufrecht in der Hand!
-		_hand_grip_slot.position = Vector3(0.0, 0.088, 0.022)
-		_hand_grip_slot.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		_hand_grip_slot.position = Vector3(-0.002, 0.098, 0.025)
+		var ry := Vector3(0.985, 0.170, 0.020).normalized()
+		var rz := Vector3(-0.170, 0.985, 0.000).normalized()
+		var rx := ry.cross(rz).normalized()
+		rz = rx.cross(ry).normalized()
+		_hand_grip_slot.basis = Basis(rx, ry, rz).orthonormalized()
 		_right_hand_attach.add_child(_hand_grip_slot)
 	else:
 		_hand_grip_slot.position = Vector3(0.32, 1.05, 0.24)
@@ -713,8 +722,12 @@ func _attach_role_props(model: Node3D) -> void:
 	_left_grip_slot = Node3D.new()
 	_left_grip_slot.name = "LeftHandGripSlot"
 	if _left_hand_attach != null:
-		_left_grip_slot.position = Vector3(0.0, 0.085, 0.024)
-		_left_grip_slot.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+		_left_grip_slot.position = Vector3(0.002, 0.094, 0.025)
+		var ly := Vector3(-0.985, 0.170, 0.020).normalized()
+		var lz := Vector3(0.170, 0.985, 0.000).normalized()
+		var lx := ly.cross(lz).normalized()
+		lz = lx.cross(ly).normalized()
+		_left_grip_slot.basis = Basis(lx, ly, lz).orthonormalized()
 		_left_hand_attach.add_child(_left_grip_slot)
 	else:
 		_left_grip_slot.position = Vector3(-0.32, 0.98, 0.22)
@@ -874,52 +887,73 @@ func _attach_role_props(model: Node3D) -> void:
 		helm_root.add_child(crest)
 		head_parent.add_child(helm_root)
 
-		# Langschwert sauber IN der rechten Hand (und ablegbar auf den Ruecken!)
+		# Langschwert sauber IN der geschlossenen rechten Faust (echtes PBR-Eisenschwert-GLB mit Fallback)
 		var sword := Node3D.new()
 		sword.name = "GuardSwordProp"
-		var grip := MeshInstance3D.new()
-		var gm := CylinderMesh.new()
-		gm.top_radius = 0.018; gm.bottom_radius = 0.020; gm.height = 0.22; gm.radial_segments = 8
-		grip.mesh = gm; grip.position = Vector3(0.0, 0.0, 0.0); grip.material_override = leather_mat
-		sword.add_child(grip)
-		var pommel := MeshInstance3D.new()
-		var pom := SphereMesh.new()
-		pom.radius = 0.034; pom.height = 0.068
-		pommel.mesh = pom; pommel.position = Vector3(0.0, -0.12, 0.0); pommel.material_override = gold_mat
-		sword.add_child(pommel)
-		var guard_bar := MeshInstance3D.new()
-		var gbm := BoxMesh.new()
-		gbm.size = Vector3(0.24, 0.032, 0.04)
-		guard_bar.mesh = gbm; guard_bar.position = Vector3(0.0, 0.12, 0.0); guard_bar.material_override = iron_mat
-		sword.add_child(guard_bar)
-		var s_blade := MeshInstance3D.new()
-		var sbm := BoxMesh.new()
-		sbm.size = Vector3(0.055, 0.86, 0.016)
-		s_blade.mesh = sbm; s_blade.position = Vector3(0.0, 0.56, 0.0); s_blade.material_override = iron_mat
-		sword.add_child(s_blade)
+		var sw_glb := "res://assets/models/weapons/eisen/schwert_eisen.glb"
+		if ResourceLoader.exists(sw_glb):
+			var sw_ps := ResourceLoader.load(sw_glb) as PackedScene
+			if sw_ps != null:
+				var sw_inst := sw_ps.instantiate() as Node3D
+				if sw_inst != null:
+					sw_inst.position = Vector3(0.0, -0.026, 0.0)
+					sw_inst.scale = Vector3.ONE * 0.92
+					sword.add_child(sw_inst)
+		if sword.get_child_count() == 0:
+			var grip := MeshInstance3D.new()
+			var gm := CylinderMesh.new()
+			gm.top_radius = 0.018; gm.bottom_radius = 0.020; gm.height = 0.22; gm.radial_segments = 8
+			grip.mesh = gm; grip.position = Vector3(0.0, 0.0, 0.0); grip.material_override = leather_mat
+			sword.add_child(grip)
+			var pommel := MeshInstance3D.new()
+			var pom := SphereMesh.new()
+			pom.radius = 0.034; pom.height = 0.068
+			pommel.mesh = pom; pommel.position = Vector3(0.0, -0.12, 0.0); pommel.material_override = gold_mat
+			sword.add_child(pommel)
+			var guard_bar := MeshInstance3D.new()
+			var gbm := BoxMesh.new()
+			gbm.size = Vector3(0.04, 0.032, 0.24)
+			guard_bar.mesh = gbm; guard_bar.position = Vector3(0.0, 0.12, 0.0); guard_bar.material_override = iron_mat
+			sword.add_child(guard_bar)
+			var s_blade := MeshInstance3D.new()
+			var sbm := BoxMesh.new()
+			sbm.size = Vector3(0.016, 0.86, 0.055)
+			s_blade.mesh = sbm; s_blade.position = Vector3(0.0, 0.56, 0.0); s_blade.material_override = iron_mat
+			sword.add_child(s_blade)
 		_hand_grip_slot.add_child(sword)
 		_work_prop = sword
 
-		# Umbrakar-Wappenschild (linke Hand / Ruecken)
+		# Umbrakar-Wappenschild (echtes PBR-Eisenschild-GLB, Griffstange exakt im linken Faustkanal!)
 		var shield := Node3D.new()
 		shield.name = "GuardShieldProp"
-		var sh_body := MeshInstance3D.new()
-		var shb := BoxMesh.new()
-		shb.size = Vector3(0.42, 0.58, 0.045)
-		sh_body.mesh = shb; sh_body.material_override = navy_mat
-		shield.add_child(sh_body)
-		var sh_rim := MeshInstance3D.new()
-		var shr := BoxMesh.new()
-		shr.size = Vector3(0.45, 0.61, 0.030)
-		sh_rim.mesh = shr; sh_rim.position = Vector3(0.0, 0.0, -0.01); sh_rim.material_override = iron_mat
-		shield.add_child(sh_rim)
-		var sh_boss := MeshInstance3D.new()
-		var shbs := SphereMesh.new()
-		shbs.radius = 0.07; shbs.height = 0.06
-		sh_boss.mesh = shbs; sh_boss.position = Vector3(0.0, 0.02, 0.032); sh_boss.material_override = gold_mat
-		shield.add_child(sh_boss)
+		var sh_glb := "res://assets/models/weapons/eisen/schild_eisen.glb"
+		if ResourceLoader.exists(sh_glb):
+			var sh_ps := ResourceLoader.load(sh_glb) as PackedScene
+			if sh_ps != null:
+				var sh_inst := sh_ps.instantiate() as Node3D
+				if sh_inst != null:
+					sh_inst.name = "GuardShieldMesh"
+					sh_inst.scale = Vector3.ONE * 0.90
+					shield.add_child(sh_inst)
+		if shield.get_child_count() == 0:
+			var sh_body := MeshInstance3D.new()
+			var shb := BoxMesh.new()
+			shb.size = Vector3(0.42, 0.58, 0.045)
+			sh_body.mesh = shb; sh_body.position = Vector3(0.0, 0.0, 0.046); sh_body.material_override = navy_mat
+			shield.add_child(sh_body)
+			var sh_rim := MeshInstance3D.new()
+			var shr := BoxMesh.new()
+			shr.size = Vector3(0.45, 0.61, 0.030)
+			sh_rim.mesh = shr; sh_rim.position = Vector3(0.0, 0.0, 0.036); sh_rim.material_override = iron_mat
+			shield.add_child(sh_rim)
+			var sh_boss := MeshInstance3D.new()
+			var shbs := SphereMesh.new()
+			shbs.radius = 0.07; shbs.height = 0.06
+			sh_boss.mesh = shbs; sh_boss.position = Vector3(0.0, 0.02, 0.078); sh_boss.material_override = gold_mat
+			shield.add_child(sh_boss)
 		_left_grip_slot.add_child(shield)
 		_shield_prop = shield
+		_apply_shield_prop_pose(false)
 
 	elif role_id == "zauberer":
 		# Dorfzauberer: blauer Magierumhang, spitzer Hut, Silberbart, Arkanstab (Hand/Ruecken)
@@ -1183,6 +1217,36 @@ func _attach_role_props(model: Node3D) -> void:
 			w_node = _hand_grip_slot.get_node_or_null("Clothing_werkzeug") as Node3D
 		if w_node != null:
 			_work_prop = w_node
+	_sync_npc_hand_grip(true)
+
+
+func _apply_shield_prop_pose(stowed: bool) -> void:
+	if _shield_prop == null or not is_instance_valid(_shield_prop):
+		return
+	if stowed:
+		_shield_prop.position = Vector3.ZERO
+		_shield_prop.rotation = Vector3.ZERO
+	else:
+		# Schild aufrecht (Spitze nach unten, Oberkante oben, Wappen nach aussen),
+		# Griffstange (0, 0, -0.046 * 0.90) exakt im geschlossenen linken Faustkanal (0,0,0)!
+		var b_sh := Basis(Vector3.UP, deg_to_rad(90.0)) * Basis(Vector3.BACK, deg_to_rad(-90.0))
+		_shield_prop.basis = b_sh
+		_shield_prop.position = -(b_sh * (Vector3(0.0, 0.0, -0.046) * 0.90))
+
+
+func _sync_npc_hand_grip(instant: bool = false) -> void:
+	if _hand_grip_mod == null or not is_instance_valid(_hand_grip_mod):
+		return
+	var r_hold := (not _tool_stowed) and (_work_prop != null and is_instance_valid(_work_prop))
+	var l_shield := (not _tool_stowed) and (_shield_prop != null and is_instance_valid(_shield_prop))
+	var l_bucket := (_water_bucket_prop != null and is_instance_valid(_water_bucket_prop) and _water_bucket_prop.visible)
+	var l_hold := l_shield or l_bucket
+	if instant:
+		_hand_grip_mod.set_instant_weights(r_hold, l_hold, l_shield)
+	else:
+		_hand_grip_mod.grip_right = r_hold
+		_hand_grip_mod.grip_left = l_hold
+		_hand_grip_mod.left_shield_guard = l_shield
 
 
 func set_tool_stowed(stowed: bool) -> void:
@@ -1203,8 +1267,8 @@ func set_tool_stowed(stowed: bool) -> void:
 			if old_sp != null:
 				old_sp.remove_child(_shield_prop)
 			want_sh.add_child(_shield_prop)
-			_shield_prop.position = Vector3.ZERO
-			_shield_prop.rotation = Vector3.ZERO
+		_apply_shield_prop_pose(stowed)
+	_sync_npc_hand_grip(false)
 
 
 func is_tool_stowed() -> bool:
