@@ -97,6 +97,9 @@ const ICE_NONE := "none"
 const ICE_THIN := "thin"   # -5..0 Grad C: gefroren, bricht unter Spieler ein
 const ICE_SOLID := "solid" # < -5 Grad C (z.B. -6, -7 Grad): traegt Spieler sicher, kein Einbruch
 
+const MACRO_FAST_HALF := 6
+const MACRO_FAST_DIM := MACRO_FAST_HALF * 2 + 1
+
 var world_seed: WorldSeed
 var gigant_mountain: GigantMountain
 var start_biome: int = BIOME_PLAINS
@@ -104,6 +107,19 @@ var _large_parity_x: int = 0
 var _large_parity_z: int = 0
 var _macro_cell_cache: Dictionary = {}
 var _macro_cache_mutex := Mutex.new()
+# Lock-freier Flat-Cache fuer Makro-Zellen [-6..+6] (±14 km) -> 0 Dictionary-/Array-Allokationen im Worker!
+var _mc_wx := PackedFloat64Array()
+var _mc_wz := PackedFloat64Array()
+var _mc_wr_sq := PackedFloat64Array()
+var _mc_biome := PackedInt32Array()
+var _mc_size_tier := PackedInt32Array()
+var _mc_p_base := PackedFloat32Array()
+var _mc_p_cont := PackedFloat32Array()
+var _mc_p_hill := PackedFloat32Array()
+var _mc_p_mount := PackedFloat32Array()
+var _mc_p_dune := PackedFloat32Array()
+var _mc_p_gigant := PackedFloat32Array()
+var _mc_p_ocean := PackedFloat32Array()
 var _continent_noise: FastNoiseLite
 var _mountain_noise: FastNoiseLite
 var _forest_noise: FastNoiseLite
@@ -513,9 +529,39 @@ func _init(seed_str: String = "482917305", p_temp_zone: String = "zufaellig") ->
 	_large_parity_z = (world_seed.master_hash >> 4) & 1
 	_align_climate_offset_for_start_biome()
 	_macro_cell_cache.clear()
-	for mc_z in range(-4, 5):
-		for mc_x in range(-4, 5):
-			_macro_cell_cache[Vector2i(mc_x, mc_z)] = _compute_macro_cell_by_grid(mc_x, mc_z)
+	var mc_total := MACRO_FAST_DIM * MACRO_FAST_DIM
+	_mc_wx.resize(mc_total)
+	_mc_wz.resize(mc_total)
+	_mc_wr_sq.resize(mc_total)
+	_mc_biome.resize(mc_total)
+	_mc_size_tier.resize(mc_total)
+	_mc_p_base.resize(mc_total)
+	_mc_p_cont.resize(mc_total)
+	_mc_p_hill.resize(mc_total)
+	_mc_p_mount.resize(mc_total)
+	_mc_p_dune.resize(mc_total)
+	_mc_p_gigant.resize(mc_total)
+	_mc_p_ocean.resize(mc_total)
+	for mc_z in range(-MACRO_FAST_HALF, MACRO_FAST_HALF + 1):
+		for mc_x in range(-MACRO_FAST_HALF, MACRO_FAST_HALF + 1):
+			var cell := _compute_macro_cell_by_grid(mc_x, mc_z)
+			_macro_cell_cache[Vector2i(mc_x, mc_z)] = cell
+			var idx := (mc_z + MACRO_FAST_HALF) * MACRO_FAST_DIM + (mc_x + MACRO_FAST_HALF)
+			var wr := float(cell["weight_r"])
+			var bid := int(cell["biome"])
+			var pr := _get_biome_terrain_profile(bid)
+			_mc_wx[idx] = float(cell["center_wx"])
+			_mc_wz[idx] = float(cell["center_wz"])
+			_mc_wr_sq[idx] = wr * wr
+			_mc_biome[idx] = bid
+			_mc_size_tier[idx] = int(cell["size_tier"])
+			_mc_p_base[idx] = float(pr["base_bias"])
+			_mc_p_cont[idx] = float(pr["cont_amp"])
+			_mc_p_hill[idx] = float(pr["hill_amp"])
+			_mc_p_mount[idx] = float(pr["mount_amp"])
+			_mc_p_dune[idx] = float(pr["dune_amp"])
+			_mc_p_gigant[idx] = float(pr["gigant_allow"])
+			_mc_p_ocean[idx] = float(pr["ocean_w"])
 
 	var eh := WorldSeed.hash_2d(7, -11, world_seed.master_hash)
 	var base_ang := float(eh % 360) * (PI / 180.0)
@@ -1518,14 +1564,24 @@ func sample_density_with_regions(wx: float, wy: float, wz: float, surface_y: flo
 		return -10.0
 
 	var d := surface_y - wy
-	var depth := maxf(0.0, surface_y - wy)
+	var ex := wx - _hollow_entrance_wx
+	var ez := wz - _hollow_entrance_wz
+	var e_dist_sq := ex * ex + ez * ez
+	if e_dist_sq >= 1024.0 and regions.is_empty():
+		var depth_f := maxf(0.0, d)
+		if wy >= 26.0 and wy <= 33.0:
+			d = maxf(d, 4.8)
+		if depth_f >= HOLLOW_SEAL_MIN_DEPTH and depth_f <= HOLLOW_SEAL_MAX_DEPTH and not UndergroundLayerSystem.is_hollow_dig_access_enabled():
+			d = maxf(d, 6.0)
+		if depth_f >= 2.0 and depth_f <= 10.0:
+			d = maxf(d, depth_f)
+		return d
+
+	var depth := maxf(0.0, d)
 	var seal_hollow := not UndergroundLayerSystem.is_hollow_dig_access_enabled()
 	var in_hollow_seal := seal_hollow and depth >= HOLLOW_SEAL_MIN_DEPTH and depth <= HOLLOW_SEAL_MAX_DEPTH
 
 	# Garantiertes Hollow-Grottenportal (horizontal begehbar in Fels-/Hangflanke mit Ueberhang)
-	var ex := wx - _hollow_entrance_wx
-	var ez := wz - _hollow_entrance_wz
-	var e_dist_sq := ex * ex + ez * ez
 	var allow_entrance := surface_y >= float(SEA_LEVEL + 3)
 	if e_dist_sq < 32.0 * 32.0:
 		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 2.0:
@@ -1605,15 +1661,209 @@ func sample_density_with_surface(wx: float, wy: float, wz: float, surface_y: flo
 	return sample_density_with_regions(wx, wy, wz, surface_y, regions)
 
 
+## Zero-Allocation Fast-Path fuer Surface-Hoehe + Biom + Uebergang:
+## Gibt Vector4(surface_y_f, float(biome), float(second_biome), border_t) zurueck.
+## Mathematisch identisch zu get_column_info(), aber ohne Dictionary-/Array-Allokationen und Mutex-Locks.
+func sample_surface_fast_v4(wx_f: float, wz_f: float) -> Vector4:
+	var ix := int(floor(wx_f / MACRO_CELL_SIZE + 0.5))
+	var iz := int(floor(wz_f / MACRO_CELL_SIZE + 0.5))
+	var macro_biome := start_biome
+	var second_biome := start_biome
+	var border_t := 1.0
+	var p_base_bias := 3.8
+	var p_cont_amp := 8.5
+	var p_hill_amp := 7.0
+	var p_mount_amp := 6.0
+	var p_dune_amp := 0.0
+	var p_gigant_allow := 0.0
+	var p_ocean_w := 0.0
+
+	if ix >= -(MACRO_FAST_HALF - 1) and ix <= (MACRO_FAST_HALF - 1) and iz >= -(MACRO_FAST_HALF - 1) and iz <= (MACRO_FAST_HALF - 1):
+		var best_score := INF
+		var second_score := INF
+		var best_cidx := -1
+		for dz in range(-1, 2):
+			var row_off := (iz + dz + MACRO_FAST_HALF) * MACRO_FAST_DIM
+			for dx in range(-1, 2):
+				var cidx := row_off + (ix + dx + MACRO_FAST_HALF)
+				var ddx := wx_f - _mc_wx[cidx]
+				var ddz := wz_f - _mc_wz[cidx]
+				var score := ddx * ddx + ddz * ddz - _mc_wr_sq[cidx]
+				if score < best_score:
+					second_score = best_score
+					if best_cidx >= 0:
+						second_biome = _mc_biome[best_cidx]
+					best_score = score
+					best_cidx = cidx
+				elif score < second_score:
+					second_score = score
+					second_biome = _mc_biome[cidx]
+		macro_biome = _mc_biome[best_cidx]
+		border_t = clampf((second_score - best_score) / (2.0 * MACRO_CELL_SIZE * 48.0), 0.0, 1.0)
+		var inv_blend_k := 3.8 / (2.0 * MACRO_CELL_SIZE * 145.0)
+		if (second_score - best_score) * inv_blend_k > 28.0:
+			p_base_bias = _mc_p_base[best_cidx]
+			p_cont_amp = _mc_p_cont[best_cidx]
+			p_hill_amp = _mc_p_hill[best_cidx]
+			p_mount_amp = _mc_p_mount[best_cidx]
+			p_dune_amp = _mc_p_dune[best_cidx]
+			p_gigant_allow = _mc_p_gigant[best_cidx]
+			p_ocean_w = _mc_p_ocean[best_cidx]
+		else:
+			var w_sum := 0.0
+			var pb := 0.0
+			var pc := 0.0
+			var ph := 0.0
+			var pm := 0.0
+			var pd := 0.0
+			var pg := 0.0
+			var po := 0.0
+			for dz in range(-1, 2):
+				var row_off := (iz + dz + MACRO_FAST_HALF) * MACRO_FAST_DIM
+				for dx in range(-1, 2):
+					var cidx := row_off + (ix + dx + MACRO_FAST_HALF)
+					var ddx := wx_f - _mc_wx[cidx]
+					var ddz := wz_f - _mc_wz[cidx]
+					var score := ddx * ddx + ddz * ddz - _mc_wr_sq[cidx]
+					var delta_s := (score - best_score) * inv_blend_k
+					if delta_s > 28.0:
+						continue
+					var wi := exp(-clampf(delta_s, 0.0, 28.0))
+					if wi < 0.0001:
+						continue
+					pb += _mc_p_base[cidx] * wi
+					pc += _mc_p_cont[cidx] * wi
+					ph += _mc_p_hill[cidx] * wi
+					pm += _mc_p_mount[cidx] * wi
+					pd += _mc_p_dune[cidx] * wi
+					pg += _mc_p_gigant[cidx] * wi
+					po += _mc_p_ocean[cidx] * wi
+					w_sum += wi
+			var inv_w := 1.0 / maxf(w_sum, 0.0001)
+			p_base_bias = pb * inv_w
+			p_cont_amp = pc * inv_w
+			p_hill_amp = ph * inv_w
+			p_mount_amp = pm * inv_w
+			p_dune_amp = pd * inv_w
+			p_gigant_allow = pg * inv_w
+			p_ocean_w = po * inv_w
+	else:
+		var mp := _sample_macro_and_profile(wx_f, wz_f)
+		var macro_info: Dictionary = mp["macro"]
+		macro_biome = int(macro_info["biome"])
+		second_biome = int(macro_info["second_biome"])
+		border_t = float(macro_info["border_t"])
+		p_base_bias = float(mp["base_bias"])
+		p_cont_amp = float(mp["cont_amp"])
+		p_hill_amp = float(mp["hill_amp"])
+		p_mount_amp = float(mp["mount_amp"])
+		p_dune_amp = float(mp["dune_amp"])
+		p_gigant_allow = float(mp["gigant_allow"])
+		p_ocean_w = float(mp["ocean_w"])
+
+	var warp_x := _detail_noise.get_noise_2d(wx_f * 0.45 + 31.0, wz_f * 0.45 - 19.0) * 18.0
+	var warp_z := _detail_noise.get_noise_2d(wx_f * 0.45 - 23.0, wz_f * 0.45 + 43.0) * 18.0
+	var cont := _continent_noise.get_noise_2d(wx_f + warp_x, wz_f + warp_z)
+	var m_raw := _mountain_noise.get_noise_2d(wx_f + warp_x * 0.65, wz_f + warp_z * 0.65)
+	var ridged := 1.0 - absf(m_raw)
+	var hill_n := _mountain_noise.get_noise_2d(wx_f * 0.65 + 73.0, wz_f * 0.65 - 59.0)
+
+	var mount_mask := smoothstep(-0.18, 0.42, cont)
+	var mount_t := clampf((ridged - 0.34) / 0.66, 0.0, 1.0)
+	var mount_boost := (mount_t * mount_t * (3.0 - 2.0 * mount_t)) * p_mount_amp * mount_mask
+	var hill_boost := (hill_n * 0.5 + 0.5) * p_hill_amp * smoothstep(-0.28, 0.25, cont)
+
+	var detail := _detail_noise.get_noise_2d(wx_f, wz_f) * 1.85
+	var micro := _micro_relief_noise.get_noise_2d(wx_f, wz_f) * 0.48
+
+	var gigant_boost := 0.0
+	var is_gigant := false
+	if p_gigant_allow > 0.0001:
+		var g_res := gigant_mountain.sample_column_boost(wx_f, wz_f)
+		gigant_boost = g_res.x * p_gigant_allow
+		is_gigant = (g_res.y > 0.5) and p_gigant_allow > 0.35
+
+	var dune_boost := 0.0
+	if p_dune_amp > 0.01:
+		var phase1 := wx_f * 0.022 + wz_f * 0.014 + warp_x * 0.11
+		var w1 := clampf(0.5 + 0.42 * cos(phase1) + 0.14 * sin(2.0 * phase1), 0.0, 1.0)
+		var phase2 := wx_f * -0.012 + wz_f * 0.032 + warp_z * 0.09
+		var w2 := 0.5 + 0.5 * cos(phase2)
+		var shore_damp := smoothstep(-0.08, 0.24, cont)
+		dune_boost = (pow(w1, 1.20) * 0.72 + w2 * 0.28) * p_dune_amp * shore_damp
+
+	var hill_atten := 1.0 - clampf(p_dune_amp / 14.0, 0.0, 0.55)
+	var base_elev := maxf(maxf(mount_boost, gigant_boost), dune_boost) + hill_boost * hill_atten
+	var h_float := float(SEA_LEVEL) + p_base_bias + cont * p_cont_amp + base_elev + detail + micro
+
+	var slope_weight := clampf((mount_boost + gigant_boost - 6.0) / 30.0, 0.0, 1.0)
+	if slope_weight > 0.001:
+		var erosion := _ridge_erosion_noise.get_noise_2d(wx_f, wz_f)
+		var gully := 1.0 - absf(erosion)
+		h_float += (gully - 0.46) * 2.6 * slope_weight
+		h_float += sin(h_float * 0.22 + erosion * 1.1) * 0.70 * slope_weight
+
+	var dist_sq := wx_f * wx_f + wz_f * wz_f
+	if dist_sq > 52.0 * 52.0:
+		var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
+		var r_lo_t := clampf((h_float - float(SEA_LEVEL - 8)) / 10.0, 0.0, 1.0)
+		var r_lo := r_lo_t * r_lo_t * (3.0 - 2.0 * r_lo_t)
+		var r_hi_t := clampf((float(SEA_LEVEL + 30) - h_float) / 14.0, 0.0, 1.0)
+		var r_hi := r_hi_t * r_hi_t * (3.0 - 2.0 * r_hi_t)
+		var r_gig := clampf(1.0 - gigant_boost / 14.0, 0.0, 1.0)
+		var r_env := r_fade * r_lo * r_hi * r_gig
+		if r_env > 0.001:
+			var river_band := absf(_biome_region_noise.get_noise_2d(wx_f * 1.45 - 97.0, wz_f * 1.45 + 63.0))
+			if river_band < 0.092:
+				var r_t := 1.0 - river_band / 0.092
+				var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
+				h_float -= r_carve * 7.6 * r_env
+
+	var shore_d := h_float - float(SEA_LEVEL)
+	if absf(shore_d) < 3.4:
+		var s_t := 1.0 - absf(shore_d) / 3.4
+		var s_smooth := s_t * s_t * (3.0 - 2.0 * s_t)
+		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.78, s_smooth * 0.24)
+
+	var seabed := float(SEA_LEVEL) - 10.0
+	if p_ocean_w > 0.001 or macro_biome == BIOME_OCEAN:
+		seabed += _detail_noise.get_noise_2d(wx_f * 0.55, wz_f * 0.55) * 4.5
+		if p_ocean_w > 0.001:
+			h_float = lerpf(h_float, minf(h_float, seabed), smoothstep(0.0, 0.78, p_ocean_w))
+
+	if _has_terrain_pads:
+		h_float = _apply_terrain_pads(wx_f, wz_f, h_float)
+
+	var surface_y_f := clampf(h_float, 24.0, 240.0)
+	var biome := macro_biome
+	if is_gigant and (macro_biome == BIOME_MOUNTAIN or macro_biome == BIOME_FROST_TUNDRA):
+		biome = BIOME_GIGANT
+
+	if biome == BIOME_OCEAN:
+		surface_y_f = clampf(minf(surface_y_f, seabed), 24.0, float(SEA_LEVEL) - 3.0)
+
+	return Vector4(surface_y_f, float(biome), float(second_biome), border_t)
+
+
+func sample_surface_height_fast(wx: float, wz: float) -> float:
+	return sample_surface_fast_v4(wx, wz).x
+
+
 func get_surface_height_smooth(wx: float, wz: float) -> float:
 	var ix := int(floor(wx))
 	var iz := int(floor(wz))
 	var tx := wx - float(ix)
 	var tz := wz - float(iz)
-	var h00 := float(get_column_info(ix, iz).get("surface_y_f", float(SEA_LEVEL)))
-	var h10 := float(get_column_info(ix + 1, iz).get("surface_y_f", float(SEA_LEVEL)))
-	var h01 := float(get_column_info(ix, iz + 1).get("surface_y_f", float(SEA_LEVEL)))
-	var h11 := float(get_column_info(ix + 1, iz + 1).get("surface_y_f", float(SEA_LEVEL)))
+	var h00 := sample_surface_height_fast(float(ix), float(iz))
+	if tx == 0.0 and tz == 0.0:
+		return h00
+	if tz == 0.0:
+		return lerpf(h00, sample_surface_height_fast(float(ix + 1), float(iz)), tx)
+	if tx == 0.0:
+		return lerpf(h00, sample_surface_height_fast(float(ix), float(iz + 1)), tz)
+	var h10 := sample_surface_height_fast(float(ix + 1), float(iz))
+	var h01 := sample_surface_height_fast(float(ix), float(iz + 1))
+	var h11 := sample_surface_height_fast(float(ix + 1), float(iz + 1))
 	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 
@@ -1627,49 +1877,130 @@ static func local_index(lx: int, y: int, lz: int) -> int:
 
 
 func get_column_info(wx: int, wz: int) -> Dictionary:
-	# Makro-Biom & C-infinity Softmax-Gelaendeprofil VOR der Hoehenberechnung abfragen ->
-	# keine alpinen Kegel mehr in Wuesten/Wiesen und nahtlose Uebergaenge ohne Kanten!
-	var mp := _sample_macro_and_profile(float(wx), float(wz))
-	var macro_info: Dictionary = mp["macro"]
-	var macro_biome := int(macro_info["biome"])
-	var p_base_bias := float(mp["base_bias"])
-	var p_cont_amp := float(mp["cont_amp"])
-	var p_hill_amp := float(mp["hill_amp"])
-	var p_mount_amp := float(mp["mount_amp"])
-	var p_dune_amp := float(mp["dune_amp"])
-	var p_gigant_allow := float(mp["gigant_allow"])
-	var p_ocean_w := float(mp["ocean_w"])
+	var wx_f := float(wx)
+	var wz_f := float(wz)
+	var ix := int(floor(wx_f / MACRO_CELL_SIZE + 0.5))
+	var iz := int(floor(wz_f / MACRO_CELL_SIZE + 0.5))
+	var macro_biome := start_biome
+	var size_tier := BIOME_SIZE_MEDIUM
+	var p_base_bias := 3.8
+	var p_cont_amp := 8.5
+	var p_hill_amp := 7.0
+	var p_mount_amp := 6.0
+	var p_dune_amp := 0.0
+	var p_gigant_allow := 0.0
+	var p_ocean_w := 0.0
+
+	if ix >= -(MACRO_FAST_HALF - 1) and ix <= (MACRO_FAST_HALF - 1) and iz >= -(MACRO_FAST_HALF - 1) and iz <= (MACRO_FAST_HALF - 1):
+		var best_score := INF
+		var second_score := INF
+		var best_cidx := -1
+		for dz in range(-1, 2):
+			var row_off := (iz + dz + MACRO_FAST_HALF) * MACRO_FAST_DIM
+			for dx in range(-1, 2):
+				var cidx := row_off + (ix + dx + MACRO_FAST_HALF)
+				var ddx := wx_f - _mc_wx[cidx]
+				var ddz := wz_f - _mc_wz[cidx]
+				var score := ddx * ddx + ddz * ddz - _mc_wr_sq[cidx]
+				if score < best_score:
+					second_score = best_score
+					best_score = score
+					best_cidx = cidx
+				elif score < second_score:
+					second_score = score
+		macro_biome = _mc_biome[best_cidx]
+		size_tier = _mc_size_tier[best_cidx]
+		var inv_blend_k := 3.8 / (2.0 * MACRO_CELL_SIZE * 145.0)
+		if (second_score - best_score) * inv_blend_k > 28.0:
+			p_base_bias = _mc_p_base[best_cidx]
+			p_cont_amp = _mc_p_cont[best_cidx]
+			p_hill_amp = _mc_p_hill[best_cidx]
+			p_mount_amp = _mc_p_mount[best_cidx]
+			p_dune_amp = _mc_p_dune[best_cidx]
+			p_gigant_allow = _mc_p_gigant[best_cidx]
+			p_ocean_w = _mc_p_ocean[best_cidx]
+		else:
+			var w_sum := 0.0
+			var pb := 0.0
+			var pc := 0.0
+			var ph := 0.0
+			var pm := 0.0
+			var pd := 0.0
+			var pg := 0.0
+			var po := 0.0
+			for dz in range(-1, 2):
+				var row_off := (iz + dz + MACRO_FAST_HALF) * MACRO_FAST_DIM
+				for dx in range(-1, 2):
+					var cidx := row_off + (ix + dx + MACRO_FAST_HALF)
+					var ddx := wx_f - _mc_wx[cidx]
+					var ddz := wz_f - _mc_wz[cidx]
+					var score := ddx * ddx + ddz * ddz - _mc_wr_sq[cidx]
+					var delta_s := (score - best_score) * inv_blend_k
+					if delta_s > 28.0:
+						continue
+					var wi := exp(-clampf(delta_s, 0.0, 28.0))
+					if wi < 0.0001:
+						continue
+					pb += _mc_p_base[cidx] * wi
+					pc += _mc_p_cont[cidx] * wi
+					ph += _mc_p_hill[cidx] * wi
+					pm += _mc_p_mount[cidx] * wi
+					pd += _mc_p_dune[cidx] * wi
+					pg += _mc_p_gigant[cidx] * wi
+					po += _mc_p_ocean[cidx] * wi
+					w_sum += wi
+			var inv_w := 1.0 / maxf(w_sum, 0.0001)
+			p_base_bias = pb * inv_w
+			p_cont_amp = pc * inv_w
+			p_hill_amp = ph * inv_w
+			p_mount_amp = pm * inv_w
+			p_dune_amp = pd * inv_w
+			p_gigant_allow = pg * inv_w
+			p_ocean_w = po * inv_w
+	else:
+		var mp := _sample_macro_and_profile(wx_f, wz_f)
+		var macro_info: Dictionary = mp["macro"]
+		macro_biome = int(macro_info["biome"])
+		size_tier = int(macro_info["size_tier"])
+		p_base_bias = float(mp["base_bias"])
+		p_cont_amp = float(mp["cont_amp"])
+		p_hill_amp = float(mp["hill_amp"])
+		p_mount_amp = float(mp["mount_amp"])
+		p_dune_amp = float(mp["dune_amp"])
+		p_gigant_allow = float(mp["gigant_allow"])
+		p_ocean_w = float(mp["ocean_w"])
 
 	# Sanftes Domain-Warping -> weite, geschwungene Landformen statt runder Tonkegel
-	var warp_x := _detail_noise.get_noise_2d(float(wx) * 0.45 + 31.0, float(wz) * 0.45 - 19.0) * 18.0
-	var warp_z := _detail_noise.get_noise_2d(float(wx) * 0.45 - 23.0, float(wz) * 0.45 + 43.0) * 18.0
-	var cont := _continent_noise.get_noise_2d(float(wx) + warp_x, float(wz) + warp_z)
-	var m_raw := _mountain_noise.get_noise_2d(float(wx) + warp_x * 0.65, float(wz) + warp_z * 0.65)
+	var warp_x := _detail_noise.get_noise_2d(wx_f * 0.45 + 31.0, wz_f * 0.45 - 19.0) * 18.0
+	var warp_z := _detail_noise.get_noise_2d(wx_f * 0.45 - 23.0, wz_f * 0.45 + 43.0) * 18.0
+	var cont := _continent_noise.get_noise_2d(wx_f + warp_x, wz_f + warp_z)
+	var m_raw := _mountain_noise.get_noise_2d(wx_f + warp_x * 0.65, wz_f + warp_z * 0.65)
 	var ridged := 1.0 - absf(m_raw)
-	var hill_n := _mountain_noise.get_noise_2d(float(wx) * 0.65 + 73.0, float(wz) * 0.65 - 59.0)
+	var hill_n := _mountain_noise.get_noise_2d(wx_f * 0.65 + 73.0, wz_f * 0.65 - 59.0)
 
 	var mount_mask := smoothstep(-0.18, 0.42, cont)
 	var mount_t := clampf((ridged - 0.34) / 0.66, 0.0, 1.0)
 	var mount_boost := (mount_t * mount_t * (3.0 - 2.0 * mount_t)) * p_mount_amp * mount_mask
 	var hill_boost := (hill_n * 0.5 + 0.5) * p_hill_amp * smoothstep(-0.28, 0.25, cont)
 
-	var detail := _detail_noise.get_noise_2d(float(wx), float(wz)) * 1.85
-	var erosion := _ridge_erosion_noise.get_noise_2d(float(wx), float(wz))
-	var gully := (1.0 - absf(erosion))
-	var micro := _micro_relief_noise.get_noise_2d(float(wx), float(wz)) * 0.48
+	var detail := _detail_noise.get_noise_2d(wx_f, wz_f) * 1.85
+	var micro := _micro_relief_noise.get_noise_2d(wx_f, wz_f) * 0.48
 
-	var gigant_info := gigant_mountain.sample_column(wx, wz)
-	var gigant_boost := float(gigant_info["boost"]) * p_gigant_allow
-	var is_gigant := bool(gigant_info["is_gigant"]) and p_gigant_allow > 0.35
+	var gigant_boost := 0.0
+	var is_gigant := false
+	if p_gigant_allow > 0.0001:
+		var g_res := gigant_mountain.sample_column_boost(wx_f, wz_f)
+		gigant_boost = g_res.x * p_gigant_allow
+		is_gigant = (g_res.y > 0.5) and p_gigant_allow > 0.35
 
-	var dist_sq := float(wx * wx + wz * wz)
+	var dist_sq := wx_f * wx_f + wz_f * wz_f
 
 	# Sandgebirge: weitlaeufige, windgeformte Erg-Duenen mit sanftem Querschwell (keine spitzen Kegel!)
 	var dune_boost := 0.0
 	if p_dune_amp > 0.01:
-		var phase1 := float(wx) * 0.022 + float(wz) * 0.014 + warp_x * 0.11
+		var phase1 := wx_f * 0.022 + wz_f * 0.014 + warp_x * 0.11
 		var w1 := clampf(0.5 + 0.42 * cos(phase1) + 0.14 * sin(2.0 * phase1), 0.0, 1.0)
-		var phase2 := float(wx) * -0.012 + float(wz) * 0.032 + warp_z * 0.09
+		var phase2 := wx_f * -0.012 + wz_f * 0.032 + warp_z * 0.09
 		var w2 := 0.5 + 0.5 * cos(phase2)
 		var shore_damp := smoothstep(-0.08, 0.24, cont)
 		dune_boost = (pow(w1, 1.20) * 0.72 + w2 * 0.28) * p_dune_amp * shore_damp
@@ -1681,23 +2012,26 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	# Erosionsrinnen und leichte Schichtstufen NUR an echten Berghängen (Wueste bleibt geschwungen!)
 	var slope_weight := clampf((mount_boost + gigant_boost - 6.0) / 30.0, 0.0, 1.0)
 	if slope_weight > 0.001:
+		var erosion := _ridge_erosion_noise.get_noise_2d(wx_f, wz_f)
+		var gully := 1.0 - absf(erosion)
 		h_float += (gully - 0.46) * 2.6 * slope_weight
 		h_float += sin(h_float * 0.22 + erosion * 1.1) * 0.70 * slope_weight
 
 	# Flussbett-/Tal-Erosion mit weicher C1-Smoothstep-Huellkurve
-	var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
-	var r_lo_t := clampf((h_float - float(SEA_LEVEL - 8)) / 10.0, 0.0, 1.0)
-	var r_lo := r_lo_t * r_lo_t * (3.0 - 2.0 * r_lo_t)
-	var r_hi_t := clampf((float(SEA_LEVEL + 30) - h_float) / 14.0, 0.0, 1.0)
-	var r_hi := r_hi_t * r_hi_t * (3.0 - 2.0 * r_hi_t)
-	var r_gig := clampf(1.0 - gigant_boost / 14.0, 0.0, 1.0)
-	var r_env := r_fade * r_lo * r_hi * r_gig
-	if r_env > 0.001:
-		var river_band := absf(_biome_region_noise.get_noise_2d(float(wx) * 1.45 - 97.0, float(wz) * 1.45 + 63.0))
-		if river_band < 0.092:
-			var r_t := 1.0 - river_band / 0.092
-			var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
-			h_float -= r_carve * 7.6 * r_env
+	if dist_sq > 52.0 * 52.0:
+		var r_fade := clampf((sqrt(dist_sq) - 52.0) / 38.0, 0.0, 1.0)
+		var r_lo_t := clampf((h_float - float(SEA_LEVEL - 8)) / 10.0, 0.0, 1.0)
+		var r_lo := r_lo_t * r_lo_t * (3.0 - 2.0 * r_lo_t)
+		var r_hi_t := clampf((float(SEA_LEVEL + 30) - h_float) / 14.0, 0.0, 1.0)
+		var r_hi := r_hi_t * r_hi_t * (3.0 - 2.0 * r_hi_t)
+		var r_gig := clampf(1.0 - gigant_boost / 14.0, 0.0, 1.0)
+		var r_env := r_fade * r_lo * r_hi * r_gig
+		if r_env > 0.001:
+			var river_band := absf(_biome_region_noise.get_noise_2d(wx_f * 1.45 - 97.0, wz_f * 1.45 + 63.0))
+			if river_band < 0.092:
+				var r_t := 1.0 - river_band / 0.092
+				var r_carve := r_t * r_t * (3.0 - 2.0 * r_t)
+				h_float -= r_carve * 7.6 * r_env
 
 	# Weiches Auslaufen der Uferlinie ins Wasser (sanft, aber nicht zu flach fuer Anleger)
 	var shore_d := h_float - float(SEA_LEVEL)
@@ -1707,20 +2041,22 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		h_float = lerpf(h_float, float(SEA_LEVEL) + shore_d * 0.78, s_smooth * 0.24)
 
 	# Sanfter Meeresboden-Uebergang an Kuesten zu BIOME_OCEAN
-	var seabed := float(SEA_LEVEL) - 10.0 + _detail_noise.get_noise_2d(float(wx) * 0.55, float(wz) * 0.55) * 4.5
-	if p_ocean_w > 0.001:
-		h_float = lerpf(h_float, minf(h_float, seabed), smoothstep(0.0, 0.78, p_ocean_w))
+	var seabed := float(SEA_LEVEL) - 10.0
+	if p_ocean_w > 0.001 or macro_biome == BIOME_OCEAN:
+		seabed += _detail_noise.get_noise_2d(wx_f * 0.55, wz_f * 0.55) * 4.5
+		if p_ocean_w > 0.001:
+			h_float = lerpf(h_float, minf(h_float, seabed), smoothstep(0.0, 0.78, p_ocean_w))
 
 	if _has_terrain_pads:
-		h_float = _apply_terrain_pads(float(wx), float(wz), h_float)
+		h_float = _apply_terrain_pads(wx_f, wz_f, h_float)
 
 	var surface_y_f := clampf(h_float, 24.0, 240.0)
 	var surface_y := clampi(int(round(surface_y_f)), 24, 240)
 
 	var is_mountain := is_gigant or surface_y >= SEA_LEVEL + 26 or mount_boost > 18.0
-	var forest_val := _forest_noise.get_noise_2d(float(wx), float(wz))
+	var forest_val := _forest_noise.get_noise_2d(wx_f, wz_f)
 
-	var temp := _temp_noise.get_noise_2d(float(wx), float(wz))
+	var temp := _temp_noise.get_noise_2d(wx_f, wz_f)
 	var biome := macro_biome
 	if is_gigant and (macro_biome == BIOME_MOUNTAIN or macro_biome == BIOME_FROST_TUNDRA):
 		biome = BIOME_GIGANT
@@ -1768,8 +2104,8 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 		"surface_y": surface_y,
 		"surface_y_f": surface_y_f,
 		"biome": biome,
-		"biome_size_tier": int(macro_info["size_tier"]),
-		"biome_size_name": str(macro_info["size_name"]),
+		"biome_size_tier": size_tier,
+		"biome_size_name": str(BIOME_SIZE_TIERS[clampi(size_tier, 0, BIOME_SIZE_TIERS.size() - 1)]["name"]),
 		"is_mountain": is_mountain,
 		"is_gigant": is_gigant,
 		"has_tree": has_tree,
@@ -2057,8 +2393,43 @@ func get_macro_cell_info(wx: float, wz: float) -> Dictionary:
 	return out
 
 
+## Zero-Allocation Makro-Biom-Abfrage fuer Biome-Maps & Worker-Mesher:
+## Gibt Vector4(float(b1), float(b2), border_t, is_gigant_flag) zurueck.
+func sample_macro_biome_fast_v4(wx: float, wz: float) -> Vector4:
+	var ix := int(floor(wx / MACRO_CELL_SIZE + 0.5))
+	var iz := int(floor(wz / MACRO_CELL_SIZE + 0.5))
+	if ix >= -(MACRO_FAST_HALF - 1) and ix <= (MACRO_FAST_HALF - 1) and iz >= -(MACRO_FAST_HALF - 1) and iz <= (MACRO_FAST_HALF - 1):
+		var best_score := INF
+		var second_score := INF
+		var best_biome := start_biome
+		var second_biome := start_biome
+		var has_best := false
+		for dz in range(-1, 2):
+			var row_off := (iz + dz + MACRO_FAST_HALF) * MACRO_FAST_DIM
+			for dx in range(-1, 2):
+				var cidx := row_off + (ix + dx + MACRO_FAST_HALF)
+				var ddx := wx - _mc_wx[cidx]
+				var ddz := wz - _mc_wz[cidx]
+				var score := ddx * ddx + ddz * ddz - _mc_wr_sq[cidx]
+				if score < best_score:
+					second_score = best_score
+					if has_best:
+						second_biome = best_biome
+					best_score = score
+					best_biome = _mc_biome[cidx]
+					has_best = true
+				elif score < second_score:
+					second_score = score
+					second_biome = _mc_biome[cidx]
+		var border_t := clampf((second_score - best_score) / (2.0 * MACRO_CELL_SIZE * 48.0), 0.0, 1.0)
+		return Vector4(float(best_biome), float(second_biome), border_t, 1.0 if best_biome == BIOME_GIGANT else 0.0)
+	var mc := get_macro_cell_info(wx, wz)
+	var b1 := int(mc["biome"])
+	return Vector4(float(b1), float(int(mc["second_biome"])), float(mc["border_t"]), 1.0 if b1 == BIOME_GIGANT else 0.0)
+
+
 func _get_macro_biome(wx: int, wz: int, _temp: float, _moist: float, _reg: float, _var_n: float) -> int:
-	return int(get_macro_cell_info(float(wx), float(wz))["biome"])
+	return int(sample_macro_biome_fast_v4(float(wx), float(wz)).x)
 
 
 ## Sub-Zonen innerhalb der Biome (Lichtung, Dickicht, Geröll, Moos/Sumpf, Felsabsatz).
@@ -2105,10 +2476,10 @@ func get_biome_weights(wx: float, wz: float) -> Dictionary:
 		"sand_mountain": 0.0,
 		"dwarf_forest": 0.0,
 	}
-	var mc := get_macro_cell_info(wx, wz)
-	var b1 := int(mc["biome"])
-	var b2 := int(mc["second_biome"])
-	var bt := float(mc["border_t"])
+	var mv := sample_macro_biome_fast_v4(wx, wz)
+	var b1 := int(mv.x)
+	var b2 := int(mv.y)
+	var bt := mv.z
 	var w1 := 0.5 + 0.5 * bt
 	var w2 := 0.5 - 0.5 * bt
 	_accumulate_biome_weight(out, b1, w1)

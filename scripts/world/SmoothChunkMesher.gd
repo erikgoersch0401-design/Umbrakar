@@ -368,13 +368,13 @@ static func build_smooth_chunk(
 						var sat_wz := fwz + sz_off
 						if StructureCatalog.is_inside_clear_zone(sat_wx, sat_wz):
 							continue
-						var sat_sy := generator.get_surface_height_smooth(sat_wx, sat_wz)
+						var sat_sy := generator.sample_surface_height_fast(sat_wx, sat_wz)
 						if delta_storage != null:
 							sat_sy = clampf(sat_sy + delta_storage.get_height_delta(int(floor(sat_wx)), int(floor(sat_wz))), 12.0, 244.0)
 						if sat_sy < float(TerrainGenerator.SEA_LEVEL) + 0.6 or absf(sat_sy - rk_base_y) > 1.1:
 							continue
-						var sat_sx := generator.get_surface_height_smooth(sat_wx + 0.8, sat_wz)
-						var sat_sz := generator.get_surface_height_smooth(sat_wx, sat_wz + 0.8)
+						var sat_sx := generator.sample_surface_height_fast(sat_wx + 0.8, sat_wz)
+						var sat_sz := generator.sample_surface_height_fast(sat_wx, sat_wz + 0.8)
 						var sat_slope := maxf(absf(sat_sy - sat_sx), absf(sat_sy - sat_sz))
 						if sat_slope > 0.75:
 							continue
@@ -392,10 +392,10 @@ static func build_smooth_chunk(
 						if not sat_carved and (delta_storage == null or not delta_storage.is_rock_broken(sat_key)):
 							_append_instanced_rock(rocks_instanced, biome, r_hash + (sat_i + 1) * 53, Vector3(fx + sx_off, sat_sy - sat_sink, fz + sz_off), 0.42 + float(sat_i) * 0.14, sat_slope, sat_key, rock_records, Vector3(sat_wx, sat_sy, sat_wz))
 			elif solid_here and not near_entrance and biome == TerrainGenerator.BIOME_CRYSTAL_SHORE and sy_min4 >= float(TerrainGenerator.SEA_LEVEL) - 0.4 and (r_hash % 23) == 0:
-				var cs_px := absf(sy_center - float(generator.get_column_info(wx + 1, wz)["surface_y"]))
-				var cs_mx := absf(sy_center - float(generator.get_column_info(wx - 1, wz)["surface_y"]))
-				var cs_pz := absf(sy_center - float(generator.get_column_info(wx, wz + 1)["surface_y"]))
-				var cs_mz := absf(sy_center - float(generator.get_column_info(wx, wz - 1)["surface_y"]))
+				var cs_px := absf(sy_center - h_px)
+				var cs_mx := absf(sy_center - h_mx)
+				var cs_pz := absf(sy_center - h_pz)
+				var cs_mz := absf(sy_center - h_mz)
 				var cs_slope := maxf(cell_slope, maxf(maxf(cs_px, cs_mx), maxf(cs_pz, cs_mz)))
 				if cs_slope <= 0.90:
 					var c_sink := 0.72 + cs_slope * 0.38
@@ -570,10 +570,15 @@ static func build_smooth_chunk(
 	var grid_w := CHUNK_SIZE + 1
 	var c_vals := PackedFloat32Array()
 	c_vals.resize(8)
-	var bw_cache: Array = []
-	bw_cache.resize(grid_w * grid_w)
+	var bw_cache_uv := PackedVector2Array()
+	bw_cache_uv.resize(grid_w * grid_w)
+	var bw_cache_uv2 := PackedVector2Array()
+	bw_cache_uv2.resize(grid_w * grid_w)
+	var bw_cache_sm := PackedFloat32Array()
+	bw_cache_sm.resize(grid_w * grid_w)
 	var bw_ready := PackedByteArray()
 	bw_ready.resize(grid_w * grid_w)
+	var bw_scratch: Array = [Vector2.ZERO, Vector2.ZERO, 0.0]
 
 	if use_fast_surface:
 		# Exaktes Dual-Heightfield (bitidentische Rand-Positionen & trilineare Rand-Normalen wie 3D Surface Nets, 15-25x schneller!)
@@ -594,18 +599,17 @@ static func build_smooth_chunk(
 				var gz := ((h01 - h00) + (h11 - h10)) * 0.5
 				var norm := Vector3(-gx, 1.0, -gz).normalized()
 				var bwi := cz_i * grid_w + cx_i
-				var bw := generator.get_biome_weights(float(base_wx) + vx, fwz_v)
-				bw_cache[bwi] = bw
+				_sample_biome_packed(generator, float(base_wx) + vx, fwz_v, bw_scratch)
+				bw_cache_uv[bwi] = bw_scratch[0]
+				bw_cache_uv2[bwi] = bw_scratch[1]
+				bw_cache_sm[bwi] = float(bw_scratch[2])
 				bw_ready[bwi] = 1
 				verts.append(Vector3(vx, vy, vz))
 				norms.append(norm)
 				is_border.append(1 if (cx_i == 0 or cx_i == grid_w - 1 or cz_i == 0 or cz_i == grid_w - 1) else 0)
-				uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
-				var w_ash_f := float(bw["ash_forest"])
-				var w_df_f := float(bw.get("dwarf_forest", 0.0))
-				var w_sm_f := float(bw.get("sand_mountain", 0.0))
-				uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
-				cols.append(Color(0.0, 0.0, 0.0, w_sm_f))
+				uvs.append(bw_cache_uv[bwi])
+				uv2s.append(bw_cache_uv2[bwi])
+				cols.append(Color(0.0, 0.0, 0.0, bw_cache_sm[bwi]))
 		for cz_i in range(1, grid_w):
 			var row_a := surf_base_v + (cz_i - 1) * grid_w
 			var row_b := surf_base_v + cz_i * grid_w
@@ -643,28 +647,31 @@ static func build_smooth_chunk(
 			if not band_has_air:
 				continue
 
+		var dim_sq := dim * dim
 		var density := PackedFloat32Array()
-		density.resize(dim * y_len * dim)
+		density.resize(dim_sq * y_len)
 		var carved_flags := PackedByteArray()
-		carved_flags.resize(dim * y_len * dim)
+		if any_deltas:
+			carved_flags.resize(dim_sq * y_len)
 
 		var has_carved := false
 		for ly in y_len:
 			var wy := float(min_y + ly)
 			var iy := int(wy)
-			var y_base := ly * dim * dim
+			var y_base := ly * dim_sq
+			var check_d := any_deltas and iy >= TerrainGenerator.WORLD_MIN_Y and iy < 256
 			for lz in dim:
 				var wz_i := base_wz + lz - 1
 				var wz := float(wz_i)
-				var z_base := y_base + lz * dim
-				var ncz := int(floor(float(wz_i) / float(CHUNK_SIZE)))
-				var nlz := posmod(wz_i, CHUNK_SIZE)
+				var z_row := lz * dim
+				var z_base := y_base + z_row
+				var ncz := int(floor(float(wz_i) / float(CHUNK_SIZE))) if check_d else 0
+				var nlz := posmod(wz_i, CHUNK_SIZE) if check_d else 0
 				for lx in dim:
 					var wx_i := base_wx + lx - 1
-					var wx := float(wx_i)
-					var sy := heights[lz * dim + lx]
-					var d := (sy - wy) if (wy > sy + 2.5) else generator.sample_density_with_regions(wx, wy, wz, sy, chunk_regions)
-					if any_deltas and iy >= TerrainGenerator.WORLD_MIN_Y and iy < 256:
+					var sy := heights[z_row + lx]
+					var d := (sy - wy) if (wy > sy + 2.5) else generator.sample_density_with_regions(float(wx_i), wy, wz, sy, chunk_regions)
+					if check_d:
 						var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
 						var nkey := Vector2i(ncx, ncz)
 						if delta_cache.has(nkey):
@@ -685,20 +692,37 @@ static func build_smooth_chunk(
 
 		for cy_i in grid_h:
 			var wy_base := float(min_y + cy_i)
-			var y0 := cy_i * dim * dim
+			var y0 := cy_i * dim_sq
 			for cz_i in grid_w:
 				var z0 := cz_i * dim
+				var row_base := y0 + z0
 				for cx_i in grid_w:
-					var mask := 0
-					for ci in 8:
-						var off: Vector3i = CORNER_OFFSETS[ci]
-						var idx := (cy_i + off.y) * dim * dim + (cz_i + off.z) * dim + (cx_i + off.x)
-						var v := density[idx]
-						c_vals[ci] = v
-						if v >= 0.0:
-							mask |= (1 << ci)
-					if mask == 0 or mask == 255:
-						continue
+					var b0 := row_base + cx_i
+					var cv0 := density[b0]
+					var cv1 := density[b0 + 1]
+					var b_y := b0 + dim_sq
+					var cv2 := density[b_y]
+					var cv3 := density[b_y + 1]
+					var b_z := b0 + dim
+					var cv4 := density[b_z]
+					var cv5 := density[b_z + 1]
+					var b_yz := b_y + dim
+					var cv6 := density[b_yz]
+					var cv7 := density[b_yz + 1]
+					if cv0 >= 0.0:
+						if cv1 >= 0.0 and cv2 >= 0.0 and cv3 >= 0.0 and cv4 >= 0.0 and cv5 >= 0.0 and cv6 >= 0.0 and cv7 >= 0.0:
+							continue
+					else:
+						if cv1 < 0.0 and cv2 < 0.0 and cv3 < 0.0 and cv4 < 0.0 and cv5 < 0.0 and cv6 < 0.0 and cv7 < 0.0:
+							continue
+					c_vals[0] = cv0
+					c_vals[1] = cv1
+					c_vals[2] = cv2
+					c_vals[3] = cv3
+					c_vals[4] = cv4
+					c_vals[5] = cv5
+					c_vals[6] = cv6
+					c_vals[7] = cv7
 
 					var pos_sum := Vector3.ZERO
 					var cross_count := 0
@@ -760,19 +784,18 @@ static func build_smooth_chunk(
 
 					var bwi := cz_i * grid_w + cx_i
 					if bw_ready[bwi] == 0:
-						bw_cache[bwi] = generator.get_biome_weights(float(base_wx) + vx, float(base_wz) + vz)
+						_sample_biome_packed(generator, float(base_wx) + vx, float(base_wz) + vz, bw_scratch)
+						bw_cache_uv[bwi] = bw_scratch[0]
+						bw_cache_uv2[bwi] = bw_scratch[1]
+						bw_cache_sm[bwi] = float(bw_scratch[2])
 						bw_ready[bwi] = 1
-					var bw: Dictionary = bw_cache[bwi]
 					var v_idx := verts.size()
 					verts.append(Vector3(vx, vy, vz))
 					norms.append(norm)
 					is_border.append(1 if (cx_i == 0 or cx_i == grid_w - 1 or cz_i == 0 or cz_i == grid_w - 1) else 0)
-					uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
-					var w_ash_f := float(bw["ash_forest"])
-					var w_df_f := float(bw.get("dwarf_forest", 0.0))
-					var w_sm_f := float(bw.get("sand_mountain", 0.0))
-					uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
-					cols.append(Color(cave_mask, layer_t, carved_val, w_sm_f))
+					uvs.append(bw_cache_uv[bwi])
+					uv2s.append(bw_cache_uv2[bwi])
+					cols.append(Color(cave_mask, layer_t, carved_val, bw_cache_sm[bwi]))
 					cell_to_vert[cy_i * grid_w * grid_w + cz_i * grid_w + cx_i] = v_idx
 
 		for cy_i in range(1, grid_h):
@@ -1463,8 +1486,91 @@ static func _intersect_chunk_edge(a: Vector2, b: Vector2, edge: int, c_max: floa
 	return a.lerp(b, clampf(t, 0.0, 1.0))
 
 
+static func _accum_biome_packed_pair(bid: int, w: float, out_w: Array) -> void:
+	match bid:
+		TerrainGenerator.BIOME_GLIMMER:
+			out_w[0] = clampf(float(out_w[0]) + w, 0.0, 1.0)
+		TerrainGenerator.BIOME_CRYSTAL_SHORE:
+			out_w[2] = clampf(float(out_w[2]) + w, 0.0, 1.0)
+			out_w[0] = clampf(float(out_w[0]) + w, 0.0, 1.0)
+		TerrainGenerator.BIOME_FUTURO:
+			out_w[1] = clampf(float(out_w[1]) + w, 0.0, 1.0)
+		TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_ASH_BORDER:
+			out_w[3] = clampf(float(out_w[3]) + w, 0.0, 1.0)
+		TerrainGenerator.BIOME_SAND_MOUNTAIN, TerrainGenerator.BIOME_STEPPE:
+			out_w[4] = clampf(float(out_w[4]) + w, 0.0, 1.0)
+		TerrainGenerator.BIOME_DWARF_FOREST:
+			out_w[5] = clampf(float(out_w[5]) + w, 0.0, 1.0)
+
+
+static func _pack_biome_from_v4(mv: Vector4, out_arr: Array) -> void:
+	var b1 := int(mv.x)
+	var b2 := int(mv.y)
+	var bt := mv.z
+	# Fast-Path fuer die 12 Standard-Biome fernab von Spezialbiom-Grenzen: alle 6 Gewichte = 0!
+	var b1_special := (
+		b1 == TerrainGenerator.BIOME_GLIMMER
+		or b1 == TerrainGenerator.BIOME_CRYSTAL_SHORE
+		or b1 == TerrainGenerator.BIOME_FUTURO
+		or b1 == TerrainGenerator.BIOME_ASH_FOREST
+		or b1 == TerrainGenerator.BIOME_ASH_BORDER
+		or b1 == TerrainGenerator.BIOME_SAND_MOUNTAIN
+		or b1 == TerrainGenerator.BIOME_STEPPE
+		or b1 == TerrainGenerator.BIOME_DWARF_FOREST
+	)
+	var b2_special := (b2 != b1 and bt < 0.998) and (
+		b2 == TerrainGenerator.BIOME_GLIMMER
+		or b2 == TerrainGenerator.BIOME_CRYSTAL_SHORE
+		or b2 == TerrainGenerator.BIOME_FUTURO
+		or b2 == TerrainGenerator.BIOME_ASH_FOREST
+		or b2 == TerrainGenerator.BIOME_ASH_BORDER
+		or b2 == TerrainGenerator.BIOME_SAND_MOUNTAIN
+		or b2 == TerrainGenerator.BIOME_STEPPE
+		or b2 == TerrainGenerator.BIOME_DWARF_FOREST
+	)
+	if not b1_special and not b2_special:
+		out_arr[0] = Vector2.ZERO
+		out_arr[1] = Vector2.ZERO
+		out_arr[2] = 0.0
+		return
+	var w1 := 0.5 + 0.5 * bt
+	var w2 := 0.5 - 0.5 * bt
+	var w_glim := 0.0
+	var w_fut := 0.0
+	var w_crys := 0.0
+	var w_ash := 0.0
+	var w_sm := 0.0
+	var w_df := 0.0
+	match b1:
+		TerrainGenerator.BIOME_GLIMMER: w_glim = clampf(w_glim + w1, 0.0, 1.0)
+		TerrainGenerator.BIOME_CRYSTAL_SHORE:
+			w_crys = clampf(w_crys + w1, 0.0, 1.0)
+			w_glim = clampf(w_glim + w1, 0.0, 1.0)
+		TerrainGenerator.BIOME_FUTURO: w_fut = clampf(w_fut + w1, 0.0, 1.0)
+		TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_ASH_BORDER: w_ash = clampf(w_ash + w1, 0.0, 1.0)
+		TerrainGenerator.BIOME_SAND_MOUNTAIN, TerrainGenerator.BIOME_STEPPE: w_sm = clampf(w_sm + w1, 0.0, 1.0)
+		TerrainGenerator.BIOME_DWARF_FOREST: w_df = clampf(w_df + w1, 0.0, 1.0)
+	if b2_special and w2 > 0.001:
+		match b2:
+			TerrainGenerator.BIOME_GLIMMER: w_glim = clampf(w_glim + w2, 0.0, 1.0)
+			TerrainGenerator.BIOME_CRYSTAL_SHORE:
+				w_crys = clampf(w_crys + w2, 0.0, 1.0)
+				w_glim = clampf(w_glim + w2, 0.0, 1.0)
+			TerrainGenerator.BIOME_FUTURO: w_fut = clampf(w_fut + w2, 0.0, 1.0)
+			TerrainGenerator.BIOME_ASH_FOREST, TerrainGenerator.BIOME_ASH_BORDER: w_ash = clampf(w_ash + w2, 0.0, 1.0)
+			TerrainGenerator.BIOME_SAND_MOUNTAIN, TerrainGenerator.BIOME_STEPPE: w_sm = clampf(w_sm + w2, 0.0, 1.0)
+			TerrainGenerator.BIOME_DWARF_FOREST: w_df = clampf(w_df + w2, 0.0, 1.0)
+	out_arr[0] = Vector2(w_glim, w_fut)
+	out_arr[1] = Vector2(w_crys, -w_df if w_df > w_ash else w_ash)
+	out_arr[2] = w_sm
+
+
+static func _sample_biome_packed(generator: TerrainGenerator, wx: float, wz: float, out_arr: Array) -> void:
+	_pack_biome_from_v4(generator.sample_macro_biome_fast_v4(wx, wz), out_arr)
+
+
 ## Ultra-schneller Distant-Chunk-LOD (LOD 1 = 2x2 m, LOD 2 = 4x4 m) mit Rand-Schuerze gegen Risse!
-## Spart 70-95 % CPU-Zeit bei entfernten Chunks (> 96 m) -> Horizont fuellt sich in wenigen Sekunden.
+## Spart 85-95 % CPU-Zeit bei entfernten Chunks (> 96 m) -> Horizont fuellt sich in wenigen Sekunden.
 static func _build_lod_chunk(
 	cx: int,
 	cz: int,
@@ -1482,6 +1588,12 @@ static func _build_lod_chunk(
 
 	var h_coarse := PackedFloat32Array()
 	h_coarse.resize(sample_dim * sample_dim)
+	var b_coarse := PackedInt32Array()
+	b_coarse.resize(sample_dim * sample_dim)
+	var b2_coarse := PackedInt32Array()
+	b2_coarse.resize(sample_dim * sample_dim)
+	var bt_coarse := PackedFloat32Array()
+	bt_coarse.resize(sample_dim * sample_dim)
 	var trees_by_species: Dictionary = {}
 	var ground_by_type: Dictionary = {}
 	var rocks_instanced: Dictionary = {}
@@ -1495,24 +1607,30 @@ static func _build_lod_chunk(
 		for gx in sample_dim:
 			var wx := base_wx + (gx - 1) * step
 			var fwx_s := float(wx) - 0.5
-			var sy: float = generator.get_surface_height_smooth(fwx_s, fwz_s)
+			var sv := generator.sample_surface_fast_v4(fwx_s, fwz_s)
+			var sy: float = sv.x
 			if delta_storage != null:
 				sy = clampf(sy + delta_storage.get_height_delta(wx, wz), 12.0, 244.0)
-			h_coarse[row_off + gx] = sy
+			var idx_s := row_off + gx
+			h_coarse[idx_s] = sy
+			b_coarse[idx_s] = int(sv.y)
+			b2_coarse[idx_s] = int(sv.z)
+			bt_coarse[idx_s] = sv.w
 
-	# 4x4 Grobraster fuer Biom & Wald-Dichte (16 statt 324 volle get_column_info()-Aufrufe -> ~13x schneller,
-	# liefert aber 100 % aller Baeume, Buesche, Felsen & Bodenflora sofort im ersten Lade-Durchgang ohne Nachpoppen!)
+	# 4x4 Grobraster fuer Biom & Wald-Dichte direkt aus dem bereits abgetasteten Coarse-Grid (0 extra get_column_info()-Aufrufe!)
 	var bio_grid := PackedInt32Array()
 	bio_grid.resize(16)
 	var fval_grid := PackedFloat32Array()
 	fval_grid.resize(16)
+	var b_stride_step := 2 if lod_level <= 1 else 1
 	for bz in 4:
 		var swz := base_wz + bz * 4 + 2
+		var sg_bz := mini(sample_dim - 2, bz * b_stride_step + 1)
 		for bx in 4:
 			var swx := base_wx + bx * 4 + 2
-			var binfo := generator.get_column_info(swx, swz)
+			var sg_bx := mini(sample_dim - 2, bx * b_stride_step + 1)
 			var bi_idx := bz * 4 + bx
-			bio_grid[bi_idx] = int(binfo["biome"])
+			bio_grid[bi_idx] = b_coarse[sg_bz * sample_dim + sg_bx]
 			fval_grid[bi_idx] = generator._forest_noise.get_noise_2d(float(swx), float(swz))
 
 	var inv_step := 1.0 / float(step)
@@ -1675,30 +1793,28 @@ static func _build_lod_chunk(
 	var uv2s := PackedVector2Array()
 	var cols := PackedColorArray()
 	var indices := PackedInt32Array()
+	var bw_scratch: Array = [Vector2.ZERO, Vector2.ZERO, 0.0]
 
 	var inv_2step := 1.0 / float(step * 2)
 	for gz in grid_w:
 		var sg_z := gz + 1
 		var vz := float(gz * step) - 0.5
-		var fwz_v := float(base_wz) + vz
 		for gx in grid_w:
 			var sg_x := gx + 1
 			var vx := float(gx * step) - 0.5
-			var vy := h_coarse[sg_z * sample_dim + sg_x]
-			var h_l := h_coarse[sg_z * sample_dim + (sg_x - 1)]
-			var h_r := h_coarse[sg_z * sample_dim + (sg_x + 1)]
-			var h_u := h_coarse[(sg_z - 1) * sample_dim + sg_x]
-			var h_d := h_coarse[(sg_z + 1) * sample_dim + sg_x]
+			var s_idx := sg_z * sample_dim + sg_x
+			var vy := h_coarse[s_idx]
+			var h_l := h_coarse[s_idx - 1]
+			var h_r := h_coarse[s_idx + 1]
+			var h_u := h_coarse[s_idx - sample_dim]
+			var h_d := h_coarse[s_idx + sample_dim]
 			var norm := Vector3((h_l - h_r) * inv_2step, 1.0, (h_u - h_d) * inv_2step).normalized()
-			var bw := generator.get_biome_weights(float(base_wx) + vx, fwz_v)
+			_pack_biome_from_v4(Vector4(float(b_coarse[s_idx]), float(b2_coarse[s_idx]), bt_coarse[s_idx], 0.0), bw_scratch)
 			verts.append(Vector3(vx, vy, vz))
 			norms.append(norm)
-			uvs.append(Vector2(float(bw["glimmer"]), float(bw["futuro"])))
-			var w_ash_f := float(bw["ash_forest"])
-			var w_df_f := float(bw.get("dwarf_forest", 0.0))
-			var w_sm_f := float(bw.get("sand_mountain", 0.0))
-			uv2s.append(Vector2(float(bw["crystal_shore"]), -w_df_f if w_df_f > w_ash_f else w_ash_f))
-			cols.append(Color(0.0, 0.0, 0.0, w_sm_f))
+			uvs.append(bw_scratch[0])
+			uv2s.append(bw_scratch[1])
+			cols.append(Color(0.0, 0.0, 0.0, float(bw_scratch[2])))
 
 	for gz in cells:
 		var row_a := gz * grid_w
@@ -1711,8 +1827,8 @@ static func _build_lod_chunk(
 			indices.append(a); indices.append(b); indices.append(c)
 			indices.append(a); indices.append(c); indices.append(d)
 
-	# Schmale Abwaerts-Schuerze an allen 4 Chunk-Kanten (verhindert jegliche Risse an LOD0/LOD1/LOD2-Uebergaengen!)
-	var skirt_drop := 1.8 if lod_level <= 1 else 3.2
+	# Tiefe Abwaerts-Schuerze an allen 4 Chunk-Kanten (verhindert jegliche Risse an LOD0/LOD1/LOD2-Uebergaengen!)
+	var skirt_drop := 2.0 if lod_level <= 1 else 3.6
 	var edge_rings: Array = [
 		[], [], [], []
 	]

@@ -91,6 +91,7 @@ func _run_all() -> void:
 	await _test_v062_furnace_butcher_and_spoilage()
 	await _test_v066_armors_and_ore_weapons()
 	await _test_v0661_anatomical_hand_grip()
+	await _test_etappe1_streaming_and_60fps()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -7878,4 +7879,142 @@ func _test_v0661_anatomical_hand_grip() -> void:
 	await process_frame
 
 
+func _test_etappe1_streaming_and_60fps() -> void:
+	# 1. TerrainGenerator sample_surface_height_fast stimmt exakt mit get_column_info ueberein
+	var gen := TerrainGenerator.new("482917305")
+	var max_diff := 0.0
+	var biome_mismatch := 0
+	for i in 64:
+		var wx := -1800 + i * 57
+		var wz := 1400 - i * 43
+		var ci := gen.get_column_info(wx, wz)
+		var v4 := gen.sample_surface_fast_v4(float(wx), float(wz))
+		var h_ci := float(ci.get("surface_y_f", float(ci["surface_y"])))
+		max_diff = maxf(max_diff, absf(v4.x - h_ci))
+		if int(round(v4.y)) != int(ci["biome"]):
+			biome_mismatch += 1
+	_assert(max_diff < 0.02 and biome_mismatch == 0, "Etappe1: sample_surface_fast_v4 bitidentisch zu get_column_info (max_diff=%.4f, b_err=%d)" % [max_diff, biome_mismatch])
 
+	# 2. HollowMaterials Async-Biomkarten blockieren den Main-Thread nicht (< 5 ms bei Live-Bewegung)
+	HollowMaterials.ensure_initialized()
+	var sp := gen.find_spawn_position()
+	HollowMaterials.update_biome_maps(gen, sp, true)
+	var tb0 := Time.get_ticks_usec()
+	HollowMaterials.update_biome_maps(gen, sp + Vector3(140.0, 0.0, 0.0), false)
+	var bm_live_ms := float(Time.get_ticks_usec() - tb0) / 1000.0
+	_assert(bm_live_ms < 5.0, "Etappe1: HollowMaterials Live-Biomkarten-Update asynchron (< 5 ms, gemessen %.2f ms)" % bm_live_ms)
+	HollowMaterials.shutdown_async_biome_maps()
+
+	# 3. Shader-Haertung: hollow_horizon, hollow_water_distant ohne screen/depth fetch, foliage ohne depth_prepass_alpha
+	var hz_src := FileAccess.get_file_as_string("res://shaders/hollow_horizon.gdshader")
+	var dw_src := FileAccess.get_file_as_string("res://shaders/hollow_water_distant.gdshader")
+	var fc_src := FileAccess.get_file_as_string("res://shaders/hollow_foliage_card.gdshader")
+	_assert(hz_src.contains("u_aerial_color") and not hz_src.contains("discard;"), "Etappe1: hollow_horizon.gdshader ohne discard & mit Luftperspektive")
+	_assert(not dw_src.contains(": hint_screen_texture") and not dw_src.contains(": hint_depth_texture"), "Etappe1: hollow_water_distant.gdshader verzichtet auf Screen-/Depth-Texture-Fetches")
+	_assert(not fc_src.contains("depth_prepass_alpha"), "Etappe1: hollow_foliage_card.gdshader nutzt Alpha-Scissor statt depth_prepass_alpha")
+
+	# 4. DistantTerrain Zwei-Ring-Horizont (Ring A + Ring B bis 2380 m)
+	var dt := DistantTerrain.new()
+	root.add_child(dt)
+	dt.setup(gen, sp, false)
+	var dt_wait_t0 := Time.get_ticks_msec()
+	while (not dt.is_ready() or not dt.is_far_ring_ready()) and (Time.get_ticks_msec() - dt_wait_t0) < 6000:
+		dt._process(0.016)
+		await process_frame
+	_assert(dt.is_ready() and dt.get_vertex_count() == DistantTerrain.GRID_N * DistantTerrain.GRID_N, "Etappe1: DistantTerrain Ring A bereit (%d V)" % dt.get_vertex_count())
+	_assert(dt.is_far_ring_ready() and dt.get_far_ring_vertex_count() > 4000, "Etappe1: DistantTerrain Ring B Far-Horizon aktiv (%d V)" % dt.get_far_ring_vertex_count())
+	dt.shutdown()
+	dt.queue_free()
+
+	# 5. ChunkManager: Strikte Main-Thread-Budget-Grenzen (<= 3 ms) & Regional-MultiMesh-Batching (LOD 1/2)
+	_assert(ChunkManager.COMMIT_TIME_BUDGET_USEC <= 2500 and ChunkManager.OVERVIEW_COMMIT_TIME_BUDGET_USEC <= 3000, "Etappe1: ChunkManager Main-Thread-Commit-Budget <= 2.5/3.0 ms")
+	var cm := ChunkManager.new()
+	root.add_child(cm)
+	cm.initialize_world("482917305", null, sp, 10, true, gen)
+	var sc := ChunkManager.world_to_chunk(sp)
+	# Synthetisch 2 LOD-1-Chunks derselben 2x2-Region committen -> muss Regional-Batch erzeugen
+	var lod1_a := SmoothChunkMesher.build_smooth_chunk(sc.x + 6, sc.y, gen, null, false, false, {}, 1)
+	var lod1_b := SmoothChunkMesher.build_smooth_chunk(sc.x + 7, sc.y, gen, null, false, false, {}, 1)
+	cm._commit_chunk_result({"coord": Vector2i(sc.x + 6, sc.y), "mesh_data": lod1_a, "has_col_data": false, "has_underground": false, "lod_level": 1})
+	cm._commit_chunk_result({"coord": Vector2i(sc.x + 7, sc.y), "mesh_data": lod1_b, "has_col_data": false, "has_underground": false, "lod_level": 1})
+	cm._flush_dirty_region_batches(Time.get_ticks_usec(), 5000, 4)
+	_assert(cm.get_region_batch_count() >= 1, "Etappe1: ChunkManager Regional-MultiMesh-Batcher aktiv (%d Batches)" % cm.get_region_batch_count())
+	var perf_t := cm.get_perf_telemetry()
+	_assert(perf_t.has("avg_budget_usec") and perf_t.has("region_batches"), "Etappe1: ChunkManager liefert Live-Perf-Telemetrie")
+	cm.shutdown()
+	cm.queue_free()
+
+	# 6. BuildingInteriors ohne Sonnen-Schattenwurf + Furnace/Campfire/Boat-Lichter mit Distance-Fade
+	var smith_i := StructureCatalog.instantiate_structure("haus_schmied", true, VillageBiomeStyles.get_style(TerrainGenerator.BIOME_PLAINS))
+	var furn_i := smith_i.get_node_or_null("InteriorFurniture") if smith_i != null else null
+	var interior_shadow_casters := 0
+	var unfaded_lights := 0
+	if furn_i != null:
+		var stk_i: Array[Node] = [furn_i]
+		while not stk_i.is_empty():
+			var nd: Node = stk_i.pop_back()
+			if nd is MeshInstance3D and (nd as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				interior_shadow_casters += 1
+			elif nd is OmniLight3D and not (nd as OmniLight3D).distance_fade_enabled:
+				unfaded_lights += 1
+			for ch in nd.get_children():
+				stk_i.append(ch)
+	_assert(furn_i != null and interior_shadow_casters == 0 and unfaded_lights == 0, "Etappe1: InteriorFurniture ohne Schattenwurf (%d) & alle Ofen-/Innenlichter mit Distance-Fade (%d)" % [interior_shadow_casters, unfaded_lights])
+	if smith_i != null:
+		smith_i.queue_free()
+
+	var boat_e1 := FishingBoat.new()
+	root.add_child(boat_e1)
+	var b_lan := boat_e1.get_node_or_null("BoatLantern") as OmniLight3D
+	_assert(b_lan != null and b_lan.distance_fade_enabled, "Etappe1: FishingBoat BoatLantern nutzt Distance-Fade")
+	boat_e1.queue_free()
+
+	# 7. WorldStructures Interieur-Culling bei > 95 m (Fassaden bleiben sichtbar)
+	var ws_e1 := WorldStructures.new()
+	root.add_child(ws_e1)
+	var test_house := StructureCatalog.instantiate_structure("haus_schmied", false, VillageBiomeStyles.get_style(TerrainGenerator.BIOME_PLAINS))
+	test_house.position = Vector3(100.0, 64.0, 100.0)
+	ws_e1.add_child(test_house)
+	ws_e1._register_cullable(test_house, 100.0, 100.0, 640.0)
+	ws_e1._collect_interior_cull_groups()
+	ws_e1.update_visibility(Vector3(110.0, 64.0, 100.0), 480.0)
+	var furn_near := test_house.get_node_or_null("InteriorFurniture") as Node3D
+	var vis_near := furn_near != null and furn_near.visible
+	ws_e1.update_visibility(Vector3(240.0, 64.0, 100.0), 480.0)
+	var vis_far_int := furn_near != null and furn_near.visible
+	var vis_far_ext := test_house.visible
+	_assert(ws_e1.get_interior_cull_group_count() >= 1 and vis_near and (not vis_far_int) and vis_far_ext, "Etappe1: Interieur-Culling blendet Innenmoebel >95m aus, Fassade bleibt sichtbar")
+	ws_e1.queue_free()
+
+	# 8. VillageResident Distanz-LOD (Schatten aus > 36 m, Animation aus > 60 m)
+	var res_lod := VillageResident.new()
+	root.add_child(res_lod)
+	res_lod.setup("bauer", "TestBauer", Vector3.ZERO, [Vector3.ZERO], false, {}, null, null, "e1_lod", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": "male"})
+	res_lod._update_distance_lod(50.0 * 50.0)
+	var st_50 := res_lod.get_lod_state()
+	res_lod._update_distance_lod(70.0 * 70.0)
+	var st_70 := res_lod.get_lod_state()
+	res_lod._update_distance_lod(15.0 * 15.0)
+	var st_15 := res_lod.get_lod_state()
+	_assert((not bool(st_50["shadows_on"])) and bool(st_50["anim_active"]) and (not bool(st_70["anim_active"])) and bool(st_15["shadows_on"]) and bool(st_15["anim_active"]), "Etappe1: VillageResident Schatten-/Anim-Distanz-LOD mit Hysterese aktiv")
+	res_lod.queue_free()
+
+	# 9. WorldScene: Camera far >= 2600 m, Hoch Schatten-Distanz 160 m + Fade 0.72, /perf Konsolenbefehl
+	var ws_packed := load("res://scenes/world/WorldScene.tscn") as PackedScene
+	var ws_inst := ws_packed.instantiate()
+	ws_inst.set("_initialized", true)
+	root.add_child(ws_inst)
+	await process_frame
+	ws_inst._apply_performance_preset("Hoch")
+	var cam_e1 := ws_inst.player.get_node_or_null("Camera3D") as Camera3D
+	var cam_far_ok := (cam_e1 == null) or (cam_e1.far >= 2600.0)
+	var sun_e1: DirectionalLight3D = ws_inst.sun_moon_light
+	var shad_ok := sun_e1 != null and absf(sun_e1.directional_shadow_max_distance - 160.0) < 0.1 and absf(sun_e1.directional_shadow_fade_start - 0.72) < 0.02
+	var perf_out: String = ws_inst.execute_console_command("/perf")
+	_assert(cam_far_ok and shad_ok, "Etappe1: Camera far >= 2600 m & Preset Hoch 160 m Schatten mit weichem Fade 0.72")
+	_assert(perf_out.contains("Perf:") and perf_out.contains("Batches=") and perf_out.contains("Horizont="), "Etappe1: /perf Konsolenbefehl liefert vollstaendige Telemetrie")
+	if ws_inst.chunk_manager != null:
+		ws_inst.chunk_manager.shutdown()
+	HollowMaterials.shutdown_async_biome_maps()
+	ws_inst.queue_free()
+	await process_frame

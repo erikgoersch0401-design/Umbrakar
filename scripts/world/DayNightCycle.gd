@@ -278,11 +278,13 @@ func _apply_lighting() -> void:
 		_env.ambient_light_color = Color("#1F3654").lerp(Color("#93B2CE"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
 		_env.ambient_light_energy = lerpf(0.20, 0.36, day_factor) * weather_ambient_mult
 		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.25, base_fog_density * 0.82, day_factor) * weather_fog_mult, 0.00032, 0.018)
-		_env.fog_aerial_perspective = 0.58
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.18, base_fog_density * 0.78, day_factor) * weather_fog_mult, 0.00028, 0.018)
+		_env.fog_aerial_perspective = 0.68
 		_env.fog_sun_scatter = 0.28
-		_env.fog_height = 46.0
-		_env.fog_height_density = clampf(0.0085 * weather_fog_mult, 0.0, 0.06)
+		_env.fog_height = 54.0
+		_env.fog_height_density = clampf(0.0065 * weather_fog_mult, 0.0, 0.05)
 		_env.fog_sky_affect = 0.12
 		_env.volumetric_fog_albedo = sky_hor.lerp(Color(0.95, 0.90, 0.84), dusk_factor * 0.45)
+	var aerial_col := Color("#162840").lerp(Color("#6F99C4"), day_factor).lerp(Color("#C98A5E"), dusk_factor * 0.58) * weather_sky_tint
+	HollowMaterials.set_atmosphere_params(sky_hor, aerial_col, dusk_factor)
 	HollowMaterials.set_water_sky_reflect(sky_hor.lerp(sky_top, 0.45))

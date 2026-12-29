@@ -118,7 +118,8 @@ func update_state(
 	weather_name: String = "Klar",
 	player_yaw: float = 0.0,
 	village_positions: Array[Vector3] = [],
-	stream_mode_label: String = "Oberfläche"
+	stream_mode_label: String = "Oberfläche",
+	perf_info: Dictionary = {}
 ) -> void:
 	if generator == null:
 		return
@@ -166,12 +167,21 @@ func update_state(
 	var p_info := generator.get_column_info(int(floor(player_pos.x)), int(floor(player_pos.z)))
 	var b_name := TerrainGenerator.get_biome_name(int(p_info["biome"]))
 
+	var perf_line := ""
+	if not perf_info.is_empty():
+		var low1 := int(round(float(perf_info.get("fps_1pct_low", float(fps)))))
+		var commit_ms := float(perf_info.get("commit_avg_ms", 0.0))
+		var batches := int(perf_info.get("region_batches", 0))
+		var horiz := str(perf_info.get("horizon_status", "A"))
+		perf_line = "\n1%%-Low: %d · Commit: %.2f ms · Batches: %d · Horizont: %s" % [low1, commit_ms, batches, horiz]
+
 	stats_label.text = (
 		"Biom: %s · Lade-Ebene: %s\n" % [b_name, _stream_mode_label]
 		+ "Gigant-Berg: %s  (%s)\n" % [gigant_line, peak_line]
 		+ "Hollow-Eingang: %s · ~%d m\n" % [hdir, hdist]
 		+ "Pegel: Y %.1f (%s, %.0fx) · Wetter: %s (F10)\n" % [water_level, tide_label, tide_speed, weather_name]
 		+ "FPS: %d · Draws: %d · Chunks: %d (%d) · %s (R%d)" % [fps, dc, loaded_chunks, pending_chunks, preset, radius]
+		+ perf_line
 	)
 
 

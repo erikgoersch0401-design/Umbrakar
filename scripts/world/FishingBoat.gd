@@ -239,6 +239,9 @@ func _build_mesh() -> void:
 	lantern.light_energy = 1.6
 	lantern.omni_range = 8.0
 	lantern.shadow_enabled = false
+	lantern.distance_fade_enabled = true
+	lantern.distance_fade_begin = 36.0
+	lantern.distance_fade_length = 10.0
 	add_child(lantern)
 
 	var bulb := MeshInstance3D.new()

@@ -380,6 +380,12 @@ var _sit_timer: float = 0.0
 var _sit_cooldown: float = 12.0
 var _target_seat: Dictionary = {}
 var _walking_to_seat: bool = false
+var _lod_meshes: Array[MeshInstance3D] = []
+var _lod_shadows_on: bool = true
+var _lod_anim_active: bool = true
+var _lod_tick_accum: float = 0.0
+var _lod_tick_counter: int = 0
+var _lod_check_timer: float = 0.0
 
 static var _scene_cache: Dictionary = {}
 
@@ -619,6 +625,10 @@ func setup(
 	_apply_role_tints(_model_root, cfg, p_biome_style)
 	_attach_role_props(_model_root)
 	HollowMaterials.harden_node_materials(_model_root, true)
+	_lod_meshes.clear()
+	_collect_lod_meshes(_model_root)
+	_lod_shadows_on = true
+	_lod_anim_active = true
 
 	_anim_player = _find_anim_player(_model_root)
 	# Werkzeug/Waffe nur in der Hand wenn direkt arbeitend oder auf Wache, sonst ordentlich auf dem Ruecken!
@@ -1410,9 +1420,50 @@ func _tint_node_mats(node: Node, tunic_c: Color, accent_c: Color, hair_c: Color,
 		_tint_node_mats(ch, tunic_c, accent_c, hair_c, skin_c)
 
 
+func _collect_lod_meshes(node: Node) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		_lod_meshes.append(node as MeshInstance3D)
+	for ch in node.get_children():
+		_collect_lod_meshes(ch)
+
+
+func _set_lod_shadows(enabled: bool) -> void:
+	if _lod_shadows_on == enabled:
+		return
+	_lod_shadows_on = enabled
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for mi in _lod_meshes:
+		if mi != null and is_instance_valid(mi):
+			mi.cast_shadow = mode
+
+
+func _update_distance_lod(dist_sq: float) -> void:
+	if _lod_shadows_on and dist_sq > 1296.0: # > 36 m
+		_set_lod_shadows(false)
+	elif not _lod_shadows_on and dist_sq < 1024.0: # < 32 m
+		_set_lod_shadows(true)
+	if _anim_player != null and is_instance_valid(_anim_player):
+		if _lod_anim_active and dist_sq > 3600.0: # > 60 m
+			_lod_anim_active = false
+			_anim_player.active = false
+		elif not _lod_anim_active and dist_sq < 3136.0: # < 56 m
+			_lod_anim_active = true
+			_anim_player.active = true
+
+
+func get_lod_state() -> Dictionary:
+	return {
+		"shadows_on": _lod_shadows_on,
+		"anim_active": _lod_anim_active,
+		"mesh_count": _lod_meshes.size(),
+	}
+
+
 func _sample_ground_y(wx: float, wz: float, fallback_y: float) -> float:
 	if _chunk_manager != null and _chunk_manager.generator != null:
-		var gy := _chunk_manager.generator.get_surface_height_smooth(wx, wz)
+		var gy := _chunk_manager.get_surface_height_world(wx, wz)
 		if fallback_y > gy + 0.55:
 			return fallback_y
 		if gy >= float(TerrainGenerator.SEA_LEVEL) - 0.15:
@@ -2079,7 +2130,7 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 			next_z = well_pos.z + push.y * min_well_r
 	if _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("open_door_for_npc"):
 		_world_structures.open_door_for_npc(global_position, 2.35)
-	var gy_next := _chunk_manager.generator.get_surface_height_smooth(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
+	var gy_next := _chunk_manager.get_surface_height_world(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
 	# Fix: global_position.y darf NICHT selbst is_elevated_wp triggern (verhindert dauerhaftes Schweben in der Luft!)
 	var is_elevated_wp := force_elevated or (role_id == "wache" and not is_ground_guard) or (target.y > gy_next + 0.65)
 	var ground_target_y := _sample_ground_y(next_x, next_z, target.y)
@@ -2203,6 +2254,32 @@ func _step_guard_special_ai(delta: float) -> bool:
 func _physics_process(delta: float) -> void:
 	if paused or is_dead:
 		return
+
+	# Etappe 1 (60-FPS-Haertung): Distanz-LOD fuer Schatten, Animation & Physik-Tickrate
+	var eff_delta := delta
+	if _player_ref != null and is_instance_valid(_player_ref):
+		var d_sq := global_position.distance_squared_to(_player_ref.global_position)
+		_lod_check_timer -= delta
+		if _lod_check_timer <= 0.0:
+			_lod_check_timer = 0.25
+			_update_distance_lod(d_sq)
+		var urgent_state := (
+			is_hostile_to_player
+			or _trading_paused
+			or is_complaining
+			or (role_id == "wache" and guard_state != "patrol" and not guard_state.is_empty())
+		)
+		if not urgent_state and d_sq > 784.0: # > 28 m
+			var stride := 12 if d_sq > 3600.0 else 4 # > 60 m -> 5 Hz, 28..60 m -> 15 Hz
+			_lod_tick_accum += delta
+			_lod_tick_counter += 1
+			if (_lod_tick_counter % stride) != 0:
+				return
+			eff_delta = minf(_lod_tick_accum, 0.25)
+			_lod_tick_accum = 0.0
+		else:
+			_lod_tick_accum = 0.0
+	delta = eff_delta
 
 	# 0) Wachen-Sonderlogik (Suche / Eskorte / Beschattung / Feindseligkeit)
 	if _step_guard_special_ai(delta):

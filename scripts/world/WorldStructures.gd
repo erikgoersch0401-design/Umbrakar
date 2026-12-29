@@ -65,12 +65,17 @@ var _cam_scan_accum: float = 0.0
 var _alarm_blink_accum: float = 0.0
 var _mine_is_rock_face: bool = false
 var _cullable_groups: Array[Dictionary] = []
+var _interior_cull_groups: Array[Dictionary] = []
 var _night_only_lamps: Array[Dictionary] = []
 var _last_lamp_time_of_day: float = 0.5
+var _last_lamps_on: int = -1
+var _last_lamps_count: int = -1
 var _surface_bunker_interior_lamps: Array[Dictionary] = []
 var _surface_bunker_door: BuildingDoor = null
 var _has_surface_bunker_door: bool = false
 var _last_surface_bunker_open: bool = false
+
+const INTERIOR_CULL_RADIUS_M: float = 95.0
 
 var _bunker_mat: StandardMaterial3D = null
 var _bunker_floor_mat: StandardMaterial3D = null
@@ -111,7 +116,10 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	shaft_ladders.clear()
 	boats.clear()
 	_cullable_groups.clear()
+	_interior_cull_groups.clear()
 	_night_only_lamps.clear()
+	_last_lamps_on = -1
+	_last_lamps_count = -1
 	_surface_bunker_interior_lamps.clear()
 	_surface_bunker_door = null
 	_has_surface_bunker_door = false
@@ -154,7 +162,8 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	_place_abandoned_fels_bunker(generator)
 	_place_underground_bunker(generator, spawn_pos)
 	_place_cold_igloo(generator, spawn_pos)
-	update_day_night_lights(_last_lamp_time_of_day)
+	_collect_interior_cull_groups()
+	update_day_night_lights(_last_lamp_time_of_day, true)
 	update_visibility(spawn_pos)
 
 
@@ -178,9 +187,15 @@ func _apply_night_lamp_entry(entry: Dictionary, is_on: bool) -> void:
 		dm.albedo_color = (Color.WHITE if has_emis_tex else on_col.lerp(Color.WHITE, 0.25)) if is_on else Color(0.24, 0.26, 0.28)
 
 
-func update_day_night_lights(time_of_day: float) -> void:
+func update_day_night_lights(time_of_day: float, force: bool = false) -> void:
 	_last_lamp_time_of_day = time_of_day
 	var is_on := is_night_lamp_time(time_of_day)
+	var next_state := 1 if is_on else 0
+	var lamp_cnt := _night_only_lamps.size()
+	if not force and next_state == _last_lamps_on and lamp_cnt == _last_lamps_count:
+		return
+	_last_lamps_on = next_state
+	_last_lamps_count = lamp_cnt
 	for entry in _night_only_lamps:
 		_apply_night_lamp_entry(entry, is_on)
 
@@ -229,6 +244,35 @@ func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: floa
 	})
 
 
+func _collect_interior_cull_groups() -> void:
+	_interior_cull_groups.clear()
+	for ch in get_children():
+		if not ch.is_queued_for_deletion():
+			_collect_interior_cull_groups_rec(ch, Transform3D.IDENTITY)
+
+
+func _collect_interior_cull_groups_rec(node: Node, acc_xform: Transform3D) -> void:
+	var cur_xform := acc_xform
+	if node is Node3D:
+		cur_xform = acc_xform * (node as Node3D).transform
+		if node.name == "InteriorFurniture":
+			var wp := cur_xform.origin
+			_interior_cull_groups.append({
+				"node": node,
+				"pos2": Vector2(wp.x, wp.z),
+				"r_m": INTERIOR_CULL_RADIUS_M,
+				"r_sq": INTERIOR_CULL_RADIUS_M * INTERIOR_CULL_RADIUS_M,
+			})
+			return
+	for ch in node.get_children():
+		if not ch.is_queued_for_deletion():
+			_collect_interior_cull_groups_rec(ch, cur_xform)
+
+
+func get_interior_cull_group_count() -> int:
+	return _interior_cull_groups.size()
+
+
 func update_visibility(player_pos: Vector3, min_radius_m: float = 0.0) -> void:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	for g in _cullable_groups:
@@ -239,6 +283,14 @@ func update_visibility(player_pos: Vector3, min_radius_m: float = 0.0) -> void:
 			var vis := (p2.distance_squared_to(pos2) <= eff_r * eff_r)
 			if gn.visible != vis:
 				gn.visible = vis
+	for ig in _interior_cull_groups:
+		var ign: Node3D = ig["node"]
+		if ign != null and is_instance_valid(ign):
+			var ipos2: Vector2 = ig["pos2"]
+			var ir_sq := float(ig["r_sq"])
+			var ivis := (p2.distance_squared_to(ipos2) <= ir_sq)
+			if ign.visible != ivis:
+				ign.visible = ivis
 
 
 static func _add_box_collider(
@@ -1257,6 +1309,9 @@ func build_village_campfire(
 	fl.omni_range = 7.0
 	fl.omni_attenuation = 1.4
 	fl.shadow_enabled = false
+	fl.distance_fade_enabled = true
+	fl.distance_fade_begin = 32.0
+	fl.distance_fade_length = 10.0
 	root.add_child(fl)
 
 	var col_sb := StaticBody3D.new()
@@ -5697,6 +5752,9 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	b_pl.light_energy = 2.1
 	b_pl.omni_range = 10.0
 	b_pl.shadow_enabled = false
+	b_pl.distance_fade_enabled = true
+	b_pl.distance_fade_begin = 36.0
+	b_pl.distance_fade_length = 10.0
 	vault_root.add_child(b_pl)
 	_active_bunker_beacon_light = b_pl
 

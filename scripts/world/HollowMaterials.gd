@@ -9,7 +9,7 @@ extends RefCounted
 const WATER_TEX_SIZE := 256
 const BIOME_MAP_SIZE := 64
 const BIOME_MAP_NEAR_CELL_M := 10.0
-const BIOME_MAP_FAR_CELL_M := 40.0
+const BIOME_MAP_FAR_CELL_M := 80.0
 
 # 17 Schichten (0 = Wiesen & Hochland aus pbr/grass_*, 1..16 = 16 neue 1K-PBR-Boeden aus biome_grounds/)
 const BIOME_GROUND_KEYS: Array[String] = [
@@ -43,6 +43,7 @@ const BIOME_EMIS_KEYS: Array[String] = [
 static var _initialized: bool = false
 static var _terrain_mat: ShaderMaterial = null
 static var _distant_terrain_mat: ShaderMaterial = null
+static var _horizon_terrain_mat: ShaderMaterial = null
 static var _water_mat: ShaderMaterial = null
 static var _cave_water_mat: ShaderMaterial = null
 static var _well_water_mat: ShaderMaterial = null
@@ -67,6 +68,18 @@ static var _biome_map_near_tex: ImageTexture = null
 static var _biome_map_far_img: Image = null
 static var _biome_map_far_tex: ImageTexture = null
 static var _last_biome_center := Vector2(1e9, 1e9)
+static var _bmap_mutex: Mutex = null
+static var _bmap_task_id: int = -1
+static var _bmap_generation: int = 0
+static var _bmap_has_pending_result: bool = false
+static var _bmap_pending_gen: int = 0
+static var _bmap_pending_near_img: Image = null
+static var _bmap_pending_far_img: Image = null
+static var _bmap_pending_near_origin := Vector2.ZERO
+static var _bmap_pending_far_origin := Vector2.ZERO
+static var _bmap_has_queued: bool = false
+static var _bmap_queued_center := Vector3.ZERO
+static var _bmap_queued_gen: TerrainGenerator = null
 static var _tex_water_albedo: Texture2D = null
 static var _tex_water_n1: Texture2D = null
 static var _tex_water_n2: Texture2D = null
@@ -98,6 +111,8 @@ static func ensure_initialized() -> void:
 	if _initialized:
 		return
 	_initialized = true
+	if _bmap_mutex == null:
+		_bmap_mutex = Mutex.new()
 	_load_pbr_textures()
 	_load_biome_ground_arrays()
 	_init_biome_maps()
@@ -115,7 +130,24 @@ static func ensure_initialized() -> void:
 	_distant_terrain_mat.shader = t_shader
 	_bind_terrain_params(_distant_terrain_mat, 1.0, _biome_map_far_tex, BIOME_MAP_FAR_CELL_M)
 
+	var h_shader := load("res://shaders/hollow_horizon.gdshader") as Shader
+	_horizon_terrain_mat = ShaderMaterial.new()
+	_horizon_terrain_mat.shader = h_shader
+	_horizon_terrain_mat.set_shader_parameter("tex_biome_diff", _biome_diff_arr)
+	_horizon_terrain_mat.set_shader_parameter("u_biome_map", _biome_map_far_tex)
+	_horizon_terrain_mat.set_shader_parameter("u_biome_origin", Vector2(-BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE) * 0.5, -BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE) * 0.5))
+	_horizon_terrain_mat.set_shader_parameter("u_biome_cell_m", BIOME_MAP_FAR_CELL_M)
+	_horizon_terrain_mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
+	_horizon_terrain_mat.set_shader_parameter("u_water_level", 64.0)
+	_horizon_terrain_mat.set_shader_parameter("u_snow_line", 108.0)
+	_horizon_terrain_mat.set_shader_parameter("u_rain_wetness", 0.0)
+	_horizon_terrain_mat.set_shader_parameter("u_sky_horizon", Color(0.68, 0.80, 0.92))
+	_horizon_terrain_mat.set_shader_parameter("u_aerial_color", Color(0.44, 0.60, 0.77))
+	_horizon_terrain_mat.set_shader_parameter("u_dusk_factor", 0.0)
+	_horizon_terrain_mat.set_shader_parameter("u_anim_time", 0.0)
+
 	var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
+	var wd_shader := load("res://shaders/hollow_water_distant.gdshader") as Shader
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = w_shader
 	_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
@@ -158,7 +190,7 @@ static func ensure_initialized() -> void:
 	_well_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	_distant_water_mat = ShaderMaterial.new()
-	_distant_water_mat.shader = w_shader
+	_distant_water_mat.shader = wd_shader if wd_shader != null else w_shader
 	_distant_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_distant_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_distant_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
@@ -196,6 +228,11 @@ static func get_terrain_material() -> ShaderMaterial:
 static func get_distant_terrain_material() -> ShaderMaterial:
 	ensure_initialized()
 	return _distant_terrain_mat
+
+
+static func get_horizon_terrain_material() -> ShaderMaterial:
+	ensure_initialized()
+	return _horizon_terrain_mat
 
 
 static func get_water_material() -> ShaderMaterial:
@@ -368,6 +405,8 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 	_terrain_mat.set_shader_parameter("u_rain_wetness", r)
 	if _distant_terrain_mat != null:
 		_distant_terrain_mat.set_shader_parameter("u_rain_wetness", r)
+	if _horizon_terrain_mat != null:
+		_horizon_terrain_mat.set_shader_parameter("u_rain_wetness", r)
 	_water_mat.set_shader_parameter("u_wind_strength", w)
 	_distant_water_mat.set_shader_parameter("u_wind_strength", w)
 	_foliage_mat.set_shader_parameter("u_wind_strength", w)
@@ -389,6 +428,8 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 		_terrain_mat.set_shader_parameter("u_water_level", water_level)
 		if _distant_terrain_mat != null:
 			_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
+		if _horizon_terrain_mat != null:
+			_horizon_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
 
 static func set_water_level(water_level: float) -> void:
@@ -396,6 +437,19 @@ static func set_water_level(water_level: float) -> void:
 	_terrain_mat.set_shader_parameter("u_water_level", water_level)
 	if _distant_terrain_mat != null:
 		_distant_terrain_mat.set_shader_parameter("u_water_level", water_level)
+	if _horizon_terrain_mat != null:
+		_horizon_terrain_mat.set_shader_parameter("u_water_level", water_level)
+
+
+static func set_atmosphere_params(sky_horizon: Color, aerial_color: Color, dusk_factor: float = 0.0) -> void:
+	if not _initialized:
+		return
+	var df := clampf(dusk_factor, 0.0, 1.0)
+	for m in [_terrain_mat, _distant_terrain_mat, _horizon_terrain_mat]:
+		if m != null:
+			m.set_shader_parameter("u_sky_horizon", sky_horizon)
+			m.set_shader_parameter("u_aerial_color", aerial_color)
+			m.set_shader_parameter("u_dusk_factor", df)
 
 
 static var _anim_time: float = 0.0
@@ -405,7 +459,7 @@ static func set_anim_time(t: float) -> void:
 	_anim_time = t
 	if not _initialized:
 		return
-	for m in [_terrain_mat, _distant_terrain_mat, _water_mat, _cave_water_mat, _well_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
+	for m in [_terrain_mat, _distant_terrain_mat, _horizon_terrain_mat, _water_mat, _cave_water_mat, _well_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
 		if m != null:
 			m.set_shader_parameter("u_anim_time", t)
 	for cm in _card_mats.values():
@@ -527,44 +581,36 @@ static func _init_biome_maps() -> void:
 	_last_biome_center = Vector2(1e9, 1e9)
 
 
-static func _fill_biome_map_img(img: Image, gen: TerrainGenerator, origin: Vector2, cell_m: float) -> void:
+static func _build_biome_map_img(gen: TerrainGenerator, origin: Vector2, cell_m: float) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(BIOME_MAP_SIZE * BIOME_MAP_SIZE * 4)
+	var o := 0
 	for iz in BIOME_MAP_SIZE:
 		var wz := origin.y + (float(iz) + 0.5) * cell_m
 		for ix in BIOME_MAP_SIZE:
 			var wx := origin.x + (float(ix) + 0.5) * cell_m
-			var mc := gen.get_macro_cell_info(wx, wz)
-			var b1 := int(mc["biome"])
-			var b2 := int(mc["second_biome"])
-			var bt := float(mc["border_t"])
+			var mv := gen.sample_macro_biome_fast_v4(wx, wz)
+			var b1 := int(mv.x)
+			var b2 := int(mv.y)
+			var bt := mv.z
 			var l1 := biome_id_to_ground_layer(b1)
 			var l2 := biome_id_to_ground_layer(b2)
-			var w2 := clampf(0.5 - 0.5 * bt, 0.0, 0.5)
-			var alpine := 1.0 if b1 == TerrainGenerator.BIOME_GIGANT else 0.0
-			img.set_pixel(ix, iz, Color(float(l1) / 255.0, float(l2) / 255.0, w2, alpine))
+			var w2_b := clampi(int(round(clampf(0.5 - 0.5 * bt, 0.0, 0.5) * 255.0)), 0, 255)
+			bytes[o] = l1
+			bytes[o + 1] = l2
+			bytes[o + 2] = w2_b
+			bytes[o + 3] = 255 if mv.w > 0.5 else 0
+			o += 4
+	return Image.create_from_data(BIOME_MAP_SIZE, BIOME_MAP_SIZE, false, Image.FORMAT_RGBA8, bytes)
 
 
-static func update_biome_maps(generator: TerrainGenerator, center_pos: Vector3, force: bool = false) -> void:
-	ensure_initialized()
-	if generator == null or _biome_map_near_img == null or _biome_map_far_img == null:
-		return
-	var cxz := Vector2(center_pos.x, center_pos.z)
-	if not force and cxz.distance_to(_last_biome_center) < 64.0:
-		return
-	_last_biome_center = cxz
-	var near_span := BIOME_MAP_NEAR_CELL_M * float(BIOME_MAP_SIZE)
-	var far_span := BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE)
-	var near_origin := Vector2(
-		floorf((cxz.x - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M,
-		floorf((cxz.y - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M
-	)
-	var far_origin := Vector2(
-		floorf((cxz.x - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M,
-		floorf((cxz.y - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M
-	)
-	_fill_biome_map_img(_biome_map_near_img, generator, near_origin, BIOME_MAP_NEAR_CELL_M)
-	_biome_map_near_tex.update(_biome_map_near_img)
-	_fill_biome_map_img(_biome_map_far_img, generator, far_origin, BIOME_MAP_FAR_CELL_M)
-	_biome_map_far_tex.update(_biome_map_far_img)
+static func _apply_biome_map_result(near_img: Image, far_img: Image, near_origin: Vector2, far_origin: Vector2) -> void:
+	if near_img != null and _biome_map_near_tex != null:
+		_biome_map_near_img = near_img
+		_biome_map_near_tex.update(_biome_map_near_img)
+	if far_img != null and _biome_map_far_tex != null:
+		_biome_map_far_img = far_img
+		_biome_map_far_tex.update(_biome_map_far_img)
 	if _terrain_mat != null:
 		_terrain_mat.set_shader_parameter("u_biome_map", _biome_map_near_tex)
 		_terrain_mat.set_shader_parameter("u_biome_origin", near_origin)
@@ -575,6 +621,129 @@ static func update_biome_maps(generator: TerrainGenerator, center_pos: Vector3, 
 		_distant_terrain_mat.set_shader_parameter("u_biome_origin", far_origin)
 		_distant_terrain_mat.set_shader_parameter("u_biome_cell_m", BIOME_MAP_FAR_CELL_M)
 		_distant_terrain_mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
+	if _horizon_terrain_mat != null:
+		_horizon_terrain_mat.set_shader_parameter("u_biome_map", _biome_map_far_tex)
+		_horizon_terrain_mat.set_shader_parameter("u_biome_origin", far_origin)
+		_horizon_terrain_mat.set_shader_parameter("u_biome_cell_m", BIOME_MAP_FAR_CELL_M)
+		_horizon_terrain_mat.set_shader_parameter("u_biome_map_size", float(BIOME_MAP_SIZE))
+
+
+static func _worker_build_biome_maps(gen: TerrainGenerator, near_origin: Vector2, far_origin: Vector2, task_gen: int) -> void:
+	var near_img := _build_biome_map_img(gen, near_origin, BIOME_MAP_NEAR_CELL_M)
+	var far_img := _build_biome_map_img(gen, far_origin, BIOME_MAP_FAR_CELL_M)
+	_bmap_mutex.lock()
+	_bmap_pending_gen = task_gen
+	_bmap_pending_near_img = near_img
+	_bmap_pending_far_img = far_img
+	_bmap_pending_near_origin = near_origin
+	_bmap_pending_far_origin = far_origin
+	_bmap_has_pending_result = true
+	_bmap_mutex.unlock()
+
+
+static func _dispatch_async_biome_maps(generator: TerrainGenerator, cxz: Vector2) -> void:
+	var near_span := BIOME_MAP_NEAR_CELL_M * float(BIOME_MAP_SIZE)
+	var far_span := BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE)
+	var near_origin := Vector2(
+		floorf((cxz.x - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M,
+		floorf((cxz.y - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M
+	)
+	var far_origin := Vector2(
+		floorf((cxz.x - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M,
+		floorf((cxz.y - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M
+	)
+	_bmap_generation += 1
+	var my_gen := _bmap_generation
+	_bmap_task_id = WorkerThreadPool.add_task(
+		func() -> void:
+			_worker_build_biome_maps(generator, near_origin, far_origin, my_gen),
+		false,
+		"HollowBiomeMaps"
+	)
+
+
+static func poll_async_biome_maps() -> bool:
+	if not _initialized or _bmap_mutex == null:
+		return false
+	if _bmap_task_id != -1 and WorkerThreadPool.is_task_completed(_bmap_task_id):
+		WorkerThreadPool.wait_for_task_completion(_bmap_task_id)
+		_bmap_task_id = -1
+	var uploaded := false
+	_bmap_mutex.lock()
+	var has_res := _bmap_has_pending_result
+	var res_gen := _bmap_pending_gen
+	var near_img := _bmap_pending_near_img
+	var far_img := _bmap_pending_far_img
+	var near_origin := _bmap_pending_near_origin
+	var far_origin := _bmap_pending_far_origin
+	if has_res:
+		_bmap_has_pending_result = false
+		_bmap_pending_near_img = null
+		_bmap_pending_far_img = null
+	_bmap_mutex.unlock()
+	if has_res and res_gen == _bmap_generation:
+		_apply_biome_map_result(near_img, far_img, near_origin, far_origin)
+		uploaded = true
+	if _bmap_task_id == -1 and _bmap_has_queued and _bmap_queued_gen != null:
+		var q_gen := _bmap_queued_gen
+		var q_pos := _bmap_queued_center
+		_bmap_has_queued = false
+		_bmap_queued_gen = null
+		_dispatch_async_biome_maps(q_gen, Vector2(q_pos.x, q_pos.z))
+	return uploaded
+
+
+static func shutdown_async_biome_maps() -> void:
+	if _bmap_task_id != -1:
+		WorkerThreadPool.wait_for_task_completion(_bmap_task_id)
+		_bmap_task_id = -1
+	_bmap_has_queued = false
+	_bmap_queued_gen = null
+	if _bmap_mutex != null:
+		_bmap_mutex.lock()
+		_bmap_has_pending_result = false
+		_bmap_pending_near_img = null
+		_bmap_pending_far_img = null
+		_bmap_mutex.unlock()
+
+
+static func is_biome_map_worker_busy() -> bool:
+	return _bmap_task_id != -1
+
+
+static func update_biome_maps(generator: TerrainGenerator, center_pos: Vector3, force: bool = false) -> void:
+	ensure_initialized()
+	poll_async_biome_maps()
+	if generator == null or _biome_map_near_img == null or _biome_map_far_img == null:
+		return
+	var cxz := Vector2(center_pos.x, center_pos.z)
+	if not force and cxz.distance_to(_last_biome_center) < 64.0:
+		return
+	_last_biome_center = cxz
+	if force:
+		_bmap_generation += 1
+		_bmap_has_queued = false
+		_bmap_queued_gen = null
+		var near_span := BIOME_MAP_NEAR_CELL_M * float(BIOME_MAP_SIZE)
+		var far_span := BIOME_MAP_FAR_CELL_M * float(BIOME_MAP_SIZE)
+		var near_origin := Vector2(
+			floorf((cxz.x - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M,
+			floorf((cxz.y - near_span * 0.5) / BIOME_MAP_NEAR_CELL_M) * BIOME_MAP_NEAR_CELL_M
+		)
+		var far_origin := Vector2(
+			floorf((cxz.x - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M,
+			floorf((cxz.y - far_span * 0.5) / BIOME_MAP_FAR_CELL_M) * BIOME_MAP_FAR_CELL_M
+		)
+		var near_img := _build_biome_map_img(generator, near_origin, BIOME_MAP_NEAR_CELL_M)
+		var far_img := _build_biome_map_img(generator, far_origin, BIOME_MAP_FAR_CELL_M)
+		_apply_biome_map_result(near_img, far_img, near_origin, far_origin)
+		return
+	if _bmap_task_id != -1:
+		_bmap_queued_center = center_pos
+		_bmap_queued_gen = generator
+		_bmap_has_queued = true
+		return
+	_dispatch_async_biome_maps(generator, cxz)
 
 
 static func _build_bark_material(prefix: String, tint: Color, rough: float) -> StandardMaterial3D:

@@ -87,6 +87,7 @@ shadow_blur = 1.4
 directional_shadow_blend_splits = true
 directional_shadow_pancake_size = 24.0
 directional_shadow_max_distance = 160.0
+directional_shadow_fade_start = 0.72
 
 [node name="ChunkManager" type="Node3D" parent="."]
 script = ExtResource("2_cm")
@@ -114,7 +115,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.54, 0)
 current = true
 fov = 72.0
 near = 0.08
-far = 2400.0
+far = 2600.0
 
 [node name="UILayer" type="CanvasLayer" parent="."]
 

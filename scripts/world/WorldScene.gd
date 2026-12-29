@@ -66,6 +66,11 @@ var build_ghost: BuildGhostController = null
 var world_drops_root: Node3D = null
 var _world_drops: Array[WorldItemDrop] = []
 var _world_anim_time: float = 0.0
+var _interact_prompt_timer: float = 0.0
+var _ft_ring: PackedFloat32Array = PackedFloat32Array()
+var _ft_ring_idx: int = 0
+var _ft_ring_count: int = 0
+const FT_RING_CAP: int = 180
 
 
 func _ready() -> void:
@@ -378,6 +383,7 @@ func _input(event: InputEvent) -> void:
 
 func _exit_tree() -> void:
 	_set_world_simulation_paused(false)
+	HollowMaterials.shutdown_async_biome_maps()
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
 		_distant_terrain.shutdown()
 
@@ -676,6 +682,14 @@ func _process(delta: float) -> void:
 		return
 	if _is_paused:
 		return
+	if _ft_ring.size() != FT_RING_CAP:
+		_ft_ring.resize(FT_RING_CAP)
+	if delta > 0.0001 and delta < 1.0:
+		_ft_ring[_ft_ring_idx] = delta
+		_ft_ring_idx = (_ft_ring_idx + 1) % FT_RING_CAP
+		if _ft_ring_count < FT_RING_CAP:
+			_ft_ring_count += 1
+	HollowMaterials.poll_async_biome_maps()
 	_world_anim_time += delta
 	HollowMaterials.set_anim_time(_world_anim_time)
 	if day_night != null:
@@ -1053,6 +1067,11 @@ func _step_structures_and_interactions(delta: float) -> void:
 			else:
 				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator, live_wl)
 	if world_hud != null and not _is_paused and not _console_open and not _inventory_open and not _trade_open:
+		_interact_prompt_timer += delta
+		var instant_mode := (_active_boat != null and is_instance_valid(_active_boat)) or player.is_sitting or player.is_on_ladder()
+		if not instant_mode and _interact_prompt_timer < 0.10:
+			return
+		_interact_prompt_timer = 0.0
 		var interact_key_lbl := "E"
 		var ss_i := get_node_or_null("/root/SettingsStore")
 		if ss_i != null and ss_i.has_method("get_keybinding"):
@@ -1199,7 +1218,7 @@ func _setup_distant_ocean() -> void:
 	_distant_ocean = MeshInstance3D.new()
 	_distant_ocean.name = "DistantOcean"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(3200.0, 3200.0)
+	plane.size = Vector2(4800.0, 4800.0)
 	plane.subdivide_width = 96
 	plane.subdivide_depth = 96
 	_distant_ocean.mesh = plane
@@ -1242,7 +1261,14 @@ func _update_distant_ocean(sync_mask: bool = true) -> void:
 				dt_mat.set_shader_parameter("u_distant_center", Vector2(player.global_position.x, player.global_position.z))
 				dt_mat.set_shader_parameter("u_distant_max_radius", DistantTerrain.MAX_RADIUS_M - 12.0)
 	if _distant_terrain != null and is_instance_valid(_distant_terrain):
-		_distant_terrain.update_player_position(player.global_position)
+		var vel_xz := Vector3(player.velocity.x, 0.0, player.velocity.z)
+		var lead_dir := Vector3.ZERO
+		if player.fly_mode and vel_xz.length_squared() > 4.0:
+			lead_dir = vel_xz.normalized()
+		else:
+			var cf := player.get_camera_forward()
+			lead_dir = Vector3(cf.x, 0.0, cf.z)
+		_distant_terrain.update_player_position(player.global_position, lead_dir)
 	if chunk_manager != null and chunk_manager.generator != null:
 		HollowMaterials.update_biome_maps(chunk_manager.generator, player.global_position, false)
 
@@ -1339,10 +1365,10 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 			lod_thresh = 0.75
 		_:
 			env.ssil_enabled = true
-			env.ssil_radius = 4.5
+			env.ssil_radius = 3.0
 			env.ssil_intensity = 0.72
 			env.ssr_enabled = true
-			env.ssr_max_steps = 28
+			env.ssr_max_steps = 16
 			env.volumetric_fog_enabled = true
 			env.volumetric_fog_density = 0.0014
 			env.volumetric_fog_length = 140.0
@@ -1360,6 +1386,10 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 	var use_override := not preset_override.is_empty()
 	if sun_moon_light != null:
 		sun_moon_light.directional_shadow_blend_splits = true
+		sun_moon_light.directional_shadow_fade_start = 0.72
+		sun_moon_light.directional_shadow_split_1 = 0.08
+		sun_moon_light.directional_shadow_split_2 = 0.22
+		sun_moon_light.directional_shadow_split_3 = 0.48
 		var sq: String = preset if (use_override or ss == null) else str(ss.shadow_quality)
 		match sq:
 			"Niedrig":
@@ -1458,6 +1488,57 @@ func _update_compass_bar() -> void:
 	world_hud.update_compass(player.get_yaw(), has_g, g_bearing, g_dist, h_bearing, h_dist, extra_pois)
 
 
+func get_perf_snapshot() -> Dictionary:
+	var fps := float(Engine.get_frames_per_second())
+	var low1_fps := fps
+	if _ft_ring_count >= 5:
+		var vals: Array[float] = []
+		vals.resize(_ft_ring_count)
+		for i in _ft_ring_count:
+			vals[i] = _ft_ring[i]
+		vals.sort()
+		var idx99 := mini(_ft_ring_count - 1, int(floor(float(_ft_ring_count - 1) * 0.99)))
+		var p99_dt := maxf(0.0001, vals[idx99])
+		low1_fps = 1.0 / p99_dt
+	var cm_perf: Dictionary = chunk_manager.get_perf_telemetry() if chunk_manager != null else {}
+	var commit_last_ms := float(cm_perf.get("last_budget_usec", 0)) / 1000.0
+	var commit_avg_ms := float(cm_perf.get("avg_budget_usec", 0.0)) / 1000.0
+	var commit_peak_ms := float(cm_perf.get("peak_budget_usec", 0)) / 1000.0
+	var ring_a_ready := _distant_terrain != null and is_instance_valid(_distant_terrain) and _distant_terrain.is_ready()
+	var ring_b_ready := _distant_terrain != null and is_instance_valid(_distant_terrain) and _distant_terrain.is_far_ring_ready()
+	var ring_a_v := _distant_terrain.get_vertex_count() if (_distant_terrain != null and is_instance_valid(_distant_terrain)) else 0
+	var ring_b_v := _distant_terrain.get_far_ring_vertex_count() if (_distant_terrain != null and is_instance_valid(_distant_terrain)) else 0
+	var horiz_status := ("A+B" if ring_b_ready else "A") if ring_a_ready else "laedt"
+	var draw_calls := int(round(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+	var static_mem_mb := float(Performance.get_monitor(Performance.MEMORY_STATIC)) / (1024.0 * 1024.0)
+	return {
+		"fps": fps,
+		"fps_1pct_low": low1_fps,
+		"draw_calls": draw_calls,
+		"commit_last_ms": commit_last_ms,
+		"commit_avg_ms": commit_avg_ms,
+		"commit_peak_ms": commit_peak_ms,
+		"region_batches": int(cm_perf.get("region_batches", 0)),
+		"loaded_chunks": int(cm_perf.get("loaded_chunks", 0)),
+		"visible_chunks": int(cm_perf.get("visible_chunks", 0)),
+		"pending_chunks": int(cm_perf.get("pending_chunks", 0)),
+		"inflight_jobs": int(cm_perf.get("inflight_jobs", 0)),
+		"horizon_status": horiz_status,
+		"ring_a_verts": ring_a_v,
+		"ring_b_verts": ring_b_v,
+		"static_mem_mb": static_mem_mb,
+	}
+
+
+func _count_active_omni_lights(node: Node) -> int:
+	var cnt := 0
+	if node is OmniLight3D and (node as OmniLight3D).is_visible_in_tree():
+		cnt += 1
+	for ch in node.get_children():
+		cnt += _count_active_omni_lights(ch)
+	return cnt
+
+
 func _refresh_hud_meta() -> void:
 	var c := ChunkManager.world_to_chunk(player.global_position)
 	var ss := get_node_or_null("/root/SettingsStore")
@@ -1506,6 +1587,7 @@ func _refresh_hud_meta() -> void:
 	if ws_m != null:
 		for pm in ws_m.village_plaza_meta:
 			v_positions.append(pm.get("center", Vector3.ZERO) as Vector3)
+	var perf_snap := get_perf_snapshot()
 	debug_overlay.update_state(
 		chunk_manager.generator,
 		c,
@@ -1520,7 +1602,8 @@ func _refresh_hud_meta() -> void:
 		w_lbl,
 		player.rotation.y,
 		v_positions,
-		chunk_manager.get_stream_layer_mode_name()
+		chunk_manager.get_stream_layer_mode_name(),
+		perf_snap
 	)
 	if world_hud != null and chunk_manager != null:
 		var sp := chunk_manager.get_streaming_progress()
@@ -1970,7 +2053,7 @@ func execute_console_command(cmd_line: String) -> String:
 		"list", "liste", "help", "hilfe":
 			var lines: Array[String] = [
 				"[b][color=#E6B86E]=== Umbrakar Befehlsliste (alle Befehle mit '/') ===[/color][/b]",
-				"[color=#7CD6FF]Allgemein:[/color]  /list · /clear · /speichern · /position · /seed · /status",
+				"[color=#7CD6FF]Allgemein:[/color]  /list · /clear · /speichern · /position · /seed · /status · /perf",
 				"[color=#7CD6FF]Spielmodus:[/color] /spielmodus <survival|kreativ|spectator> (oder /gamemode · F2 = Spectator)",
 				"[color=#7CD6FF]Bewegung:[/color]   /fliegen [an|aus] · /tempo <4..120> · /kamera · /befreien · /teleport <x> <y> <z>",
 				"[color=#7CD6FF]Umwelt:[/color]     /zeit <0..24|morgen|tag|mittag|nachmittag|abend|nacht|pause|weiter>",
@@ -2142,6 +2225,19 @@ func execute_console_command(cmd_line: String) -> String:
 				chunk_manager.target_render_distance, chunk_manager.target_render_distance * ChunkManager.CHUNK_SIZE,
 				dt_txt, day_night.get_time_string(), day_night.day_count, weather_system.current_weather, temp_s, move_st
 			])
+		"perf", "benchmark", "telemetrie":
+			var ps := get_perf_snapshot()
+			var omni_cnt := _count_active_omni_lights(self)
+			return _log_con(
+				"Perf: %.0f FPS (1%%-Low %.0f) · Draws=%d · Commit(last/avg/peak)=%.2f/%.2f/%.2f ms · Batches=%d · Chunks=%d vis/%d load (%d pend, %d jobs) · Horizont=%s (A:%dV B:%dV) · OmniLights=%d · Mem=%.1f MB" % [
+					float(ps["fps"]), float(ps["fps_1pct_low"]), int(ps["draw_calls"]),
+					float(ps["commit_last_ms"]), float(ps["commit_avg_ms"]), float(ps["commit_peak_ms"]),
+					int(ps["region_batches"]), int(ps["visible_chunks"]), int(ps["loaded_chunks"]),
+					int(ps["pending_chunks"]), int(ps["inflight_jobs"]),
+					str(ps["horizon_status"]), int(ps["ring_a_verts"]), int(ps["ring_b_verts"]),
+					omni_cnt, float(ps["static_mem_mb"])
+				]
+			)
 		"sichtweite", "viewdist":
 			if parts.size() >= 2:
 				var req_r := clampi(int(parts[1]), 8, 48)

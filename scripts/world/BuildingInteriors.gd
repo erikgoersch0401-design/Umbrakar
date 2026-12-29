@@ -88,6 +88,7 @@ static func _add_box(
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.lod_bias = 4.0
 	mi.visibility_range_end = 0.0
 	mi.visibility_range_end_margin = 0.0
@@ -132,6 +133,7 @@ static func _add_cyl(
 	mi.mesh = cm
 	mi.position = pos
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.lod_bias = 4.0
 	mi.visibility_range_end = 0.0
 	mi.visibility_range_end_margin = 0.0
@@ -448,6 +450,9 @@ static func _add_smelting_furnace(parent: Node3D, node_name: String, origin: Vec
 	fl.omni_range = 7.5
 	fl.omni_attenuation = 1.4
 	fl.shadow_enabled = false
+	fl.distance_fade_enabled = true
+	fl.distance_fade_begin = 28.0
+	fl.distance_fade_length = 8.0
 	g.add_child(fl)
 
 	if add_col:

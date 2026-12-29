@@ -998,7 +998,7 @@ func _physics_process(delta: float) -> void:
 		var spd_ratio := clampf(_fly_velocity.length() / maxf(1.0, fly_speed * 2.2), 0.0, 1.0)
 		_target_fov = lerpf(_base_fov, minf(115.0, _base_fov + 8.0), spd_ratio)
 		_update_avatar_and_camera(delta, _fly_velocity, false, true, sprinting, false)
-		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd)
+		chunk_manager.update_player_position(global_position, _get_stream_forward_dir(dir), true, fspd, _fly_velocity)
 		if run_ray_now:
 			_target_ray_accum = 0.0
 			_target_ray_dirty = false
@@ -1223,7 +1223,7 @@ func _physics_process(delta: float) -> void:
 
 	_target_fov = minf(115.0, _base_fov + 4.0) if (sprinting and not is_crouching and move_dir.length_squared() > 0.01) else _base_fov
 	_update_avatar_and_camera(delta, velocity, is_on_floor(), false, sprinting and not is_crouching, is_swimming)
-	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED)
+	chunk_manager.update_player_position(global_position, _get_stream_forward_dir(move_dir), false, SPRINT_SPEED, velocity)
 	if run_ray_now:
 		_target_ray_accum = 0.0
 		_target_ray_dirty = false

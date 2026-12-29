@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_alpha;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float u_wind_strength = 0.35;
@@ -36,9 +36,6 @@ void vertex() {
 
 void fragment() {
 	vec4 tex = texture(tex_albedo, UV);
-	if (tex.a < u_alpha_cut) {
-		discard;
-	}
 	float root_ao = mix(0.58, 1.0, smoothstep(0.0, 0.65, 1.0 - UV.y));
 	float hue_var = _foliage_hash21(floor(v_world_origin.xz * 0.5));
 	vec3 var_tint = mix(vec3(0.88, 0.96, 0.86), vec3(1.06, 1.02, 0.86), hue_var);

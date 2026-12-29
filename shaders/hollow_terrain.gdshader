@@ -35,6 +35,9 @@ uniform float u_mask_size = 128.0;
 uniform vec2 u_distant_center = vec2(0.0, 0.0);
 uniform float u_distant_max_radius = 1140.0;
 uniform float u_anim_time = 0.0;
+uniform vec3 u_sky_horizon : source_color = vec3(0.68, 0.80, 0.92);
+uniform vec3 u_aerial_color : source_color = vec3(0.44, 0.60, 0.77);
+uniform float u_dusk_factor = 0.0;
 
 // Exakte empfohlene Triplanar-Skalen aus BIOME_GROUNDS_MAPPING.json (Layer 0..16)
 const float BIOME_SCALES[17] = {
@@ -230,8 +233,8 @@ void fragment() {
 	vec3 wn = normalize(v_world_norm);
 	float slope = clamp(wn.y, -1.0, 1.0);
 	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
-	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 140.0);
-	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 170.0);
+	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 100.0);
+	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 120.0);
 
 	// Scharfe, weiche Triplanar-Gewichte -> kein UV-Strecken an steilen Klippen
 	vec3 blend = pow(abs(wn), vec3(4.5));
@@ -247,7 +250,8 @@ void fragment() {
 
 	float cave_mask = clamp(v_vcol.r, 0.0, 1.0);
 	float layer_t = clamp(v_vcol.g, 0.0, 1.0);
-	float carved_mask = clamp(v_vcol.b, 0.0, 1.0);
+	float carved_mask = (u_is_distant_terrain > 0.5) ? 0.0 : clamp(v_vcol.b, 0.0, 1.0);
+	float canopy_cov = (u_is_distant_terrain > 0.5) ? clamp(v_vcol.b, 0.0, 1.0) : 0.0;
 	float w_crystal_v = clamp(v_bio2.x, 0.0, 1.0) * (1.0 - cave_mask);
 
 	// Organisch gewarpter 64x64 Biom-Map-Lookup (weiche kurvige Grenzen statt Pixel-Treppen)
@@ -306,8 +310,15 @@ void fragment() {
 		emissive_out *= smoothstep(0.58, 0.90, n_patch) * 0.52;
 	}
 
-	// Fern-Relief-Modulation gegen flache Plastik-Huegel im DistantTerrain
+	// Fern-Relief-Modulation & Waldkronen-Teppich gegen kahle Huegel im DistantTerrain (Ring A)
 	if (u_is_distant_terrain > 0.5 && cave_mask < 0.2) {
+		if (canopy_cov > 0.01) {
+			vec3 canopy_col = (b_l1 == 2)
+				? vec3(0.16, 0.28, 0.12)
+				: ((b_l1 == 15) ? vec3(0.10, 0.09, 0.09) : vec3(0.10, 0.21, 0.13));
+			canopy_col *= mix(0.82, 1.16, n_macro * 0.65 + n_patch * 0.35);
+			col = mix(col, canopy_col, canopy_cov * 0.72);
+		}
 		float dist_strata = mix(0.86, 1.10, strata * 0.6 + n_macro * 0.4);
 		float dist_slope_shade = mix(0.78, 1.04, smoothstep(0.35, 0.85, slope));
 		col *= dist_strata * dist_slope_shade;
@@ -470,6 +481,14 @@ void fragment() {
 
 	float rough = mix(base_rough, 0.26, gloss_wet);
 	rough = mix(rough, 0.38, w_l_kristall * cave_mask);
+
+	// Nahtlose blaue Luftperspektive ab 420 m (identisch zu hollow_horizon.gdshader fuer Ring-A -> Ring-B Uebergang)
+	if (cam_dist > 420.0 && cave_mask < 0.2) {
+		float haze_t = smoothstep(420.0, 2280.0, cam_dist);
+		float elev_clear = 1.0 - smoothstep(u_water_level + 10.0, u_water_level + 125.0, wp.y) * 0.28;
+		vec3 haze_col = mix(u_aerial_color, u_sky_horizon, smoothstep(950.0, 2320.0, cam_dist) * 0.65);
+		col = mix(col, haze_col, clamp(haze_t * elev_clear * 0.68, 0.0, 0.76));
+	}
 
 	ALBEDO = col;
 	EMISSION = emissive_out;

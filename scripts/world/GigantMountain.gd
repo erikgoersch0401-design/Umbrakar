@@ -14,10 +14,28 @@ const MIN_PEAK_HEIGHT := 165
 const MAX_PEAK_HEIGHT := 192
 const SPAWN_CHANCE_PERCENT := 35
 
+const CACHE_HALF := 8
+const CACHE_DIM := CACHE_HALF * 2 + 1
+
 var world_seed: WorldSeed
 var _region_salt: int = 0
 var _ridge_noise: FastNoiseLite
 var _detail_noise: FastNoiseLite
+
+# Lock-freier Flat-Cache fuer Regionen [-8..+8] (±4.096 m) -> 0 Dictionary-Allokationen im Worker!
+var _rc_present := PackedByteArray()
+var _rc_cx := PackedInt32Array()
+var _rc_cz := PackedInt32Array()
+var _rc_cwx := PackedFloat32Array()
+var _rc_cwz := PackedFloat32Array()
+var _rc_peak := PackedFloat32Array()
+var _rc_radius := PackedFloat32Array()
+var _rc_pad_r_sq := PackedFloat32Array()
+var _rc_phase := PackedFloat32Array()
+var _rc_sub_ox := PackedFloat32Array()
+var _rc_sub_oz := PackedFloat32Array()
+var _far_region_cache: Dictionary = {}
+var _far_cache_mutex := Mutex.new()
 
 
 func _init(p_world_seed: WorldSeed) -> void:
@@ -37,8 +55,42 @@ func _init(p_world_seed: WorldSeed) -> void:
 	_detail_noise.fractal_octaves = 3
 	_detail_noise.frequency = 0.024
 
+	var total := CACHE_DIM * CACHE_DIM
+	_rc_present.resize(total)
+	_rc_present.fill(0)
+	_rc_cx.resize(total)
+	_rc_cz.resize(total)
+	_rc_cwx.resize(total)
+	_rc_cwz.resize(total)
+	_rc_peak.resize(total)
+	_rc_radius.resize(total)
+	_rc_pad_r_sq.resize(total)
+	_rc_phase.resize(total)
+	_rc_sub_ox.resize(total)
+	_rc_sub_oz.resize(total)
+	for rz in range(-CACHE_HALF, CACHE_HALF + 1):
+		for rx in range(-CACHE_HALF, CACHE_HALF + 1):
+			var m := _compute_mountain_in_region(rx, rz)
+			if m.is_empty():
+				continue
+			var idx := (rz + CACHE_HALF) * CACHE_DIM + (rx + CACHE_HALF)
+			var mc: Vector2i = m["chunk"]
+			var r := float(m["radius"])
+			var ph := float(WorldSeed.hash_2d(mc.x, mc.y, _region_salt) % 360) * 0.01745
+			_rc_present[idx] = 1
+			_rc_cx[idx] = mc.x
+			_rc_cz[idx] = mc.y
+			_rc_cwx[idx] = float(m["center_wx"])
+			_rc_cwz[idx] = float(m["center_wz"])
+			_rc_peak[idx] = float(int(m["peak_y"]) - 64)
+			_rc_radius[idx] = r
+			_rc_pad_r_sq[idx] = (r + 36.0) * (r + 36.0)
+			_rc_phase[idx] = ph
+			_rc_sub_ox[idx] = cos(ph + 2.1) * (r * 0.44)
+			_rc_sub_oz[idx] = sin(ph + 2.1) * (r * 0.44)
 
-func get_mountain_in_region(rx: int, rz: int) -> Dictionary:
+
+func _compute_mountain_in_region(rx: int, rz: int) -> Dictionary:
 	var h := WorldSeed.hash_2d(rx, rz, _region_salt)
 	var force_landmark := (rx == 0 and rz == 0)
 	if not force_landmark and (h % 100) >= SPAWN_CHANCE_PERCENT:
@@ -73,55 +125,150 @@ func get_mountain_in_region(rx: int, rz: int) -> Dictionary:
 	}
 
 
-func sample_column(wx: int, wz: int) -> Dictionary:
-	var rx := int(floor(float(wx) / float(REGION_CHUNKS * 16)))
-	var rz := int(floor(float(wz) / float(REGION_CHUNKS * 16)))
+func get_mountain_in_region(rx: int, rz: int) -> Dictionary:
+	if rx >= -CACHE_HALF and rx <= CACHE_HALF and rz >= -CACHE_HALF and rz <= CACHE_HALF:
+		var idx := (rz + CACHE_HALF) * CACHE_DIM + (rx + CACHE_HALF)
+		if _rc_present[idx] == 0:
+			return {}
+		return {
+			"region": Vector2i(rx, rz),
+			"chunk": Vector2i(_rc_cx[idx], _rc_cz[idx]),
+			"center_wx": _rc_cwx[idx],
+			"center_wz": _rc_cwz[idx],
+			"peak_y": int(round(_rc_peak[idx])) + 64,
+			"radius": _rc_radius[idx],
+		}
+	var key := Vector2i(rx, rz)
+	_far_cache_mutex.lock()
+	if _far_region_cache.has(key):
+		var cached: Dictionary = _far_region_cache[key]
+		_far_cache_mutex.unlock()
+		return cached
+	_far_cache_mutex.unlock()
+	var computed := _compute_mountain_in_region(rx, rz)
+	_far_cache_mutex.lock()
+	_far_region_cache[key] = computed
+	_far_cache_mutex.unlock()
+	return computed
+
+
+func _eval_mountain_boost(wx_f: float, wz_f: float, cwx: float, cwz: float, r: float, peak_delta: float, base_phase: float, sub_ox: float, sub_oz: float) -> Vector2:
+	var rel_x := wx_f - cwx
+	var rel_z := wz_f - cwz
+	var pad := r + 36.0
+	if absf(rel_x) >= pad or absf(rel_z) >= pad or (rel_x * rel_x + rel_z * rel_z) >= pad * pad:
+		return Vector2.ZERO
+	# Breite Domain-Verzerrung fuer natuerliches 5-Ruecken-Massiv (keine steile Spitze!)
+	var wx_warp := rel_x + _detail_noise.get_noise_2d(wx_f * 0.50, wz_f * 0.50) * 24.0
+	var wz_warp := rel_z + _detail_noise.get_noise_2d(wx_f * 0.50 + 47.0, wz_f * 0.50 - 31.0) * 24.0
+	var d_sq := wx_warp * wx_warp + wz_warp * wz_warp
+	if d_sq >= r * r:
+		return Vector2.ZERO
+	var d := sqrt(d_sq)
+	var t := 1.0 - (d / r)
+	var t_smooth := t * t * (3.0 - 2.0 * t)
+	var ang := atan2(wz_warp, wx_warp)
+	# 5 sanfte Stern-Ruecken mit begehbaren Tal-Saetteln (Zielreferenz 20-32 Grad!)
+	var arete := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + _detail_noise.get_noise_2d(wx_f * 0.55, wz_f * 0.55) * 1.1)
+	var ridge := clampf(_ridge_noise.get_noise_2d(wx_f, wz_f) * 0.5 + 0.5, 0.0, 1.0)
+	# Deutliche Schulter-Terrassen bei ~35 %, ~60 % und ~82 % der Hoehe
+	var sh_a_d := (t - 0.35) / 0.12
+	var sh_b_d := (t - 0.62) / 0.10
+	var sh_c_d := (t - 0.76) / 0.08
+	var shoulder_a := exp(-sh_a_d * sh_a_d) * 0.055
+	var shoulder_b := exp(-sh_b_d * sh_b_d) * 0.048
+	var shoulder_c := exp(-sh_c_d * sh_c_d) * 0.018 * smoothstep(0.92, 0.72, t)
+	var peak_damp_t := clampf(d / 28.0, 0.0, 1.0)
+	var peak_damp := peak_damp_t * peak_damp_t * (3.0 - 2.0 * peak_damp_t)
+	var eff_arete := lerpf(1.0, arete, peak_damp)
+	var profile := t_smooth * (0.82 + 0.18 * eff_arete) + (shoulder_a + shoulder_b + shoulder_c) * t
+	var crag := (ridge - 0.46) * 0.09 * pow(t, 0.70)
+	# Breiter Nebengipfel-Ruecken statt isoliertem Kegel
+	var sub_dx := rel_x - sub_ox
+	var sub_dz := rel_z - sub_oz
+	var sub_d := sqrt(sub_dx * sub_dx + sub_dz * sub_dz) / (r * 0.56)
+	var sub_t := clampf(1.0 - sub_d, 0.0, 1.0)
+	var sub_peak := (sub_t * sub_t * (3.0 - 2.0 * sub_t)) * 0.62
+	var eff := clampf(maxf(profile + crag, sub_peak), 0.0, 1.04)
+	return Vector2(peak_delta * eff, 1.0 if t > 0.14 else 0.0)
+
+
+## Zero-Allocation Fast-Path fuer TerrainGenerator: gibt Vector2(boost, is_gigant_flag) zurueck.
+func sample_column_boost(wx_f: float, wz_f: float) -> Vector2:
+	var rx := int(floor(wx_f / float(REGION_CHUNKS * 16)))
+	var rz := int(floor(wz_f / float(REGION_CHUNKS * 16)))
 	var best_boost := 0.0
-	var is_gigant := false
-	var chunk_coord := Vector2i.ZERO
+	var is_gigant := 0.0
+	var fast_ok := (rx >= -(CACHE_HALF - 1) and rx <= (CACHE_HALF - 1) and rz >= -(CACHE_HALF - 1) and rz <= (CACHE_HALF - 1))
+	if fast_ok:
+		for dz in range(-1, 2):
+			var row_off := (rz + dz + CACHE_HALF) * CACHE_DIM
+			for dx in range(-1, 2):
+				var idx := row_off + (rx + dx + CACHE_HALF)
+				if _rc_present[idx] == 0:
+					continue
+				var rel_x := wx_f - _rc_cwx[idx]
+				var rel_z := wz_f - _rc_cwz[idx]
+				if (rel_x * rel_x + rel_z * rel_z) >= _rc_pad_r_sq[idx]:
+					continue
+				var res := _eval_mountain_boost(wx_f, wz_f, _rc_cwx[idx], _rc_cwz[idx], _rc_radius[idx], _rc_peak[idx], _rc_phase[idx], _rc_sub_ox[idx], _rc_sub_oz[idx])
+				if res.x > best_boost:
+					best_boost = res.x
+					is_gigant = res.y
+		return Vector2(best_boost, is_gigant)
 
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			var m := get_mountain_in_region(rx + dx, rz + dz)
 			if m.is_empty():
 				continue
-			var rel_x := float(wx) - float(m["center_wx"])
-			var rel_z := float(wz) - float(m["center_wz"])
-			# Breite Domain-Verzerrung fuer natuerliches 5-Ruecken-Massiv (keine steile Spitze!)
-			var wx_warp := rel_x + _detail_noise.get_noise_2d(float(wx) * 0.50, float(wz) * 0.50) * 24.0
-			var wz_warp := rel_z + _detail_noise.get_noise_2d(float(wx) * 0.50 + 47.0, float(wz) * 0.50 - 31.0) * 24.0
-			var d := Vector2(wx_warp, wz_warp).length()
 			var r := float(m["radius"])
-			if d >= r:
-				continue
-			var t := 1.0 - (d / r)
-			var t_smooth := t * t * (3.0 - 2.0 * t)
-			var ang := atan2(wz_warp, wx_warp)
-			var base_phase := float(WorldSeed.hash_2d(int(m["chunk"].x), int(m["chunk"].y), _region_salt) % 360) * 0.01745
-			# 5 sanfte Stern-Ruecken mit begehbaren Tal-Saetteln (Zielreferenz 20-32 Grad!)
-			var arete := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + _detail_noise.get_noise_2d(float(wx) * 0.55, float(wz) * 0.55) * 1.1)
-			var ridge := clampf(_ridge_noise.get_noise_2d(float(wx), float(wz)) * 0.5 + 0.5, 0.0, 1.0)
-			# Deutliche Schulter-Terrassen bei ~35 %, ~60 % und ~82 % der Hoehe
-			var shoulder_a := exp(-pow((t - 0.35) / 0.12, 2.0)) * 0.055
-			var shoulder_b := exp(-pow((t - 0.62) / 0.10, 2.0)) * 0.048
-			var shoulder_c := exp(-pow((t - 0.76) / 0.08, 2.0)) * 0.018 * smoothstep(0.92, 0.72, t)
-			var peak_damp_t := clampf(d / 28.0, 0.0, 1.0)
-			var peak_damp := peak_damp_t * peak_damp_t * (3.0 - 2.0 * peak_damp_t)
-			var eff_arete := lerpf(1.0, arete, peak_damp)
-			var profile := t_smooth * (0.82 + 0.18 * eff_arete) + (shoulder_a + shoulder_b + shoulder_c) * t
-			var crag := (ridge - 0.46) * 0.09 * pow(t, 0.70)
-			# Breiter Nebengipfel-Ruecken statt isoliertem Kegel
-			var sub_dx := rel_x - cos(base_phase + 2.1) * (r * 0.44)
-			var sub_dz := rel_z - sin(base_phase + 2.1) * (r * 0.44)
-			var sub_d := Vector2(sub_dx, sub_dz).length() / (r * 0.56)
-			var sub_t := clampf(1.0 - sub_d, 0.0, 1.0)
-			var sub_peak := (sub_t * sub_t * (3.0 - 2.0 * sub_t)) * 0.62
-			var eff := clampf(maxf(profile + crag, sub_peak), 0.0, 1.04)
-			var target_boost := float(int(m["peak_y"]) - 64) * eff
-			if target_boost > best_boost:
-				best_boost = target_boost
-				is_gigant = t > 0.14
-				chunk_coord = m["chunk"]
+			var mc: Vector2i = m["chunk"]
+			var ph := float(WorldSeed.hash_2d(mc.x, mc.y, _region_salt) % 360) * 0.01745
+			var res := _eval_mountain_boost(wx_f, wz_f, float(m["center_wx"]), float(m["center_wz"]), r, float(int(m["peak_y"]) - 64), ph, cos(ph + 2.1) * (r * 0.44), sin(ph + 2.1) * (r * 0.44))
+			if res.x > best_boost:
+				best_boost = res.x
+				is_gigant = res.y
+	return Vector2(best_boost, is_gigant)
+
+
+func sample_column(wx: int, wz: int) -> Dictionary:
+	var wx_f := float(wx)
+	var wz_f := float(wz)
+	var rx := int(floor(wx_f / float(REGION_CHUNKS * 16)))
+	var rz := int(floor(wz_f / float(REGION_CHUNKS * 16)))
+	var best_boost := 0.0
+	var is_gigant := false
+	var chunk_coord := Vector2i.ZERO
+	var fast_ok := (rx >= -(CACHE_HALF - 1) and rx <= (CACHE_HALF - 1) and rz >= -(CACHE_HALF - 1) and rz <= (CACHE_HALF - 1))
+
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if fast_ok:
+				var idx := (rz + dz + CACHE_HALF) * CACHE_DIM + (rx + dx + CACHE_HALF)
+				if _rc_present[idx] == 0:
+					continue
+				var rel_x := wx_f - _rc_cwx[idx]
+				var rel_z := wz_f - _rc_cwz[idx]
+				if (rel_x * rel_x + rel_z * rel_z) >= _rc_pad_r_sq[idx]:
+					continue
+				var res := _eval_mountain_boost(wx_f, wz_f, _rc_cwx[idx], _rc_cwz[idx], _rc_radius[idx], _rc_peak[idx], _rc_phase[idx], _rc_sub_ox[idx], _rc_sub_oz[idx])
+				if res.x > best_boost:
+					best_boost = res.x
+					is_gigant = res.y > 0.5
+					chunk_coord = Vector2i(_rc_cx[idx], _rc_cz[idx])
+			else:
+				var m := get_mountain_in_region(rx + dx, rz + dz)
+				if m.is_empty():
+					continue
+				var r := float(m["radius"])
+				var mc: Vector2i = m["chunk"]
+				var ph := float(WorldSeed.hash_2d(mc.x, mc.y, _region_salt) % 360) * 0.01745
+				var res := _eval_mountain_boost(wx_f, wz_f, float(m["center_wx"]), float(m["center_wz"]), r, float(int(m["peak_y"]) - 64), ph, cos(ph + 2.1) * (r * 0.44), sin(ph + 2.1) * (r * 0.44))
+				if res.x > best_boost:
+					best_boost = res.x
+					is_gigant = res.y > 0.5
+					chunk_coord = mc
 
 	return {
 		"boost": best_boost,
