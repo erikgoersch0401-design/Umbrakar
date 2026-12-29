@@ -4598,13 +4598,13 @@ func _test_v052_video_feedback_fixes() -> void:
 	var yaw_after_s := wrapf(av._model_root.rotation.y, -PI, PI) if av._model_root != null else PI
 	_assert(absf(yaw_after_s) < 0.35, "v0.52.0: Rueckwaerts-Schwimmen (S) dreht Charakter Richtung 0 (yaw=%.2f)" % yaw_after_s)
 
-	# 3) EquippedToolRig: 3rd-Person Hand_L & Hand_R orthonormal & +Y_tool nach vorn-oben
+	# 3) EquippedToolRig: 3rd-Person Hand_L & Hand_R orthonormal & Mixamo-Faustkanal (+Y_tool durch Faust +/-X, +Z_tool Klinge nach vorn +Y)
 	var rig_r := EquippedToolRig.new()
 	rig_r.configure(false, false)
 	var rig_l := EquippedToolRig.new()
 	rig_l.configure(false, true)
 	_assert(absf(rig_r._base_basis.determinant() - 1.0) < 0.01 and absf(rig_l._base_basis.determinant() - 1.0) < 0.01, "v0.52.0: EquippedToolRig Hand_L/Hand_R Basen haben det=+1 (R=%.3f, L=%.3f)" % [rig_r._base_basis.determinant(), rig_l._base_basis.determinant()])
-	_assert(rig_r._base_basis.y.z < -0.5 and rig_l._base_basis.y.z < -0.5, "v0.52.0: Werkzeug-Achse +Y_tool zeigt nach vorn statt 90° seitlich (Rz=%.3f, Lz=%.3f)" % [rig_r._base_basis.y.z, rig_l._base_basis.y.z])
+	_assert(rig_r._base_basis.y.x > 0.85 and rig_l._base_basis.y.x < -0.85 and rig_r._base_basis.z.y > 0.85 and rig_l._base_basis.z.y > 0.85, "v0.52.0: EquippedToolRig-Basis ausgerichtet im Mixamo-Faustkanal (Ryx=%.3f, Lyx=%.3f, Rzy=%.3f, Lzy=%.3f)" % [rig_r._base_basis.y.x, rig_l._base_basis.y.x, rig_r._base_basis.z.y, rig_l._base_basis.z.y])
 	rig_r.free()
 	rig_l.free()
 	av.queue_free()
