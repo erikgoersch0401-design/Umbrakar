@@ -45,6 +45,7 @@ static var _prewarmed: bool = false
 static func clear_cache() -> void:
 	_cache.clear()
 	_arch_cache.clear()
+	_arch_lod_cache.clear()
 	_prewarmed = false
 
 
@@ -55,6 +56,7 @@ static func prewarm_all_meshes() -> void:
 	HollowMaterials.ensure_initialized()
 	for ak in ARCHETYPE_COLLIDER_BOUNDS.keys():
 		get_archetype_mesh(str(ak))
+		get_archetype_mesh_lod(str(ak))
 	for rt in ROCK_TYPES:
 		get_rock_mesh(str(rt))
 
@@ -84,6 +86,7 @@ static func get_rock_mesh(rock_type: String) -> ArrayMesh:
 
 
 static var _arch_cache: Dictionary = {}
+static var _arch_lod_cache: Dictionary = {}
 
 
 static func get_archetype_mesh(shape_key: String) -> ArrayMesh:
@@ -104,6 +107,47 @@ static func get_archetype_mesh(shape_key: String) -> ArrayMesh:
 		_: mesh = _build_fractured_boulder(Vector3(1.40, 0.92, 1.22), 11, 0.28, 3, false)
 	mesh.surface_set_material(0, HollowMaterials.get_instanced_rock_material())
 	_arch_cache[shape_key] = mesh
+	return mesh
+
+
+## Subdiv-1-LOD-Felsmeshes fuer Mittel-/Fernbereich (80 statt 320-1280 Dreiecke je Fels, identisches PBR-Material).
+static func get_archetype_mesh_lod(shape_key: String) -> ArrayMesh:
+	if _arch_lod_cache.has(shape_key):
+		return _arch_lod_cache[shape_key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mesh: ArrayMesh = null
+	match shape_key:
+		"boulder":
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.42, 0.92, 1.24), 11, 0.28, 3, false, 1)
+		"granite":
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.65, 1.25, 1.48), 23, 0.34, 4, false, 1)
+		"basalt":
+			_append_fractured_ico(st, Vector3(0.0, 0.26, 0.0), Vector3(0.95, 1.18, 0.88), 31, 0.24, 3, false, 1, Vector3(0.05, 0.2, -0.04))
+			_append_fractured_ico(st, Vector3(0.55, 0.04, 0.24), Vector3(0.68, 0.78, 0.62), 37, 0.22, 2, false, 1, Vector3(-0.08, 0.9, 0.06))
+		"sandstone":
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.75, 0.92, 1.28), 37, 0.24, 3, false, 1)
+		"slate":
+			_append_fractured_ico(st, Vector3(0.0, 0.16, 0.0), Vector3(1.58, 0.52, 1.12), 53, 0.24, 4, false, 1, Vector3(0.16, 0.0, 0.12))
+		"pebble":
+			_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.66, 0.34, 0.56), 61, 0.14, 1, false, 1)
+			_append_fractured_ico(st, Vector3(0.54, -0.05, 0.24), Vector3(0.42, 0.25, 0.36), 63, 0.15, 1, false, 1)
+		"crystal_cluster":
+			mesh = _build_crystal_cluster()
+		"monolith":
+			_append_fractured_ico(st, Vector3(0.0, 0.82, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.22, 3, false, 1, Vector3(0.04, 0.1, -0.04))
+		"spire":
+			_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.26, 3, false, 1, Vector3(0.08, 0.0, -0.06))
+		"slab_flat":
+			_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.16, 2, false, 1)
+		_:
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.40, 0.92, 1.22), 11, 0.28, 3, false, 1)
+	if mesh == null:
+		st.index()
+		st.generate_normals()
+		mesh = st.commit()
+	mesh.surface_set_material(0, HollowMaterials.get_instanced_rock_material())
+	_arch_lod_cache[shape_key] = mesh
 	return mesh
 
 

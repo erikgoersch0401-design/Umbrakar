@@ -136,6 +136,8 @@ var _spawn_cache_valid: bool = false
 var _cached_spawn_pos: Vector3 = Vector3.ZERO
 var _hollow_entrance_wx: float = 24.0
 var _hollow_entrance_wz: float = 16.0
+var _hollow_entrance_pos_cached: Vector3 = Vector3.ZERO
+var _hollow_entrance_pos_ready: bool = false
 var _hollow_chamber_y: float = 38.0
 var _showcase_cavities: Array[Dictionary] = []
 var start_temperature_zone: String = "zufaellig"
@@ -596,6 +598,9 @@ func _init(seed_str: String = "482917305", p_temp_zone: String = "zufaellig") ->
 			break
 	_hollow_entrance_wx = best_x
 	_hollow_entrance_wz = best_z
+	var ent_sy := int(get_column_info(int(round(_hollow_entrance_wx)), int(round(_hollow_entrance_wz)))["surface_y"])
+	_hollow_entrance_pos_cached = Vector3(_hollow_entrance_wx, float(ent_sy), _hollow_entrance_wz)
+	_hollow_entrance_pos_ready = true
 	_build_showcase_cavities()
 
 
@@ -1180,6 +1185,8 @@ func get_active_bunker_slot() -> Vector3:
 
 
 func get_hollow_entrance_pos() -> Vector3:
+	if _hollow_entrance_pos_ready:
+		return _hollow_entrance_pos_cached
 	var sy := int(get_column_info(int(round(_hollow_entrance_wx)), int(round(_hollow_entrance_wz)))["surface_y"])
 	return Vector3(_hollow_entrance_wx, float(sy), _hollow_entrance_wz)
 
@@ -1645,6 +1652,265 @@ func sample_density_with_regions(wx: float, wy: float, wz: float, surface_y: flo
 		d = maxf(d, 6.0)
 
 	if depth >= 2.0 and depth <= 10.0 and e_dist_sq > 22.0 * 22.0 and not in_surface_entry:
+		d = maxf(d, depth)
+
+	return d
+
+
+# Vorgepackte Cavity-Typen fuer schnelles Voxel-Sampling ohne Dictionary-Lookups im Worker-Thread
+const _PK_DOME := 0
+const _PK_BUNKER_BOX := 1
+const _PK_TUNNEL := 2
+const _PK_SHAFT := 3
+const _PK_POOL := 4
+const _PK_LAVA_GRABEN := 5
+const _PK_KRISTALL := 6
+const _PK_ORVEX := 7
+
+
+## Packt Chunk-Region-Dictionaries EINMAL pro Chunk in kompakte Flat-Arrays, sodass die innere
+## 17x17x64-Voxel-Schleife keine String-Vergleiche und Dictionary-Lookups mehr ausfuehrt.
+func pack_regions_for_fast_sdf(regions: Array[Dictionary]) -> Array:
+	var packed: Array = []
+	for reg in regions:
+		var kind := str(reg.get("kind", ""))
+		if kind == "entrance_gallery":
+			continue
+		var min_y := float(reg.get("min_y", WORLD_BEDROCK_Y + 4.0))
+		var max_y := float(reg.get("max_y", 52.0))
+		var is_surf_entry := bool(reg.get("surface_entry", false))
+		var is_pierce := bool(reg.get("pierce_separator", false))
+		if kind == "bunker_box":
+			var bmin: Vector3 = reg["box_min"]
+			var bmax: Vector3 = reg["box_max"]
+			# [0]=type, [1]=min_y, [2]=max_y, [3]=is_surf, [4]=is_pierce, [5..10]=bmin/bmax
+			packed.append([_PK_BUNKER_BOX, min_y, max_y, is_surf_entry, is_pierce, bmin.x, bmin.y, bmin.z, bmax.x, bmax.y, bmax.z])
+		elif kind == "tunnel":
+			var p0: Vector3 = reg["p0"]
+			var p1: Vector3 = reg["p1"]
+			var rad := float(reg.get("radius", 3.2))
+			var seg := p1 - p0
+			var inv_seg_len_sq := 1.0 / maxf(0.001, seg.length_squared())
+			var flat_floor := bool(reg.get("flat_floor", false))
+			var f_y := float(reg.get("floor_y", min_y))
+			packed.append([_PK_TUNNEL, min_y, max_y, is_surf_entry, is_pierce, p0.x, p0.y, p0.z, seg.x, seg.y, seg.z, inv_seg_len_sq, rad, flat_floor, f_y, 1.0 / maxf(1.0, rad)])
+		elif kind == "shaft":
+			var sc: Vector3 = reg["center"]
+			var sr := float(reg.get("radius", 3.6))
+			packed.append([_PK_SHAFT, min_y, max_y, is_surf_entry, is_pierce, sc.x, sc.z, sr])
+		else:
+			var c: Vector3 = reg["center"]
+			var rx := float(reg.get("rx", 16.0))
+			var ry := float(reg.get("ry", 7.0))
+			var rz := float(reg.get("rz", 16.0))
+			var floor_y := float(reg.get("floor_y", c.y - ry * 0.5))
+			var ceil_y := float(reg.get("ceil_y", c.y + ry * 0.8))
+			var inv_rx := 1.0 / maxf(1.0, rx)
+			var inv_rz := 1.0 / maxf(1.0, rz)
+			var min_r := minf(rx, rz)
+			var pk_t := _PK_DOME
+			var ex0 := 0.0
+			var ex1 := 0.0
+			var ex2 := 0.0
+			if kind == "cave_water_pool":
+				pk_t = _PK_POOL
+				ex0 = float(reg.get("pool_y", floor_y + 3.2))
+			elif kind == "hollow_poi" and str(reg.get("poi_kind", "")) == "lava_graben":
+				pk_t = _PK_LAVA_GRABEN
+				ex0 = float(reg.get("trench_half_w", 3.2))
+				ex1 = float(reg.get("bridge_half_w", 2.4))
+				ex2 = float(reg.get("trench_bottom", floor_y - 3.4))
+			elif kind == "kristall_chamber":
+				pk_t = _PK_KRISTALL
+				var sh_off: Vector3 = reg.get("shelter_offset", Vector3(13.0, 0.0, 0.0))
+				ex0 = c.x + sh_off.x
+				ex1 = c.z + sh_off.z
+			elif kind == "orvex_pocket":
+				pk_t = _PK_ORVEX
+			packed.append([pk_t, min_y, max_y, is_surf_entry, is_pierce, c.x, c.z, rx, rz, inv_rx, inv_rz, min_r, floor_y, ceil_y, ex0, ex1, ex2])
+	return packed
+
+
+## Zero-Dictionary Density-Sampling fuer Worker-Threads (mathematisch identisch zu sample_density_with_regions).
+func sample_density_packed(wx: float, wy: float, wz: float, surface_y: float, packed: Array, seal_hollow: bool, is_orvex_col: bool) -> float:
+	if wy <= WORLD_BEDROCK_Y:
+		return 12.0
+	if wy >= float(CHUNK_HEIGHT - 2):
+		return -10.0
+
+	var d := surface_y - wy
+	var ex := wx - _hollow_entrance_wx
+	var ez := wz - _hollow_entrance_wz
+	var e_dist_sq := ex * ex + ez * ez
+	if e_dist_sq >= 1024.0 and packed.is_empty():
+		var depth_f := maxf(0.0, d)
+		if wy >= 26.0 and wy <= 33.0:
+			d = maxf(d, 4.8)
+		if seal_hollow and depth_f >= HOLLOW_SEAL_MIN_DEPTH and depth_f <= HOLLOW_SEAL_MAX_DEPTH:
+			d = maxf(d, 6.0)
+		if depth_f >= 2.0 and depth_f <= 10.0:
+			d = maxf(d, depth_f)
+		return d
+
+	var depth := maxf(0.0, d)
+	var in_hollow_seal := seal_hollow and depth >= HOLLOW_SEAL_MIN_DEPTH and depth <= HOLLOW_SEAL_MAX_DEPTH
+
+	var allow_entrance := surface_y >= float(SEA_LEVEL + 3)
+	if e_dist_sq < 1024.0:
+		if allow_entrance and wy >= _hollow_chamber_y - 3.0 and wy <= surface_y + 2.0:
+			var t_desc := clampf((surface_y - wy) / maxf(1.0, surface_y - _hollow_chamber_y), 0.0, 1.0)
+			var tunnel_cx := _hollow_entrance_wx - t_desc * 12.0
+			var tunnel_cz := _hollow_entrance_wz - t_desc * 4.0
+			var portal_y := lerpf(surface_y - 2.2, _hollow_chamber_y + 1.5, t_desc)
+			var dx_p := (wx - tunnel_cx) / 4.2
+			var dz_p := (wz - tunnel_cz) / 3.8
+			var dy_p := (wy - portal_y) / 3.4
+			var arch_d := sqrt(dx_p * dx_p * 0.55 + dz_p * dz_p + maxf(0.0, dy_p) * dy_p * 1.15)
+			if wx <= _hollow_entrance_wx + 6.5 and arch_d < 1.15:
+				var g_noise := _cave_noise.get_noise_3d(wx * 1.3, wy * 1.3, wz * 1.3) * 0.16
+				d = minf(d, (arch_d - 1.0 + g_noise) * 3.6)
+			var fore_dx := wx - (_hollow_entrance_wx + 5.0)
+			var fore_dz := wz - _hollow_entrance_wz
+			var fore_r := sqrt(fore_dx * fore_dx + fore_dz * fore_dz)
+			if fore_r < 8.5 and wy > surface_y - 3.5:
+				var ramp_y := surface_y - (1.0 - fore_r / 8.5) * 2.4
+				d = minf(d, ramp_y - wy)
+		if wy < float(SEA_LEVEL - 5) or allow_entrance:
+			var ch_x := wx - (_hollow_entrance_wx - 10.0)
+			var ch_z := wz - (_hollow_entrance_wz - 3.0)
+			var chamber_y_diff := (wy - _hollow_chamber_y) * 1.35
+			var chamber_d := sqrt(ch_x * ch_x + ch_z * ch_z + chamber_y_diff * chamber_y_diff)
+			if chamber_d < 22.0 and wy <= minf(surface_y - 10.5 if e_dist_sq > 196.0 else surface_y - 7.0, float(SEA_LEVEL - 4) if not allow_entrance else surface_y):
+				var c_carve := chamber_d - 16.5 + _cave_noise.get_noise_3d(wx * 1.1, wy * 1.2, wz * 1.1) * 3.2
+				if wy < _hollow_chamber_y - 2.0 and c_carve < 0.0:
+					c_carve = maxf(c_carve, (_hollow_chamber_y - 2.0 - wy) * 2.4)
+				d = minf(d, c_carve)
+
+	var in_shaft := false
+	var in_bunker := false
+	var in_surface_entry := false
+	var in_pierce := false
+	var p_cnt := packed.size()
+	for pi in p_cnt:
+		var p: Array = packed[pi]
+		var min_y: float = p[1]
+		var max_y: float = p[2]
+		if wy < min_y - 2.5 or wy > max_y + 2.5:
+			continue
+		var is_surf_entry: bool = p[3]
+		if not is_surf_entry and (wy > surface_y - 10.0 or in_hollow_seal):
+			continue
+		var pk_t: int = p[0]
+		var sd := 999.0
+		if pk_t == _PK_BUNKER_BOX:
+			var bmin_x: float = p[5]; var bmax_x: float = p[8]
+			var bmin_z: float = p[7]; var bmax_z: float = p[10]
+			if wx >= bmin_x - 1.5 and wx <= bmax_x + 1.5 and wz >= bmin_z - 1.5 and wz <= bmax_z + 1.5:
+				var qx := maxf(bmin_x - wx, wx - bmax_x)
+				var qy := maxf(float(p[6]) - wy, wy - float(p[9]))
+				var qz := maxf(bmin_z - wz, wz - bmax_z)
+				sd = maxf(qx, maxf(qy, qz))
+		elif pk_t == _PK_TUNNEL:
+			var p0x: float = p[5]; var p0y: float = p[6]; var p0z: float = p[7]
+			var sx: float = p[8]; var sy_s: float = p[9]; var sz_s: float = p[10]
+			var t := clampf(((wx - p0x) * sx + (wy - p0y) * sy_s + (wz - p0z) * sz_s) * float(p[11]), 0.0, 1.0)
+			var dx := wx - (p0x + sx * t)
+			var dy := (wy - (p0y + sy_s * t)) * 1.15
+			var dz := wz - (p0z + sz_s * t)
+			var rad: float = p[12]
+			if bool(p[13]): # flat_floor
+				var horiz := sqrt(dx * dx + dz * dz)
+				if horiz <= rad + 2.5:
+					var f_y: float = p[14]
+					var hr := clampf(horiz * float(p[15]), 0.0, 1.0)
+					var ceil_y := f_y + rad * 1.45 - (hr * hr) * (rad * 0.45)
+					var wall_n := _cave_noise.get_noise_3d(wx * 0.85, wy * 0.85, wz * 0.85) * 0.18
+					sd = maxf(maxf(horiz - rad + wall_n, wy - ceil_y + wall_n), f_y - wy)
+			else:
+				var dist := sqrt(dx * dx + dy * dy + dz * dz)
+				if dist <= rad + 2.5:
+					sd = dist - rad + _cave_noise.get_noise_3d(wx * 1.2, wy * 1.2, wz * 1.2) * 0.45
+		elif pk_t == _PK_SHAFT:
+			var scx: float = p[5]; var scz: float = p[6]
+			if is_surf_entry:
+				var bx := absf(wx - scx) - 3.22
+				var bz := absf(wz - scz) - 3.22
+				if bx <= 2.5 and bz <= 2.5:
+					var box_sd := maxf(bx, bz) + _cave_noise.get_noise_3d(wx * 0.9, wy * 0.7, wz * 0.9) * 0.12
+					sd = maxf(box_sd, maxf(min_y - wy, wy - max_y))
+			else:
+				var sr: float = p[7]
+				var sdx := wx - scx
+				var sdz := wz - scz
+				var dxz := sqrt(sdx * sdx + sdz * sdz)
+				if dxz <= sr + 2.5:
+					var r_sd := dxz - sr + _cave_noise.get_noise_3d(wx * 1.1, wy * 0.9, wz * 1.1) * 0.35
+					sd = maxf(r_sd, maxf(min_y - wy, wy - max_y))
+		else:
+			var cx_c: float = p[5]; var cz_c: float = p[6]
+			var dx := wx - cx_c
+			var dz := wz - cz_c
+			var rx: float = p[7]; var rz: float = p[8]
+			if absf(dx) <= rx + 3.0 and absf(dz) <= rz + 3.0:
+				var nx := dx * float(p[9])
+				var nz := dz * float(p[10])
+				var h_norm := sqrt(nx * nx + nz * nz)
+				var wall_n := _cave_noise.get_noise_3d(wx * 0.9, wy * 1.1, wz * 0.9) * 0.14
+				var eff_h := h_norm + wall_n
+				if eff_h <= 1.20:
+					var floor_y: float = p[12]
+					var ceil_y: float = p[13]
+					var dome_ceil := lerpf(ceil_y, floor_y + 1.2, clampf(eff_h * eff_h * 0.82, 0.0, 1.0))
+					var dome_floor := floor_y + _detail_noise.get_noise_2d(wx * 1.4, wz * 1.4) * 0.35
+					var force_pillar := false
+					if pk_t == _PK_POOL:
+						var pool_y: float = p[14]
+						if eff_h < 0.78:
+							dome_floor = lerpf(pool_y + 0.35, floor_y, clampf((0.78 - eff_h) / 0.25, 0.0, 1.0))
+						else:
+							dome_floor = pool_y + 0.35 + (eff_h - 0.78) * 2.2
+					elif pk_t == _PK_LAVA_GRABEN:
+						var tr_hw: float = p[14]; var br_hw: float = p[15]; var tr_bot: float = p[16]
+						if absf(dz) < tr_hw and absf(dx) > br_hw and eff_h < 0.88:
+							dome_floor = lerpf(floor_y, tr_bot, clampf((tr_hw - absf(dz)) / 1.1, 0.0, 1.0))
+						else:
+							dome_floor = floor_y
+					elif pk_t == _PK_KRISTALL:
+						var sdx_k := wx - float(p[14])
+						var sdz_k := wz - float(p[15])
+						if sdx_k * sdx_k + sdz_k * sdz_k < 30.25:
+							dome_ceil = minf(dome_ceil, floor_y + 3.3)
+						dome_floor = floor_y
+					elif pk_t == _PK_ORVEX:
+						dome_floor = floor_y
+						if wy < surface_y - 10.0 and eff_h < 0.65:
+							if _detail_noise.get_noise_2d(wx * 2.4 + 41.0, wz * 2.4 - 37.0) > 0.56:
+								sd = 3.5
+								force_pillar = true
+					if not force_pillar:
+						var sd_r := (eff_h - 1.0) * float(p[11])
+						sd = maxf(sd_r, maxf(wy - dome_ceil, dome_floor - wy))
+
+		if sd < d:
+			d = sd
+		if sd < 0.0:
+			if pk_t == _PK_SHAFT:
+				in_shaft = true
+			elif pk_t == _PK_BUNKER_BOX:
+				in_bunker = true
+			if is_surf_entry:
+				in_surface_entry = true
+			if bool(p[4]):
+				in_pierce = true
+
+	if wy >= 26.0 and wy <= 33.0:
+		if e_dist_sq > 576.0 and not is_orvex_col and not in_shaft and not in_bunker and not in_pierce:
+			d = maxf(d, 4.8)
+
+	if in_hollow_seal:
+		d = maxf(d, 6.0)
+
+	if depth >= 2.0 and depth <= 10.0 and e_dist_sq > 484.0 and not in_surface_entry:
 		d = maxf(d, depth)
 
 	return d

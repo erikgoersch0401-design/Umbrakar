@@ -620,6 +620,17 @@ static func build_smooth_chunk(
 				var d := row_b + (cx_i - 1)
 				_emit_quad(indices, col_faces, verts, Vector3.UP, a, b, c, d, build_collision)
 
+	var packed_regions: Array = generator.pack_regions_for_fast_sdf(chunk_regions) if not chunk_regions.is_empty() else []
+	var seal_hollow_flag: bool = not UndergroundLayerSystem.is_hollow_dig_access_enabled()
+	var orvex_col_flags := PackedByteArray()
+	if not merged_bands.is_empty():
+		orvex_col_flags.resize(dim * dim)
+		for lz_o in dim:
+			var wz_o := float(base_wz + lz_o - 1)
+			var row_o := lz_o * dim
+			for lx_o in dim:
+				orvex_col_flags[row_o + lx_o] = 1 if generator._is_orvex_pocket(float(base_wx + lx_o - 1), wz_o) else 0
+
 	for band in merged_bands:
 		var min_y: int = band.x
 		var max_y: int = band.y
@@ -636,8 +647,9 @@ static func build_smooth_chunk(
 					var row_c := cz_c * dim
 					for cx_c in range(0, dim, 2):
 						var wx_c := float(base_wx + cx_c - 1)
-						var sy_c := heights[row_c + cx_c]
-						if generator.sample_density_with_regions(wx_c, wy_c, wz_c, sy_c, chunk_regions) < 2.2:
+						var c_idx := row_c + cx_c
+						var sy_c := heights[c_idx]
+						if generator.sample_density_packed(wx_c, wy_c, wz_c, sy_c, packed_regions, seal_hollow_flag, orvex_col_flags[c_idx] != 0) < 2.2:
 							band_has_air = true
 							break
 					if band_has_air:
@@ -669,8 +681,9 @@ static func build_smooth_chunk(
 				var nlz := posmod(wz_i, CHUNK_SIZE) if check_d else 0
 				for lx in dim:
 					var wx_i := base_wx + lx - 1
-					var sy := heights[z_row + lx]
-					var d := (sy - wy) if (wy > sy + 2.5) else generator.sample_density_with_regions(float(wx_i), wy, wz, sy, chunk_regions)
+					var c_idx := z_row + lx
+					var sy := heights[c_idx]
+					var d := (sy - wy) if (wy > sy + 2.5) else generator.sample_density_packed(float(wx_i), wy, wz, sy, packed_regions, seal_hollow_flag, orvex_col_flags[c_idx] != 0)
 					if check_d:
 						var ncx := int(floor(float(wx_i) / float(CHUNK_SIZE)))
 						var nkey := Vector2i(ncx, ncz)

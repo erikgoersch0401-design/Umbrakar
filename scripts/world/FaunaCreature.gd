@@ -570,6 +570,7 @@ func _collect_model_nodes(node: Node) -> void:
 		_anim_player = node as AnimationPlayer
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
+		mi.lod_bias = 1.0
 		mi.visibility_range_end = 96.0
 		mi.visibility_range_end_margin = 16.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -853,12 +854,12 @@ func _physics_process(delta: float) -> void:
 		player_dist = to_player.length()
 
 	# Distance-LOD & Schatten-Hysterese (schuetzt CPU/GPU bei bis zu 24 Tieren)
-	if _lod_shadow_on and player_dist > 38.0:
+	if _lod_shadow_on and player_dist > 26.0:
 		_lod_shadow_on = false
 		for mi in _mesh_instances:
 			if mi != null and is_instance_valid(mi):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	elif not _lod_shadow_on and player_dist < 34.0:
+	elif not _lod_shadow_on and player_dist < 22.0:
 		_lod_shadow_on = true
 		for mi in _mesh_instances:
 			if mi != null and is_instance_valid(mi):

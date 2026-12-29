@@ -48,6 +48,7 @@ static var _water_mat: ShaderMaterial = null
 static var _cave_water_mat: ShaderMaterial = null
 static var _well_water_mat: ShaderMaterial = null
 static var _distant_water_mat: ShaderMaterial = null
+static var _region_water_mat: ShaderMaterial = null
 static var _dummy_mask_tex: ImageTexture = null
 static var _foliage_mat: ShaderMaterial = null
 static var _grass_mat: ShaderMaterial = null
@@ -162,7 +163,7 @@ static func ensure_initialized() -> void:
 	_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	_cave_water_mat = ShaderMaterial.new()
-	_cave_water_mat.shader = w_shader
+	_cave_water_mat.shader = wd_shader if wd_shader != null else w_shader
 	_cave_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_cave_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_cave_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
@@ -197,9 +198,23 @@ static func ensure_initialized() -> void:
 	_distant_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.26, 0.30))
 	_distant_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.052, 0.120))
 	_distant_water_mat.set_shader_parameter("u_wind_strength", 0.35)
+	_distant_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_distant_water_mat.set_shader_parameter("u_is_distant", 1.0)
 	_distant_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
 	_distant_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
+
+	_region_water_mat = ShaderMaterial.new()
+	_region_water_mat.shader = wd_shader if wd_shader != null else w_shader
+	_region_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
+	_region_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
+	_region_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
+	_region_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.28, 0.32))
+	_region_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.055, 0.125))
+	_region_water_mat.set_shader_parameter("u_wind_strength", 0.35)
+	_region_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
+	_region_water_mat.set_shader_parameter("u_is_distant", 0.0)
+	_region_water_mat.set_shader_parameter("u_use_chunk_mask", 0.0)
+	_region_water_mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 
 	var f_shader := load("res://shaders/hollow_foliage.gdshader") as Shader
 	_foliage_mat = ShaderMaterial.new()
@@ -253,6 +268,11 @@ static func get_well_water_material() -> ShaderMaterial:
 static func get_distant_water_material() -> ShaderMaterial:
 	ensure_initialized()
 	return _distant_water_mat
+
+
+static func get_region_water_material() -> ShaderMaterial:
+	ensure_initialized()
+	return _region_water_mat
 
 
 static func get_foliage_material() -> ShaderMaterial:
@@ -409,6 +429,8 @@ static func set_global_weather_params(wind_strength: float, rain_wetness: float,
 		_horizon_terrain_mat.set_shader_parameter("u_rain_wetness", r)
 	_water_mat.set_shader_parameter("u_wind_strength", w)
 	_distant_water_mat.set_shader_parameter("u_wind_strength", w)
+	if _region_water_mat != null:
+		_region_water_mat.set_shader_parameter("u_wind_strength", w)
 	_foliage_mat.set_shader_parameter("u_wind_strength", w)
 	_foliage_mat.set_shader_parameter("u_rain_wetness", r)
 	_grass_mat.set_shader_parameter("u_wind_strength", w)
@@ -459,7 +481,7 @@ static func set_anim_time(t: float) -> void:
 	_anim_time = t
 	if not _initialized:
 		return
-	for m in [_terrain_mat, _distant_terrain_mat, _horizon_terrain_mat, _water_mat, _cave_water_mat, _well_water_mat, _distant_water_mat, _foliage_mat, _grass_mat]:
+	for m in [_terrain_mat, _distant_terrain_mat, _horizon_terrain_mat, _water_mat, _cave_water_mat, _well_water_mat, _distant_water_mat, _region_water_mat, _foliage_mat, _grass_mat]:
 		if m != null:
 			m.set_shader_parameter("u_anim_time", t)
 	for cm in _card_mats.values():
@@ -477,6 +499,8 @@ static func set_water_sky_reflect(col: Color) -> void:
 		_well_water_mat.set_shader_parameter("u_sky_reflect", col)
 	if _distant_water_mat != null:
 		_distant_water_mat.set_shader_parameter("u_sky_reflect", col)
+	if _region_water_mat != null:
+		_region_water_mat.set_shader_parameter("u_sky_reflect", col)
 
 
 static func has_pbr_textures_loaded() -> bool:

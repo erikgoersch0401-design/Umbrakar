@@ -104,20 +104,20 @@ vec2 voronoi_web(vec2 p) {
 }
 
 vec3 sample_triplanar_smart(sampler2D tex, vec3 wp, vec3 w_blend, float scale) {
-	if (w_blend.y > 0.88) {
+	if (w_blend.y > 0.72) {
 		return texture(tex, wp.xz * scale).rgb;
 	}
 	vec3 acc = vec3(0.0);
 	float w_sum = 0.0;
-	if (w_blend.x > 0.06) {
+	if (w_blend.x > 0.08) {
 		acc += texture(tex, wp.zy * scale).rgb * w_blend.x;
 		w_sum += w_blend.x;
 	}
-	if (w_blend.y > 0.06) {
+	if (w_blend.y > 0.08) {
 		acc += texture(tex, wp.xz * scale).rgb * w_blend.y;
 		w_sum += w_blend.y;
 	}
-	if (w_blend.z > 0.06) {
+	if (w_blend.z > 0.08) {
 		acc += texture(tex, wp.xy * scale).rgb * w_blend.z;
 		w_sum += w_blend.z;
 	}
@@ -135,20 +135,20 @@ vec3 sample_triplanar_dual_smart(sampler2D tex, vec3 wp, vec3 w_blend, float sca
 
 vec3 sample_arr_triplanar(sampler2DArray arr, int layer, vec3 wp, vec3 w_blend, float scale) {
 	float fl = float(layer);
-	if (w_blend.y > 0.88) {
+	if (w_blend.y > 0.72) {
 		return texture(arr, vec3(wp.xz * scale, fl)).rgb;
 	}
 	vec3 acc = vec3(0.0);
 	float w_sum = 0.0;
-	if (w_blend.x > 0.06) {
+	if (w_blend.x > 0.08) {
 		acc += texture(arr, vec3(wp.zy * scale, fl)).rgb * w_blend.x;
 		w_sum += w_blend.x;
 	}
-	if (w_blend.y > 0.06) {
+	if (w_blend.y > 0.08) {
 		acc += texture(arr, vec3(wp.xz * scale, fl)).rgb * w_blend.y;
 		w_sum += w_blend.y;
 	}
-	if (w_blend.z > 0.06) {
+	if (w_blend.z > 0.08) {
 		acc += texture(arr, vec3(wp.xy * scale, fl)).rgb * w_blend.z;
 		w_sum += w_blend.z;
 	}
@@ -171,7 +171,7 @@ float emis_gain_for_ground(int ground_layer, float slope, float cave_mask) {
 	return 0.0;
 }
 
-void sample_biome_layer(int layer, vec3 wp, vec3 blend, float macro_mix, bool far_tex, bool skip_normals, float slope, float cave_mask, out vec3 out_col, out vec3 out_nor, out float out_rough, out vec3 out_emis) {
+void sample_biome_layer(int layer, vec3 wp, vec3 blend, float macro_mix, bool far_tex, bool skip_normals, bool skip_rough, float slope, float cave_mask, out vec3 out_col, out vec3 out_nor, out float out_rough, out vec3 out_emis) {
 	float sc = BIOME_SCALES[layer];
 	vec3 flat_n = vec3(0.5, 0.5, 1.0);
 	out_col = sample_arr_triplanar(tex_biome_diff, layer, wp, blend, sc);
@@ -181,7 +181,7 @@ void sample_biome_layer(int layer, vec3 wp, vec3 blend, float macro_mix, bool fa
 		out_col = mix(out_col, far_c, macro_mix * 0.26);
 	}
 	out_nor = skip_normals ? flat_n : sample_arr_triplanar(tex_biome_nor, layer, wp, blend, sc);
-	out_rough = clamp(sample_arr_triplanar(tex_biome_rough, layer, wp, blend, sc).r, 0.15, 0.99);
+	out_rough = skip_rough ? 0.90 : clamp(sample_arr_triplanar(tex_biome_rough, layer, wp, blend, sc).r, 0.15, 0.99);
 	out_emis = vec3(0.0);
 	int el = emis_layer_for_ground(layer);
 	if (el >= 0) {
@@ -233,8 +233,10 @@ void fragment() {
 	vec3 wn = normalize(v_world_norm);
 	float slope = clamp(wn.y, -1.0, 1.0);
 	float cam_dist = length(wp - CAMERA_POSITION_WORLD);
-	bool far_tex = (u_is_distant_terrain > 0.5) || (cam_dist > 100.0);
-	bool skip_normals = (u_is_distant_terrain > 0.5) || (cam_dist > 120.0);
+	bool is_dist = (u_is_distant_terrain > 0.5);
+	bool far_tex = is_dist || (cam_dist > 55.0);
+	bool skip_normals = is_dist || (cam_dist > 70.0);
+	bool skip_rough = is_dist || (cam_dist > 50.0);
 
 	// Scharfe, weiche Triplanar-Gewichte -> kein UV-Strecken an steilen Klippen
 	vec3 blend = pow(abs(wn), vec3(4.5));
@@ -242,20 +244,22 @@ void fragment() {
 
 	float n_macro = vnoise2(wp.xz * 0.028) * 0.65 + vnoise2(wp.xz * 0.088) * 0.35;
 	float n_patch = vnoise2(wp.xz * 0.13 + vec2(17.3, -9.1));
-	float n_fine = vnoise2(wp.xz * 0.38 + vec2(-11.4, 23.7));
-	float n_micro = vnoise2(wp.xz * 1.15 + wp.y * 0.45);
+	float n_fine = far_tex ? 0.5 : vnoise2(wp.xz * 0.38 + vec2(-11.4, 23.7));
+	float n_micro = far_tex ? 0.5 : vnoise2(wp.xz * 1.15 + wp.y * 0.45);
 	float strata = sin(wp.y * 0.92 + n_macro * 4.6 + n_fine * 1.4) * 0.5 + 0.5;
 	float macro_mix = smoothstep(0.24, 0.80, n_macro);
 	float high_cliff_m = smoothstep(u_water_level + 18.0, u_water_level + 36.0, wp.y) * (1.0 - smoothstep(0.46, 0.72, slope));
 
 	float cave_mask = clamp(v_vcol.r, 0.0, 1.0);
 	float layer_t = clamp(v_vcol.g, 0.0, 1.0);
-	float carved_mask = (u_is_distant_terrain > 0.5) ? 0.0 : clamp(v_vcol.b, 0.0, 1.0);
-	float canopy_cov = (u_is_distant_terrain > 0.5) ? clamp(v_vcol.b, 0.0, 1.0) : 0.0;
+	float carved_mask = is_dist ? 0.0 : clamp(v_vcol.b, 0.0, 1.0);
+	float canopy_cov = is_dist ? clamp(v_vcol.b, 0.0, 1.0) : 0.0;
 	float w_crystal_v = clamp(v_bio2.x, 0.0, 1.0) * (1.0 - cave_mask);
 
 	// Organisch gewarpter 64x64 Biom-Map-Lookup (weiche kurvige Grenzen statt Pixel-Treppen)
-	vec2 b_warp = (vec2(vnoise2(wp.xz * 0.032), vnoise2(wp.xz * 0.032 + vec2(13.7, -7.3))) - 0.5) * (u_biome_cell_m * 1.34);
+	vec2 b_warp = (is_dist || cam_dist > 140.0)
+		? vec2(0.0)
+		: ((vec2(vnoise2(wp.xz * 0.032), vnoise2(wp.xz * 0.032 + vec2(13.7, -7.3))) - 0.5) * (u_biome_cell_m * 1.34));
 	float map_span = max(1.0, u_biome_cell_m * u_biome_map_size);
 	vec2 b_uv = clamp((wp.xz + b_warp - u_biome_origin) / map_span, vec2(0.0), vec2(1.0));
 	vec4 bm = texture(u_biome_map, b_uv);
@@ -271,11 +275,11 @@ void fragment() {
 	float base_rough = 0.88;
 	vec3 emissive_out = vec3(0.0);
 
-	sample_biome_layer(b_l1, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, col, norm_mix, base_rough, emissive_out);
+	sample_biome_layer(b_l1, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, col, norm_mix, base_rough, emissive_out);
 
 	if (b_l2 != b_l1 && b_w2 >= 0.01) {
 		vec3 col2; vec3 nor2; float rough2; vec3 emis2;
-		sample_biome_layer(b_l2, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, col2, nor2, rough2, emis2);
+		sample_biome_layer(b_l2, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, col2, nor2, rough2, emis2);
 		float h1_proxy = dot(col, vec3(0.299, 0.587, 0.114)) + (1.0 - base_rough) * 0.25;
 		float h2_proxy = dot(col2, vec3(0.299, 0.587, 0.114)) + (1.0 - rough2) * 0.25;
 		float raw_f = clamp(b_w2 + (n_patch - 0.5) * 0.14 + (n_fine - 0.5) * 0.06, 0.0, 1.0);
@@ -311,7 +315,7 @@ void fragment() {
 	}
 
 	// Fern-Relief-Modulation & Waldkronen-Teppich gegen kahle Huegel im DistantTerrain (Ring A)
-	if (u_is_distant_terrain > 0.5 && cave_mask < 0.2) {
+	if (is_dist && cave_mask < 0.2) {
 		if (canopy_cov > 0.01) {
 			vec3 canopy_col = (b_l1 == 2)
 				? vec3(0.16, 0.28, 0.12)
@@ -388,14 +392,14 @@ void fragment() {
 	if (shore_blend > 0.01 && b_l1 != 8 && b_l1 != 11) {
 		int shore_layer = (w_crystal_v > 0.35 || b_l1 == 12) ? 11 : 8;
 		vec3 sh_col; vec3 sh_nor; float sh_rough; vec3 sh_emis;
-		sample_biome_layer(shore_layer, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, sh_col, sh_nor, sh_rough, sh_emis);
+		sample_biome_layer(shore_layer, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, sh_col, sh_nor, sh_rough, sh_emis);
 		col = mix(col, sh_col, shore_blend);
 		norm_mix = mix(norm_mix, sh_nor, shore_blend);
 		base_rough = mix(base_rough, sh_rough, shore_blend);
 	}
 	if (snow_mask > 0.01 && biome_allows_snow && b_l1 != 6) {
 		vec3 sn_col; vec3 sn_nor; float sn_rough; vec3 sn_emis;
-		sample_biome_layer(6, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, sn_col, sn_nor, sn_rough, sn_emis);
+		sample_biome_layer(6, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, sn_col, sn_nor, sn_rough, sn_emis);
 		sn_col = min(sn_col, vec3(0.76, 0.80, 0.84));
 		col = mix(col, sn_col, snow_mask * 0.95);
 		norm_mix = mix(norm_mix, sn_nor, snow_mask * 0.95);
@@ -404,7 +408,7 @@ void fragment() {
 	}
 
 	// Feines Quarz-Glitzern am Glimmerstrand
-	if ((b_l1 == 11 || w_crystal_v > 0.25) && cave_mask < 0.2) {
+	if ((b_l1 == 11 || w_crystal_v > 0.25) && cave_mask < 0.2 && cam_dist < 48.0) {
 		float spark = smoothstep(0.84, 0.98, vnoise2(wp.xz * 2.4 + wp.y));
 		float cm_w = max(w_crystal_v, b_l1 == 11 ? 1.0 : 0.0) * (1.0 - cave_mask);
 		emissive_out += vec3(0.55, 0.92, 0.96) * spark * cm_w * 0.26;
@@ -420,7 +424,7 @@ void fragment() {
 	if (cave_mask > 0.01) {
 		vec3 earth_ug = earth_col * vec3(0.66, 0.56, 0.46);
 		vec3 fels_ug = rock_col * mix(vec3(0.68, 0.71, 0.76), vec3(0.86, 0.88, 0.90), strata * 0.55);
-		float fine_crack = smoothstep(0.58, 0.82, vnoise2(wp.xz * 0.55 + wp.y * 0.45));
+		float fine_crack = far_tex ? 0.35 : smoothstep(0.58, 0.82, vnoise2(wp.xz * 0.55 + wp.y * 0.45));
 		vec3 tiefen_ug = rock_col * mix(vec3(0.42, 0.46, 0.52), vec3(0.24, 0.27, 0.32), fine_crack * 0.65);
 		vec3 kristall_ug = rock_col * mix(vec3(0.56, 0.74, 0.92), vec3(0.78, 0.95, 1.12), smoothstep(0.45, 0.90, slope) * 0.50);
 		vec3 hollow_ug = rock_col * vec3(0.28, 0.22, 0.21);
@@ -429,7 +433,7 @@ void fragment() {
 		vec3 hollow_emis = vec3(0.0);
 
 		if (w_l_hollow > 0.01) {
-			sample_biome_layer(16, wp, blend, macro_mix, far_tex, skip_normals, slope, cave_mask, hollow_ug, hollow_nor, hollow_rough, hollow_emis);
+			sample_biome_layer(16, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, hollow_ug, hollow_nor, hollow_rough, hollow_emis);
 			float pulse = 0.86 + 0.14 * sin(u_anim_time * 1.45 + wp.x * 0.28 + wp.z * 0.24);
 			hollow_emis *= pulse;
 			vec3 ash_floor = mix(vec3(0.26, 0.25, 0.25), vec3(0.42, 0.40, 0.39), n_patch);
@@ -450,8 +454,8 @@ void fragment() {
 		base_rough = mix(base_rough, mix(0.90, hollow_rough, w_l_hollow), cave_mask * 0.85);
 		emissive_out = mix(emissive_out, hollow_emis, w_l_hollow * cave_mask);
 
-		// Kristalltiefe: feine organische Mineral-Adern und dezentes Kristall-Glitzern (kein Neon-Gitter!)
-		if (w_l_kristall > 0.01) {
+		// Kristalltiefe: feine organische Mineral-Adern (Voronoi nur im Nahbereich <= 38 m!)
+		if (w_l_kristall > 0.01 && cam_dist < 38.0) {
 			float km = w_l_kristall * cave_mask;
 			vec2 kw = vec2(vnoise2(wp.xz * 0.20 + wp.y * 0.14), vnoise2(wp.zx * 0.22 - wp.y * 0.16)) - 0.5;
 			vec2 k_net = voronoi_web(wp.xz * 0.26 + wp.xy * 0.12 + kw * 0.8);

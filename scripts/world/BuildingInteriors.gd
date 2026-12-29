@@ -719,6 +719,7 @@ static func _build_watchtower_interior(root: Node3D, add_collision: bool, pal: D
 		tread.position = step_pos
 		tread.rotation.y = -a_i
 		tread.material_override = pal["wood"]
+		tread.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tread.lod_bias = 4.0
 		tread.visibility_range_end = 0.0
 		tread.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
@@ -802,6 +803,7 @@ static func _build_watchtower_interior(root: Node3D, add_collision: bool, pal: D
 		Vector3(-1.85, dy, -1.85),
 	])
 	HollowMaterials.harden_node_materials(furn, true)
+
 
 
 static func attach_modular_door_and_ramp(building_id: String, root: Node3D, add_collision: bool, style: Dictionary = {}) -> void:

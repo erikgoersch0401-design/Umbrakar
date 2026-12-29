@@ -227,6 +227,13 @@ func _build_leaf(
 	_col_shapes.append(cs)
 
 
+func bake_visual_batches() -> void:
+	if _pivot_left != null and is_instance_valid(_pivot_left):
+		ModularBuildingSystem.bake_static_visual_batches(_pivot_left, [], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if _pivot_right != null and is_instance_valid(_pivot_right):
+		ModularBuildingSystem.bake_static_visual_batches(_pivot_right, [], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
 func toggle() -> bool:
 	is_open = not is_open
 	_target_angle_deg = open_angle_deg if is_open else 0.0

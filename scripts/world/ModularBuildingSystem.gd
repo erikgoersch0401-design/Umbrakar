@@ -855,6 +855,23 @@ static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 	if hp <= 0:
 		var drop_id := str(part_node.get_meta("drop_id", "holz"))
 		var drop_cnt := int(part_node.get_meta("drop_count", 2))
+		# Falls das Bauteil Teil eines statischen Visual-Batches ist, Batch sauber aufloesen
+		var unbaked_roots: Dictionary = {}
+		if part_node.has_meta("_batched_root"):
+			var br := part_node.get_meta("_batched_root") as Node3D
+			if br != null and is_instance_valid(br) and not unbaked_roots.has(br.get_instance_id()):
+				unbaked_roots[br.get_instance_id()] = true
+				unbake_static_visual_batches(br)
+		var anc: Node = part_node
+		for _depth in 8:
+			if anc == null:
+				break
+			if anc is Node3D and anc.has_meta("_baked_source_meshes"):
+				if not unbaked_roots.has(anc.get_instance_id()):
+					unbaked_roots[anc.get_instance_id()] = true
+					unbake_static_visual_batches(anc as Node3D)
+				break
+			anc = anc.get_parent()
 		part_node.queue_free()
 		return {
 			"hit": true,
@@ -873,3 +890,430 @@ static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 		"drop_pos": drop_pos,
 		"drops": [],
 	}
+
+
+const _DEFAULT_BATCH_SKIP_SUBSTRINGS := [
+	"buildingdoor", "windmillsails", "lidpivot", "shaftcage", "leverpivot",
+	"vaultdoor", "securitycamera", "winchcable", "winchdrum", "guidesheave",
+	"bunkerdoor", "campfireflame", "keycard_beacon", "lanternglass", "lampglass",
+	"fixtureglass", "fishingboat", "lantern", "lamp", "beacon",
+]
+
+
+static func _should_skip_batch_node(node: Node, skip_names: Array[String]) -> bool:
+	if node == null or node.is_queued_for_deletion():
+		return true
+	var nname := String(node.name)
+	if nname == "_BakedVisualBatches":
+		return true
+	if node.has_meta("no_batch") or node.has_meta("is_lantern_glass"):
+		return true
+	if node is BuildingDoor or node is FishingBoat or node is Skeleton3D:
+		return true
+	for sn in skip_names:
+		if nname == sn:
+			return true
+	var low := nname.to_lower()
+	for sub in _DEFAULT_BATCH_SKIP_SUBSTRINGS:
+		if low.contains(sub):
+			return true
+	return false
+
+
+static func _collect_batchable_meshes(
+	node: Node,
+	root: Node3D,
+	acc_xform: Transform3D,
+	skip_names: Array[String],
+	out_entries: Array[Dictionary]
+) -> void:
+	if node != root:
+		if _should_skip_batch_node(node, skip_names):
+			return
+		# Bereits separat gebatchte Unterbaeume (z. B. Gebaeude oder InteriorFurniture) nicht doppelt batchen
+		if node is Node3D and node.has_meta("_baked_source_meshes"):
+			return
+	var cur_xform := acc_xform
+	if node != root and node is Node3D:
+		var n3 := node as Node3D
+		if not n3.visible:
+			return
+		cur_xform = acc_xform * n3.transform
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null and mi.skin == null and mi.skeleton.is_empty() and mi.material_overlay == null:
+			var sc := mi.mesh.get_surface_count()
+			var all_tri := sc > 0
+			var total_v := 0
+			if mi.mesh is ArrayMesh:
+				var am := mi.mesh as ArrayMesh
+				for s in sc:
+					if am.surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES:
+						all_tri = false
+						break
+					total_v += am.surface_get_array_len(s)
+					if total_v > 2500:
+						all_tri = false
+						break
+			elif not (mi.mesh is PrimitiveMesh):
+				all_tri = false
+			if all_tri:
+				out_entries.append({"mi": mi, "xform": cur_xform})
+	for ch in node.get_children():
+		_collect_batchable_meshes(ch, root, cur_xform, skip_names, out_entries)
+
+
+static func _std_mat_batch_signature(mat: StandardMaterial3D, bake_albedo_vc: bool) -> String:
+	var a_tex := mat.albedo_texture.get_instance_id() if mat.albedo_texture != null else 0
+	var n_tex := mat.normal_texture.get_instance_id() if mat.normal_texture != null else 0
+	var r_tex := mat.roughness_texture.get_instance_id() if mat.roughness_texture != null else 0
+	var m_tex := mat.metallic_texture.get_instance_id() if mat.metallic_texture != null else 0
+	var e_tex := mat.emission_texture.get_instance_id() if mat.emission_texture != null else 0
+	var rq := int(round(mat.roughness * 20.0))
+	var mq := int(round(mat.metallic * 20.0))
+	var uvx := int(round(mat.uv1_scale.x * 10.0))
+	var uvy := int(round(mat.uv1_scale.y * 10.0))
+	var tri := 1 if mat.uv1_triplanar else 0
+	var tri_w := 1 if mat.uv1_world_triplanar else 0
+	var em := 1 if mat.emission_enabled else 0
+	var base_sig := "std|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d" % [
+		a_tex, n_tex, r_tex, m_tex, e_tex, rq, mq, uvx, uvy, tri, tri_w,
+		int(mat.transparency), int(mat.cull_mode), int(mat.shading_mode), em
+	]
+	if bake_albedo_vc:
+		return base_sig + "|vc"
+	var ac := mat.albedo_color
+	var ec := mat.emission
+	return "%s|c%d_%d_%d_%d|e%d_%d_%d_%d" % [
+		base_sig,
+		int(round(ac.r * 255.0)), int(round(ac.g * 255.0)), int(round(ac.b * 255.0)), int(round(ac.a * 255.0)),
+		int(round(ec.r * 255.0)), int(round(ec.g * 255.0)), int(round(ec.b * 255.0)), int(round(mat.emission_energy_multiplier * 20.0))
+	]
+
+
+static func _can_bake_albedo_to_vc(mat: Material) -> bool:
+	if not (mat is StandardMaterial3D):
+		return false
+	var sm := mat as StandardMaterial3D
+	if sm.next_pass != null:
+		return false
+	if sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return false
+	if sm.emission_enabled or sm.rim_enabled or sm.clearcoat_enabled or sm.backlight_enabled:
+		return false
+	return true
+
+
+## Fasst statische MeshInstance3D-Unterbaeume material- & schattenrein in wenige ArrayMesh-Draw-Calls zusammen.
+## Alle Original-Nodes, Collider & Abbau-Metadaten bleiben erhalten; bei Abbau loest damage_module_part() den Batch auf.
+static func bake_static_visual_batches(
+	root: Node3D,
+	skip_names: Array[String] = [],
+	force_cast_shadow: int = -1,
+	batch_lod_bias: float = 2.0
+) -> Node3D:
+	if root == null or not is_instance_valid(root):
+		return null
+	if root.has_meta("_baked_source_meshes"):
+		return root.get_node_or_null("_BakedVisualBatches") as Node3D
+
+	var entries: Array[Dictionary] = []
+	_collect_batchable_meshes(root, root, Transform3D.IDENTITY, skip_names, entries)
+	if entries.size() < 2:
+		if force_cast_shadow >= 0 and entries.size() == 1:
+			var single_mi: MeshInstance3D = entries[0]["mi"] as MeshInstance3D
+			single_mi.cast_shadow = force_cast_shadow
+		return null
+
+	var buckets: Dictionary = {} # key -> {"mat": Material, "cs": int, "vc_albedo": bool, "items": Array[Dictionary]}
+	var mi_surface_counts: Dictionary = {}
+	for e in entries:
+		var mi: MeshInstance3D = e["mi"] as MeshInstance3D
+		var xf: Transform3D = e["xform"] as Transform3D
+		var cs_mode: int = force_cast_shadow if force_cast_shadow >= 0 else int(mi.cast_shadow)
+		var sc := mi.mesh.get_surface_count()
+		mi_surface_counts[mi.get_instance_id()] = sc
+		for s in sc:
+			var mat: Material = mi.get_active_material(s)
+			var vc_mode := _can_bake_albedo_to_vc(mat)
+			var bkey: String
+			var tint_col := Color.WHITE
+			if mat is StandardMaterial3D:
+				var sm := mat as StandardMaterial3D
+				bkey = "%s|%d" % [_std_mat_batch_signature(sm, vc_mode), cs_mode]
+				if vc_mode:
+					tint_col = sm.albedo_color
+			else:
+				var mat_id: int = mat.get_instance_id() if mat != null else 0
+				bkey = "raw_%d_%d" % [mat_id, cs_mode]
+			if not buckets.has(bkey):
+				var bucket_mat: Material = mat
+				if vc_mode and mat is StandardMaterial3D:
+					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					dup.albedo_color = Color.WHITE
+					dup.vertex_color_use_as_albedo = true
+					dup.vertex_color_is_srgb = true
+					bucket_mat = dup
+				buckets[bkey] = {"mat": bucket_mat, "cs": cs_mode, "vc_albedo": vc_mode, "items": []}
+			(buckets[bkey]["items"] as Array).append({
+				"mi": mi,
+				"mesh": mi.mesh,
+				"surf": s,
+				"xform": xf,
+				"tint": tint_col,
+			})
+
+	# Nur Buckets mit >= 2 Teilen wirklich mergen; einzelne 1-Surface-Meshes bleiben ohne Vertex-Kopie direkt sichtbar!
+	var merge_buckets: Array[Dictionary] = []
+	var hidden_set: Dictionary = {}
+	var hidden_mis: Array[MeshInstance3D] = []
+	for bkey in buckets.keys():
+		var bucket: Dictionary = buckets[bkey]
+		var items: Array = bucket["items"]
+		var cs_mode: int = int(bucket["cs"])
+		if items.size() == 1:
+			var only_mi: MeshInstance3D = items[0]["mi"] as MeshInstance3D
+			if int(mi_surface_counts.get(only_mi.get_instance_id(), 1)) == 1:
+				if force_cast_shadow >= 0:
+					only_mi.cast_shadow = cs_mode
+				continue
+		merge_buckets.append(bucket)
+		for it in items:
+			var src_mi: MeshInstance3D = it["mi"] as MeshInstance3D
+			var mid := src_mi.get_instance_id()
+			if not hidden_set.has(mid):
+				hidden_set[mid] = true
+				src_mi.visible = false
+				src_mi.set_meta("_batched_root", root)
+				hidden_mis.append(src_mi)
+
+	if merge_buckets.is_empty():
+		return null
+
+	var batch_holder := Node3D.new()
+	batch_holder.name = "_BakedVisualBatches"
+	batch_holder.set_meta("no_batch", true)
+	root.add_child(batch_holder)
+	root.set_meta("_baked_source_meshes", hidden_mis)
+
+	var b_idx := 0
+	var use_lod_bias := maxf(batch_lod_bias, 2.0)
+	for bucket in merge_buckets:
+		var items: Array = bucket["items"]
+		var mat: Material = bucket["mat"] as Material
+		var cs_mode: int = int(bucket["cs"])
+		var vc_mode: bool = bool(bucket.get("vc_albedo", false))
+		var merged_mesh := _merge_surface_items(items, mat, vc_mode)
+		if merged_mesh == null:
+			continue
+		var bmi := MeshInstance3D.new()
+		bmi.name = "Batch_%02d" % b_idx
+		bmi.mesh = merged_mesh
+		bmi.cast_shadow = cs_mode
+		bmi.lod_bias = use_lod_bias
+		bmi.visibility_range_end = 0.0
+		bmi.visibility_range_end_margin = 0.0
+		bmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		batch_holder.add_child(bmi)
+		b_idx += 1
+
+	return batch_holder
+
+
+static func _merge_surface_items(items: Array, mat: Material, bake_tint_to_vc: bool = false) -> ArrayMesh:
+	var cached_arrs: Array[Array] = []
+	var has_norm := false
+	var has_uv := false
+	var has_tan := false
+	var has_col := bake_tint_to_vc
+	var total_verts := 0
+	var total_indices := 0
+
+	for it in items:
+		var m: Mesh = it["mesh"] as Mesh
+		var s: int = int(it["surf"])
+		var arrs := m.surface_get_arrays(s)
+		if arrs.size() <= Mesh.ARRAY_VERTEX:
+			continue
+		var v_arr: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var vc := v_arr.size()
+		if vc == 0:
+			continue
+		cached_arrs.append([arrs, it["xform"] as Transform3D, it.get("tint", Color.WHITE) as Color])
+		total_verts += vc
+		if arrs.size() > Mesh.ARRAY_NORMAL and arrs[Mesh.ARRAY_NORMAL] is PackedVector3Array and (arrs[Mesh.ARRAY_NORMAL] as PackedVector3Array).size() == vc:
+			has_norm = true
+		if arrs.size() > Mesh.ARRAY_TEX_UV and arrs[Mesh.ARRAY_TEX_UV] is PackedVector2Array and (arrs[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size() == vc:
+			has_uv = true
+		if arrs.size() > Mesh.ARRAY_TANGENT and arrs[Mesh.ARRAY_TANGENT] is PackedFloat32Array and (arrs[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() == vc * 4:
+			has_tan = true
+		if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and (arrs[Mesh.ARRAY_COLOR] as PackedColorArray).size() == vc:
+			has_col = true
+		if arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] is PackedInt32Array and (arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > 0:
+			total_indices += (arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+		else:
+			total_indices += vc
+
+	if total_verts == 0 or total_indices == 0:
+		return null
+
+	var out_v := PackedVector3Array()
+	out_v.resize(total_verts)
+	var out_n := PackedVector3Array()
+	if has_norm:
+		out_n.resize(total_verts)
+	var out_uv := PackedVector2Array()
+	if has_uv:
+		out_uv.resize(total_verts)
+	var out_t := PackedFloat32Array()
+	if has_tan:
+		out_t.resize(total_verts * 4)
+	var out_c := PackedColorArray()
+	if has_col:
+		out_c.resize(total_verts)
+	var out_idx := PackedInt32Array()
+	out_idx.resize(total_indices)
+
+	var v_off := 0
+	var i_off := 0
+	for pair in cached_arrs:
+		var arrs: Array = pair[0]
+		var xf: Transform3D = pair[1]
+		var tint: Color = pair[2]
+		var basis := xf.basis
+		var det := basis.determinant()
+		var flip := det < 0.0
+		var norm_basis := basis.inverse().transposed() if absf(det) > 0.000001 else Basis.IDENTITY
+
+		var v_arr: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var vc := v_arr.size()
+		for vi in vc:
+			out_v[v_off + vi] = xf * v_arr[vi]
+
+		if has_norm:
+			if arrs.size() > Mesh.ARRAY_NORMAL and arrs[Mesh.ARRAY_NORMAL] is PackedVector3Array and (arrs[Mesh.ARRAY_NORMAL] as PackedVector3Array).size() == vc:
+				var n_arr: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL]
+				for vi in vc:
+					out_n[v_off + vi] = (norm_basis * n_arr[vi]).normalized()
+			else:
+				for vi in vc:
+					out_n[v_off + vi] = Vector3.UP
+
+		if has_uv:
+			if arrs.size() > Mesh.ARRAY_TEX_UV and arrs[Mesh.ARRAY_TEX_UV] is PackedVector2Array and (arrs[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size() == vc:
+				var uv_arr: PackedVector2Array = arrs[Mesh.ARRAY_TEX_UV]
+				for vi in vc:
+					out_uv[v_off + vi] = uv_arr[vi]
+			else:
+				for vi in vc:
+					out_uv[v_off + vi] = Vector2.ZERO
+
+		if has_tan:
+			if arrs.size() > Mesh.ARRAY_TANGENT and arrs[Mesh.ARRAY_TANGENT] is PackedFloat32Array and (arrs[Mesh.ARRAY_TANGENT] as PackedFloat32Array).size() == vc * 4:
+				var t_arr: PackedFloat32Array = arrs[Mesh.ARRAY_TANGENT]
+				var s_mul := -1.0 if flip else 1.0
+				for vi in vc:
+					var s4 := vi * 4
+					var d4 := (v_off + vi) * 4
+					var tv := (basis * Vector3(t_arr[s4], t_arr[s4 + 1], t_arr[s4 + 2])).normalized()
+					out_t[d4] = tv.x
+					out_t[d4 + 1] = tv.y
+					out_t[d4 + 2] = tv.z
+					out_t[d4 + 3] = t_arr[s4 + 3] * s_mul
+			else:
+				for vi in vc:
+					var d4 := (v_off + vi) * 4
+					out_t[d4] = 1.0
+					out_t[d4 + 1] = 0.0
+					out_t[d4 + 2] = 0.0
+					out_t[d4 + 3] = 1.0
+
+		if has_col:
+			var has_src_col := (arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and (arrs[Mesh.ARRAY_COLOR] as PackedColorArray).size() == vc)
+			if has_src_col:
+				var c_arr: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
+				if bake_tint_to_vc:
+					for vi in vc:
+						out_c[v_off + vi] = c_arr[vi] * tint
+				else:
+					for vi in vc:
+						out_c[v_off + vi] = c_arr[vi]
+			else:
+				var fill_c := tint if bake_tint_to_vc else Color.WHITE
+				for vi in vc:
+					out_c[v_off + vi] = fill_c
+
+		var has_local_idx := (arrs.size() > Mesh.ARRAY_INDEX and arrs[Mesh.ARRAY_INDEX] is PackedInt32Array and (arrs[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > 0)
+		if has_local_idx:
+			var idx_arr: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+			var ic := idx_arr.size()
+			if flip:
+				var k := 0
+				while k + 2 < ic:
+					out_idx[i_off + k] = v_off + idx_arr[k]
+					out_idx[i_off + k + 1] = v_off + idx_arr[k + 2]
+					out_idx[i_off + k + 2] = v_off + idx_arr[k + 1]
+					k += 3
+				while k < ic:
+					out_idx[i_off + k] = v_off + idx_arr[k]
+					k += 1
+			else:
+				for k in ic:
+					out_idx[i_off + k] = v_off + idx_arr[k]
+			i_off += ic
+		else:
+			if flip:
+				var k := 0
+				while k + 2 < vc:
+					out_idx[i_off + k] = v_off + k
+					out_idx[i_off + k + 1] = v_off + k + 2
+					out_idx[i_off + k + 2] = v_off + k + 1
+					k += 3
+				while k < vc:
+					out_idx[i_off + k] = v_off + k
+					k += 1
+			else:
+				for k in vc:
+					out_idx[i_off + k] = v_off + k
+			i_off += vc
+
+		v_off += vc
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = out_v
+	if has_norm:
+		arrays[Mesh.ARRAY_NORMAL] = out_n
+	if has_uv:
+		arrays[Mesh.ARRAY_TEX_UV] = out_uv
+	if has_tan:
+		arrays[Mesh.ARRAY_TANGENT] = out_t
+	if has_col:
+		arrays[Mesh.ARRAY_COLOR] = out_c
+	arrays[Mesh.ARRAY_INDEX] = out_idx
+
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if mat != null:
+		am.surface_set_material(0, mat)
+	return am
+
+
+static func unbake_static_visual_batches(root: Node3D) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	var holder := root.get_node_or_null("_BakedVisualBatches")
+	if holder != null:
+		root.remove_child(holder)
+		holder.queue_free()
+	if root.has_meta("_baked_source_meshes"):
+		var src_arr = root.get_meta("_baked_source_meshes")
+		if src_arr is Array:
+			for mi_v in src_arr:
+				if mi_v is MeshInstance3D and is_instance_valid(mi_v):
+					var mi := mi_v as MeshInstance3D
+					mi.visible = true
+					if mi.has_meta("_batched_root"):
+						mi.remove_meta("_batched_root")
+		root.remove_meta("_baked_source_meshes")
+

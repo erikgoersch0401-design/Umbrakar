@@ -112,10 +112,13 @@ static func prewarm_all_meshes() -> void:
 	HollowMaterials.ensure_initialized()
 	for sp in TREE_SPECIES:
 		get_tree_mesh(str(sp))
+		get_tree_mesh_lod(str(sp), 1)
 	for gsp in GLB_TREE_ASSETS.keys():
 		get_tree_mesh(str(gsp))
+		get_tree_mesh_lod(str(gsp), 1)
 	for kind in GROUND_TYPES:
 		get_ground_mesh(str(kind))
+		get_ground_mesh_lod(str(kind), 1)
 
 
 static func has_glb_tree_asset(species: String) -> bool:
@@ -166,6 +169,86 @@ static func _load_glb_mesh(res_path: String) -> ArrayMesh:
 	return out_mesh
 
 
+## Extrahiert die von Godot beim Import generierte Meshopt-LOD-Stufe direkt aus dem GLB-ArrayMesh,
+## sodass Region-Batches (LOD 1/2) identische Texturen & Silhouetten bei 5-10x weniger Dreiecken nutzen.
+static func _extract_glb_lod_mesh(src_mesh: ArrayMesh, target_ratio: float = 0.16, min_tris: int = 72, max_tris: int = 340) -> ArrayMesh:
+	if src_mesh == null:
+		return null
+	var rid := src_mesh.get_rid()
+	var sc := src_mesh.get_surface_count()
+	if sc <= 0:
+		return src_mesh
+	var out_mesh := ArrayMesh.new()
+	var any_simplified := false
+	for s in sc:
+		var arrs := src_mesh.surface_get_arrays(s)
+		var mat := src_mesh.surface_get_material(s)
+		var v_arr: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX] if arrs.size() > Mesh.ARRAY_VERTEX and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array else PackedVector3Array()
+		var v_cnt := v_arr.size()
+		if v_cnt <= 0:
+			continue
+		var surf_dict := RenderingServer.mesh_get_surface(rid, s)
+		var lods: Array = surf_dict.get("lods", []) if surf_dict is Dictionary else []
+		var base_ic: int = int(surf_dict.get("index_count", 0)) if surf_dict is Dictionary else 0
+		var base_bytes: PackedByteArray = surf_dict.get("index_data", PackedByteArray()) if surf_dict is Dictionary else PackedByteArray()
+		var idx_stride := 2
+		if base_ic > 0 and base_bytes.size() > 0:
+			idx_stride = int(base_bytes.size() / base_ic)
+		if idx_stride != 2 and idx_stride != 4:
+			idx_stride = 2 if v_cnt <= 65536 else 4
+
+		var best_bytes := PackedByteArray()
+		var best_ic := 0
+		if not lods.is_empty() and base_ic > min_tris * 3:
+			var want_ic := clampi(int(round(float(base_ic) * target_ratio)), min_tris * 3, max_tris * 3)
+			var best_diff := 999999999
+			for lod_v in lods:
+				if not (lod_v is Dictionary):
+					continue
+				var lb: PackedByteArray = (lod_v as Dictionary).get("index_data", PackedByteArray())
+				if lb.is_empty():
+					continue
+				var lic := int(lb.size() / idx_stride)
+				if lic < 12 or (lic % 3) != 0:
+					continue
+				var diff := absi(lic - want_ic)
+				if diff < best_diff:
+					best_diff = diff
+					best_bytes = lb
+					best_ic = lic
+
+		if best_ic >= 12 and best_ic < base_ic:
+			var new_idx := PackedInt32Array()
+			new_idx.resize(best_ic)
+			var valid_lod := true
+			if idx_stride == 2:
+				for k in best_ic:
+					var iv := best_bytes.decode_u16(k * 2)
+					if iv >= v_cnt:
+						valid_lod = false
+						break
+					new_idx[k] = iv
+			else:
+				for k in best_ic:
+					var iv := best_bytes.decode_u32(k * 4)
+					if iv >= v_cnt:
+						valid_lod = false
+						break
+					new_idx[k] = iv
+			if valid_lod:
+				var lod_arrs := arrs.duplicate()
+				lod_arrs[Mesh.ARRAY_INDEX] = new_idx
+				out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lod_arrs)
+				if mat != null:
+					out_mesh.surface_set_material(out_mesh.get_surface_count() - 1, mat)
+				any_simplified = true
+				continue
+		out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
+		if mat != null:
+			out_mesh.surface_set_material(out_mesh.get_surface_count() - 1, mat)
+	return out_mesh if any_simplified and out_mesh.get_surface_count() > 0 else src_mesh
+
+
 static func get_tree_mesh(species: String) -> ArrayMesh:
 	if _cache.has("tree_" + species):
 		return _cache["tree_" + species]
@@ -214,6 +297,82 @@ static func get_tree_mesh(species: String) -> ArrayMesh:
 	return mesh
 
 
+## Leichtgewichtiges LOD-Mesh fuer Mittel-/Fernbereich (Region-Batches, LOD >= 1).
+## Ersetzt u.a. die 9.092-Tri-GLB-Fichte (ohne eigene Meshopt-LODs) durch eine scharfe ~240-Tri-Fichte!
+static func get_tree_mesh_lod(species: String, lod_tier: int = 1) -> ArrayMesh:
+	if lod_tier <= 0:
+		return get_tree_mesh(species)
+	var ckey := "tree_lod_%s" % species
+	if _cache.has(ckey):
+		return _cache[ckey]
+	var mesh: ArrayMesh = null
+	match species:
+		"spruce", "spruce_felled_fresh", "spruce_felled_rotten":
+			mesh = _build_spruce_lod()
+		"fir":
+			mesh = _build_conifer_lod(10.8, 3.15, Color(0.84, 0.94, 0.86), "spruce_bough")
+		"cedar":
+			mesh = _build_conifer_lod(11.6, 3.25, Color(0.76, 0.88, 0.80), "spruce_bough")
+		"larch":
+			mesh = _build_conifer_lod(10.4, 2.75, Color(0.95, 0.92, 0.62), "spruce_bough")
+		"glass_tree":
+			mesh = _build_conifer_lod(10.2, 2.65, Color(0.76, 0.92, 1.00), "spruce_bough")
+		"ancient_gnarled":
+			mesh = _build_conifer_lod(9.8, 3.30, Color(0.74, 0.86, 0.72), "oak_leaves")
+		"decayed_tree":
+			mesh = _build_decayed_tree()
+		"stump", "spruce_stump_fresh":
+			mesh = _build_stump()
+		"fallen_log":
+			mesh = _build_fallen_log()
+		_:
+			mesh = get_tree_mesh(species)
+	_cache[ckey] = mesh
+	return mesh
+
+
+static func _build_conifer_lod(height: float, base_span: float, leaf_tint: Color, foliage_key: String) -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.35, 0.06, height, 5, 0.10, 0.06)
+	var tiers := 6
+	for t in tiers:
+		var frac := float(t) / float(tiers - 1)
+		var y := lerpf(height * 0.20, height * 0.88, frac)
+		var span := lerpf(base_span, base_span * 0.28, pow(frac, 0.90))
+		var count := 4 if t < 4 else 3
+		var ang_off := float(t) * 0.68
+		for b in count:
+			var ang := ang_off + TAU * float(b) / float(count)
+			var dir := Vector3(cos(ang), -0.22 + frac * 0.14, sin(ang)).normalized()
+			_add_card(st_leaf, Vector3(0.0, y, 0.0), dir, span * 0.88, span * 1.12, -0.14, 0.15)
+	for k in 2:
+		_add_upright_card(st_leaf, Vector3(0.0, height * 0.85, 0.0), float(k) * (PI * 0.5), 1.35, 2.25, 0.07)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material(foliage_key, leaf_tint, 0.14, 2.0))
+
+
+static func _build_spruce_lod() -> ArrayMesh:
+	var st_bark := _new_st()
+	var st_leaf := _new_st()
+	_add_trunk(st_bark, 0.34, 0.06, 11.4, 5, 0.10, 0.06)
+	var tiers := 6
+	for t in tiers:
+		var frac := float(t) / float(tiers - 1)
+		var y := lerpf(2.2, 10.1, frac)
+		var span := lerpf(2.95, 0.78, pow(frac, 0.92))
+		var count := 4 if t < 4 else 3
+		var ang_off := float(t) * 0.73
+		for b in count:
+			var ang := ang_off + TAU * float(b) / float(count)
+			var dir := Vector3(cos(ang), -0.34 + frac * 0.16, sin(ang)).normalized()
+			var start := Vector3(0.0, y, 0.0)
+			_add_card(st_leaf, start, dir, span * 0.88, span * 1.12, -0.18, 0.16)
+	for k in 2:
+		var ang := float(k) * (PI * 0.5)
+		_add_upright_card(st_leaf, Vector3(0.0, 9.8, 0.0), ang, 1.35, 2.35, 0.08)
+	return _commit_two_surface(st_bark, HollowMaterials.get_bark_material(false), st_leaf, HollowMaterials.get_foliage_card_material("spruce_bough", Color(0.95, 0.98, 0.92), 0.14, 2.0))
+
+
 static func get_ground_mesh(kind: String) -> ArrayMesh:
 	if _cache.has("ground_" + kind):
 		return _cache["ground_" + kind]
@@ -247,6 +406,21 @@ static func get_ground_mesh(kind: String) -> ArrayMesh:
 		_: mesh = _build_grass_tuft()
 	_cache["ground_" + kind] = mesh
 	return mesh
+
+
+## Extrahierte Meshopt-LOD-Stufe fuer Wuesten-Kakteen/Buesche im Mittel-/Fernbereich (Region-Batches).
+static func get_ground_mesh_lod(kind: String, lod_tier: int = 1) -> ArrayMesh:
+	if lod_tier <= 0:
+		return get_ground_mesh(kind)
+	var ckey := "ground_lod_%s" % kind
+	if _cache.has(ckey):
+		return _cache[ckey]
+	var base_mesh := get_ground_mesh(kind)
+	var lod_mesh := base_mesh
+	if GLB_DESERT_FLORA_ASSETS.has(kind) and base_mesh != null:
+		lod_mesh = _extract_glb_lod_mesh(base_mesh, 0.14, 72, 280)
+	_cache[ckey] = lod_mesh
+	return lod_mesh
 
 
 ## --- Nadelbaeume (echte Rinde + gekreuzte Alpha-Cutout-Nadelkarten) ---

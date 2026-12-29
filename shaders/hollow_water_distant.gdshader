@@ -11,6 +11,7 @@ uniform vec3 u_shallow_color : source_color = vec3(0.03, 0.26, 0.30);
 uniform vec3 u_deep_color : source_color = vec3(0.010, 0.052, 0.120);
 uniform vec3 u_sky_reflect : source_color = vec3(0.45, 0.66, 0.84);
 uniform float u_wind_strength = 0.35;
+uniform float u_emissive_boost = 0.0;
 uniform float u_is_distant = 1.0;
 uniform vec2 u_ocean_center = vec2(0.0, 0.0);
 uniform float u_ocean_inner_radius = 80.0;
@@ -37,20 +38,22 @@ void vertex() {
 
 void fragment() {
 	float distant_fade = 1.0;
-	if (u_use_chunk_mask > 0.5) {
-		float l0 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, -4.0));
-		float l1 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, -4.0));
-		float l2 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, 4.0));
-		float l3 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, 4.0));
-		if (min(min(l0, l1), min(l2, l3)) > 0.5) {
-			discard;
+	if (u_is_distant > 0.5) {
+		if (u_use_chunk_mask > 0.5) {
+			float l0 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, -4.0));
+			float l1 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, -4.0));
+			float l2 = _chunk_loaded_at(v_world_pos.xz + vec2(-4.0, 4.0));
+			float l3 = _chunk_loaded_at(v_world_pos.xz + vec2(4.0, 4.0));
+			if (min(min(l0, l1), min(l2, l3)) > 0.5) {
+				discard;
+			}
+		} else {
+			float dist_xz = length(v_world_pos.xz - u_ocean_center);
+			if (dist_xz < u_ocean_inner_radius - 4.0) {
+				discard;
+			}
+			distant_fade = smoothstep(u_ocean_inner_radius - 4.0, u_ocean_inner_radius + 14.0, dist_xz);
 		}
-	} else {
-		float dist_xz = length(v_world_pos.xz - u_ocean_center);
-		if (dist_xz < u_ocean_inner_radius - 4.0) {
-			discard;
-		}
-		distant_fade = smoothstep(u_ocean_inner_radius - 4.0, u_ocean_inner_radius + 14.0, dist_xz);
 	}
 
 	float wind_t = mix(0.65, 1.45, clamp(u_wind_strength, 0.0, 1.0));
@@ -67,16 +70,17 @@ void fragment() {
 	NORMAL_MAP_DEPTH = mix(0.18, 0.50, ripple_fade);
 
 	vec3 alb_tex = texture(tex_water_albedo, v_world_pos.xz * 0.020 + vec2(u_anim_time * 0.006, 0.0)).rgb;
-	vec3 base_col = mix(u_shallow_color, u_deep_color, 0.88);
+	vec3 base_col = mix(u_shallow_color, u_deep_color, 0.82);
 	vec3 water_col = mix(base_col, base_col * (0.58 + alb_tex * 1.95) + alb_tex * 0.12, 0.55);
 
 	float ndv = clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
 	float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.2);
 	water_col = mix(water_col, u_sky_reflect, clamp(0.12 + fresnel * 0.62, 0.0, 0.72));
 
-	float horizon_fade = 1.0 - smoothstep(1450.0, 2360.0, cam_dist);
+	float horizon_fade = (u_is_distant > 0.5) ? (1.0 - smoothstep(1450.0, 2360.0, cam_dist)) : 1.0;
 	ALBEDO = water_col;
-	ALPHA = 0.93 * distant_fade * horizon_fade;
+	EMISSION = u_shallow_color * max(u_emissive_boost, 0.0);
+	ALPHA = (u_is_distant > 0.5 ? 0.93 : 0.88) * distant_fade * horizon_fade;
 	ROUGHNESS = mix(0.12, 0.06, ripple_fade);
 	METALLIC = 0.04;
 	SPECULAR = 0.75;

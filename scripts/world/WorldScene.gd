@@ -71,6 +71,7 @@ var _ft_ring: PackedFloat32Array = PackedFloat32Array()
 var _ft_ring_idx: int = 0
 var _ft_ring_count: int = 0
 const FT_RING_CAP: int = 180
+var _deep_underground_occluded: bool = false
 
 
 func _ready() -> void:
@@ -1291,6 +1292,29 @@ func _update_underwater_mood() -> void:
 	var is_ug_cave := (eye.y < float(_last_uw_sy) - 5.5)
 	if _distant_ocean != null and is_instance_valid(_distant_ocean):
 		_distant_ocean.visible = not is_ug_cave
+	# Tiefer Untergrund: Oberflaechen-DistantTerrain, Sonne, Oberflaechen-Chunks, Doerfer & Oberflaechen-NPCs ausblenden!
+	var is_deep_ug := is_ug_cave and (eye.y < float(_last_uw_sy) - 9.0)
+	if is_deep_ug:
+		var h_ent := chunk_manager.generator.get_hollow_entrance_pos()
+		var s_sh := chunk_manager.generator.get_surface_shaft_pos()
+		var eye2 := Vector2(eye.x, eye.z)
+		if eye2.distance_squared_to(Vector2(h_ent.x, h_ent.z)) < 26.0 * 26.0 and eye.y > float(_last_uw_sy) - 18.0:
+			is_deep_ug = false
+		elif s_sh != Vector3.ZERO and eye2.distance_squared_to(Vector2(s_sh.x, s_sh.z)) < 14.0 * 14.0 and eye.y > float(_last_uw_sy) - 24.0:
+			is_deep_ug = false
+	if is_deep_ug != _deep_underground_occluded:
+		_deep_underground_occluded = is_deep_ug
+		if _distant_terrain != null and is_instance_valid(_distant_terrain):
+			_distant_terrain.visible = not is_deep_ug
+		if sun_moon_light != null and is_instance_valid(sun_moon_light):
+			sun_moon_light.visible = not is_deep_ug
+		if chunk_manager.has_method("set_underground_occlusion"):
+			chunk_manager.set_underground_occlusion(is_deep_ug)
+		var ws_ug := get_node_or_null("WorldStructures") as WorldStructures
+		if ws_ug != null:
+			ws_ug.set_underground_mode(is_deep_ug)
+		if fauna_manager != null:
+			fauna_manager.set_underground_mode(is_deep_ug)
 	day_night.set_underwater(submerged, sub_depth)
 	day_night.set_underground_layer(cur_layer, is_ug_cave and not submerged)
 	if world_hud != null:
@@ -1368,10 +1392,10 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 			env.ssil_radius = 3.0
 			env.ssil_intensity = 0.72
 			env.ssr_enabled = true
-			env.ssr_max_steps = 16
+			env.ssr_max_steps = 12
 			env.volumetric_fog_enabled = true
 			env.volumetric_fog_density = 0.0014
-			env.volumetric_fog_length = 140.0
+			env.volumetric_fog_length = 96.0
 			env.ssao_radius = 1.35
 			env.ssao_intensity = 1.65
 			lod_thresh = 1.25
@@ -1387,23 +1411,27 @@ func _apply_performance_preset(preset_override: String = "") -> void:
 	if sun_moon_light != null:
 		sun_moon_light.directional_shadow_blend_splits = true
 		sun_moon_light.directional_shadow_fade_start = 0.72
-		sun_moon_light.directional_shadow_split_1 = 0.08
-		sun_moon_light.directional_shadow_split_2 = 0.22
-		sun_moon_light.directional_shadow_split_3 = 0.48
 		var sq: String = preset if (use_override or ss == null) else str(ss.shadow_quality)
 		match sq:
 			"Niedrig":
 				sun_moon_light.directional_shadow_max_distance = 70.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				sun_moon_light.directional_shadow_split_1 = 0.25
 			"Mittel":
 				sun_moon_light.directional_shadow_max_distance = 110.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				sun_moon_light.directional_shadow_split_1 = 0.24
 			"Ultra":
 				sun_moon_light.directional_shadow_max_distance = 220.0
 				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+				sun_moon_light.directional_shadow_split_1 = 0.08
+				sun_moon_light.directional_shadow_split_2 = 0.22
+				sun_moon_light.directional_shadow_split_3 = 0.48
 			_:
+				# Hoch: 2-Split-Kaskade ueber volle 160 m (halbiert Shadow-Draw-Calls bei hoeherer Nah-Texeldichte!)
 				sun_moon_light.directional_shadow_max_distance = 160.0
-				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+				sun_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+				sun_moon_light.directional_shadow_split_1 = 0.22
 
 	if vp != null:
 		var ms: int = (0 if preset == "Mittel" else 2) if (use_override or ss == null) else int(ss.msaa_level)
@@ -1581,30 +1609,31 @@ func _refresh_hud_meta() -> void:
 		player.fly_mode,
 		player.get_game_mode_badge()
 	)
-	var w_lbl := weather_system.get_weather_summary() if weather_system != null else "Klar"
-	var v_positions: Array[Vector3] = []
-	var ws_m := get_node_or_null("WorldStructures") as WorldStructures
-	if ws_m != null:
-		for pm in ws_m.village_plaza_meta:
-			v_positions.append(pm.get("center", Vector3.ZERO) as Vector3)
-	var perf_snap := get_perf_snapshot()
-	debug_overlay.update_state(
-		chunk_manager.generator,
-		c,
-		tide_cycle.get_water_level(),
-		tide_cycle.get_tide_label(),
-		chunk_manager.get_loaded_chunk_count(),
-		chunk_manager.get_pending_count(),
-		preset_lbl,
-		chunk_manager.target_render_distance,
-		player.global_position,
-		tide_cycle.time_scale,
-		w_lbl,
-		player.rotation.y,
-		v_positions,
-		chunk_manager.get_stream_layer_mode_name(),
-		perf_snap
-	)
+	if debug_overlay != null and debug_overlay.visible:
+		var w_lbl := weather_system.get_weather_summary() if weather_system != null else "Klar"
+		var v_positions: Array[Vector3] = []
+		var ws_m := get_node_or_null("WorldStructures") as WorldStructures
+		if ws_m != null:
+			for pm in ws_m.village_plaza_meta:
+				v_positions.append(pm.get("center", Vector3.ZERO) as Vector3)
+		var perf_snap := get_perf_snapshot()
+		debug_overlay.update_state(
+			chunk_manager.generator,
+			c,
+			tide_cycle.get_water_level(),
+			tide_cycle.get_tide_label(),
+			chunk_manager.get_loaded_chunk_count(),
+			chunk_manager.get_pending_count(),
+			preset_lbl,
+			chunk_manager.target_render_distance,
+			player.global_position,
+			tide_cycle.time_scale,
+			w_lbl,
+			player.rotation.y,
+			v_positions,
+			chunk_manager.get_stream_layer_mode_name(),
+			perf_snap
+		)
 	if world_hud != null and chunk_manager != null:
 		var sp := chunk_manager.get_streaming_progress()
 		world_hud.update_streaming_progress(

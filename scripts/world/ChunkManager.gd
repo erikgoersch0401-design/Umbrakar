@@ -17,8 +17,8 @@ const UndergroundPoiBuilderRef := preload("res://scripts/world/UndergroundPoiBui
 
 const CHUNK_SIZE := 16
 const CHUNK_HEIGHT := 256
-const COLLISION_RADIUS := 3
-const PRECOMPUTE_COL_RADIUS := 4
+const COLLISION_RADIUS := 2
+const PRECOMPUTE_COL_RADIUS := 2
 const MAX_CONCURRENT_JOBS := 12
 const MAX_COMMITS_PER_FRAME := 3
 const OVERVIEW_COMMITS_PER_FRAME := 4
@@ -27,19 +27,19 @@ const COMMIT_TIME_BUDGET_USEC := 2500
 const OVERVIEW_COMMIT_TIME_BUDGET_USEC := 3000
 const FAR_CHUNK_COMMIT_INTERVAL := 0.03
 const NEAR_URGENT_RADIUS := 14
-const LOD0_RADIUS := 4
+const LOD0_RADIUS := 2
 const LOD1_RADIUS := 8
 const MIN_INITIAL_SYNC_CHUNKS := 9
 const INTERACTIVE_PRELOAD_CHUNKS := 100
 const KEEP_VISIBLE_MARGIN := 2
-const SHADOW_CAST_TREE_RADIUS := 8
-const SHADOW_CAST_TERRAIN_RADIUS := 10
+const SHADOW_CAST_TREE_RADIUS := 5
+const SHADOW_CAST_TERRAIN_RADIUS := 6
 const MAX_CACHED_CHUNKS := 1600
 const MAX_CACHED_CHUNKS_MITTEL := 900
 const MAX_CACHED_CHUNKS_HOCH := 1600
 const MAX_CACHED_CHUNKS_ULTRA := 2600
 const UNDERGROUND_SURFACE_RADIUS := 1
-const UNDERGROUND_CAVE_RADIUS := 10
+const UNDERGROUND_CAVE_RADIUS := 6
 const SURFACE_OVERVIEW_HEIGHT_ABOVE_GROUND := 8.0
 const ROT_REFRESH_MIN_DOT := 0.62
 const ROT_REFRESH_COOLDOWN_MS := 750
@@ -50,9 +50,31 @@ const MAX_FLY_LOOKAHEAD_CHUNKS := 66
 const CORRIDOR_HALF_WIDTH_SPRINT := 5
 const CORRIDOR_HALF_WIDTH_FLY := 4
 const LOADED_MASK_SIZE := 128
-const REGION_TIER1_CHUNKS := 2
-const REGION_TIER2_CHUNKS := 4
-const REGION_TIER2_ROCK_MAX_CHUNKS := 16
+const MASK_RECENTER_THRESHOLD := 16
+const REGION_TIER1_CHUNKS := 4
+const REGION_TIER2_CHUNKS := 6
+const REGION_TIER2_ROCK_MAX_CHUNKS := 12
+const REGION_REBUILD_DEBOUNCE_MS := 140
+const MAX_LRU_EVICTIONS_PER_TICK := 36
+const TIER1_KEEP_GROUND_TYPES := {
+	"cactus_barrel": true,
+	"cactus_saguaro": true,
+	"cactus_prickly": true,
+	"desert_bush": true,
+	"dry_bush_desert": true,
+	"tumbleweed": true,
+	"dry_shrub": true,
+	"reeds": true,
+	"fern": true,
+}
+const TIER2_SKIP_TREE_CLUTTER := {
+	"bush": true,
+	"sapling": true,
+	"stump": true,
+	"fallen_log": true,
+	"root_cluster": true,
+	"spruce_stump_fresh": true,
+}
 
 enum StreamLayerMode {
 	SURFACE_GROUND = 0,
@@ -74,8 +96,11 @@ var _refresh_needed_on_unpause: bool = false
 var _fluid_root: Node3D = null
 var _region_batch_root: Node3D = null
 var _region_batches: Dictionary = {} # Vector3i(tier, rx, rz) -> Dictionary
-var _dirty_region_batches: Dictionary = {} # Vector3i -> true
+var _dirty_region_batches: Dictionary = {} # Vector3i -> int (first dirty timestamp ms)
 var _chunks: Dictionary = {}
+var _visible_chunks: Dictionary = {} # Vector2i -> true (O(visible) iteration statt O(alle gecachten Chunks))
+var _hidden_lru: Array[Vector2i] = []
+var _hidden_lru_head: int = 0
 var _queued_set: Dictionary = {}
 var _pending_queue: Array[Vector2i] = []
 var _pending_collision_queue: Array[Vector2i] = []
@@ -87,6 +112,7 @@ var _completed_results: Array[Dictionary] = []
 var _results_mutex := Mutex.new()
 var _last_player_chunk := Vector2i(999999, 999999)
 var _player_underground: bool = false
+var _underground_occluded: bool = false
 var _stream_layer_mode: int = StreamLayerMode.SURFACE_GROUND
 var _cached_min_radius_m: float = 16.0
 var _min_radius_dirty: bool = true
@@ -145,8 +171,62 @@ func is_paused() -> bool:
 
 
 func is_mask_dirty() -> bool:
+	if _mask_dirty or _loaded_mask_tex == null:
+		return true
 	var half := LOADED_MASK_SIZE / 2
-	return _mask_dirty or _loaded_mask_tex == null or (_last_player_chunk - Vector2i(half, half)) != _mask_origin_chunk
+	var mask_center := _mask_origin_chunk + Vector2i(half, half)
+	return absi(_last_player_chunk.x - mask_center.x) >= MASK_RECENTER_THRESHOLD or absi(_last_player_chunk.y - mask_center.y) >= MASK_RECENTER_THRESHOLD
+
+
+func set_underground_occlusion(active: bool) -> void:
+	if _underground_occluded == active:
+		return
+	_underground_occluded = active
+	if _region_batch_root != null and is_instance_valid(_region_batch_root):
+		_region_batch_root.visible = not active
+	for coord_v in _chunks.keys():
+		var coord: Vector2i = coord_v
+		_apply_underground_occlusion_to_chunk(coord, _chunks[coord])
+
+
+func is_underground_occluded() -> bool:
+	return _underground_occluded
+
+
+func _apply_underground_occlusion_to_chunk(coord: Vector2i, rec: Dictionary) -> void:
+	var n: Node3D = rec.get("node", null)
+	if n == null or not is_instance_valid(n):
+		return
+	var logical_vis := bool(rec.get("is_visible", true))
+	var wmi: MeshInstance3D = rec.get("water_mi", null)
+	var smi: MeshInstance3D = rec.get("solid_mi", null) as MeshInstance3D
+	if not _underground_occluded:
+		n.visible = logical_vis
+		if wmi != null and is_instance_valid(wmi):
+			wmi.visible = true
+		if smi != null and is_instance_valid(smi):
+			var want_ts := _coord_in_range(coord, _last_player_chunk, SHADOW_CAST_TERRAIN_RADIUS)
+			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_ts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for grp_k in ["tree_mmis", "ground_mmis", "rock_mmis"]:
+			var g_dict: Dictionary = rec.get(grp_k, {})
+			for m_v in g_dict.values():
+				var mmi := m_v as MultiMeshInstance3D
+				if mmi != null and is_instance_valid(mmi):
+					mmi.visible = true
+		return
+	# Tiefer Untergrund aktiv: Nur nahe Chunks mit Hoehlen rendern, Oberflaechen-Wasser/Props & Terrain-Schatten aus!
+	var keep_ug := logical_vis and bool(rec.get("has_underground", false)) and _coord_in_range(coord, _last_player_chunk, UNDERGROUND_CAVE_RADIUS + 1)
+	n.visible = keep_ug
+	if wmi != null and is_instance_valid(wmi):
+		wmi.visible = false
+	if smi != null and is_instance_valid(smi):
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for grp_k in ["tree_mmis", "ground_mmis", "rock_mmis"]:
+		var g_dict: Dictionary = rec.get(grp_k, {})
+		for m_v in g_dict.values():
+			var mmi := m_v as MultiMeshInstance3D
+			if mmi != null and is_instance_valid(mmi):
+				mmi.visible = false
 
 
 func _ready() -> void:
@@ -166,6 +246,7 @@ func _ensure_region_batch_root() -> void:
 	if _region_batch_root == null or not is_instance_valid(_region_batch_root):
 		_region_batch_root = Node3D.new()
 		_region_batch_root.name = "RegionPropBatches"
+		_region_batch_root.visible = not _underground_occluded
 		add_child(_region_batch_root)
 
 
@@ -197,6 +278,9 @@ func initialize_world(seed_str: String, p_delta_storage: DeltaStorage, spawn_pos
 	var start_chunk := world_to_chunk(spawn_pos)
 	_last_player_chunk = start_chunk
 	_player_underground = (spawn_pos.y < float(TerrainGenerator.SEA_LEVEL - 4))
+	_underground_occluded = false
+	if _region_batch_root != null and is_instance_valid(_region_batch_root):
+		_region_batch_root.visible = true
 	_min_radius_dirty = true
 	_look_dir_xz = Vector2(0.0, -1.0)
 	_stream_dir_xz = _look_dir_xz
@@ -271,6 +355,9 @@ func shutdown() -> void:
 	_shutting_down = true
 	paused = false
 	_refresh_needed_on_unpause = false
+	_underground_occluded = false
+	if _region_batch_root != null and is_instance_valid(_region_batch_root):
+		_region_batch_root.visible = true
 	for task_id in _inflight_tasks:
 		WorkerThreadPool.wait_for_task_completion(task_id)
 	_inflight_tasks.clear()
@@ -288,6 +375,9 @@ func shutdown() -> void:
 		if root_node != null and is_instance_valid(root_node):
 			root_node.queue_free()
 	_chunks.clear()
+	_visible_chunks.clear()
+	_hidden_lru.clear()
+	_hidden_lru_head = 0
 	for reg_rec in _region_batches.values():
 		var rnode: Node3D = reg_rec.get("node", null)
 		if rnode != null and is_instance_valid(rnode):
@@ -365,8 +455,8 @@ func update_player_position(player_pos: Vector3, forward_dir: Vector3 = Vector3.
 		_stream_layer_mode = new_layer_mode
 		_player_underground = now_ug
 		_min_radius_dirty = true
-		_update_collision_bubble(pc)
 		_refresh_chunk_targets(pc)
+		_update_collision_bubble(pc)
 	elif _stream_dir_xz.dot(_last_refresh_dir) < ROT_REFRESH_MIN_DOT:
 		var now_ms := Time.get_ticks_msec()
 		if now_ms - _last_rot_refresh_ms >= ROT_REFRESH_COOLDOWN_MS:
@@ -482,9 +572,9 @@ func _process(delta: float) -> void:
 		_commit_chunk_result(item)
 		committed += 1
 
-	# 4) Dirty Regional-MultiMesh-Batches (LOD 1 = 2x2, LOD 2 = 4x4) im selben Frame-Budget aktualisieren
+	# 4) Dirty Regional-MultiMesh-Batches (LOD 1 = 4x4, LOD 2 = 6x6) im selben Frame-Budget aktualisieren
 	if not _dirty_region_batches.is_empty():
-		var max_reg_flushes := 8 if not _preload_complete else 2
+		var max_reg_flushes := 12 if not _preload_complete else 2
 		_flush_dirty_region_batches(t_frame_start, commit_budget_usec, max_reg_flushes)
 
 	var vis_urgent := (not _preload_complete) or _player_underground or (_stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW)
@@ -509,6 +599,7 @@ func _process(delta: float) -> void:
 				_inflight_tasks.append(tid_ug)
 
 	# Neue Oberwelt-Chunks in Flugrichtung ZUERST (verhindert Aushungern des Horizonts durch _upgrade_queue!)
+	var is_overview_now := (_stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW)
 	while _inflight_tasks.size() < max_jobs and not _pending_queue.is_empty():
 		var next_coord: Vector2i = _pending_queue.pop_front()
 		_queued_set.erase(next_coord)
@@ -517,7 +608,7 @@ func _process(delta: float) -> void:
 		if not _is_within_streaming_area(next_coord, _last_player_chunk, 2):
 			continue
 		_load_phase = "Generieren"
-		var need_col := _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+		var need_col := false if is_overview_now else _coord_in_range(next_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 		var want_ug := _wants_underground(next_coord, _last_player_chunk)
 		var lod_lv := _desired_lod_level(next_coord, _last_player_chunk)
 		var tid := WorkerThreadPool.add_task(_worker_build_chunk.bind(next_coord, need_col, want_ug, lod_lv))
@@ -529,7 +620,7 @@ func _process(delta: float) -> void:
 		var up_coord: Vector2i = _upgrade_queue.pop_front()
 		_upgrade_queued_set.erase(up_coord)
 		if _chunks.has(up_coord):
-			var need_col_u := _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
+			var need_col_u := false if is_overview_now else _coord_in_range(up_coord, _last_player_chunk, PRECOMPUTE_COL_RADIUS)
 			var want_ug_u := _wants_underground(up_coord, _last_player_chunk)
 			var lod_u := _desired_lod_level(up_coord, _last_player_chunk)
 			var tid_u := WorkerThreadPool.add_task(_worker_build_chunk.bind(up_coord, need_col_u, want_ug_u, lod_u))
@@ -640,21 +731,29 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		node.add_child(props_root)
 
 	var solid_arrays: Array = mesh_data["solid_arrays"]
-	if not solid_arrays.is_empty():
-		var s_mesh := ArrayMesh.new()
-		s_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, solid_arrays)
-		solid_mi.mesh = s_mesh
-	else:
-		solid_mi.mesh = null
-
 	var water_arrays: Array = mesh_data["water_arrays"]
-	if not water_arrays.is_empty():
-		var w_mesh := ArrayMesh.new()
-		w_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
-		water_mi.mesh = w_mesh
-	else:
+	var chunk_lod := int(res.get("lod_level", mesh_data.get("lod_level", 0)))
+	var has_ug_flag := bool(res.get("has_underground", true))
+	var use_region_batch := (chunk_lod >= 1)
+
+	if use_region_batch:
+		solid_mi.mesh = null
 		water_mi.mesh = null
-	water_mi.position.y = water_level_offset
+	else:
+		if not solid_arrays.is_empty():
+			var s_mesh := ArrayMesh.new()
+			s_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, solid_arrays)
+			solid_mi.mesh = s_mesh
+		else:
+			solid_mi.mesh = null
+
+		if not water_arrays.is_empty():
+			var w_mesh := ArrayMesh.new()
+			w_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays)
+			water_mi.mesh = w_mesh
+		else:
+			water_mi.mesh = null
+		water_mi.position.y = water_level_offset
 
 	var cave_water_arrays: Array = mesh_data.get("cave_water_arrays", [])
 	if not cave_water_arrays.is_empty():
@@ -666,7 +765,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	cave_water_mi.position.y = 0.0
 
 	var col_faces: PackedVector3Array = mesh_data["collision_faces"]
-	var want_col := _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
+	var want_col := (_stream_layer_mode != StreamLayerMode.SURFACE_OVERVIEW) and _coord_in_range(coord, _last_player_chunk, COLLISION_RADIUS)
 	var has_col_now := false
 	var col_dirty := false
 	if want_col and not col_faces.is_empty():
@@ -687,15 +786,13 @@ func _commit_chunk_result(res: Dictionary) -> void:
 
 	solid_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _coord_in_range(coord, _last_player_chunk, SHADOW_CAST_TERRAIN_RADIUS) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var chunk_lod := int(res.get("lod_level", mesh_data.get("lod_level", 0)))
-	var use_region_batch := (chunk_lod >= 1)
 	if _chunks.has(coord):
 		var prev_rec: Dictionary = _chunks[coord]
 		if prev_rec.has("region_batch_key"):
 			_remove_chunk_from_region_batch(coord, prev_rec["region_batch_key"])
 
 	# MultiMesh GPU-Instancing: Ring 0 (LOD 0) pro Chunk fuer volle Interaktion (Faellen/Abbau/Pfluecken);
-	# Ring 1 (LOD 1 -> 2x2-Region) & Ring 2 (LOD 2 -> 4x4-Region) gebuendelt -> bis zu -75 % MultiMesh-Draw-Calls!
+	# Ring 1 (LOD 1 -> 2x2-Region) & Ring 2 (LOD 2 -> 6x6-Region) gebuendelt inkl. Terrain & Wasser -> bis zu -90 % Draw-Calls!
 	var vr := get_prop_visibility_ranges()
 	var cast_tree_shadow := _coord_in_range(coord, _last_player_chunk, SHADOW_CAST_TREE_RADIUS)
 	var tree_mmis: Dictionary = {}
@@ -704,21 +801,16 @@ func _commit_chunk_result(res: Dictionary) -> void:
 	var trees_dict: Dictionary = mesh_data.get("trees_by_species", {})
 	var g_dict: Dictionary = mesh_data.get("ground_by_type", {})
 	var ri_dict: Dictionary = mesh_data.get("rocks_instanced", {})
-	var raw_trees: Dictionary = {}
-	var raw_ground: Dictionary = {}
-	var raw_rocks: Dictionary = {}
+	# Auch fuer LOD-0-Chunks Rohdaten behalten, damit spaetere LOD-0->Region-Demotion ohne Worker-Rebuild klappt!
+	var raw_trees: Dictionary = trees_dict
+	var raw_ground: Dictionary = g_dict if chunk_lod <= 1 else {}
+	var raw_rocks: Dictionary = ri_dict if (chunk_lod <= 1 or _coord_in_range(coord, _last_player_chunk, REGION_TIER2_ROCK_MAX_CHUNKS)) else {}
+	var solid_vc := (solid_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if (solid_arrays.size() > Mesh.ARRAY_VERTEX and solid_arrays[Mesh.ARRAY_VERTEX] is PackedVector3Array) else 0
+	var raw_solid_arrays: Array = solid_arrays if (use_region_batch or solid_vc <= 16000) else []
+	var raw_water_arrays: Array = water_arrays if (use_region_batch or solid_vc <= 16000) else []
 
-	if use_region_batch:
-		raw_trees = trees_dict
-		if chunk_lod == 1:
-			raw_ground = g_dict
-			raw_rocks = ri_dict
-		else:
-			# Ring 2 (r >= 9, > 144 m): Bodenflora hat ground_end = 128 m (waere 100 % unsichtbar -> gar nicht instanziieren!)
-			# Felsen nur innerhalb 16 Chunks (256 m, rock_end = 240 m) in 4x4-Regions-Batches aufnehmen
-			if _coord_in_range(coord, _last_player_chunk, REGION_TIER2_ROCK_MAX_CHUNKS):
-				raw_rocks = ri_dict
-	else:
+	var use_prop_region_batch := use_region_batch or (_stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW) or (not _coord_in_range(coord, _last_player_chunk, LOD0_RADIUS))
+	if not use_prop_region_batch:
 		for sp in trees_dict.keys():
 			var tr_list: Array = trees_dict[sp]
 			if tr_list.is_empty():
@@ -812,7 +904,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		fl.distance_fade_length = 12.0
 		props_root.add_child(fl)
 
-	# Erzadern (7 Erze) & Hoehlenschaetze (6 Welt-Assets) in Faust / Orvex
+	# Erzadern (7 Erze) & Hoehlenschaetze (6 Welt-Assets) in Faust / Orvex (ohne Sonnen-Schattenwurf!)
 	var ore_records: Array[Dictionary] = []
 	var ore_nodes: Array = mesh_data.get("ore_nodes", [])
 	for o_rec in ore_nodes:
@@ -821,6 +913,8 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		omi.mesh = OreCatalogRef.build_ore_vein_mesh(oid)
 		omi.position = o_rec["pos"]
 		omi.rotation.y = float(o_rec["yaw"])
+		omi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		omi.visibility_range_end = 56.0
 		props_root.add_child(omi)
 		ore_records.append({
 			"obj_key": str(o_rec.get("obj_key", DeltaStorage.object_key(o_rec.get("world_pos", o_rec["pos"])))),
@@ -842,6 +936,8 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		tmi.mesh = CaveTreasureCatalogRef.build_treasure_mesh(tid)
 		tmi.position = t_rec["pos"]
 		tmi.rotation.y = float(t_rec["yaw"])
+		tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tmi.visibility_range_end = 56.0
 		props_root.add_child(tmi)
 		treasure_records.append({
 			"obj_key": str(t_rec.get("obj_key", DeltaStorage.object_key(t_rec.get("world_pos", t_rec["pos"])))),
@@ -903,7 +999,7 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"heights": mesh_data.get("heights", PackedFloat32Array()),
 		"has_collision": is_vis and has_col_now,
 		"col_dirty": is_vis and col_dirty,
-		"has_underground": bool(res.get("has_underground", true)),
+		"has_underground": has_ug_flag,
 		"is_visible": is_vis,
 		"last_used_tick": _access_tick,
 		"tree_mmis": tree_mmis,
@@ -914,6 +1010,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"raw_trees": raw_trees,
 		"raw_ground": raw_ground,
 		"raw_rocks": raw_rocks,
+		"raw_solid_arrays": raw_solid_arrays,
+		"raw_water_arrays": raw_water_arrays,
+		"region_mesh_ready": not use_region_batch,
 		"tree_collider_positions": t_cols,
 		"tree_collider_shapes": tree_collider_shapes,
 		"prop_collider_by_key": {},
@@ -929,15 +1028,23 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		"lod_level": chunk_lod
 	}
 	_chunks[coord] = new_rec
-	if use_region_batch:
-		var rkey := _region_key_for_chunk(coord, chunk_lod)
+	if is_vis:
+		_visible_chunks[coord] = true
+	else:
+		_visible_chunks.erase(coord)
+		_hidden_lru.append(coord)
+	if use_prop_region_batch:
+		var rkey := _region_key_for_chunk(coord, maxi(1, chunk_lod))
 		new_rec["region_batch_key"] = rkey
 		_register_chunk_in_region_batch(coord, rkey)
+	if not use_region_batch:
+		_mark_chunk_in_mask(coord, is_vis)
+	if _underground_occluded:
+		_apply_underground_occlusion_to_chunk(coord, new_rec)
 	if want_col and is_vis:
 		_attach_prop_colliders_if_missing(coord)
 	_upgrade_queued_set.erase(coord)
 	_min_radius_dirty = true
-	_mark_chunk_in_mask(coord, is_vis)
 	chunk_loaded.emit(coord)
 
 
@@ -947,22 +1054,45 @@ static func _region_key_for_chunk(coord: Vector2i, lod_level: int) -> Vector3i:
 	return Vector3i(tier, int(floor(float(coord.x) / float(cell))), int(floor(float(coord.y) / float(cell))))
 
 
+func _mark_region_dirty(rkey: Vector3i, immediate: bool = false) -> void:
+	if immediate:
+		_dirty_region_batches[rkey] = 0
+	elif not _dirty_region_batches.has(rkey):
+		_dirty_region_batches[rkey] = Time.get_ticks_msec()
+
+
 func _register_chunk_in_region_batch(coord: Vector2i, rkey: Vector3i) -> void:
 	if not _region_batches.has(rkey):
 		_ensure_region_batch_root()
 		var rnode := Node3D.new()
 		rnode.name = "RegT%d_%d_%d" % [rkey.x, rkey.y, rkey.z]
 		_region_batch_root.add_child(rnode)
+		var r_solid := MeshInstance3D.new()
+		r_solid.name = "RegionTerrain"
+		r_solid.material_override = HollowMaterials.get_terrain_material()
+		r_solid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _region_casts_terrain_shadow(rkey) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rnode.add_child(r_solid)
+		var r_water := MeshInstance3D.new()
+		r_water.name = "RegionWater"
+		r_water.material_override = HollowMaterials.get_region_water_material()
+		r_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r_water.position.y = water_level_offset
+		rnode.add_child(r_water)
 		_region_batches[rkey] = {
 			"node": rnode,
+			"solid_mi": r_solid,
+			"water_mi": r_water,
 			"chunks": {},
 			"tree_mmis": {},
 			"ground_mmis": {},
 			"rock_mmis": {},
 		}
 	var reg: Dictionary = _region_batches[rkey]
-	(reg["chunks"] as Dictionary)[coord] = true
-	_dirty_region_batches[rkey] = true
+	var cset: Dictionary = reg["chunks"]
+	cset[coord] = true
+	var cell := REGION_TIER1_CHUNKS if rkey.x == 1 else REGION_TIER2_CHUNKS
+	var is_full := cset.size() >= cell * cell
+	_mark_region_dirty(rkey, is_full or not _preload_complete)
 
 
 func _remove_chunk_from_region_batch(coord: Vector2i, rkey: Vector3i) -> void:
@@ -972,19 +1102,66 @@ func _remove_chunk_from_region_batch(coord: Vector2i, rkey: Vector3i) -> void:
 	var cset: Dictionary = reg["chunks"]
 	if cset.has(coord):
 		cset.erase(coord)
-		_dirty_region_batches[rkey] = true
+		_mark_region_dirty(rkey, true)
+
+
+func _demote_chunk_to_region_batch(coord: Vector2i, rec: Dictionary, target_lod: int, demote_terrain: bool = true) -> void:
+	var cur_lod := int(rec.get("lod_level", 0))
+	if demote_terrain and cur_lod >= target_lod:
+		return
+	if not demote_terrain and rec.has("region_batch_key"):
+		return
+	if cur_lod == 0:
+		var props_root: Node3D = rec.get("props_root", null)
+		if props_root != null and is_instance_valid(props_root):
+			for grp_k in ["tree_mmis", "ground_mmis", "rock_mmis"]:
+				var g_dict: Dictionary = rec.get(grp_k, {})
+				for m_v in g_dict.values():
+					if m_v is Node and is_instance_valid(m_v):
+						(m_v as Node).queue_free()
+				g_dict.clear()
+		if demote_terrain:
+			var has_raw_terrain := not (rec.get("raw_solid_arrays", []) as Array).is_empty()
+			if has_raw_terrain:
+				var s_mi: MeshInstance3D = rec.get("solid_mi", null) as MeshInstance3D
+				if s_mi != null and is_instance_valid(s_mi):
+					s_mi.mesh = null
+				var w_mi: MeshInstance3D = rec.get("water_mi", null) as MeshInstance3D
+				if w_mi != null and is_instance_valid(w_mi):
+					w_mi.mesh = null
+				rec["region_mesh_ready"] = false
+	elif rec.has("region_batch_key"):
+		_remove_chunk_from_region_batch(coord, rec["region_batch_key"])
+	if demote_terrain:
+		rec["lod_level"] = target_lod
+	var rkey := _region_key_for_chunk(coord, maxi(1, target_lod))
+	rec["region_batch_key"] = rkey
+	_register_chunk_in_region_batch(coord, rkey)
+	_mark_region_dirty(rkey, false)
 
 
 func _region_casts_tree_shadow(rkey: Vector3i) -> bool:
 	if rkey.x != 1:
 		return false
-	var center_cx := rkey.y * REGION_TIER1_CHUNKS + 1
-	var center_cz := rkey.z * REGION_TIER1_CHUNKS + 1
-	return absi(center_cx - _last_player_chunk.x) <= SHADOW_CAST_TREE_RADIUS + 1 and absi(center_cz - _last_player_chunk.y) <= SHADOW_CAST_TREE_RADIUS + 1
+	var half_r := REGION_TIER1_CHUNKS / 2
+	var center_cx := rkey.y * REGION_TIER1_CHUNKS + half_r
+	var center_cz := rkey.z * REGION_TIER1_CHUNKS + half_r
+	return absi(center_cx - _last_player_chunk.x) <= SHADOW_CAST_TREE_RADIUS + half_r and absi(center_cz - _last_player_chunk.y) <= SHADOW_CAST_TREE_RADIUS + half_r
 
 
-func _flush_dirty_region_batches(t_frame_start: int, budget_usec: int, max_flushes: int = 2) -> void:
+func _region_casts_terrain_shadow(rkey: Vector3i) -> bool:
+	if rkey.x != 1:
+		return false
+	var half_r := REGION_TIER1_CHUNKS / 2
+	var center_cx := rkey.y * REGION_TIER1_CHUNKS + half_r
+	var center_cz := rkey.z * REGION_TIER1_CHUNKS + half_r
+	return absi(center_cx - _last_player_chunk.x) <= SHADOW_CAST_TERRAIN_RADIUS + half_r and absi(center_cz - _last_player_chunk.y) <= SHADOW_CAST_TERRAIN_RADIUS + half_r
+
+
+func _flush_dirty_region_batches(t_frame_start: int, budget_usec: int, max_flushes: int = 3) -> void:
 	var flushed := 0
+	var now_ms := Time.get_ticks_msec()
+	var queue_idle := _pending_queue.is_empty() and _inflight_tasks.is_empty()
 	var keys := _dirty_region_batches.keys()
 	for rk_v in keys:
 		if flushed >= max_flushes:
@@ -992,9 +1169,156 @@ func _flush_dirty_region_batches(t_frame_start: int, budget_usec: int, max_flush
 		if _preload_complete and flushed >= 1 and (Time.get_ticks_usec() - t_frame_start) >= budget_usec:
 			break
 		var rkey: Vector3i = rk_v
+		var dirty_ts := int(_dirty_region_batches.get(rkey, 0))
+		if _preload_complete and not queue_idle and dirty_ts > 0:
+			var debounce_ms := 60 if rkey.x == 1 else REGION_REBUILD_DEBOUNCE_MS
+			if (now_ms - dirty_ts) < debounce_ms:
+				continue
 		_dirty_region_batches.erase(rkey)
 		_rebuild_region_batch(rkey)
 		flushed += 1
+
+
+static func _merge_region_terrain_arrays(pairs: Array) -> ArrayMesh:
+	var total_v := 0
+	var total_i := 0
+	for p in pairs:
+		var arrs: Array = p[0]
+		if arrs.size() <= Mesh.ARRAY_INDEX:
+			continue
+		var v_a: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var i_a: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+		if v_a.is_empty() or i_a.is_empty():
+			continue
+		total_v += v_a.size()
+		total_i += i_a.size()
+	if total_v == 0 or total_i == 0:
+		return null
+
+	var out_v := PackedVector3Array(); out_v.resize(total_v)
+	var out_n := PackedVector3Array(); out_n.resize(total_v)
+	var out_uv := PackedVector2Array(); out_uv.resize(total_v)
+	var out_uv2 := PackedVector2Array(); out_uv2.resize(total_v)
+	var out_c := PackedColorArray(); out_c.resize(total_v)
+	var out_idx := PackedInt32Array(); out_idx.resize(total_i)
+
+	var v_off := 0
+	var i_off := 0
+	for p in pairs:
+		var arrs: Array = p[0]
+		if arrs.size() <= Mesh.ARRAY_INDEX:
+			continue
+		var v_a: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var i_a: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+		var vc := v_a.size()
+		var ic := i_a.size()
+		if vc == 0 or ic == 0:
+			continue
+		var woff: Vector3 = p[1]
+		var n_a: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL]
+		var uv_a: PackedVector2Array = arrs[Mesh.ARRAY_TEX_UV]
+		var uv2_a: PackedVector2Array = arrs[Mesh.ARRAY_TEX_UV2]
+		var c_a: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
+		for vi in vc:
+			var d := v_off + vi
+			out_v[d] = v_a[vi] + woff
+			out_n[d] = n_a[vi]
+			out_uv[d] = uv_a[vi]
+			out_uv2[d] = uv2_a[vi]
+			out_c[d] = c_a[vi]
+		for ki in ic:
+			out_idx[i_off + ki] = v_off + i_a[ki]
+		v_off += vc
+		i_off += ic
+
+	var out_arrs := []
+	out_arrs.resize(Mesh.ARRAY_MAX)
+	out_arrs[Mesh.ARRAY_VERTEX] = out_v
+	out_arrs[Mesh.ARRAY_NORMAL] = out_n
+	out_arrs[Mesh.ARRAY_TEX_UV] = out_uv
+	out_arrs[Mesh.ARRAY_TEX_UV2] = out_uv2
+	out_arrs[Mesh.ARRAY_COLOR] = out_c
+	out_arrs[Mesh.ARRAY_INDEX] = out_idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arrs)
+	return am
+
+
+static func _merge_region_water_arrays(pairs: Array) -> ArrayMesh:
+	var total_v := 0
+	var total_i := 0
+	for p in pairs:
+		var arrs: Array = p[0]
+		if arrs.size() <= Mesh.ARRAY_INDEX:
+			continue
+		var v_a: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var i_a: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+		if v_a.is_empty() or i_a.is_empty():
+			continue
+		total_v += v_a.size()
+		total_i += i_a.size()
+	if total_v == 0 or total_i == 0:
+		return null
+
+	var out_v := PackedVector3Array(); out_v.resize(total_v)
+	var out_n := PackedVector3Array(); out_n.resize(total_v)
+	var out_t := PackedFloat32Array(); out_t.resize(total_v * 4)
+	var out_uv := PackedVector2Array(); out_uv.resize(total_v)
+	var out_c := PackedColorArray(); out_c.resize(total_v)
+	var out_idx := PackedInt32Array(); out_idx.resize(total_i)
+
+	var v_off := 0
+	var i_off := 0
+	for p in pairs:
+		var arrs: Array = p[0]
+		if arrs.size() <= Mesh.ARRAY_INDEX:
+			continue
+		var v_a: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+		var i_a: PackedInt32Array = arrs[Mesh.ARRAY_INDEX]
+		var vc := v_a.size()
+		var ic := i_a.size()
+		if vc == 0 or ic == 0:
+			continue
+		var woff: Vector3 = p[1]
+		var n_a: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL]
+		var t_a: PackedFloat32Array = arrs[Mesh.ARRAY_TANGENT]
+		var uv_a: PackedVector2Array = arrs[Mesh.ARRAY_TEX_UV]
+		var c_a: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
+		var has_t := t_a.size() == vc * 4
+		for vi in vc:
+			var d := v_off + vi
+			out_v[d] = v_a[vi] + woff
+			out_n[d] = n_a[vi]
+			out_uv[d] = uv_a[vi]
+			out_c[d] = c_a[vi]
+			var d4 := d * 4
+			if has_t:
+				var s4 := vi * 4
+				out_t[d4] = t_a[s4]
+				out_t[d4 + 1] = t_a[s4 + 1]
+				out_t[d4 + 2] = t_a[s4 + 2]
+				out_t[d4 + 3] = t_a[s4 + 3]
+			else:
+				out_t[d4] = 1.0
+				out_t[d4 + 1] = 0.0
+				out_t[d4 + 2] = 0.0
+				out_t[d4 + 3] = 1.0
+		for ki in ic:
+			out_idx[i_off + ki] = v_off + i_a[ki]
+		v_off += vc
+		i_off += ic
+
+	var out_arrs := []
+	out_arrs.resize(Mesh.ARRAY_MAX)
+	out_arrs[Mesh.ARRAY_VERTEX] = out_v
+	out_arrs[Mesh.ARRAY_NORMAL] = out_n
+	out_arrs[Mesh.ARRAY_TANGENT] = out_t
+	out_arrs[Mesh.ARRAY_TEX_UV] = out_uv
+	out_arrs[Mesh.ARRAY_COLOR] = out_c
+	out_arrs[Mesh.ARRAY_INDEX] = out_idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arrs)
+	return am
 
 
 func _rebuild_region_batch(rkey: Vector3i) -> void:
@@ -1009,8 +1333,12 @@ func _rebuild_region_batch(rkey: Vector3i) -> void:
 	var merged_trees: Dictionary = {}
 	var merged_ground: Dictionary = {}
 	var merged_rocks: Dictionary = {}
+	var terrain_pairs: Array = []
+	var water_pairs: Array = []
+	var visible_coords: Array[Vector2i] = []
 	var stale_coords: Array[Vector2i] = []
 	var vis_chunks := 0
+	var is_tier2 := (rkey.x >= 2)
 
 	for coord_v in cset.keys():
 		var coord: Vector2i = coord_v
@@ -1022,12 +1350,29 @@ func _rebuild_region_batch(rkey: Vector3i) -> void:
 			stale_coords.append(coord)
 			continue
 		if not bool(crec.get("is_visible", true)):
+			if bool(crec.get("region_mesh_ready", false)):
+				crec["region_mesh_ready"] = false
+				_mark_chunk_in_mask(coord, false)
 			continue
 		vis_chunks += 1
+		visible_coords.append(coord)
 		var world_off := Vector3(float(coord.x * CHUNK_SIZE), 0.0, float(coord.y * CHUNK_SIZE))
+
+		var cs_mi: MeshInstance3D = crec.get("solid_mi", null) as MeshInstance3D
+		if cs_mi == null or not is_instance_valid(cs_mi) or cs_mi.mesh == null:
+			var rsa: Array = crec.get("raw_solid_arrays", [])
+			if not rsa.is_empty():
+				terrain_pairs.append([rsa, world_off])
+		var cw_mi: MeshInstance3D = crec.get("water_mi", null) as MeshInstance3D
+		if cw_mi == null or not is_instance_valid(cw_mi) or cw_mi.mesh == null:
+			var rwa: Array = crec.get("raw_water_arrays", [])
+			if not rwa.is_empty():
+				water_pairs.append([rwa, world_off])
 
 		var rt: Dictionary = crec.get("raw_trees", {})
 		for sp in rt.keys():
+			if is_tier2 and TIER2_SKIP_TREE_CLUTTER.has(sp):
+				continue
 			var dst_t: Array = merged_trees.get(sp, [])
 			if not merged_trees.has(sp):
 				merged_trees[sp] = dst_t
@@ -1035,9 +1380,11 @@ func _rebuild_region_batch(rkey: Vector3i) -> void:
 				var tr: Transform3D = tr_v
 				dst_t.append(Transform3D(tr.basis, tr.origin + world_off))
 
-		if rkey.x == 1:
+		if not is_tier2:
 			var rg: Dictionary = crec.get("raw_ground", {})
 			for kind in rg.keys():
+				if not TIER1_KEEP_GROUND_TYPES.has(kind):
+					continue
 				var dst_g: Array = merged_ground.get(kind, [])
 				if not merged_ground.has(kind):
 					merged_ground[kind] = dst_g
@@ -1045,19 +1392,20 @@ func _rebuild_region_batch(rkey: Vector3i) -> void:
 					var tr: Transform3D = tr_v
 					dst_g.append(Transform3D(tr.basis, tr.origin + world_off))
 
-		var rr: Dictionary = crec.get("raw_rocks", {})
-		for sk in rr.keys():
-			var dst_r: Array = merged_rocks.get(sk, [])
-			if not merged_rocks.has(sk):
-				merged_rocks[sk] = dst_r
-			for e_v in (rr[sk] as Array):
-				var e: Dictionary = e_v
-				var tr: Transform3D = e["transform"]
-				dst_r.append({
-					"transform": Transform3D(tr.basis, tr.origin + world_off),
-					"color": e["color"],
-					"custom": e["custom"],
-				})
+		if not is_tier2 or _coord_in_range(coord, _last_player_chunk, REGION_TIER2_ROCK_MAX_CHUNKS):
+			var rr: Dictionary = crec.get("raw_rocks", {})
+			for sk in rr.keys():
+				var dst_r: Array = merged_rocks.get(sk, [])
+				if not merged_rocks.has(sk):
+					merged_rocks[sk] = dst_r
+				for e_v in (rr[sk] as Array):
+					var e: Dictionary = e_v
+					var tr: Transform3D = e["transform"]
+					dst_r.append({
+						"transform": Transform3D(tr.basis, tr.origin + world_off),
+						"color": e["color"],
+						"custom": e["custom"],
+					})
 
 	for sc in stale_coords:
 		cset.erase(sc)
@@ -1066,15 +1414,30 @@ func _rebuild_region_batch(rkey: Vector3i) -> void:
 		_region_batches.erase(rkey)
 		return
 
+	var r_solid: MeshInstance3D = reg.get("solid_mi", null) as MeshInstance3D
+	if r_solid != null and is_instance_valid(r_solid):
+		r_solid.mesh = _merge_region_terrain_arrays(terrain_pairs) if not terrain_pairs.is_empty() else null
+		r_solid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _region_casts_terrain_shadow(rkey) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var r_water: MeshInstance3D = reg.get("water_mi", null) as MeshInstance3D
+	if r_water != null and is_instance_valid(r_water):
+		r_water.mesh = _merge_region_water_arrays(water_pairs) if not water_pairs.is_empty() else null
+		r_water.position.y = water_level_offset
+
 	var vr := get_prop_visibility_ranges()
 	var cast_ts := _region_casts_tree_shadow(rkey)
-	_sync_region_tr_group(rnode, reg["tree_mmis"], merged_trees, "tree", cast_ts, float(vr["tree_end"]), float(vr["tree_margin"]))
-	_sync_region_tr_group(rnode, reg["ground_mmis"], merged_ground, "ground", false, float(vr["ground_end"]), float(vr["ground_margin"]))
+	_sync_region_tr_group(rnode, reg["tree_mmis"], merged_trees, "tree", cast_ts, float(vr["tree_end"]), float(vr["tree_margin"]), rkey.x)
+	_sync_region_tr_group(rnode, reg["ground_mmis"], merged_ground, "ground", false, float(vr["ground_end"]), float(vr["ground_margin"]), rkey.x)
 	_sync_region_rock_group(rnode, reg["rock_mmis"], merged_rocks, float(vr["rock_end"]), float(vr["rock_margin"]))
 	rnode.visible = (vis_chunks > 0)
 
+	# Regions-atomare Maskierung fuer DistantTerrain: erst als geladen markieren, wenn das Regions-Terrain real sichtbar ist!
+	for vc in visible_coords:
+		var crec_v: Dictionary = _chunks[vc]
+		crec_v["region_mesh_ready"] = true
+		_mark_chunk_in_mask(vc, true)
 
-func _sync_region_tr_group(parent: Node3D, mmi_map: Dictionary, data_map: Dictionary, grp: String, cast_shadow: bool, fade_end: float, fade_margin: float) -> void:
+
+func _sync_region_tr_group(parent: Node3D, mmi_map: Dictionary, data_map: Dictionary, grp: String, cast_shadow: bool, fade_end: float, fade_margin: float, lod_tier: int = 1) -> void:
 	for old_k in mmi_map.keys():
 		if not data_map.has(old_k) or (data_map[old_k] as Array).is_empty():
 			var old_m: Node = mmi_map[old_k]
@@ -1088,7 +1451,7 @@ func _sync_region_tr_group(parent: Node3D, mmi_map: Dictionary, data_map: Dictio
 			continue
 		var mmi: MultiMeshInstance3D = mmi_map.get(k, null)
 		if mmi == null or not is_instance_valid(mmi) or mmi.multimesh == null:
-			var mesh := HollowFoliage.get_tree_mesh(k) if grp == "tree" else HollowFoliage.get_ground_mesh(k)
+			var mesh := HollowFoliage.get_tree_mesh_lod(k, lod_tier) if grp == "tree" else HollowFoliage.get_ground_mesh_lod(k, lod_tier)
 			mmi = _spawn_multimesh(parent, mesh, tr_list, cast_shadow, fade_end, fade_margin)
 			mmi.set_meta("prop_group", grp)
 			mmi_map[k] = mmi
@@ -1115,7 +1478,7 @@ func _sync_region_rock_group(parent: Node3D, mmi_map: Dictionary, data_map: Dict
 			continue
 		var mmi: MultiMeshInstance3D = mmi_map.get(sk, null)
 		if mmi == null or not is_instance_valid(mmi) or mmi.multimesh == null:
-			mmi = _spawn_rock_multimesh(parent, HollowRocks.get_archetype_mesh(sk), entries, false, fade_end, fade_margin)
+			mmi = _spawn_rock_multimesh(parent, HollowRocks.get_archetype_mesh_lod(sk), entries, false, fade_end, fade_margin)
 			mmi.set_meta("prop_group", "rock")
 			mmi_map[sk] = mmi
 		else:
@@ -1163,7 +1526,7 @@ func _spawn_multimesh(parent: Node3D, mesh: Mesh, transforms: Array, cast_shadow
 	mmi.multimesh = mm
 	if not cast_shadow:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.lod_bias = 4.0
+	mmi.lod_bias = 2.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -1187,7 +1550,7 @@ func _spawn_rock_multimesh(parent: Node3D, mesh: Mesh, entries: Array, cast_shad
 	mmi.multimesh = mm
 	if not cast_shadow:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.lod_bias = 4.0
+	mmi.lod_bias = 2.0
 	mmi.visibility_range_end = fade_end
 	mmi.visibility_range_end_margin = fade_margin
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -1219,7 +1582,7 @@ func _apply_prop_visibility_to_loaded_chunks() -> void:
 			if ch is MultiMeshInstance3D and ch.has_meta("prop_group"):
 				var grp := str(ch.get_meta("prop_group"))
 				var mmi := ch as MultiMeshInstance3D
-				mmi.lod_bias = 4.0
+				mmi.lod_bias = 2.0
 				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 				match grp:
 					"tree":
@@ -1242,7 +1605,7 @@ func _apply_prop_visibility_to_loaded_chunks() -> void:
 			if ch is MultiMeshInstance3D and ch.has_meta("prop_group"):
 				var grp := str(ch.get_meta("prop_group"))
 				var mmi := ch as MultiMeshInstance3D
-				mmi.lod_bias = 4.0
+				mmi.lod_bias = 2.0
 				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 				match grp:
 					"tree":
@@ -1284,18 +1647,23 @@ func _mark_chunk_in_mask(coord: Vector2i, vis: bool) -> void:
 
 func sync_loaded_mask_texture() -> Dictionary:
 	var half := LOADED_MASK_SIZE / 2
-	var desired_origin := _last_player_chunk - Vector2i(half, half)
-	if desired_origin != _mask_origin_chunk:
-		_mask_origin_chunk = desired_origin
+	var mask_center := _mask_origin_chunk + Vector2i(half, half)
+	var need_recenter := (_loaded_mask_tex == null) \
+		or absi(_last_player_chunk.x - mask_center.x) >= MASK_RECENTER_THRESHOLD \
+		or absi(_last_player_chunk.y - mask_center.y) >= MASK_RECENTER_THRESHOLD
+	if need_recenter:
+		_mask_origin_chunk = _last_player_chunk - Vector2i(half, half)
 		_loaded_mask_full_rebuild = true
 		_mask_dirty = true
 	if _mask_dirty or _loaded_mask_tex == null:
 		if _loaded_mask_full_rebuild or _loaded_mask_bytes.size() != LOADED_MASK_SIZE * LOADED_MASK_SIZE:
 			_loaded_mask_bytes.resize(LOADED_MASK_SIZE * LOADED_MASK_SIZE)
 			_loaded_mask_bytes.fill(0)
-			for coord in _chunks.keys():
+			for coord in _chunks:
 				var rec: Dictionary = _chunks[coord]
 				if not bool(rec.get("is_visible", true)):
+					continue
+				if rec.has("region_batch_key") and not bool(rec.get("region_mesh_ready", false)):
 					continue
 				var mx := int(coord.x) - _mask_origin_chunk.x
 				var mz := int(coord.y) - _mask_origin_chunk.y
@@ -1369,61 +1737,77 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	_last_refresh_dir = _get_active_stream_dir()
 	_access_tick += 1
 
-	# Non-Deleting Chunk-Cache: entfernte Chunks werden ausgeblendet (node.visible=false + Kollision frei),
-	# bleiben aber warm im RAM, damit beim Zuruecklaufen nichts verschwindet oder neu berechnet werden muss!
-	var hidden_candidates: Array = []
+	# Non-Deleting Chunk-Cache (O(visible) statt O(alle gecachten Chunks)):
+	# 1) Nur aktuell sichtbare Chunks auf Verlassen pruefen -> beim Wegfliegen O(1) in _hidden_lru einreihen!
 	var keep_360_r := target_render_distance + KEEP_VISIBLE_MARGIN
 	var keep_360_sq := float(keep_360_r * keep_360_r + 2)
-	for coord in _chunks.keys():
+	var max_stream_r := maxi(keep_360_r, _get_look_ahead_distance() + KEEP_VISIBLE_MARGIN) + 2
+	var max_stream_sq := float(max_stream_r * max_stream_r)
+	var cx_f := float(center.x)
+	var cz_f := float(center.y)
+	for coord in _visible_chunks.keys():
+		if not _chunks.has(coord):
+			_visible_chunks.erase(coord)
+			continue
 		var rec: Dictionary = _chunks[coord]
-		var n: Node3D = rec.get("node", null)
-		var ddx_v := float(coord.x - center.x)
-		var ddz_v := float(coord.y - center.y)
-		var should_vis := (ddx_v * ddx_v + ddz_v * ddz_v <= keep_360_sq) or _is_within_streaming_area(coord, center, KEEP_VISIBLE_MARGIN)
-		var cur_vis := bool(rec.get("is_visible", true))
+		var ddx_v := float(coord.x) - cx_f
+		var ddz_v := float(coord.y) - cz_f
+		var d2_v := ddx_v * ddx_v + ddz_v * ddz_v
+		var should_vis: bool
+		if d2_v <= keep_360_sq:
+			should_vis = true
+		elif d2_v > max_stream_sq:
+			should_vis = false
+		else:
+			should_vis = _is_within_streaming_area(coord, center, KEEP_VISIBLE_MARGIN)
 		if should_vis:
 			rec["last_used_tick"] = _access_tick
-			if not cur_vis:
-				rec["is_visible"] = true
-				if n != null and is_instance_valid(n):
-					n.visible = true
-				_mark_chunk_in_mask(coord, true)
-				if rec.has("region_batch_key"):
-					_dirty_region_batches[rec["region_batch_key"]] = true
-			var s_mi: MeshInstance3D = rec.get("solid_mi", null) as MeshInstance3D
-			if s_mi != null and is_instance_valid(s_mi):
-				var want_ts := _coord_in_range(coord, center, SHADOW_CAST_TERRAIN_RADIUS)
-				var s_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_ts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				if s_mi.cast_shadow != s_mode:
-					s_mi.cast_shadow = s_mode
-			var want_trs := _coord_in_range(coord, center, SHADOW_CAST_TREE_RADIUS)
-			var tr_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_trs else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var t_dict: Dictionary = rec.get("tree_mmis", {})
-			for tm_v in t_dict.values():
-				var tm := tm_v as MultiMeshInstance3D
-				if tm != null and is_instance_valid(tm) and tm.cast_shadow != tr_mode:
-					tm.cast_shadow = tr_mode
+			if _underground_occluded:
+				_apply_underground_occlusion_to_chunk(coord, rec)
+			elif not rec.has("region_batch_key"):
+				var s_mi: MeshInstance3D = rec.get("solid_mi", null) as MeshInstance3D
+				if s_mi != null and is_instance_valid(s_mi):
+					var want_ts := _coord_in_range(coord, center, SHADOW_CAST_TERRAIN_RADIUS)
+					var s_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_ts else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if s_mi.cast_shadow != s_mode:
+						s_mi.cast_shadow = s_mode
+				var t_dict: Dictionary = rec.get("tree_mmis", {})
+				if not t_dict.is_empty():
+					var want_trs := _coord_in_range(coord, center, SHADOW_CAST_TREE_RADIUS)
+					var tr_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_trs else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					for tm_v in t_dict.values():
+						var tm := tm_v as MultiMeshInstance3D
+						if tm != null and is_instance_valid(tm) and tm.cast_shadow != tr_mode:
+							tm.cast_shadow = tr_mode
 		else:
-			if cur_vis:
-				rec["is_visible"] = false
-				if n != null and is_instance_valid(n):
-					n.visible = false
-				var col_s: CollisionShape3D = rec.get("col_shape", null)
-				if col_s != null:
-					col_s.shape = null
-				rec["has_collision"] = false
-				_mark_chunk_in_mask(coord, false)
-				if rec.has("region_batch_key"):
-					_dirty_region_batches[rec["region_batch_key"]] = true
-			hidden_candidates.append({"coord": coord, "tick": int(rec.get("last_used_tick", 0))})
+			rec["is_visible"] = false
+			_visible_chunks.erase(coord)
+			_hidden_lru.append(coord)
+			var n_hide: Node3D = rec.get("node", null)
+			if n_hide != null and is_instance_valid(n_hide):
+				n_hide.visible = false
+			var col_s: CollisionShape3D = rec.get("col_shape", null)
+			if col_s != null:
+				col_s.shape = null
+			rec["has_collision"] = false
+			_mark_chunk_in_mask(coord, false)
+			if rec.has("region_batch_key"):
+				rec["region_mesh_ready"] = false
+				_mark_region_dirty(rec["region_batch_key"], true)
 
-	# Schatten-Flag fuer Tier-1-Baum-Regions-Batches nachfuehren
+	# Schatten-Flags fuer Tier-1-Regions-Batches (Terrain + Baeume) nachfuehren
 	for rkey_v in _region_batches.keys():
 		var rkey: Vector3i = rkey_v
 		if rkey.x != 1:
 			continue
 		var reg: Dictionary = _region_batches[rkey]
-		var want_r_shad := _region_casts_tree_shadow(rkey)
+		var r_solid: MeshInstance3D = reg.get("solid_mi", null) as MeshInstance3D
+		if r_solid != null and is_instance_valid(r_solid):
+			var want_rt_shad := (not _underground_occluded) and _region_casts_terrain_shadow(rkey)
+			var rt_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_rt_shad else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if r_solid.cast_shadow != rt_mode:
+				r_solid.cast_shadow = rt_mode
+		var want_r_shad := (not _underground_occluded) and _region_casts_tree_shadow(rkey)
 		var r_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_r_shad else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var rt_mmis: Dictionary = reg.get("tree_mmis", {})
 		for tm_v in rt_mmis.values():
@@ -1431,16 +1815,20 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 			if tm != null and is_instance_valid(tm) and tm.cast_shadow != r_mode:
 				tm.cast_shadow = r_mode
 
-	# Nur wenn preset-abhaengiges Cache-Limit ueberschritten wird, aelteste versteckte Chunks freigeben (LRU)
+	# O(1)-amortisierte FIFO-LRU-Eviction ohne Vollscan ueber _chunks -> keine Flug-Spikes mehr!
 	var cache_cap := get_max_cached_chunks()
-	if _chunks.size() > cache_cap and not hidden_candidates.is_empty():
-		hidden_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return int(a["tick"]) < int(b["tick"])
-		)
-		var excess := _chunks.size() - cache_cap
-		for i in mini(excess, hidden_candidates.size()):
-			var ev_coord: Vector2i = hidden_candidates[i]["coord"]
+	if _chunks.size() > cache_cap and _hidden_lru_head < _hidden_lru.size():
+		var evict_limit := mini(MAX_LRU_EVICTIONS_PER_TICK, _chunks.size() - cache_cap)
+		var evicted_now := 0
+		var lru_len := _hidden_lru.size()
+		while _hidden_lru_head < lru_len and evicted_now < evict_limit:
+			var ev_coord := _hidden_lru[_hidden_lru_head]
+			_hidden_lru_head += 1
+			if not _chunks.has(ev_coord):
+				continue
 			var ev_rec: Dictionary = _chunks[ev_coord]
+			if bool(ev_rec.get("is_visible", false)):
+				continue
 			if ev_rec.has("region_batch_key"):
 				_remove_chunk_from_region_batch(ev_coord, ev_rec["region_batch_key"])
 			var ev_node: Node3D = ev_rec.get("node", null)
@@ -1448,8 +1836,16 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				ev_node.queue_free()
 			_chunks.erase(ev_coord)
 			_evicted_count += 1
-		_loaded_mask_full_rebuild = true
-		_mask_dirty = true
+			evicted_now += 1
+		if _hidden_lru_head >= _hidden_lru.size():
+			_hidden_lru.clear()
+			_hidden_lru_head = 0
+		elif _hidden_lru_head >= 256:
+			_hidden_lru = _hidden_lru.slice(_hidden_lru_head)
+			_hidden_lru_head = 0
+		if evicted_now > 0:
+			_loaded_mask_full_rebuild = true
+			_mask_dirty = true
 
 	var pruned: Array[Vector2i] = []
 	for q_c in _pending_queue:
@@ -1509,6 +1905,22 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 				vis_total += 1
 			var c := Vector2i(cx0 + dx, wz_c)
 			if _chunks.has(c):
+				var crec: Dictionary = _chunks[c]
+				crec["last_used_tick"] = _access_tick
+				if not bool(crec.get("is_visible", true)):
+					crec["is_visible"] = true
+					_visible_chunks[c] = true
+					if _underground_occluded:
+						_apply_underground_occlusion_to_chunk(c, crec)
+					else:
+						var n_reshow: Node3D = crec.get("node", null)
+						if n_reshow != null and is_instance_valid(n_reshow):
+							n_reshow.visible = true
+					if crec.has("region_batch_key"):
+						crec["region_mesh_ready"] = false
+						_mark_region_dirty(crec["region_batch_key"], true)
+					else:
+						_mark_chunk_in_mask(c, true)
 				desired_loaded += 1
 				if inside:
 					vis_loaded += 1
@@ -1522,34 +1934,47 @@ func _refresh_chunk_targets(center: Vector2i) -> void:
 	_visible_circle_total = maxi(1, vis_total)
 	_visible_circle_loaded = vis_loaded
 
-	var fwd_norm := fwd.normalized() if fwd.length_squared() > 0.0001 else Vector2(0.0, -1.0)
-	var f_rx := -fwd_norm.y
-	var f_rz := fwd_norm.x
-	var scored: Array = []
-	scored.resize(_pending_queue.size())
-	for i in _pending_queue.size():
-		var qc: Vector2i = _pending_queue[i]
-		var rvx := float(qc.x - cx0)
-		var rvz := float(qc.y - cz0)
-		var d2 := rvx * rvx + rvz * rvz
-		var sc: float
-		if d2 <= 16.0:
-			sc = d2
-		else:
-			var ahead := rvx * fwd_norm.x + rvz * fwd_norm.y
-			var lat := absf(rvx * f_rx + rvz * f_rz)
-			var dist := sqrt(d2)
-			var in_fov := (ahead >= -1.0) and (lat <= maxf(5.0, ahead * 1.15))
-			var mult := 0.65 if in_fov else (1.25 if ahead >= -2.0 else 2.10)
-			sc = 20.0 + dist * 10.0 * mult + lat * 0.8
-			if d2 > r_sq_f:
-				sc += 1000.0
-		scored[i] = [sc, qc]
-	scored.sort_custom(func(a: Array, b: Array) -> bool:
-		return float(a[0]) < float(b[0])
-	)
-	for i in scored.size():
-		_pending_queue[i] = scored[i][1]
+	# O(N) 40-Bucket Radial+FOV-Sortierung statt O(N log N) GDScript-Lambda-Sort -> eliminiert ~45 ms Flug-Spike!
+	var q_size := _pending_queue.size()
+	if q_size > 1:
+		var fwd_norm := fwd.normalized() if fwd.length_squared() > 0.0001 else Vector2(0.0, -1.0)
+		var fnx := fwd_norm.x
+		var fnz := fwd_norm.y
+		var f_rx := -fnz
+		var f_rz := fnx
+		const BUCKET_COUNT := 40
+		var buckets: Array = []
+		buckets.resize(BUCKET_COUNT)
+		for bi in BUCKET_COUNT:
+			buckets[bi] = []
+		for i in q_size:
+			var qc: Vector2i = _pending_queue[i]
+			var rvx := float(qc.x - cx0)
+			var rvz := float(qc.y - cz0)
+			var d2 := rvx * rvx + rvz * rvz
+			var b_idx := 0
+			if d2 <= 4.0:
+				b_idx = 0
+			elif d2 <= 16.0:
+				b_idx = 1
+			else:
+				var ahead := rvx * fnx + rvz * fnz
+				var lat := absf(rvx * f_rx + rvz * f_rz)
+				var dist := sqrt(d2)
+				var in_fov := (ahead >= -1.0) and (lat <= maxf(5.0, ahead * 1.15))
+				var mult := 0.65 if in_fov else (1.25 if ahead >= -2.0 else 2.10)
+				var eff := dist * mult + lat * 0.08
+				if d2 <= r_sq_f:
+					b_idx = clampi(2 + int(eff * 0.55), 2, 29)
+				else:
+					b_idx = clampi(30 + int(eff * 0.25), 30, 39)
+			(buckets[b_idx] as Array).append(qc)
+		var out_i := 0
+		for bi in BUCKET_COUNT:
+			var b_arr: Array = buckets[bi]
+			for qc_b in b_arr:
+				_pending_queue[out_i] = qc_b
+				out_i += 1
 
 
 static func _count_circle_chunks(r: int) -> int:
@@ -1695,19 +2120,11 @@ func get_local_area_progress(center: Vector2i, radius: int = 1) -> Dictionary:
 
 
 func get_visible_chunk_count() -> int:
-	var cnt := 0
-	for rec in _chunks.values():
-		if bool(rec.get("is_visible", true)):
-			cnt += 1
-	return cnt
+	return _visible_chunks.size()
 
 
 func get_cached_hidden_chunk_count() -> int:
-	var cnt := 0
-	for rec in _chunks.values():
-		if not bool(rec.get("is_visible", true)):
-			cnt += 1
-	return cnt
+	return maxi(0, _chunks.size() - _visible_chunks.size())
 
 
 func get_evicted_chunk_count() -> int:
@@ -1719,8 +2136,8 @@ func get_pending_queue_snapshot() -> Array[Vector2i]:
 
 
 func _desired_lod_level(coord: Vector2i, center: Vector2i) -> int:
-	var lod0_r := 1 if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW else LOD0_RADIUS
-	if _coord_in_range(coord, center, lod0_r):
+	var lod0_r := -1 if _stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW else LOD0_RADIUS
+	if lod0_r >= 0 and _coord_in_range(coord, center, lod0_r):
 		return 0
 	if _wants_underground(coord, center):
 		return 0
@@ -1775,16 +2192,48 @@ func _enqueue_chunk_upgrade(coord: Vector2i) -> void:
 
 func _update_collision_bubble(center: Vector2i) -> void:
 	var added_upgrade := false
-	for coord in _chunks.keys():
-		var rec: Dictionary = _chunks[coord]
-		var want_col := _coord_in_range(coord, center, COLLISION_RADIUS)
+	var is_overview := (_stream_layer_mode == StreamLayerMode.SURFACE_OVERVIEW)
+	var demote0_r := -1 if is_overview else (LOD0_RADIUS + 2)
+	var demote1_r := LOD1_RADIUS + 2
+	for coord in _visible_chunks:
+		var rec: Dictionary = _chunks.get(coord, {})
+		if rec.is_empty():
+			continue
+		var in_col := (not is_overview) and _coord_in_range(coord, center, COLLISION_RADIUS)
+		var want_col := in_col
 		var want_ug := _wants_underground(coord, center)
-		var desired_lod := _desired_lod_level(coord, center)
+		var desired_lod: int
+		if (not is_overview) and _coord_in_range(coord, center, LOD0_RADIUS):
+			desired_lod = 0
+		elif want_ug:
+			desired_lod = 0
+		elif delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y):
+			desired_lod = 0
+		elif _coord_in_range(coord, center, LOD1_RADIUS):
+			desired_lod = 1
+		else:
+			desired_lod = 2
 		var has_col := bool(rec.get("has_collision", false))
 		var has_ug := bool(rec.get("has_underground", true))
 		var cur_lod := int(rec.get("lod_level", 0))
 		var col_shape: CollisionShape3D = rec["col_shape"]
-		if (want_ug and not has_ug) or (cur_lod > desired_lod):
+		var outside_demote0 := (demote0_r < 0) or (not _coord_in_range(coord, center, demote0_r))
+		# Verlassene LOD-0/1-Chunks sauber in Regional-Batches demoten -> verhindert Draw-Call-Leak beim Laufen & Fliegen!
+		if cur_lod == 0 and outside_demote0:
+			var has_d := delta_storage != null and delta_storage.has_chunk_deltas(coord.x, coord.y)
+			if not has_d:
+				if desired_lod >= 1 and not want_ug:
+					_demote_chunk_to_region_batch(coord, rec, desired_lod, true)
+					cur_lod = desired_lod
+				elif not rec.has("region_batch_key"):
+					var prop_lod := 1 if _coord_in_range(coord, center, LOD1_RADIUS) else 2
+					_demote_chunk_to_region_batch(coord, rec, prop_lod, false)
+		elif cur_lod == 1 and desired_lod >= 2 and not _coord_in_range(coord, center, demote1_r):
+			_demote_chunk_to_region_batch(coord, rec, 2, true)
+			cur_lod = 2
+		var need_interactive_props := (not is_overview) and rec.has("region_batch_key") and _coord_in_range(coord, center, LOD0_RADIUS)
+		var want_lod_up := (not is_overview) and ((cur_lod > desired_lod) or need_interactive_props)
+		if (want_ug and not has_ug) or want_lod_up:
 			_enqueue_chunk_upgrade(coord)
 			added_upgrade = true
 		if want_col and not has_col:
@@ -1816,13 +2265,19 @@ func _update_collision_bubble(center: Vector2i) -> void:
 			rec["col_dirty"] = false
 			_detach_prop_colliders(rec)
 	if added_upgrade and _upgrade_queue.size() > 1:
-		var cx0 := float(center.x)
-		var cz0 := float(center.y)
-		_upgrade_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-			var da := (float(a.x) - cx0) * (float(a.x) - cx0) + (float(a.y) - cz0) * (float(a.y) - cz0)
-			var db := (float(b.x) - cx0) * (float(b.x) - cx0) + (float(b.y) - cz0) * (float(b.y) - cz0)
-			return da < db
-		)
+		const UP_BUCKETS := 12
+		var u_buckets: Array = []
+		u_buckets.resize(UP_BUCKETS)
+		for bi in UP_BUCKETS:
+			u_buckets[bi] = []
+		for qc in _upgrade_queue:
+			var dist_c := maxi(absi(qc.x - center.x), absi(qc.y - center.y))
+			(u_buckets[clampi(dist_c, 0, UP_BUCKETS - 1)] as Array).append(qc)
+		var uo := 0
+		for bi in UP_BUCKETS:
+			for qc_u in (u_buckets[bi] as Array):
+				_upgrade_queue[uo] = qc_u
+				uo += 1
 
 
 func _get_shared_cylinder_shape(radius: float, height: float) -> CylinderShape3D:
@@ -2719,6 +3174,10 @@ func set_water_level_offset(offset: float) -> void:
 		var wmi: MeshInstance3D = rec.get("water_mi", null)
 		if wmi != null and is_instance_valid(wmi):
 			wmi.position.y = offset
+	for reg in _region_batches.values():
+		var rwmi: MeshInstance3D = reg.get("water_mi", null) as MeshInstance3D
+		if rwmi != null and is_instance_valid(rwmi):
+			rwmi.position.y = offset
 
 
 static func world_to_chunk(pos: Vector3) -> Vector2i:

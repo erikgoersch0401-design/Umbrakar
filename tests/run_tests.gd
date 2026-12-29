@@ -92,6 +92,7 @@ func _run_all() -> void:
 	await _test_v066_armors_and_ore_weapons()
 	await _test_v0661_anatomical_hand_grip()
 	await _test_etappe1_streaming_and_60fps()
+	await _test_etappe1b_60fps_optimizations()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -8018,3 +8019,161 @@ func _test_etappe1_streaming_and_60fps() -> void:
 	HollowMaterials.shutdown_async_biome_maps()
 	ws_inst.queue_free()
 	await process_frame
+
+
+func _count_mesh_tris_simple(m: Mesh) -> int:
+	if m == null:
+		return 0
+	var total := 0
+	for s in m.get_surface_count():
+		var arr := m.surface_get_arrays(s)
+		if arr.size() <= Mesh.ARRAY_VERTEX:
+			continue
+		var idx = arr[Mesh.ARRAY_INDEX]
+		if idx != null and idx is PackedInt32Array and (idx as PackedInt32Array).size() > 0:
+			total += (idx as PackedInt32Array).size() / 3
+		else:
+			total += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+	return total
+
+
+func _count_visible_mis_recursive(n: Node) -> int:
+	if n == null or n.is_queued_for_deletion():
+		return 0
+	if n is Node3D and not (n as Node3D).visible:
+		return 0
+	var cnt := 1 if (n is MeshInstance3D and (n as MeshInstance3D).mesh != null) else 0
+	for ch in n.get_children():
+		cnt += _count_visible_mis_recursive(ch)
+	return cnt
+
+
+func _test_etappe1b_60fps_optimizations() -> void:
+	# 1. ModularBuildingSystem: Statisches Visual-Batching inkl. Vertex-Color-Deduplizierung & Unbake bei Abbau
+	var b_root := Node3D.new()
+	b_root.name = "TestBatchedHouse"
+	root.add_child(b_root)
+	var first_mi: MeshInstance3D = null
+	for i in 12:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.0, 2.0, 0.25)
+		mi.mesh = bm
+		mi.position = Vector3(float(i) * 1.1, 1.0, 0.0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.55 + float(i % 4) * 0.08, 0.42, 0.30)
+		mat.roughness = 0.85
+		mi.material_override = mat
+		var sb := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		cs.shape = BoxShape3D.new()
+		sb.add_child(cs)
+		mi.add_child(sb)
+		ModularBuildingSystem.make_breakable_part(mi, sb, "TestWand", 1, "holzbretter", 2)
+		if first_mi == null:
+			first_mi = mi
+		b_root.add_child(mi)
+	var vis_before := _count_visible_mis_recursive(b_root)
+	ModularBuildingSystem.bake_static_visual_batches(b_root)
+	var vis_batched := _count_visible_mis_recursive(b_root)
+	var dmg_res := ModularBuildingSystem.damage_module_part(first_mi, 1)
+	await process_frame
+	var vis_after_break := _count_visible_mis_recursive(b_root)
+	_assert(vis_before == 12 and vis_batched == 1 and bool(dmg_res.get("broken", false)) and vis_after_break == 11, "Etappe1B: Statisches Gebaeude-Batching (12->1 Draw) & automatisches Unbake bei Abbau (11 verbleibend)")
+	b_root.queue_free()
+
+	# 2. BuildingDoor: Fluegel-Batching ohne Schatten-Duplikate bei erhaltener Tuer-Animation
+	var td := BuildingDoor.new()
+	root.add_child(td)
+	td.setup("TestDoppeltuer", 1.4, 2.2, true, 98.0, {})
+	var door_before_mis := _count_visible_mis_recursive(td)
+	td.bake_visual_batches()
+	var door_vis_mis := _count_visible_mis_recursive(td)
+	var opened := td.toggle()
+	td.step_animation(0.5)
+	_assert(door_vis_mis < door_before_mis and door_vis_mis <= 8 and opened and td.is_open, "Etappe1B: BuildingDoor-Fluegel gebatcht (%d->%d<=8 MIs) & oeffnet korrekt" % [door_before_mis, door_vis_mis])
+	td.queue_free()
+
+	# 3. HollowFoliage & HollowRocks: LOD-Meshes reduzieren Dreiecke um >= 70 %
+	HollowMaterials.ensure_initialized()
+	HollowFoliage.prewarm_all_meshes()
+	HollowRocks.prewarm_all_meshes()
+	var sp0 := _count_mesh_tris_simple(HollowFoliage.get_tree_mesh("spruce"))
+	var sp1 := _count_mesh_tris_simple(HollowFoliage.get_tree_mesh_lod("spruce", 1))
+	var cb0 := _count_mesh_tris_simple(HollowFoliage.get_ground_mesh("cactus_barrel"))
+	var cb1 := _count_mesh_tris_simple(HollowFoliage.get_ground_mesh_lod("cactus_barrel", 1))
+	var rk0 := _count_mesh_tris_simple(HollowRocks.get_archetype_mesh("boulder"))
+	var rk1 := _count_mesh_tris_simple(HollowRocks.get_archetype_mesh_lod("boulder"))
+	_assert(sp0 > 0 and sp1 * 10 <= sp0 * 2 and cb0 > 0 and cb1 * 10 <= cb0 * 3 and rk0 > 0 and rk1 * 10 <= rk0 * 3, "Etappe1B: Foliage-/Kaktus-/Felsen-LODs senken Tris um >=70%% (spruce %d->%d, cactus %d->%d, rock %d->%d)" % [sp0, sp1, cb0, cb1, rk0, rk1])
+
+	# 4. HollowMaterials: Hoehlen- und Regions-Wasser nutzen schnellen Distant-Shader ohne Framebuffer-Kopie
+	var cw_mat := HollowMaterials.get_cave_water_material() as ShaderMaterial
+	var rw_mat := HollowMaterials.get_region_water_material() as ShaderMaterial
+	_assert(cw_mat != null and rw_mat != null and cw_mat.shader != null and cw_mat.shader.resource_path.ends_with("hollow_water_distant.gdshader") and rw_mat.shader.resource_path.ends_with("hollow_water_distant.gdshader") and float(cw_mat.get_shader_parameter("u_is_distant")) < 0.5, "Etappe1B: CaveWater & RegionWater nutzen leichtgewichtigen Wasser-Shader ohne Screen-Texture-Kopie")
+
+	# 5. TerrainGenerator: Gepackter Untergrund-SDF ist numerisch konsistent & get_hollow_entrance_pos gecacht
+	var gen1b := TerrainGenerator.new("UMBRAKAR-E1B-TEST")
+	var ent1 := gen1b.get_hollow_entrance_pos()
+	var ent2 := gen1b.get_hollow_entrance_pos()
+	var regs1b := gen1b.get_planned_underground_regions_in_chunk(0, 0)
+	var packed1b := gen1b.pack_regions_for_fast_sdf(regs1b)
+	var sy0 := gen1b.sample_surface_height_fast(8.0, 8.0)
+	var d_ref := gen1b.sample_density_with_surface(8.0, 26.0, 8.0, sy0)
+	var d_fast := gen1b.sample_density_packed(8.0, 26.0, 8.0, sy0, packed1b, false, false)
+	_assert(ent1 == ent2 and gen1b._hollow_entrance_pos_ready and absf(d_ref - d_fast) < 0.001, "Etappe1B: Gepackter Untergrund-SDF exakt (diff=%.5f) & Entrance-Pos gecacht" % absf(d_ref - d_fast))
+
+	# 6. WorldStructures: Untergrund-Modus blendet Oberflaechendoerfer aus & Untergrund-Bunker ein
+	var wst1b := WorldStructures.new()
+	root.add_child(wst1b)
+	var surf_v := Node3D.new(); surf_v.name = "Village_Test"; wst1b.add_child(surf_v)
+	var ug_b := Node3D.new(); ug_b.name = "Underground_Bunker_Test"; wst1b.add_child(ug_b)
+	wst1b._register_cullable(surf_v, 0.0, 0.0, 480.0, false, 82.0)
+	wst1b._register_cullable(ug_b, 0.0, 0.0, 220.0, true, 24.0)
+	wst1b.set_underground_mode(false)
+	wst1b.update_visibility(Vector3(0.0, 82.0, 0.0), 480.0)
+	var on_surf_ok := surf_v.visible and (not ug_b.visible)
+	wst1b.set_underground_mode(true)
+	wst1b.update_visibility(Vector3(0.0, 24.0, 0.0), 480.0)
+	var in_ug_ok := (not surf_v.visible) and ug_b.visible
+	_assert(on_surf_ok and in_ug_ok, "Etappe1B: WorldStructures Untergrund-Modus trennt Oberflaechen-Doerfer & Tiefen-Bunker")
+	wst1b.queue_free()
+
+	# 7. ChunkManager: Untergrund-Okklusion + LOD-0 -> Region-Batch-Demotion + O(1) _visible_chunks
+	var ds1b := DeltaStorage.new("e1b_test_world", "/tmp/umbrakar_e1b_test")
+	var cm1b := ChunkManager.new()
+	root.add_child(cm1b)
+	var sp1b := gen1b.find_spawn_position()
+	cm1b.initialize_world("UMBRAKAR-E1B-TEST", ds1b, sp1b, 10, true, gen1b)
+	var t_cm := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t_cm < 3000 and cm1b._chunks.size() < 25:
+		cm1b._process(0.016)
+		OS.delay_msec(2)
+	cm1b.set_underground_occlusion(true)
+	var occl_ok := cm1b.is_underground_occluded() and (cm1b._region_batch_root == null or not cm1b._region_batch_root.visible)
+	cm1b.set_underground_occlusion(false)
+	var unoccl_ok := (not cm1b.is_underground_occluded()) and (cm1b._region_batch_root == null or cm1b._region_batch_root.visible)
+	# Beim Uebergang in SURFACE_OVERVIEW (Flug) werden verlassene LOD-0-Chunks in Region-Batches demoted
+	cm1b.update_player_position(sp1b + Vector3(0.0, 38.0, -96.0), Vector3(0.0, 0.0, -1.0), true, 52.8, Vector3(0.0, 0.0, -52.8))
+	var demoted_cnt := 0
+	for rec_v in cm1b._chunks.values():
+		if int((rec_v as Dictionary).get("lod_level", 0)) >= 1:
+			demoted_cnt += 1
+	_assert(occl_ok and unoccl_ok and demoted_cnt > 0 and cm1b.get_visible_chunk_count() == cm1b._visible_chunks.size(), "Etappe1B: Untergrund-Okklusion, LOD-0->Region-Demotion (%d) & O(1) _visible_chunks aktiv" % demoted_cnt)
+	cm1b.shutdown()
+	cm1b.queue_free()
+
+	# 8. WorldScene Preset Hoch: SHADOW_PARALLEL_2_SPLITS bei voller 160 m Distanz & 0.72 Fade
+	var ws_p1b := load("res://scenes/world/WorldScene.tscn") as PackedScene
+	var ws1b := ws_p1b.instantiate()
+	ws1b.set("_initialized", true)
+	root.add_child(ws1b)
+	await process_frame
+	ws1b._apply_performance_preset("Hoch")
+	var sun1b: DirectionalLight3D = ws1b.sun_moon_light
+	_assert(sun1b != null and sun1b.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and absf(sun1b.directional_shadow_max_distance - 160.0) < 0.1 and absf(sun1b.directional_shadow_fade_start - 0.72) < 0.02, "Etappe1B: Preset Hoch nutzt 2-Split-PSSM (halbierte Shadow-Draws) bei voller 160 m Schatten-Distanz")
+	if ws1b.chunk_manager != null:
+		ws1b.chunk_manager.shutdown()
+	HollowMaterials.shutdown_async_biome_maps()
+	ws1b.queue_free()
+	await process_frame
+

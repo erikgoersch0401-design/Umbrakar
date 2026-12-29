@@ -1372,6 +1372,16 @@ func apply_outfit(outfit_id: String, variant: Dictionary = {}) -> bool:
 		_model_root.scale = Vector3.ONE * clampf(float(variant["koerper_skala"]), 0.88, 1.12)
 	elif outfit.has("koerper_skala") and _model_root != null:
 		_model_root.scale = Vector3.ONE * clampf(float(outfit["koerper_skala"]), 0.88, 1.12)
+	if _model_root != null:
+		_lod_meshes.clear()
+		_collect_lod_meshes(_model_root)
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _lod_shadows_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for mi in _lod_meshes:
+			if mi != null and is_instance_valid(mi):
+				if _lod_shadows_on and bool(mi.get_meta("_no_lod_shadow", false)):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				else:
+					mi.cast_shadow = mode
 	return loaded_any
 
 
@@ -1424,7 +1434,17 @@ func _collect_lod_meshes(node: Node) -> void:
 	if node == null:
 		return
 	if node is MeshInstance3D:
-		_lod_meshes.append(node as MeshInstance3D)
+		var mi := node as MeshInstance3D
+		# Eingebaute GLB-Meshopt-LODs (bis zu 5 Stufen) freigeben statt mit lod_bias=4 zu blockieren
+		mi.lod_bias = 1.0
+		mi.visibility_range_end = 112.0
+		mi.visibility_range_end_margin = 16.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		# Nur der Hauptkoerper (Skinned Mesh) wirft Schatten; kleine Accessoires/Kleidungsteile sparen 70 % Shadow-Draws
+		if mi.skin == null and not _lod_meshes.is_empty():
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.set_meta("_no_lod_shadow", true)
+		_lod_meshes.append(mi)
 	for ch in node.get_children():
 		_collect_lod_meshes(ch)
 
@@ -1436,21 +1456,28 @@ func _set_lod_shadows(enabled: bool) -> void:
 	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for mi in _lod_meshes:
 		if mi != null and is_instance_valid(mi):
-			mi.cast_shadow = mode
+			if enabled and bool(mi.get_meta("_no_lod_shadow", false)):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				mi.cast_shadow = mode
 
 
 func _update_distance_lod(dist_sq: float) -> void:
-	if _lod_shadows_on and dist_sq > 1296.0: # > 36 m
+	if _lod_shadows_on and dist_sq > 576.0: # > 24 m
 		_set_lod_shadows(false)
-	elif not _lod_shadows_on and dist_sq < 1024.0: # < 32 m
+	elif not _lod_shadows_on and dist_sq < 400.0: # < 20 m
 		_set_lod_shadows(true)
 	if _anim_player != null and is_instance_valid(_anim_player):
-		if _lod_anim_active and dist_sq > 3600.0: # > 60 m
+		if _lod_anim_active and dist_sq > 3364.0: # > 58 m
 			_lod_anim_active = false
 			_anim_player.active = false
-		elif not _lod_anim_active and dist_sq < 3136.0: # < 56 m
+		elif not _lod_anim_active and dist_sq < 2916.0: # < 54 m
 			_lod_anim_active = true
 			_anim_player.active = true
+	if _hand_grip_mod != null and is_instance_valid(_hand_grip_mod):
+		var want_grip := _lod_anim_active and (dist_sq < 324.0) # Finger-Modifier nur < 18 m aktiv
+		if _hand_grip_mod.active != want_grip:
+			_hand_grip_mod.active = want_grip
 
 
 func get_lod_state() -> Dictionary:

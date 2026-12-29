@@ -75,7 +75,11 @@ var _surface_bunker_door: BuildingDoor = null
 var _has_surface_bunker_door: bool = false
 var _last_surface_bunker_open: bool = false
 
-const INTERIOR_CULL_RADIUS_M: float = 95.0
+const INTERIOR_CULL_RADIUS_M: float = 44.0
+
+var _underground_mode: bool = false
+var _last_vis_pos: Vector3 = Vector3.ZERO
+var _last_vis_min_r: float = 0.0
 
 var _bunker_mat: StandardMaterial3D = null
 var _bunker_floor_mat: StandardMaterial3D = null
@@ -117,6 +121,7 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	boats.clear()
 	_cullable_groups.clear()
 	_interior_cull_groups.clear()
+	_underground_mode = false
 	_night_only_lamps.clear()
 	_last_lamps_on = -1
 	_last_lamps_count = -1
@@ -235,13 +240,27 @@ func get_surface_bunker_interior_lamp_states() -> Array[Dictionary]:
 	return out
 
 
-func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 640.0) -> void:
+func _register_cullable(group_node: Node3D, wx: float, wz: float, radius_m: float = 640.0, is_underground: bool = false, wy: float = 64.0) -> void:
 	_cullable_groups.append({
 		"node": group_node,
 		"pos2": Vector2(wx, wz),
+		"pos3": Vector3(wx, wy, wz),
 		"r_m": radius_m,
-		"r_sq": radius_m * radius_m
+		"r_sq": radius_m * radius_m,
+		"underground": is_underground,
+		"is_entry_portal": (group_node.name == "Surface_Schachtkopf" or group_node.name == "Surface_Bunkertuer"),
 	})
+
+
+func set_underground_mode(active: bool) -> void:
+	if _underground_mode == active:
+		return
+	_underground_mode = active
+	update_visibility(_last_vis_pos, _last_vis_min_r)
+
+
+func is_underground_mode() -> bool:
+	return _underground_mode
 
 
 func _collect_interior_cull_groups() -> void:
@@ -274,23 +293,80 @@ func get_interior_cull_group_count() -> int:
 
 
 func update_visibility(player_pos: Vector3, min_radius_m: float = 0.0) -> void:
+	_last_vis_pos = player_pos
+	_last_vis_min_r = min_radius_m
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	for g in _cullable_groups:
 		var gn: Node3D = g["node"]
 		if gn != null and is_instance_valid(gn):
 			var pos2: Vector2 = g["pos2"]
-			var eff_r := maxf(float(g.get("r_m", 640.0)), min_radius_m)
-			var vis := (p2.distance_squared_to(pos2) <= eff_r * eff_r)
+			var is_ug := bool(g.get("underground", false))
+			var vis := false
+			if is_ug:
+				if _underground_mode:
+					var ug_r := float(g.get("r_m", 220.0))
+					vis = (p2.distance_squared_to(pos2) <= ug_r * ug_r)
+				else:
+					var pos3: Vector3 = g.get("pos3", Vector3(pos2.x, 24.0, pos2.y))
+					vis = (player_pos.distance_squared_to(pos3) <= 52.0 * 52.0)
+			else:
+				if _underground_mode:
+					if bool(g.get("is_entry_portal", false)):
+						vis = (p2.distance_squared_to(pos2) <= 72.0 * 72.0)
+					else:
+						vis = false
+				else:
+					var eff_r := maxf(float(g.get("r_m", 640.0)), min_radius_m)
+					vis = (p2.distance_squared_to(pos2) <= eff_r * eff_r)
 			if gn.visible != vis:
 				gn.visible = vis
+			if vis and not gn.has_meta("_lazy_visual_batched"):
+				_ensure_cullable_batched(gn, is_ug)
 	for ig in _interior_cull_groups:
 		var ign: Node3D = ig["node"]
 		if ign != null and is_instance_valid(ign):
-			var ipos2: Vector2 = ig["pos2"]
-			var ir_sq := float(ig["r_sq"])
-			var ivis := (p2.distance_squared_to(ipos2) <= ir_sq)
+			var ivis := false
+			if not _underground_mode:
+				var ipos2: Vector2 = ig["pos2"]
+				var ir_sq := float(ig["r_sq"])
+				ivis = (p2.distance_squared_to(ipos2) <= ir_sq)
 			if ign.visible != ivis:
 				ign.visible = ivis
+			if ivis and not ign.has_meta("_lazy_visual_batched"):
+				ign.set_meta("_lazy_visual_batched", true)
+				ModularBuildingSystem.bake_static_visual_batches(ign, [], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+const _LAZY_BATCH_SKIP_ROOT: Array[String] = [
+	"InteriorFurniture", "Dorf_Ausstattung", "BuildingDoor", "LidPivot", "WindmillSails",
+	"CampfireFlame", "ShaftCage", "LeverPivot", "WinchCableA", "WinchCableB", "WinchDrum",
+	"GuideSheave", "ShaftPortalLantern", "SurfaceBunkerDoor", "AbandonedBunkerDoor",
+	"Keycard_Beacon", "VaultDoorPivot", "SecurityCameraHead",
+]
+
+
+static func _bake_doors_recursive(node: Node) -> void:
+	if node is BuildingDoor:
+		(node as BuildingDoor).bake_visual_batches()
+		return
+	for ch in node.get_children():
+		_bake_doors_recursive(ch)
+
+
+static func _ensure_cullable_batched(gn: Node3D, is_ug: bool) -> void:
+	gn.set_meta("_lazy_visual_batched", true)
+	_bake_doors_recursive(gn)
+	var props_n := gn.get_node_or_null("Dorf_Ausstattung") as Node3D
+	if props_n != null:
+		ModularBuildingSystem.bake_static_visual_batches(props_n, ["LidPivot"], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if String(gn.name).begins_with("Village_"):
+		for ch in gn.get_children():
+			if ch is Node3D and ch != props_n and not (ch is BuildingDoor):
+				var ch_n := String(ch.name)
+				if ch_n != "InteriorFurniture" and ch_n != "_BakedVisualBatches":
+					ModularBuildingSystem.bake_static_visual_batches(ch as Node3D, ["BuildingDoor", "WindmillSails", "InteriorFurniture"])
+	var force_shad := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_ug else -1
+	ModularBuildingSystem.bake_static_visual_batches(gn, _LAZY_BATCH_SKIP_ROOT, force_shad)
 
 
 static func _add_box_collider(
@@ -5388,6 +5464,7 @@ func _build_surface_bunker_stairwell(
 	# Ausgangsleuchte direkt vor dem unteren Stollen-Durchgang (ebenfalls tuergesteuert!)
 	_surface_bunker_interior_lamps.append(_add_bunker_fixture(stair_root, Vector3(-0.80, bottom_local_y + 2.45, -2.00), Color(0.96, 0.78, 0.46), 2.1, 12.0, false, "StairBottomLamp"))
 	update_surface_bunker_interior_lights()
+	var _be_done := stair_root != null
 
 
 func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
@@ -5403,7 +5480,7 @@ func _place_abandoned_fels_bunker(generator: TerrainGenerator) -> void:
 	ab_root.name = "Abandoned_Fels_Bunker"
 	ab_root.position = Vector3(bx, by, bz)
 	add_child(ab_root)
-	_register_cullable(ab_root, bx, bz, 440.0)
+	_register_cullable(ab_root, bx, bz, 220.0, true, by)
 
 	var rusty_m := _make_pbr_mat(
 		"ab_bunker_wall",
@@ -5479,7 +5556,7 @@ func _place_underground_bunker(generator: TerrainGenerator, spawn_pos: Vector3) 
 	vault_root.name = "Underground_Bunker"
 	vault_root.position = Vector3(bx, by, bz)
 	add_child(vault_root)
-	_register_cullable(vault_root, bx, bz, 440.0)
+	_register_cullable(vault_root, bx, bz, 220.0, true, by)
 
 	# 1) Großer, geschmückter Bunker-Flur & Vorraum (X = -4.2 .. +3.4, Z = +0.2 .. +8.4)
 	_add_bunker_box(vault_root, "Vorraum_Boden", Vector3(7.8, 0.4, 8.4), Vector3(-0.4, -0.2, 4.3), _bunker_floor_mat)

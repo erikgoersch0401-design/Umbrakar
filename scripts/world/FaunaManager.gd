@@ -67,7 +67,26 @@ var _update_timer: float = 0.0
 var _seed_int: int = 482917
 var difficulty: String = "Normal"
 var paused: bool = false
+var _underground_mode: bool = false
 var current_time_of_day: float = 7.0 / 24.0
+
+
+func set_underground_mode(active: bool) -> void:
+	if _underground_mode == active:
+		return
+	_underground_mode = active
+	for c in _creatures:
+		if is_instance_valid(c):
+			c.visible = not active
+			c.set_paused(paused or active)
+	for r in _residents:
+		if is_instance_valid(r):
+			r.visible = not active
+			r.set_paused(paused or active)
+
+
+func is_underground_mode() -> bool:
+	return _underground_mode
 
 
 func set_difficulty(diff: String) -> void:
@@ -115,10 +134,10 @@ func set_paused(p: bool) -> void:
 	paused = p
 	for c in _creatures:
 		if is_instance_valid(c):
-			c.set_paused(p)
+			c.set_paused(p or _underground_mode)
 	for r in _residents:
 		if is_instance_valid(r):
-			r.set_paused(p)
+			r.set_paused(p or _underground_mode)
 	for m in _ug_mobs:
 		if is_instance_valid(m):
 			m.set_paused(p)
@@ -228,7 +247,7 @@ func _process(delta: float) -> void:
 		return
 	# Verzoegertes Spawnen: GLB asynchron vorladen, dann max. 1 Tier pro Frame (kein Ruckel-Burst!)
 	var max_active := get_max_active_creatures()
-	if not _spawn_queue.is_empty() and _creatures.size() < max_active:
+	if not _underground_mode and not _spawn_queue.is_empty() and _creatures.size() < max_active:
 		var spawned_this_frame := 0
 		while spawned_this_frame < MAX_SPAWNS_PER_FRAME and not _spawn_queue.is_empty():
 			var req: Dictionary = _spawn_queue[0]

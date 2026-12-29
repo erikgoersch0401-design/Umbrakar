@@ -136,7 +136,18 @@ static func populate_chunk_underground_pois(props_root: Node3D, cx: int, cz: int
 					_build_hollow_feuer_wald_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
 				elif pk == "feuerpilze_plattform":
 					_build_feuerpilze_poi(props_root, local_c, base_x, base_z, reg, delta_storage, poi_records)
+	_disable_shadows_recursive(props_root)
 	return poi_records
+
+
+static func _disable_shadows_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.visibility_range_end <= 0.0:
+			mi.visibility_range_end = 96.0
+	for ch in node.get_children():
+		_disable_shadows_recursive(ch)
 
 
 static func _build_pool_accent_lights(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
@@ -252,10 +263,12 @@ static func _build_shaft_poi(parent: Node3D, local_c: Vector3, base_x: float, ba
 			dm.material_override = deb_m
 			dm.position = d_pos
 			dm.rotation_degrees = Vector3(12.0 * float(bi), 28.0 * float(bi), -9.0 * float(bi))
+			dm.set_meta("no_batch", true)
 			root.add_child(dm)
 			var d_col := _add_box_col(root, dm.position, b_mesh.size)
 			_add_poi_record(poi_records, d_wp, 1.05, 1.25, "rock", "rock", "Schacht-Geröll", [{"id": "stein", "count": 2}, {"id": "feuerstein", "count": 1}], [dm], d_col)
 
+	ModularBuildingSystem.bake_static_visual_batches(root, [], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	_add_fade_light(root, Vector3(0.0, max_y - 2.5, 0.0), Color(1.0, 0.74, 0.42), 2.4, 16.0)
 	_add_fade_light(root, Vector3(0.0, min_y + 2.8, 0.0), Color(1.0, 0.68, 0.36), 2.2, 16.0)
 
@@ -279,6 +292,7 @@ static func _apply_override_and_collect(node: Node, mat: Material, out_meshes: A
 		var mi := node as MeshInstance3D
 		if mat != null:
 			mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		out_meshes.append(mi)
 	for ch in node.get_children():
 		_apply_override_and_collect(ch, mat, out_meshes)
@@ -321,11 +335,17 @@ static func _get_crystal_pbr_mat(key: String, tint: Color, em_col: Color, em_e: 
 		m.normal_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_nor.jpg") as Texture2D
 	if ResourceLoader.exists("res://assets/textures/pbr/eis_gletscher_rough.jpg"):
 		m.roughness_texture = ResourceLoader.load("res://assets/textures/pbr/eis_gletscher_rough.jpg") as Texture2D
-	m.albedo_color = tint
-	if tint.a < 0.99:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.16
-	m.metallic = 0.12
+	# Opakes Clearcoat+Rim-Kristallmaterial statt teurem Alpha-Overdraw auf 22 grossen Kristall-GLBs
+	m.albedo_color = Color(tint.r, tint.g, tint.b, 1.0)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	m.roughness = 0.14
+	m.metallic = 0.14
+	m.clearcoat_enabled = true
+	m.clearcoat = 0.85
+	m.clearcoat_roughness = 0.12
+	m.rim_enabled = true
+	m.rim = 0.45
+	m.rim_tint = 0.65
 	m.emission_enabled = true
 	m.emission = em_col
 	m.emission_energy_multiplier = em_e
@@ -370,8 +390,8 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 	root.position = Vector3(local_c.x, 0.0, local_c.z)
 	parent.add_child(root)
 
-	var cyan_mat := _get_crystal_pbr_mat("kr_cyan_pbr", Color(0.32, 0.72, 0.90, 0.92), Color(0.18, 0.62, 0.86), 0.36)
-	var viol_mat := _get_crystal_pbr_mat("kr_viol_pbr", Color(0.46, 0.36, 0.78, 0.92), Color(0.40, 0.28, 0.76), 0.32)
+	var cyan_mat := _get_crystal_pbr_mat("kr_cyan_pbr", Color(0.32, 0.72, 0.90, 1.0), Color(0.18, 0.62, 0.86), 0.36)
+	var viol_mat := _get_crystal_pbr_mat("kr_viol_pbr", Color(0.46, 0.36, 0.78, 1.0), Color(0.40, 0.28, 0.76), 0.32)
 	var ice_mat := _get_glacier_ice_mat()
 	var pool_mat := _get_mineral_pool_mat()
 
