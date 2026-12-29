@@ -439,6 +439,23 @@ static func get_herd_bundle_for_species(species: String) -> Dictionary:
 	return HERD_BUNDLES.get(species, {})
 
 
+## Stellt sicher, dass gejagte Tiere ausschliesslich rohes Fleisch (rohes_fleisch / gefluegel)
+## und niemals gebratenes oder verarbeitetes Fleisch droppen.
+static func verify_raw_meat_drops_only() -> Dictionary:
+	var forbidden := ["gebratenes_fleisch", "gebratenes_gefluegel", "poekelfleisch", "raeucherfleisch", "verdorbenes_fleisch"]
+	var bad_ids: Array[String] = []
+	var meat_species := 0
+	for cid in CREATURES.keys():
+		var drops: Array = CREATURES[cid].get("drops", [])
+		for d in drops:
+			var did := str(d.get("id", ""))
+			if did in forbidden:
+				bad_ids.append("%s:%s" % [str(cid), did])
+			elif did == "rohes_fleisch" or did == "gefluegel":
+				meat_species += 1
+	return {"ok": bad_ids.is_empty() and meat_species >= 12, "bad": bad_ids, "raw_meat_entries": meat_species}
+
+
 static func try_prepare_model_async(id: String) -> int:
 	if not CREATURES.has(id):
 		return -1

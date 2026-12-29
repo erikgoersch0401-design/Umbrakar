@@ -25,18 +25,26 @@ var _facing_yaw: float = 0.0
 var _first_person_hidden: bool = false
 var _loaded: bool = false
 var current_motion_state: String = "idle"
+var _prev_motion_state: String = "idle"
+var _airborne_time: float = 0.0
+var _last_blend_time: float = 0.16
+var _smooth_anim_speed: float = 1.0
 var _is_sitting: bool = false
 var _is_blocking: bool = false
 var _is_bow_drawing: bool = false
 var _combo_toggle: bool = false
 var _hand_attach: BoneAttachment3D = null
 var _tool_rig: EquippedToolRig = null
+var _right_item_id: String = ""
 var _has_equipped_tool: bool = false
 var _right_is_torch: bool = false
+var _right_is_shield: bool = false
 var _swing_timer: float = 0.0
 var _swing_action: String = "chop"
+var _swing_force_restart: bool = false
 var _hand_attach_left: BoneAttachment3D = null
 var _tool_rig_left: EquippedToolRig = null
+var _left_item_id: String = ""
 var _has_left_tool: bool = false
 var _left_is_torch: bool = false
 var _left_is_shield: bool = false
@@ -160,36 +168,47 @@ func _load_character() -> void:
 		set_equipped_armor(pending_a)
 
 
-func _sync_hand_grip_modifier(instant: bool = false) -> void:
+func _sync_hand_grip_modifier(instant: bool = false, suppress_arms: bool = false) -> void:
 	if _hand_grip_mod == null or not is_instance_valid(_hand_grip_mod):
 		return
-	var r_hold := _has_equipped_tool and (_tool_rig != null and _tool_rig.has_tool_model())
-	var l_hold := _has_left_tool and (_tool_rig_left != null and _tool_rig_left.has_tool_model())
-	var s_guard := l_hold and _left_is_shield and (not _is_sitting)
+	var r_hold := _tool_rig != null and _tool_rig.has_held_visual()
+	var l_hold := _tool_rig_left != null and _tool_rig_left.has_held_visual()
+	var r_prof := EquippedToolRig.get_grip_profile(_right_item_id, false, false)
+	var l_prof := EquippedToolRig.get_grip_profile(_left_item_id, false, true)
+	var r_grip_p := str(r_prof.get("grip_profile", "tight"))
+	var l_grip_p := str(l_prof.get("grip_profile", "tight"))
+	var r_carry := str(r_prof.get("carry_mode", "none")) if (r_hold and not _is_sitting) else "none"
+	var l_carry := str(l_prof.get("carry_mode", "none")) if (l_hold and not _is_sitting) else "none"
 	_hand_grip_mod.is_blocking = _is_blocking
-	if instant:
-		_hand_grip_mod.set_instant_weights(r_hold, l_hold, s_guard)
-	else:
-		_hand_grip_mod.grip_right = r_hold
-		_hand_grip_mod.grip_left = l_hold
-		_hand_grip_mod.left_shield_guard = s_guard
+	_hand_grip_mod.suppress_arm_poses = suppress_arms or _is_sitting or _is_blocking or _is_bow_drawing
+	_hand_grip_mod.set_hand_state(r_hold, l_hold, r_grip_p, l_grip_p, r_carry, l_carry, instant)
 
 
 func set_sitting(sitting: bool) -> void:
 	_is_sitting = sitting
 	if sitting and _has_baked_anims and _anim_player != null and _anim_player.has_animation("Sitzen"):
+		_prev_motion_state = current_motion_state
 		current_motion_state = "sit"
-		_play_baked_anim("Sitzen", 1.0, 0.14)
+		_play_baked_anim("Sitzen", 1.0, 0.18)
 	_sync_hand_grip_modifier()
 
 
 func set_blocking(blocking: bool) -> void:
+	if _is_blocking == blocking:
+		return
 	_is_blocking = blocking
 	_sync_hand_grip_modifier()
 
 
+func is_blocking_pose() -> bool:
+	return _is_blocking
+
+
 func set_bow_drawing(drawing: bool) -> void:
+	if _is_bow_drawing == drawing:
+		return
 	_is_bow_drawing = drawing
+	_sync_hand_grip_modifier()
 
 
 func get_available_animations() -> PackedStringArray:
@@ -200,33 +219,74 @@ func get_current_animation_name() -> String:
 	return _current_anim
 
 
-func _play_baked_anim(anim_name: String, speed_scale: float = 1.0, blend: float = 0.16) -> void:
+func get_last_blend_time() -> float:
+	return _last_blend_time
+
+
+static func get_transition_blend_time(from_state: String, to_state: String) -> float:
+	if from_state == to_state:
+		return 0.14
+	if to_state in ["attack", "harvest", "shovel", "bow"]:
+		return 0.08
+	if to_state == "block":
+		return 0.10
+	if from_state in ["attack", "harvest", "shovel", "block", "bow"]:
+		return 0.18
+	if to_state == "air":
+		return 0.11
+	if from_state == "air":
+		return 0.14
+	if to_state in ["swim", "swim_idle", "climb", "sit"] or from_state in ["swim", "swim_idle", "climb", "sit"]:
+		return 0.20
+	if (from_state == "idle" and to_state == "walk") or (from_state == "walk" and to_state == "idle"):
+		return 0.18
+	if (from_state == "walk" and to_state == "sprint") or (from_state == "sprint" and to_state == "walk"):
+		return 0.16
+	return 0.16
+
+
+func _play_baked_anim(anim_name: String, speed_scale: float = 1.0, blend: float = 0.16, force_restart: bool = false, delta: float = 0.016) -> void:
 	if _anim_player == null or not _anim_player.has_animation(anim_name):
 		return
-	if _current_anim != anim_name or not _anim_player.is_playing():
+	if _current_anim != anim_name or not _anim_player.is_playing() or force_restart:
+		_last_blend_time = blend
+		_smooth_anim_speed = speed_scale
 		_anim_player.play(anim_name, blend, speed_scale)
 		_current_anim = anim_name
 	else:
-		_anim_player.speed_scale = speed_scale
+		var k := 1.0 - exp(-12.0 * clampf(delta, 0.001, 0.1))
+		_smooth_anim_speed = lerpf(_smooth_anim_speed, speed_scale, k)
+		_anim_player.speed_scale = _smooth_anim_speed
 
 
 func set_equipped_item(item_id: String) -> void:
-	_has_equipped_tool = not ItemCatalog.get_model_path(item_id).is_empty()
-	_right_is_torch = (ItemCatalog.get_tool_category(item_id) == "torch")
+	var changed := (_right_item_id != item_id)
+	_right_item_id = item_id
+	var rcat := EquippedToolRig.resolve_item_category(item_id)
+	_has_equipped_tool = (not ItemCatalog.get_model_path(item_id).is_empty()) or (rcat == "consumable")
+	_right_is_torch = (rcat == "torch")
+	_right_is_shield = (rcat == "shield")
+	if changed and _swing_timer > 0.0:
+		# Beim Slot-Wechsel / [F]-Handtausch alten Werkzeug-Schwung sauber beenden (keine verkrampfte Mischpose!)
+		_swing_timer = 0.0
 	if _tool_rig != null:
 		_tool_rig.set_equipped_item(item_id)
-		_tool_rig.visible = (not _first_person_hidden) and _tool_rig.has_tool_model()
+		_tool_rig.visible = (not _first_person_hidden) and _tool_rig.has_held_visual()
 	_sync_hand_grip_modifier(true)
 
 
 func set_left_equipped_item(item_id: String) -> void:
-	_has_left_tool = not ItemCatalog.get_model_path(item_id).is_empty()
-	var lcat := ItemCatalog.get_tool_category(item_id)
+	var changed := (_left_item_id != item_id)
+	_left_item_id = item_id
+	var lcat := EquippedToolRig.resolve_item_category(item_id)
+	_has_left_tool = (not ItemCatalog.get_model_path(item_id).is_empty()) or (lcat == "consumable")
 	_left_is_torch = (lcat == "torch")
 	_left_is_shield = (lcat == "shield")
+	if changed and _swing_timer_left > 0.0:
+		_swing_timer_left = 0.0
 	if _tool_rig_left != null:
 		_tool_rig_left.set_equipped_item(item_id)
-		_tool_rig_left.visible = (not _first_person_hidden) and _tool_rig_left.has_tool_model()
+		_tool_rig_left.visible = (not _first_person_hidden) and _tool_rig_left.has_held_visual()
 	_sync_hand_grip_modifier(true)
 
 
@@ -311,10 +371,18 @@ func set_equipped_armor(armor_item_id: String) -> void:
 
 
 func trigger_swing(hand: String = "right", action_kind: String = "chop") -> void:
+	var prev_action := _swing_action
+	var was_swinging := (_swing_timer > 0.0 or _swing_timer_left > 0.0)
 	_swing_action = action_kind
 	if action_kind in ["sword", "attack", "dagger", "spear"]:
 		_combo_toggle = not _combo_toggle
-	var dur := 0.85 if action_kind == "shovel" else (0.72 if action_kind in ["sword", "axe", "warhammer", "spear", "bow"] else (0.44 if action_kind == "dagger" else 0.56))
+		_swing_force_restart = true
+	elif action_kind != prev_action or not was_swinging:
+		_swing_force_restart = (action_kind in ["shovel", "bow"])
+	else:
+		# Dauer-Abbauen (LMB gedrueckt halten): laufende Abbauen-/Axtschwung-Schleife fliesst ohne harten Reset weiter!
+		_swing_force_restart = false
+	var dur := 0.85 if action_kind == "shovel" else (0.72 if action_kind in ["sword", "axe", "warhammer", "spear", "bow"] else (0.44 if action_kind == "dagger" else 0.58))
 	_swing_duration = dur
 	if hand == "left":
 		_swing_timer_left = dur
@@ -354,9 +422,9 @@ func set_first_person_hidden(hidden: bool) -> void:
 		if an != null and is_instance_valid(an):
 			an.visible = not hidden
 	if _tool_rig != null:
-		_tool_rig.visible = (not hidden) and _tool_rig.has_tool_model()
+		_tool_rig.visible = (not hidden) and _tool_rig.has_held_visual()
 	if _tool_rig_left != null:
-		_tool_rig_left.visible = (not hidden) and _tool_rig_left.has_tool_model()
+		_tool_rig_left.visible = (not hidden) and _tool_rig_left.has_held_visual()
 
 
 func update_motion(
@@ -375,20 +443,26 @@ func update_motion(
 ) -> void:
 	if not _loaded:
 		return
+	var dt := clampf(delta, 0.001, 0.1)
 	var h_speed := Vector2(horizontal_vel.x, horizontal_vel.z).length()
-	if is_swimming:
-		_anim_phase += delta * (5.8 if h_speed > 0.35 else 2.0)
-	elif is_flying:
-		_anim_phase += delta * (3.2 + h_speed * 0.06)
-	elif h_speed > 0.25:
-		_anim_phase += delta * clampf(h_speed * 1.45, 4.0, 14.5)
+	if is_grounded or is_swimming or is_climbing or is_flying or _is_sitting:
+		_airborne_time = 0.0
 	else:
-		_anim_phase += delta * 1.7
+		_airborne_time += dt
+
+	if is_swimming:
+		_anim_phase += dt * (5.8 if h_speed > 0.35 else 2.0)
+	elif is_flying:
+		_anim_phase += dt * (3.2 + h_speed * 0.06)
+	elif h_speed > 0.25:
+		_anim_phase += dt * clampf(h_speed * 1.45, 4.0, 14.5)
+	else:
+		_anim_phase += dt * 1.7
 
 	if _swing_timer > 0.0:
-		_swing_timer = maxf(0.0, _swing_timer - delta)
+		_swing_timer = maxf(0.0, _swing_timer - dt)
 	if _swing_timer_left > 0.0:
-		_swing_timer_left = maxf(0.0, _swing_timer_left - delta)
+		_swing_timer_left = maxf(0.0, _swing_timer_left - dt)
 
 	# Sanfte Modell-Neigung (bei v2/v3-Rig steckt die horizontale Schwimmlage bereits im Brustschwimmen-Clip!)
 	var target_pitch := 0.0
@@ -416,7 +490,7 @@ func update_motion(
 	elif h_speed > 0.3 and not is_crouching and not is_climbing:
 		target_pitch = -0.10 if is_sprinting else -0.04
 	if _model_root != null:
-		var k := 1.0 - exp(-9.0 * delta)
+		var k := 1.0 - exp(-9.0 * dt)
 		_model_root.rotation.x = lerpf(_model_root.rotation.x, target_pitch, k)
 		_model_root.rotation.y = lerp_angle(_model_root.rotation.y, target_model_yaw, k)
 		_model_root.rotation.z = lerpf(_model_root.rotation.z, target_roll, k)
@@ -424,60 +498,93 @@ func update_motion(
 
 	if _has_baked_anims:
 		var swinging := (_swing_timer > 0.0 or _swing_timer_left > 0.0)
+		var suppress_arms := swinging or is_climbing or is_swimming or _is_sitting or _is_blocking or _is_bow_drawing
+		_sync_hand_grip_modifier(false, suppress_arms)
+
+		var next_state := "idle"
+		var next_clip := "Idle"
+		var next_speed := 1.0
+		var force_restart := false
+
 		if _is_sitting and _anim_player != null and _anim_player.has_animation("Sitzen"):
-			current_motion_state = "sit"
-			_play_baked_anim("Sitzen", 1.0, 0.14)
+			next_state = "sit"
+			next_clip = "Sitzen"
 		elif is_swimming:
 			if h_speed > 0.35:
-				current_motion_state = "swim"
-				_play_baked_anim("Brustschwimmen", 1.15)
+				next_state = "swim"
+				next_clip = "Brustschwimmen"
+				next_speed = clampf(0.95 + h_speed * 0.08, 0.95, 1.35)
 			else:
-				current_motion_state = "swim_idle"
-				_play_baked_anim("Idle", 0.55)
+				next_state = "swim_idle"
+				next_clip = "Idle"
+				next_speed = 0.55
 		elif is_climbing:
-			current_motion_state = "climb"
-			_play_baked_anim("Klettern", 1.15 if absf(vertical_vel) > 0.2 else 0.25)
+			next_state = "climb"
+			next_clip = "Klettern"
+			next_speed = 1.15 if absf(vertical_vel) > 0.2 else 0.15
 		elif swinging:
+			force_restart = _swing_force_restart
+			_swing_force_restart = false
 			if _swing_action == "shovel":
-				current_motion_state = "shovel"
-				_play_baked_anim("Schaufeln", 1.55, 0.10)
-			elif _swing_action in ["sword", "attack"] and _anim_player != null and _anim_player.has_animation("Schwertschwung"):
-				current_motion_state = "attack"
-				var sw_clip := "Schwert_Kombo" if (_combo_toggle and _anim_player.has_animation("Schwert_Kombo")) else "Schwertschwung"
-				_play_baked_anim(sw_clip, 1.35, 0.08)
-			elif _swing_action == "axe" and _anim_player != null and _anim_player.has_animation("Axtschwung"):
-				current_motion_state = "harvest"
-				_play_baked_anim("Axtschwung", 1.35, 0.08)
+				next_state = "shovel"
+				next_clip = "Schaufeln"
+				next_speed = 1.50
+			elif _swing_action in ["sword", "attack", "dagger", "spear"] and _anim_player != null and _anim_player.has_animation("Schwertschwung"):
+				next_state = "attack"
+				next_clip = "Schwert_Kombo" if (_combo_toggle and _anim_player.has_animation("Schwert_Kombo")) else "Schwertschwung"
+				next_speed = 1.55 if _swing_action == "dagger" else 1.35
+			elif _swing_action in ["axe", "warhammer"] and _anim_player != null and _anim_player.has_animation("Axtschwung"):
+				next_state = "harvest"
+				next_clip = "Axtschwung"
+				next_speed = 1.25 if _swing_action == "warhammer" else 1.38
 			elif _swing_action == "bow" and _anim_player != null and _anim_player.has_animation("Bogen_Schiessen"):
-				current_motion_state = "bow"
-				_play_baked_anim("Bogen_Schiessen", 1.25, 0.10)
+				next_state = "bow"
+				next_clip = "Bogen_Schiessen"
+				next_speed = 1.25
 			else:
-				current_motion_state = "harvest"
-				_play_baked_anim("Abbauen", 1.45, 0.10)
+				next_state = "harvest"
+				next_clip = "Abbauen"
+				next_speed = 1.45
 		elif _is_blocking and _anim_player != null and _anim_player.has_animation("Schildblock"):
-			current_motion_state = "block"
-			_play_baked_anim("Schildblock", 1.0, 0.10)
+			next_state = "block"
+			next_clip = "Schildblock"
+			next_speed = 0.85 if h_speed < 0.3 else 1.05
 		elif _is_bow_drawing and _anim_player != null and _anim_player.has_animation("Bogen_Schiessen"):
-			current_motion_state = "bow"
-			_play_baked_anim("Bogen_Schiessen", 1.0, 0.12)
+			next_state = "bow"
+			next_clip = "Bogen_Schiessen"
+			next_speed = 0.85
 		elif is_flying:
-			current_motion_state = "fly"
-			_play_baked_anim("Idle", 0.75)
-		elif not is_grounded:
-			current_motion_state = "air"
-			_play_baked_anim("Springen", 1.0, 0.12)
+			next_state = "fly"
+			next_clip = "Idle"
+			next_speed = 0.75
+		elif (not is_grounded) and (vertical_vel > 1.2 or _airborne_time > 0.12):
+			next_state = "air"
+			next_clip = "Springen"
+			# Bei langem Fall sanft verlangsamen, statt am Clip-Ende hart einzufrieren
+			next_speed = 0.25 if _airborne_time > 0.85 else 1.0
 		elif is_crouching:
-			current_motion_state = "crouch"
-			_play_baked_anim("Hocke", 1.15 if h_speed > 0.25 else 0.35)
+			next_state = "crouch"
+			next_clip = "Hocke"
+			next_speed = clampf(h_speed / 2.8, 0.85, 1.35) if h_speed > 0.25 else 0.30
 		elif h_speed > 0.3:
-			current_motion_state = "sprint" if is_sprinting else "walk"
 			if is_sprinting and _anim_player != null and _anim_player.has_animation("Run"):
-				_play_baked_anim("Run", clampf(h_speed / 7.2, 0.85, 1.45), 0.14)
+				next_state = "sprint"
+				next_clip = "Run"
+				next_speed = clampf(h_speed / 7.2, 0.88, 1.42)
 			else:
-				_play_baked_anim("Walk_Run", clampf(h_speed / 5.0, 0.75, 1.50), 0.14)
+				next_state = "walk"
+				next_clip = "Walk_Run"
+				next_speed = clampf(h_speed / 5.0, 0.75, 1.48)
 		else:
-			current_motion_state = "idle"
-			_play_baked_anim("Idle", 1.0, 0.16)
+			next_state = "idle"
+			next_clip = "Idle"
+			next_speed = 1.0
+
+		var blend_t := get_transition_blend_time(current_motion_state, next_state)
+		if next_state != current_motion_state:
+			_prev_motion_state = current_motion_state
+			current_motion_state = next_state
+		_play_baked_anim(next_clip, next_speed, blend_t, force_restart, dt)
 		return
 
 	var blend_k := 1.0 - exp(-18.0 * clampf(delta, 0.001, 0.1))

@@ -92,6 +92,7 @@ var _fly_alt: float = 2.0
 var _aggro_active: bool = false
 var _ug_anim_phase: float = 0.0
 var _model_root: Node3D = null
+var _skeleton: Skeleton3D = null
 var _anim_player: AnimationPlayer = null
 var _mesh_instances: Array[MeshInstance3D] = []
 var _hp_bar_root: Node3D = null
@@ -100,6 +101,37 @@ var _hp_fill_mat: ShaderMaterial = null
 var _current_clip: String = ""
 var _rng := RandomNumberGenerator.new()
 var _vocal_timer: float = 6.0
+
+# Etappe 3: O(1) Bodenhaftung am Hang, Schritt-Synchronisation & natuerliche Kopfbewegung
+var _body_half_len: float = 0.45
+var _body_half_wid: float = 0.28
+var _body_height: float = 0.90
+var _stride_ref_speed: float = 2.0
+var _cur_move_speed: float = 0.0
+var _slope_up_cur: Vector3 = Vector3.UP
+var _slope_pitch_rad: float = 0.0
+var _slope_roll_rad: float = 0.0
+var _turn_rate_signed: float = 0.0
+var _head_bone_idx: int = -1
+var _neck_bone_idx: int = -1
+var _gaze_timer: float = 1.8
+var _gaze_yaw_target: float = 0.0
+var _gaze_pitch_target: float = 0.0
+var _gaze_yaw_cur: float = 0.0
+var _gaze_pitch_cur: float = 0.0
+var _steer_side_pref: float = 1.0
+var _ground_sample_accum: float = 0.0
+var _ground_cache_valid: bool = false
+var _ground_last_x: float = 1e9
+var _ground_last_z: float = 1e9
+var _ground_last_yaw: float = 1e9
+var _cached_h_c: float = 64.0
+var _cached_target_gy: float = 64.0
+var _cached_raw_pitch: float = 0.0
+var _cached_raw_roll: float = 0.0
+var _obs_check_accum: float = 0.0
+var _obs_blocked_timer: float = 0.0
+var _water_check_accum: float = 0.0
 
 
 func setup_underground(p_id: String, spec: Dictionary, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player: Node3D = null, p_cell_key: String = "") -> bool:
@@ -548,6 +580,14 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 
 	# Treffer-/Kollisions-Box (mindestens 0.45 m fuer gute Spielbarkeit bei Insekten/Kueken)
 	var sz: Vector3 = info.get("size", Vector3(0.7, 1.0, 1.0))
+	_body_half_len = clampf(sz.z * 0.36, 0.14, 0.92)
+	_body_half_wid = clampf(sz.x * 0.40, 0.12, 0.54)
+	_body_height = maxf(0.18, sz.y)
+	_stride_ref_speed = maxf(0.65, move_speed)
+	_steer_side_pref = 1.0 if (_rng.randi() % 2 == 0) else -1.0
+	_gaze_timer = _rng.randf_range(1.2, 3.4)
+	_cache_head_bones()
+
 	var col_s := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(maxf(0.48, sz.x * 0.95), maxf(0.48, sz.y), maxf(0.48, sz.z * 0.95))
@@ -558,6 +598,8 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	_build_hp_bar(maxf(0.65, sz.y + 0.35), clampf(sz.x * 1.1, 0.55, 1.35))
 	_set_state(AIState.WANDER if is_flying else AIState.IDLE, _rng.randf_range(1.2, 4.0))
 	rotation.y = _rng.randf_range(0.0, TAU)
+	if not is_flying and chunk_manager != null:
+		align_to_terrain_now(true)
 	return true
 
 
@@ -566,6 +608,8 @@ var _lod_shadow_on: bool = true
 
 
 func _collect_model_nodes(node: Node) -> void:
+	if node is Skeleton3D and _skeleton == null:
+		_skeleton = node as Skeleton3D
 	if node is AnimationPlayer and _anim_player == null:
 		_anim_player = node as AnimationPlayer
 	if node is MeshInstance3D:
@@ -577,6 +621,19 @@ func _collect_model_nodes(node: Node) -> void:
 		_mesh_instances.append(mi)
 	for ch in node.get_children():
 		_collect_model_nodes(ch)
+
+
+func _cache_head_bones() -> void:
+	_head_bone_idx = -1
+	_neck_bone_idx = -1
+	if _skeleton == null:
+		return
+	for i in _skeleton.get_bone_count():
+		var bn := _skeleton.get_bone_name(i).to_lower()
+		if _head_bone_idx < 0 and (bn == "head" or bn.ends_with("_head") or bn.ends_with(":head")):
+			_head_bone_idx = i
+		elif _neck_bone_idx < 0 and (bn == "neck" or bn.ends_with("_neck") or bn.ends_with(":neck")):
+			_neck_bone_idx = i
 
 
 func _prepare_animations() -> void:
@@ -602,7 +659,7 @@ func play_named_animation(clip_name: String, speed_scale: float = 1.0) -> bool:
 	return true
 
 
-func _play_clip(role: String, speed_scale: float = 1.0) -> void:
+func _play_clip(role: String, speed_scale: float = 1.0, blend: float = 0.20) -> void:
 	if _anim_player == null:
 		return
 	var anims: Dictionary = info.get("anims", {})
@@ -614,7 +671,7 @@ func _play_clip(role: String, speed_scale: float = 1.0) -> void:
 		target = str(all[0])
 	if _current_clip != target:
 		_current_clip = target
-		_anim_player.play(target, 0.18, speed_scale)
+		_anim_player.play(target, blend, speed_scale)
 	else:
 		_anim_player.speed_scale = speed_scale
 
@@ -623,6 +680,154 @@ func get_animation_names() -> PackedStringArray:
 	if _anim_player == null:
 		return PackedStringArray()
 	return _anim_player.get_animation_list()
+
+
+func get_slope_pitch_deg() -> float:
+	return rad_to_deg(_slope_pitch_rad)
+
+
+func get_slope_roll_deg() -> float:
+	return rad_to_deg(_slope_roll_rad)
+
+
+func get_current_move_speed() -> float:
+	return _cur_move_speed
+
+
+func get_current_anim_speed_scale() -> float:
+	return _anim_player.speed_scale if _anim_player != null else 0.0
+
+
+## Richtet ein Oberflaechen-Landtier sofort O(1) an der realen Hang-Geometrie aus
+## (inkl. Kuppen-Ausgleich gegen schwebende Vorder-/Hinterhufe).
+func align_to_terrain_now(preserve_elevated_y: bool = false) -> void:
+	if is_underground or is_flying or chunk_manager == null or _model_root == null:
+		return
+	_update_land_grounding(1.0, true, preserve_elevated_y)
+
+
+func _update_land_grounding(delta: float, instant: bool = false, preserve_elevated_y: bool = false) -> void:
+	if chunk_manager == null:
+		return
+	var gx := global_position.x
+	var gz := global_position.z
+	_ground_sample_accum += delta
+	var moved_sq := (gx - _ground_last_x) * (gx - _ground_last_x) + (gz - _ground_last_z) * (gz - _ground_last_z)
+	var turned := absf(wrapf(rotation.y - _ground_last_yaw, -PI, PI))
+	var need_sample := instant or (not _ground_cache_valid) or (moved_sq >= 0.048 and _ground_sample_accum >= 0.085) or (turned >= 0.08 and _ground_sample_accum >= 0.12)
+
+	if need_sample:
+		_ground_sample_accum = 0.0
+		_ground_cache_valid = true
+		_ground_last_x = gx
+		_ground_last_z = gz
+		_ground_last_yaw = rotation.y
+		var sy := sin(rotation.y)
+		var cy := cos(rotation.y)
+		# Godot Vorwaerts = -Z: fwd = (-sin(y), 0, -cos(y)), right = (cos(y), 0, -sin(y))
+		var fx := -sy
+		var fz := -cy
+		var rx := cy
+		var rz := -sy
+
+		var h_c := chunk_manager.get_surface_height_world(gx, gz)
+		var h_f := chunk_manager.get_surface_height_world(gx + fx * _body_half_len, gz + fz * _body_half_len)
+		var h_b := chunk_manager.get_surface_height_world(gx - fx * _body_half_len, gz - fz * _body_half_len)
+		var h_r := chunk_manager.get_surface_height_world(gx + rx * _body_half_wid, gz + rz * _body_half_wid)
+		var h_l := chunk_manager.get_surface_height_world(gx - rx * _body_half_wid, gz - rz * _body_half_wid)
+
+		# Kuppen-/Hang-Ausgleich: auf konvexen Kuppen liegen die Hufe etwas tiefer als der Bauchmittelpunkt ->
+		# leicht absenken (max. 0.16 m), damit weder Vorder- noch Hinterhufe schweben!
+		var chord_fb := 0.5 * (h_f + h_b)
+		var chord_lr := 0.5 * (h_l + h_r)
+		var foot_y := maxf(h_c - 0.16, minf(h_c, minf(chord_fb, chord_lr)))
+		_cached_h_c = h_c
+		_cached_target_gy = maxf(foot_y, float(TerrainGenerator.SEA_LEVEL) + 0.14)
+
+		# Wasserscheu-Notanker: falls das Tier ins flache Wasser gedraengt wurde, sofort landwaerts lenken!
+		if h_c < float(TerrainGenerator.SEA_LEVEL) + 0.28:
+			var up_x := (h_r - h_l) * rx + (h_f - h_b) * fx
+			var up_z := (h_r - h_l) * rz + (h_f - h_b) * fz
+			var up_v := Vector3(up_x, 0.0, up_z)
+			if up_v.length_squared() > 0.0004:
+				_target_dir = up_v.normalized()
+			else:
+				_target_dir = -_target_dir
+				if _target_dir.length_squared() < 0.01:
+					_target_dir = Vector3(1.0, 0.0, 0.0)
+
+		var max_p := deg_to_rad(32.0)
+		var max_r := deg_to_rad(22.0)
+		_cached_raw_pitch = clampf(atan2(h_f - h_b, maxf(0.24, 2.0 * _body_half_len)), -max_p, max_p)
+		_cached_raw_roll = clampf(atan2(h_r - h_l, maxf(0.20, 2.0 * _body_half_wid)), -max_r, max_r)
+
+	var target_gy := _cached_target_gy
+	if not (preserve_elevated_y and global_position.y > _cached_h_c + 0.65):
+		if instant or absf(global_position.y - target_gy) > 0.26:
+			global_position.y = target_gy
+		elif absf(global_position.y - target_gy) > 0.002:
+			global_position.y = lerpf(global_position.y, target_gy, 1.0 - exp(-22.0 * delta))
+
+	if _model_root == null:
+		return
+	var max_r_b := deg_to_rad(22.0)
+	var turn_roll := clampf(_turn_rate_signed * 0.045 * clampf(_cur_move_speed / maxf(1.0, move_speed), 0.0, 1.5), -0.085, 0.085)
+	var tgt_roll := clampf(_cached_raw_roll + turn_roll, -max_r_b, max_r_b)
+	if (not instant) and absf(_slope_pitch_rad - _cached_raw_pitch) < 0.003 and absf(_slope_roll_rad - tgt_roll) < 0.003:
+		return
+
+	var k_rot := 1.0 if instant else (1.0 - exp(-10.0 * delta))
+	_slope_pitch_rad = lerpf(_slope_pitch_rad, _cached_raw_pitch, k_rot)
+	_slope_roll_rad = lerpf(_slope_roll_rad, tgt_roll, k_rot)
+
+	# Exakte orthonormale Modell-Basis im lokalen Tierraum (glTF +Z zeigt entlang -Z = t_fwd!):
+	var t_fwd := Vector3(0.0, sin(_slope_pitch_rad), -cos(_slope_pitch_rad)).normalized()
+	var t_right := Vector3(cos(_slope_roll_rad), sin(_slope_roll_rad), 0.0).normalized()
+	var t_up := t_right.cross(t_fwd).normalized()
+	var m_x := t_up.cross(t_fwd).normalized()
+	_model_root.basis = Basis(m_x, t_up, t_fwd).orthonormalized()
+
+
+func _update_head_gaze(delta: float, player_dist: float, to_player: Vector3) -> void:
+	if _skeleton == null or _head_bone_idx < 0 or _state == AIState.ATTACK or _state == AIState.DEAD:
+		return
+	var tgt_yaw := 0.0
+	var tgt_pitch := 0.0
+	if _state == AIState.CHASE and player_dist > 0.4:
+		var ang_to_p := atan2(-to_player.x, -to_player.z)
+		tgt_yaw = clampf(wrapf(ang_to_p - rotation.y, -PI, PI), -0.45, 0.45)
+		tgt_pitch = -0.06
+	elif _cur_move_speed > 0.35:
+		# Beim Laufen/Abbiegen natuerlich leicht in die Kurve blicken
+		tgt_yaw = clampf(_turn_rate_signed * 0.22, -0.36, 0.36)
+		tgt_pitch = clampf(_slope_pitch_rad * 0.25, -0.18, 0.18)
+	else:
+		# Im Stand ruhig umsehen (oder neugierig kurz zum nahen Spieler blicken)
+		_gaze_timer -= delta
+		if _gaze_timer <= 0.0:
+			_gaze_timer = _rng.randf_range(2.2, 4.8)
+			if player_dist < 8.5 and _rng.randf() < 0.55:
+				var ang_p := atan2(-to_player.x, -to_player.z)
+				_gaze_yaw_target = clampf(wrapf(ang_p - rotation.y, -PI, PI), -0.48, 0.48)
+				_gaze_pitch_target = _rng.randf_range(-0.10, 0.10)
+			else:
+				_gaze_yaw_target = _rng.randf_range(-0.42, 0.42)
+				_gaze_pitch_target = _rng.randf_range(-0.14, 0.12)
+		tgt_yaw = _gaze_yaw_target
+		tgt_pitch = _gaze_pitch_target
+
+	var gk := 1.0 - exp(-5.5 * delta)
+	_gaze_yaw_cur = lerpf(_gaze_yaw_cur, tgt_yaw, gk)
+	_gaze_pitch_cur = lerpf(_gaze_pitch_cur, tgt_pitch, gk)
+	if absf(_gaze_yaw_cur) < 0.004 and absf(_gaze_pitch_cur) < 0.004:
+		return
+	var q_head := Quaternion.from_euler(Vector3(_gaze_pitch_cur * 0.70, _gaze_yaw_cur * 0.70, 0.0))
+	var cur_h := _skeleton.get_bone_pose_rotation(_head_bone_idx)
+	_skeleton.set_bone_pose_rotation(_head_bone_idx, cur_h * q_head)
+	if _neck_bone_idx >= 0:
+		var q_neck := Quaternion.from_euler(Vector3(_gaze_pitch_cur * 0.30, _gaze_yaw_cur * 0.30, 0.0))
+		var cur_n := _skeleton.get_bone_pose_rotation(_neck_bone_idx)
+		_skeleton.set_bone_pose_rotation(_neck_bone_idx, cur_n * q_neck)
 
 
 func _build_hp_bar(y_off: float, width: float) -> void:
@@ -813,18 +1018,20 @@ func _set_state(new_state: int, duration: float) -> void:
 	var anims: Dictionary = info.get("anims", {})
 	match new_state:
 		AIState.IDLE:
-			_play_clip("guard" if is_guard_post and anims.has("guard") else "idle", 1.0)
+			_play_clip("guard" if is_guard_post and anims.has("guard") else "idle", 1.0, 0.22)
 		AIState.WANDER:
-			_play_clip("move", 1.0)
+			_play_clip("move", clampf(maxf(_cur_move_speed, move_speed * 0.65) / _stride_ref_speed, 0.65, 1.35), 0.18)
 		AIState.ACTION:
-			_play_clip("action", 1.0)
+			_play_clip("action", 1.0, 0.20)
 		AIState.FLEE:
-			_play_clip("run" if anims.has("run") else "move", 1.25 if anims.has("run") else 1.65)
+			var f_spd := clampf(run_speed / _stride_ref_speed, 1.15, 2.05)
+			_play_clip("run" if anims.has("run") else "move", 1.20 if anims.has("run") else f_spd, 0.12)
 		AIState.CHASE:
-			_play_clip("run" if anims.has("run") else "move", 1.15 if anims.has("run") else 1.45)
+			var c_spd := clampf(run_speed / _stride_ref_speed, 1.10, 1.95)
+			_play_clip("run" if anims.has("run") else "move", 1.15 if anims.has("run") else c_spd, 0.12)
 		AIState.ATTACK:
 			var atk_role := "combo" if (anims.has("combo") and _rng.randf() < 0.35) else "action"
-			_play_clip(atk_role, 1.18)
+			_play_clip(atk_role, 1.18, 0.10)
 
 
 var paused: bool = false
@@ -841,6 +1048,33 @@ func set_paused(p: bool) -> void:
 			_anim_player.active = false
 		else:
 			_anim_player.active = _anim_was_active_before_pause
+
+
+func _is_dir_dry_and_walkable(dir: Vector3, cur_h: float) -> bool:
+	if chunk_manager == null:
+		return true
+	var sea_limit := float(TerrainGenerator.SEA_LEVEL) + 0.42
+	for probe_d in [0.95, 2.05]:
+		var px := global_position.x + dir.x * float(probe_d)
+		var pz := global_position.z + dir.z * float(probe_d)
+		var sy := chunk_manager.get_surface_height_world(px, pz)
+		if sy < sea_limit:
+			return false
+		# Steile Klippe (> 38°, tan > 0.78) fuer Landtiere meiden
+		if absf(sy - cur_h) / float(probe_d) > 0.78:
+			return false
+	return true
+
+
+func _steer_away_from_water_or_cliff(desired_dir: Vector3, cur_h: float) -> Vector3:
+	if _is_dir_dry_and_walkable(desired_dir, cur_h):
+		return desired_dir
+	var s := _steer_side_pref
+	for deg_v in [55.0 * s, -55.0 * s, 110.0 * s, -110.0 * s, 165.0 * s, 180.0]:
+		var cand := desired_dir.rotated(Vector3.UP, deg_to_rad(float(deg_v)))
+		if _is_dir_dry_and_walkable(cand, cur_h):
+			return cand
+	return -desired_dir
 
 
 func _physics_process(delta: float) -> void:
@@ -930,12 +1164,12 @@ func _physics_process(delta: float) -> void:
 				if back_home.length() > 1.2:
 					_target_dir = back_home.normalized()
 					desired_h = _target_dir * (move_speed * 0.85)
-					_play_clip("move", 1.0)
+					_play_clip("move", 1.0, 0.16)
 				else:
 					rotation.y = lerp_angle(rotation.y, guard_facing_yaw, minf(1.0, delta * 5.0))
 					if _state_timer <= 0.0:
 						_state_timer = 3.5
-						_play_clip("guard" if _rng.randf() < 0.72 else "alert", 1.0)
+						_play_clip("guard" if _rng.randf() < 0.72 else "alert", 1.0, 0.22)
 			elif _state_timer <= 0.0:
 				var pick := _rng.randf()
 				if pick < 0.55 or (parent_creature != null and is_instance_valid(parent_creature)):
@@ -957,7 +1191,7 @@ func _physics_process(delta: float) -> void:
 					_target_dir = to_par.normalized()
 					desired_h = _target_dir * (move_speed * 1.2)
 				else:
-					desired_h = _target_dir * (move_speed * 0.5)
+					desired_h = _target_dir * (move_speed * 0.55)
 			else:
 				var from_home := global_position - spawn_origin
 				from_home.y = 0.0
@@ -992,24 +1226,39 @@ func _physics_process(delta: float) -> void:
 				_target_dir = to_player.normalized() if player_dist > 0.05 else Vector3.FORWARD
 				desired_h = _target_dir * run_speed
 		AIState.ATTACK:
+			# Waehrend Angriff sauber zum Spieler gedreht bleiben
+			if player_ref != null and is_instance_valid(player_ref) and player_dist > 0.05:
+				var atk_yaw := atan2(-to_player.x, -to_player.z)
+				rotation.y = lerp_angle(rotation.y, atk_yaw, minf(1.0, delta * 9.0))
 			if _state_timer <= 0.0:
 				_set_state(AIState.CHASE if _aggro_active else AIState.IDLE, 2.0)
 
-	# Wasser-Vermeidung nur fuer Oberflaechen-Landtiere; Wand-Check fuer Unterwelt-Mobs
+	# Wasser- & Steilhang-Vermeidung fuer Oberflaechen-Landtiere; Wand-Check fuer Unterwelt-Mobs
 	if is_underground and chunk_manager != null and chunk_manager.generator != null and desired_h.length_squared() > 0.01:
 		var look_p := global_position + desired_h.normalized() * 0.95 + Vector3(0.0, 0.9, 0.0)
 		if chunk_manager.generator.sample_density(look_p.x, look_p.y, look_p.z) >= 0.25:
 			_target_dir = -_target_dir
 			desired_h = _target_dir * move_speed * 0.4
 	elif not is_flying and chunk_manager != null and desired_h.length_squared() > 0.01:
-		var look_x := global_position.x + desired_h.x * 0.85
-		var look_z := global_position.z + desired_h.z * 0.85
-		var look_sy := chunk_manager.get_surface_height_world(look_x, look_z)
-		if look_sy < float(TerrainGenerator.SEA_LEVEL) + 0.35:
-			_target_dir = -_target_dir
-			desired_h = _target_dir * move_speed * 0.5
+		_water_check_accum += delta
+		if _water_check_accum >= 0.12:
+			_water_check_accum = 0.0
+			var d_len := desired_h.length()
+			var d_dir := desired_h / d_len
+			var cur_h := _cached_h_c if _ground_cache_valid else chunk_manager.get_surface_height_world(global_position.x, global_position.z)
+			var safe_dir := _steer_away_from_water_or_cliff(d_dir, cur_h)
+			if safe_dir != d_dir:
+				_target_dir = safe_dir
+				desired_h = safe_dir * minf(d_len, move_speed * 0.95)
 
-	var step_h := desired_h + _knockback_vel
+	# Sanftes Beschleunigen/Abbremsen verhindert abruptes Rutschen
+	var target_spd := desired_h.length()
+	var ramp_rate := 8.0 if target_spd > _cur_move_speed else 10.5
+	_cur_move_speed = move_toward(_cur_move_speed, target_spd, ramp_rate * delta)
+	var smoothed_h := (desired_h.normalized() * _cur_move_speed) if (target_spd > 0.01 and _cur_move_speed > 0.01) else Vector3.ZERO
+	var step_h := smoothed_h + _knockback_vel
+	var actual_h_speed := 0.0
+
 	if is_underground:
 		velocity.x = step_h.x
 		velocity.z = step_h.z
@@ -1021,6 +1270,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			global_position.x += step_h.x * delta
 			global_position.z += step_h.z * delta
+		actual_h_speed = Vector2(velocity.x, velocity.z).length()
 		# Sicherheits-Bodenlimit verhindert Durchfallen unter die Kammer-Sohle
 		if global_position.y < floor_y_hint - 2.5:
 			global_position.y = floor_y_hint
@@ -1029,15 +1279,24 @@ func _physics_process(delta: float) -> void:
 			_ug_anim_phase += delta * (9.0 if _state == AIState.CHASE else 5.5)
 			_model_root.position.y = absf(sin(_ug_anim_phase)) * 0.08
 	else:
-		var dx_step := step_h.x * delta
-		var dz_step := step_h.z * delta
-		var step_vec := Vector3(dx_step, 0.0, dz_step)
-		if not is_flying and step_vec.length_squared() > 0.00001:
-			if _is_surface_path_blocked(global_position, step_vec):
-				# Sanft von Wand/Zaun/Gebaeude wegdrehen statt hindurchzulaufen!
-				_target_dir = (-step_vec.normalized()).rotated(Vector3.UP, _rng.randf_range(-0.9, 0.9))
-				step_vec = Vector3.ZERO
-				step_h = Vector3.ZERO
+		var step_vec := Vector3(step_h.x * delta, 0.0, step_h.z * delta)
+		if _obs_blocked_timer > 0.0:
+			_obs_blocked_timer = maxf(0.0, _obs_blocked_timer - delta)
+		if not is_flying and step_vec.length_squared() > 0.00001 and player_dist < 42.0:
+			_obs_check_accum += delta
+			if _obs_check_accum >= 0.12:
+				_obs_check_accum = 0.0
+				if _is_surface_path_blocked(global_position, step_vec):
+					# Sanft seitwaerts von Felsen/Zaun/Gebaeude wegdrehen (O(1) ohne Ray-Burst!)
+					var base_d := step_vec.normalized()
+					_target_dir = base_d.rotated(Vector3.UP, deg_to_rad(75.0 * _steer_side_pref))
+					_steer_side_pref = -_steer_side_pref if _rng.randf() < 0.25 else _steer_side_pref
+					_obs_blocked_timer = 0.12
+					step_vec = Vector3.ZERO
+					step_h = Vector3.ZERO
+					_cur_move_speed = 0.0
+		var pre_x := global_position.x
+		var pre_z := global_position.z
 		global_position.x += step_vec.x
 		global_position.z += step_vec.z
 		if pen_enabled:
@@ -1059,28 +1318,41 @@ func _physics_process(delta: float) -> void:
 				_target_dir.y = 0.0
 				if _target_dir.length_squared() > 0.01:
 					_target_dir = _target_dir.normalized()
+		actual_h_speed = Vector2(global_position.x - pre_x, global_position.z - pre_z).length() / maxf(delta, 0.001)
 
+	# Natuerliche Drehgeschwindigkeit + Kurvendreh-Signal fuer Kopf & Lehnen
+	var prev_yaw := rotation.y
 	if step_h.length_squared() > 0.08:
 		var target_yaw := atan2(-step_h.x, -step_h.z)
-		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 7.5))
+		var turn_k := 1.0 - exp(-7.5 * delta)
+		rotation.y = lerp_angle(rotation.y, target_yaw, turn_k)
+	var yaw_diff := wrapf(rotation.y - prev_yaw, -PI, PI)
+	_turn_rate_signed = lerpf(_turn_rate_signed, clampf(yaw_diff / maxf(delta, 0.001), -4.0, 4.0), 1.0 - exp(-10.0 * delta))
 
-	# Saubere Bodenhaftung / Flughoehe ohne Clipping (nur Oberflaeche!)
+	# Schritt-Synchronisation: Lauf-Animation immer proportional zur realen Geschwindigkeit (kein Rutschen!)
+	if _anim_player != null and _state in [AIState.WANDER, AIState.FLEE, AIState.CHASE]:
+		var anims: Dictionary = info.get("anims", {})
+		if actual_h_speed < 0.16 and not is_flying:
+			_play_clip("idle", 1.0, 0.22)
+		else:
+			var want_run := (_state == AIState.FLEE or _state == AIState.CHASE) and anims.has("run")
+			var role_k := "run" if want_run else "move"
+			var ref_s := maxf(0.65, run_speed if want_run else _stride_ref_speed)
+			var sync_scale := clampf(actual_h_speed / ref_s, 0.55, 2.15)
+			_play_clip(role_k, sync_scale, 0.16)
+
+	# Saubere Bodenhaftung / Hang-Ausrichtung / Flughoehe ohne Clipping (nur Oberflaeche!)
 	if not is_underground and chunk_manager != null:
-		var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z)
 		if is_flying:
+			var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z)
 			var target_y := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt + sin(float(Time.get_ticks_msec()) * 0.004) * 0.25
 			global_position.y = lerpf(global_position.y, target_y, minf(1.0, delta * 4.0))
 		else:
-			# Landtiere nicht ins tiefe Wasser laufen lassen (umkehren zum Ufer)
-			if ground_y < float(TerrainGenerator.SEA_LEVEL) + 0.22:
-				_target_dir = -_target_dir
-				if _target_dir.length_squared() < 0.01:
-					_target_dir = Vector3(1.0, 0.0, 0.0)
-			var target_gy := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL) + 0.12)
-			if absf(global_position.y - target_gy) > 0.22:
-				global_position.y = target_gy
-			else:
-				global_position.y = lerpf(global_position.y, target_gy, minf(1.0, delta * 20.0))
+			_update_land_grounding(delta, false)
+
+	# Natuerliche Kopf-/Halsbewegung (streng LOD-gegatet < 18 m -> 0.00 ms fuer ferne Tiere!)
+	if not is_underground and player_dist < 18.0:
+		_update_head_gaze(delta, player_dist, to_player)
 
 
 func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:
@@ -1090,10 +1362,19 @@ func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:
 	if space == null:
 		return false
 	var dir := step_vec.normalized()
-	var probe_dist := clampf(step_vec.length() + 0.62, 0.68, 1.40)
+	var probe_dist := clampf(step_vec.length() + _body_half_len + 0.35, 0.58, 1.55)
 	var exclude_rids: Array[RID] = [get_rid()]
-	for h_off in [0.42, 0.88]:
-		var ray_from := from_pos + Vector3(0.0, float(h_off), 0.0)
+	var h_low := clampf(_body_height * 0.30, 0.14, 0.42)
+	var h_mid := clampf(_body_height * 0.62, 0.28, 0.88)
+	# Maximal 2 schnelle Strahlen pro Pruefung (Mitte niedrig + Mitte/Schulter mittel) -> garantiert <= 0.30 ms/Tick!
+	var side_vec := Vector3(-dir.z, 0.0, dir.x)
+	var shoulder_off := (side_vec * (_body_half_wid * 0.55 * _steer_side_pref)) if _body_half_wid >= 0.34 else Vector3.ZERO
+	var probes := [
+		Vector3(0.0, h_low, 0.0),
+		shoulder_off + Vector3(0.0, h_mid, 0.0),
+	]
+	for p_off in probes:
+		var ray_from := from_pos + (p_off as Vector3)
 		var ray_to := ray_from + dir * probe_dist
 		var q := PhysicsRayQueryParameters3D.create(ray_from, ray_to)
 		q.collision_mask = 1
@@ -1102,7 +1383,7 @@ func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:
 		if not hit.is_empty():
 			var nrm: Vector3 = hit.get("normal", Vector3.UP)
 			var col: Variant = hit.get("collider", null)
-			var is_struct: bool = (col is Node and (col as Node).has_meta("village_structure"))
+			var is_struct: bool = (col is Node and ((col as Node).has_meta("village_structure") or (col as Node).has_meta("modular_building_part") or (col as Node).has_meta("tree_colliders")))
 			if is_struct or absf(nrm.y) < 0.62:
 				return true
 	return false

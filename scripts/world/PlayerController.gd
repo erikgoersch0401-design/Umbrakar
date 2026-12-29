@@ -55,6 +55,7 @@ var is_swimming: bool = false
 var is_crouching: bool = false
 var is_climbing: bool = false
 var is_sitting: bool = false
+var is_blocking: bool = false
 var _seat_pos: Vector3 = Vector3.ZERO
 var _seat_yaw_deg: float = 0.0
 var _seat_label: String = ""
@@ -694,14 +695,18 @@ func sync_equipped_tool() -> void:
 	hands_changed.emit(r_id, l_id)
 
 
+func has_shield_equipped() -> bool:
+	return ItemCatalog.is_shield(get_left_equipped_item_id()) or ItemCatalog.is_shield(get_right_equipped_item_id())
+
+
 func get_equipped_shield_reduction() -> float:
 	var l_id := get_left_equipped_item_id()
 	var r_id := get_right_equipped_item_id()
 	var best := maxf(ItemCatalog.get_shield_reduction(l_id), ItemCatalog.get_shield_reduction(r_id))
 	if best <= 0.0:
 		return 0.0
-	# Aktives Blocken (rechte Maustaste mit Schild in linker Hand) -> voller Schildschutz, sonst passiver Schutz (55 %)
-	var actively_blocking := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	# Aktives Blocken (rechte Maustaste mit Schild in linker oder rechter Hand) -> voller Schildschutz, sonst passiver Schutz (55 %)
+	var actively_blocking := is_blocking or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	return best if actively_blocking else (best * 0.55)
 
 
@@ -1307,12 +1312,27 @@ func _update_avatar_and_camera(delta: float, cur_vel: Vector3, grounded: bool, f
 		else:
 			_camera.h_offset = 0.0
 			_camera.v_offset = 0.0
+	var want_block := (
+		not paused
+		and not is_dead
+		and not flying
+		and not swimming
+		and not is_climbing
+		and not is_sitting
+		and has_shield_equipped()
+		and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	)
+	is_blocking = want_block
+
 	if _avatar != null:
 		var h_vel := Vector3(cur_vel.x, 0.0, cur_vel.z)
 		if _fp_tool_rig != null:
-			_fp_tool_rig.set_move_speed(h_vel.length())
+			_fp_tool_rig.set_motion_context(h_vel.length(), sprinting, is_crouching, grounded)
+			_fp_tool_rig.set_blocking(is_blocking and ItemCatalog.is_shield(get_right_equipped_item_id()))
 		if _fp_tool_rig_left != null:
-			_fp_tool_rig_left.set_move_speed(h_vel.length())
+			_fp_tool_rig_left.set_motion_context(h_vel.length(), sprinting, is_crouching, grounded)
+			_fp_tool_rig_left.set_blocking(is_blocking and ItemCatalog.is_shield(get_left_equipped_item_id()))
+		_avatar.set_blocking(is_blocking)
 		var cur_move_in := Vector2.ZERO
 		if Input.is_action_pressed("move_forward"):
 			cur_move_in.y -= 1.0
@@ -2311,6 +2331,8 @@ func _try_secondary_action() -> void:
 				cl_parts.append("+%d Ausdauer" % int(round(st_gained_l)))
 			status_message.emit("%s genutzt (%s)" % [str(cl_res.get("name", "")), " · ".join(cl_parts) if not cl_parts.is_empty() else "erfrischt"])
 			return
+	if has_shield_equipped():
+		return
 	if not fly_mode and inventory != null:
 		if inventory.has_item("erde", 1):
 			if _try_sculpt(false):

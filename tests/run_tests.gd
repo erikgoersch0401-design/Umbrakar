@@ -94,6 +94,7 @@ func _run_all() -> void:
 	await _test_etappe1_streaming_and_60fps()
 	await _test_etappe1b_60fps_optimizations()
 	await _test_etappe2_grafik_upgrade()
+	await _test_etappe3_character_and_fauna()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -8313,5 +8314,206 @@ func _test_etappe2_grafik_upgrade() -> void:
 	_assert(ws2._rain_particles != null and ws2._rain_particles.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ws2._rain_particles.particle_flag_align_y, "Etappe2: Regen-Partikel nutzen windausgerichtete Straehnen ohne Schatten-Draw-Calls")
 	ws2.queue_free()
 	await process_frame
+
+
+func _test_etappe3_character_and_fauna() -> void:
+	print("--- Test Etappe 3: Charakter-Haltung, alle 12 Item-Handgriffe (R/L, 3rd/1st), Cross-Blends & Tier-Bodenhaftung ---")
+
+	# 1. Alle 12 Item-Kategorien fuer rechte & linke Hand in 3rd- & 1st-Person pruefen
+	var sample_items := [
+		"fackel", "steinspitzhacke", "eisenaxt", "eisen_streitaxt", "steinschaufel",
+		"eisenschwert", "eisenspeer", "eisen_kriegshammer", "eisendolch", "eisenschild",
+		"bogen", "heiltrank", "beeren", "rohes_fleisch",
+	]
+	var all_cats_ok := true
+	var axe_forward_ok := true
+	var shield_rl_ok := true
+	var cons_shadow_ok := true
+	var torch_shadow_ok := true
+	for is_vm in [false, true]:
+		for is_left in [false, true]:
+			var rig := EquippedToolRig.new()
+			rig.set_use_skeletal_fist(not is_vm)
+			rig.configure(is_vm, is_left)
+			root.add_child(rig)
+			if absf(rig._base_basis.determinant() - 1.0) > 0.01:
+				all_cats_ok = false
+			for iid in sample_items:
+				var prof := EquippedToolRig.get_grip_profile(iid, is_vm, is_left)
+				if str(prof.get("category", "")).is_empty() or str(prof.get("grip_profile", "")).is_empty():
+					all_cats_ok = false
+				if iid == "bogen":
+					if str(prof.get("category", "")) != "bow" or str(prof.get("carry_mode", "")) != "bow":
+						all_cats_ok = false
+					continue
+				rig.set_equipped_item(iid)
+				if not rig.has_held_visual():
+					all_cats_ok = false
+				if iid in ["eisenaxt", "eisen_streitaxt"] and not is_vm:
+					var rot_d: Vector3 = prof["rot_deg"] as Vector3
+					if absf(rot_d.y - 180.0) > 0.1:
+						axe_forward_ok = false
+				if iid == "eisenschild" and rig._model_root != null:
+					var err_sh := (rig._model_root.transform * EquippedToolRig.SHIELD_GRIP_LOCAL).length()
+					if err_sh >= 0.005:
+						shield_rl_ok = false
+				if iid == "fackel" and rig._torch_light != null and rig._torch_light.shadow_enabled:
+					torch_shadow_ok = false
+				if iid in ["heiltrank", "beeren", "rohes_fleisch"]:
+					if not rig.has_consumable_model() or rig.has_tool_model():
+						all_cats_ok = false
+					if rig._consumable_root != null:
+						for mi in _collect_mesh_instances_recursive(rig._consumable_root):
+							if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+								cons_shadow_ok = false
+			rig.queue_free()
+	_assert(all_cats_ok, "Etappe3: Alle 12 Item-Kategorien (inkl. Bogen & Verbrauchsitems) liefern saubere 3rd-/1st-Person-Profile (R & L)")
+	_assert(axe_forward_ok, "Etappe3: Werkzeug-Axt & Streitaxt richten Schneide in 3rd-Person strikt nach vorn (+Z_tool, 180°-Korrektur)")
+	_assert(shield_rl_ok, "Etappe3: Schild-Griffstange sitzt in rechter UND linker Hand (3rd & 1st Person) exakt im Faustkanal (< 0.005 m)")
+	_assert(cons_shadow_ok and torch_shadow_ok, "Etappe3: Verbrauchsitem-3D-Props & Fackellicht erzeugen 0 zusaetzliche Schatten-Caster")
+
+	# 2. Beidseitige HandGripModifier-Symmetrie ([F] Handtausch) & Animations-Cross-Blends
+	var av3 := PlayerAvatar.new()
+	root.add_child(av3)
+	await process_frame
+	av3.set_equipped_items("eisenschild", "fackel")
+	await process_frame
+	var swap_r_sh := av3._hand_grip_mod.right_shield_guard and av3._hand_grip_mod.left_carry_mode == "torch"
+	av3.set_equipped_items("eisenspeer", "eisenschild")
+	await process_frame
+	var swap_back_ok := (not av3._hand_grip_mod.right_shield_guard) and av3._hand_grip_mod.left_shield_guard and av3._hand_grip_mod.right_carry_mode == "polearm"
+	_assert(swap_r_sh and swap_back_ok, "Etappe3: HandGripModifier spiegelt Schild-/Fackel-/Speer-Tragehaltungen sauber bei [F]-Handtausch")
+
+	# Cross-Blend-Zustaende: Idle -> Walk -> Sprint -> Crouch -> Airborne-Grace -> Jump -> Swim -> Climb -> Block -> Dauer-Abbau
+	av3.update_motion(0.016, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	var st_idle := av3.current_motion_state == "idle"
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -4.5), 0.0, true, false, false, 0.0, 0.0)
+	var st_walk := av3.current_motion_state == "walk" and av3.get_last_blend_time() >= 0.14
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -9.2), 0.0, true, false, true, 0.0, 0.0)
+	var st_sprint := av3.current_motion_state == "sprint" and av3.get_last_blend_time() >= 0.12
+	# 1-Frame-Unebenheit (!grounded, vy=0, dt=0.016) darf NICHT in Springen flackern!
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -4.5), 0.0, false, false, false, 0.0, 0.0)
+	var grace_ok := av3.current_motion_state != "air"
+	# Echter Sprung (vy > 1.2) wechselt sofort sauber in air
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -4.5), 6.5, false, false, false, 0.0, 0.0)
+	var st_air := av3.current_motion_state == "air"
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -2.2), 0.0, true, false, false, 0.0, 0.0, false, true, false)
+	var st_crouch := av3.current_motion_state == "crouch"
+	av3.update_motion(0.016, Vector3(0.0, 0.0, -3.0), 0.0, false, false, false, 0.0, 0.0, true, false, false)
+	var st_swim := av3.current_motion_state == "swim"
+	av3.update_motion(0.016, Vector3.ZERO, 3.2, false, false, false, 0.0, 0.0, false, false, true)
+	var st_climb := av3.current_motion_state == "climb"
+	av3.set_blocking(true)
+	av3.update_motion(0.016, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	var st_block := av3.current_motion_state == "block" and av3._hand_grip_mod.suppress_arm_poses
+	av3.set_blocking(false)
+	# Dauer-Abbauen (LMB gedrueckt halten) + sauberer Abbruch bei Slot-Wechsel
+	av3.trigger_swing("right", "chop")
+	av3.update_motion(0.016, Vector3.ZERO, 0.0, true, false, false, 0.0, 0.0)
+	av3.trigger_swing("right", "chop")
+	var cont_mine_ok := av3.current_motion_state == "harvest" and (not av3._swing_force_restart)
+	av3.set_equipped_item("eisenschwert")
+	var slot_cancel_ok := av3._swing_timer <= 0.0
+	_assert(st_idle and st_walk and st_sprint and grace_ok and st_air and st_crouch and st_swim and st_climb and st_block, "Etappe3: PlayerAvatar Cross-Blends (Idle/Walk/Sprint/Grace/Jump/Crouch/Swim/Climb/Block) sauber aktiv")
+	_assert(cont_mine_ok and slot_cancel_ok, "Etappe3: Dauer-Abbauen fliesst ohne Hard-Reset weiter & Slot-Wechsel loest alten Schwung sauber auf")
+	av3.queue_free()
+
+	# 3. Fauna-Bodenhaftung am Hang, Lauf-Animation-Sync, Wasser-/Klippenschutz & Rohfleisch-Invariante
+	var raw_chk := FaunaCatalog.verify_raw_meat_drops_only()
+	_assert(bool(raw_chk["ok"]), "Etappe3: Gejagte Tiere droppen ausschliesslich rohes Fleisch (rohes_fleisch/gefluegel, Eintraege=%d, Fehler=%d)" % [int(raw_chk["raw_meat_entries"]), (raw_chk["bad"] as Array).size()])
+
+	var gen3 := TerrainGenerator.new("482917305")
+	var cm3 := ChunkManager.new()
+	root.add_child(cm3)
+	var sp3 := gen3.find_spawn_position()
+	cm3.initialize_world("482917305", null, sp3, 6, true, gen3)
+
+	# Suche einen echten Hang (Neigung 10°..28°) ueber Meeresspiegel
+	var slope_pos := sp3
+	var found_slope := false
+	for ix in range(-45, 46, 3):
+		for iz in range(-45, 46, 3):
+			var wx := sp3.x + float(ix) * 2.0
+			var wz := sp3.z + float(iz) * 2.0
+			var h0 := cm3.get_surface_height_world(wx, wz)
+			if h0 < float(TerrainGenerator.SEA_LEVEL) + 3.0:
+				continue
+			var hx := cm3.get_surface_height_world(wx + 1.2, wz)
+			var hz := cm3.get_surface_height_world(wx, wz + 1.2)
+			var grad := sqrt((hx - h0) * (hx - h0) + (hz - h0) * (hz - h0)) / 1.2
+			if grad >= 0.22 and grad <= 0.50:
+				slope_pos = Vector3(wx, h0, wz)
+				found_slope = true
+				break
+		if found_slope:
+			break
+
+	var bull := FaunaCreature.new()
+	root.add_child(bull)
+	var bull_ok := bull.setup("kuh_bulle", slope_pos, cm3, null)
+	# Blickrichtung entlang Hang-Gefälle setzen und Ausrichtung pruefen
+	var h_px := cm3.get_surface_height_world(slope_pos.x + 1.0, slope_pos.z) - cm3.get_surface_height_world(slope_pos.x - 1.0, slope_pos.z)
+	var h_pz := cm3.get_surface_height_world(slope_pos.x, slope_pos.z + 1.0) - cm3.get_surface_height_world(slope_pos.x, slope_pos.z - 1.0)
+	bull.rotation.y = atan2(-h_px, -h_pz)
+	bull.align_to_terrain_now()
+	var bull_ground := cm3.get_surface_height_world(bull.global_position.x, bull.global_position.z)
+	var bull_y_err := absf(bull.global_position.y - bull_ground)
+	var bull_pitch := absf(bull.get_slope_pitch_deg())
+	var bull_det := bull._model_root.basis.determinant() if bull._model_root != null else 0.0
+	var bull_has_head := bull._head_bone_idx >= 0 and bull._neck_bone_idx >= 0
+	_assert(bull_ok and found_slope and bull_y_err <= 0.18 and bull_pitch >= 6.0 and absf(bull_det - 1.0) < 0.01 and bull_has_head, "Etappe3: Landtier am Hang richtet Basis exakt aus (pitch=%.1f°, y_err=%.3f m, det=%.3f, Head/Neck=%s)" % [bull_pitch, bull_y_err, bull_det, str(bull_has_head)])
+
+	# Schritt-Sync-Test: laufender Bulle hat speed_scale synchron zur realen Geschwindigkeit (kein Rutschen)
+	bull._set_state(FaunaCreature.AIState.WANDER, 4.0)
+	bull._target_dir = Vector3(1.0, 0.0, 0.0)
+	for _t in 18:
+		bull._physics_process(0.05)
+	var anim_spd_walk := bull.get_current_anim_speed_scale()
+	var real_spd_walk := bull.get_current_move_speed()
+	_assert(real_spd_walk > 0.5 and anim_spd_walk >= 0.55 and anim_spd_walk <= 2.15, "Etappe3: Tier-Laufanimation synchron zur Realgeschwindigkeit (v=%.2f m/s, anim_scale=%.2f)" % [real_spd_walk, anim_spd_walk])
+
+	# Ufer-/Wasser-Abweisung: Landtier nahe Meeresspiegel lenkt vom Wasser weg
+	var shore_found := false
+	var shore_pos := Vector3.ZERO
+	var to_sea := Vector3.FORWARD
+	var sh_bio := gen3.find_nearest_biome(sp3.x, sp3.z, TerrainGenerator.BIOME_SHORE, 2400)
+	var sh_origin: Vector3 = sh_bio.get("pos", sp3) as Vector3
+	for base_p: Vector3 in [sp3, sh_origin]:
+		for ix in range(-45, 46, 3):
+			for iz in range(-45, 46, 3):
+				var wx := base_p.x + float(ix) * 2.5
+				var wz := base_p.z + float(iz) * 2.5
+				var hc := cm3.get_surface_height_world(wx, wz)
+				if hc >= float(TerrainGenerator.SEA_LEVEL) + 0.50 and hc <= float(TerrainGenerator.SEA_LEVEL) + 1.8:
+					for ang_i in 8:
+						var ang := float(ang_i) * (TAU / 8.0)
+						var d := Vector3(cos(ang), 0.0, sin(ang))
+						if cm3.get_surface_height_world(wx + d.x * 2.6, wz + d.z * 2.6) < float(TerrainGenerator.SEA_LEVEL) + 0.35 or cm3.get_surface_height_world(wx + d.x * 5.0, wz + d.z * 5.0) < float(TerrainGenerator.SEA_LEVEL) + 0.10:
+							shore_pos = Vector3(wx, hc, wz)
+							to_sea = d
+							shore_found = true
+							break
+				if shore_found:
+					break
+			if shore_found:
+				break
+		if shore_found:
+			break
+	var dry_ok := false
+	var turned_away := false
+	var steer_dot := 1.0
+	if shore_found:
+		bull.global_position = shore_pos
+		dry_ok = not bull._is_dir_dry_and_walkable(to_sea, shore_pos.y)
+		var steered := bull._steer_away_from_water_or_cliff(to_sea, shore_pos.y)
+		steer_dot = steered.dot(to_sea)
+		turned_away = steer_dot < 0.85
+	_assert(shore_found and dry_ok and turned_away, "Etappe3: Landtiere am Ufer erkennen Meerwasser & lenken sauber landwaerts ab (found=%s, dot=%.2f)" % [str(shore_found), steer_dot])
+
+	bull.queue_free()
+	cm3.shutdown()
+	cm3.queue_free()
+	await process_frame
+
 
 

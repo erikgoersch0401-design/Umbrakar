@@ -809,21 +809,48 @@ func populate_around(center_pos: Vector3) -> void:
 				_enqueue_spawn(pick_id, Vector3(sx, s_y, sz), null, ckey)
 
 
+func _is_safe_land_spawn(wx: float, wz: float) -> Dictionary:
+	var sy := chunk_manager.get_surface_height_world(wx, wz)
+	if sy < float(TerrainGenerator.SEA_LEVEL) + 0.65:
+		return {"ok": false, "y": sy}
+	# Steile Klippen (> 36°) meiden, damit Tiere satt auf begehbarem Gelaende spawnen
+	var hx := chunk_manager.get_surface_height_world(wx + 1.0, wz)
+	var hz := chunk_manager.get_surface_height_world(wx, wz + 1.0)
+	var slope_tan := sqrt((hx - sy) * (hx - sy) + (hz - sy) * (hz - sy))
+	if slope_tan > 0.72:
+		return {"ok": false, "y": sy}
+	return {"ok": true, "y": sy}
+
+
+func _find_nearby_dry_spawn(wx: float, wz: float, rad: float, seed_off: float) -> Dictionary:
+	for k in 6:
+		var ang := seed_off + float(k) * (TAU / 6.0)
+		var tx := wx + cos(ang) * rad
+		var tz := wz + sin(ang) * rad
+		var res := _is_safe_land_spawn(tx, tz)
+		if bool(res["ok"]):
+			return {"ok": true, "pos": Vector3(tx, float(res["y"]), tz)}
+	return {"ok": false, "pos": Vector3.ZERO}
+
+
 func _spawn_herd_bundle(bundle: Dictionary, wx: float, wz: float, ckey: String) -> void:
 	var leader_id := str(bundle.get("leader", ""))
 	var female_id := str(bundle.get("female", ""))
 	var young_id := str(bundle.get("young", ""))
-	var sy0 := chunk_manager.get_surface_height_world(wx, wz)
+	var lead_chk := _is_safe_land_spawn(wx, wz)
+	if not bool(lead_chk["ok"]):
+		return
+	var sy0 := float(lead_chk["y"])
 	if not leader_id.is_empty():
 		_enqueue_spawn(leader_id, Vector3(wx, sy0, wz), null, ckey)
 	if not female_id.is_empty():
-		var fx := wx + 2.4
-		var fz := wz + 1.1
-		_enqueue_spawn(female_id, Vector3(fx, chunk_manager.get_surface_height_world(fx, fz), fz), null, ckey)
+		var f_sp := _find_nearby_dry_spawn(wx, wz, 2.6, 0.43)
+		if bool(f_sp["ok"]):
+			_enqueue_spawn(female_id, f_sp["pos"] as Vector3, null, ckey)
 	if not young_id.is_empty():
-		var yx := wx + 1.6
-		var yz := wz + 2.5
-		_enqueue_spawn(young_id, Vector3(yx, chunk_manager.get_surface_height_world(yx, yz), yz), null, ckey)
+		var y_sp := _find_nearby_dry_spawn(wx, wz, 2.9, 1.02)
+		if bool(y_sp["ok"]):
+			_enqueue_spawn(young_id, y_sp["pos"] as Vector3, null, ckey)
 
 
 func _populate_nearby_villages(center_pos: Vector3) -> void:
