@@ -9,11 +9,20 @@ const HOTBAR_SIZE := 8
 const BACKPACK_SIZE := 24
 const TOTAL_SLOTS := HOTBAR_SIZE + BACKPACK_SIZE
 const LEFT_HAND_SLOT := TOTAL_SLOTS
+const CLOTHING_SLOTS: Array[String] = ["head", "torso", "cloak", "accessory"]
+const CLOTHING_SLOT_LABELS := {
+	"head": "Kopf",
+	"torso": "Oberteil",
+	"cloak": "Umhang",
+	"accessory": "Accessoire",
+}
 
 var _slots: Array[Dictionary] = []
 var _left_hand: Dictionary = {}
+var _clothing_slots: Dictionary = {"head": "", "torso": "", "cloak": "", "accessory": ""}
 var infinite_mode: bool = false
 var _survival_snapshot: Array = []
+var _survival_clothing_snapshot: Dictionary = {}
 
 
 func _init() -> void:
@@ -21,6 +30,11 @@ func _init() -> void:
 	for i in TOTAL_SLOTS:
 		_slots[i] = {}
 	_left_hand = {}
+	_reset_clothing_slots()
+
+
+func _reset_clothing_slots() -> void:
+	_clothing_slots = {"head": "", "torso": "", "cloak": "", "accessory": ""}
 
 
 func set_infinite_mode(enabled: bool) -> void:
@@ -28,6 +42,7 @@ func set_infinite_mode(enabled: bool) -> void:
 		return
 	if enabled:
 		_survival_snapshot = serialize()
+		_survival_clothing_snapshot = serialize_clothing()
 		infinite_mode = true
 		populate_creative_loadout()
 	else:
@@ -35,6 +50,9 @@ func set_infinite_mode(enabled: bool) -> void:
 		if not _survival_snapshot.is_empty():
 			deserialize(_survival_snapshot)
 			_survival_snapshot.clear()
+			if not _survival_clothing_snapshot.is_empty():
+				deserialize_clothing(_survival_clothing_snapshot)
+				_survival_clothing_snapshot.clear()
 		else:
 			inventory_changed.emit()
 
@@ -82,6 +100,7 @@ func clear_all() -> void:
 	for i in TOTAL_SLOTS:
 		_slots[i] = {}
 	_left_hand = {}
+	_reset_clothing_slots()
 	inventory_changed.emit()
 
 
@@ -415,6 +434,132 @@ func get_active_armor_id() -> String:
 
 func get_armor_damage_reduction() -> float:
 	return clampf(ItemCatalog.get_armor_reduction(get_active_armor_id()), 0.0, 0.75)
+
+
+# --- Anziehbare Dorfbewohner-Kleidung (Etappe 4: 4 persistente Koerperslots head/torso/cloak/accessory) ---
+func get_equipped_clothing() -> Dictionary:
+	return _clothing_slots.duplicate()
+
+
+func get_equipped_clothing_in_slot(slot_name: String) -> String:
+	return str(_clothing_slots.get(slot_name, ""))
+
+
+func is_clothing_equipped(item_id: String) -> bool:
+	if item_id.is_empty():
+		return false
+	for slot_name in CLOTHING_SLOTS:
+		if str(_clothing_slots.get(slot_name, "")) == item_id:
+			return true
+	return false
+
+
+func equip_clothing_from_slot(slot_idx: int) -> bool:
+	if not _is_valid_slot(slot_idx):
+		return false
+	var raw := _get_slot_raw(slot_idx)
+	if raw.is_empty():
+		return false
+	var item_id := str(raw.get("id", ""))
+	if not ItemCatalog.is_clothing(item_id):
+		return false
+	var cslot := ItemCatalog.get_clothing_slot(item_id)
+	if cslot.is_empty() or not CLOTHING_SLOTS.has(cslot):
+		return false
+	var prev_id := str(_clothing_slots.get(cslot, ""))
+	if prev_id == item_id:
+		return true
+	if not infinite_mode:
+		var cnt := int(raw.get("count", 1))
+		if cnt <= 1:
+			_set_slot_raw(slot_idx, {"id": prev_id, "count": 1} if not prev_id.is_empty() else {})
+		else:
+			raw["count"] = cnt - 1
+			_set_slot_raw(slot_idx, raw)
+			if not prev_id.is_empty():
+				add_item(prev_id, 1)
+	_clothing_slots[cslot] = item_id
+	inventory_changed.emit()
+	return true
+
+
+func equip_clothing_item(item_id: String) -> bool:
+	if item_id.is_empty() or not ItemCatalog.is_clothing(item_id):
+		return false
+	var cslot := ItemCatalog.get_clothing_slot(item_id)
+	if cslot.is_empty() or not CLOTHING_SLOTS.has(cslot):
+		return false
+	if infinite_mode:
+		_clothing_slots[cslot] = item_id
+		inventory_changed.emit()
+		return true
+	for i in TOTAL_SLOTS:
+		if str(_slots[i].get("id", "")) == item_id:
+			return equip_clothing_from_slot(i)
+	if str(_left_hand.get("id", "")) == item_id:
+		return equip_clothing_from_slot(LEFT_HAND_SLOT)
+	return false
+
+
+func unequip_clothing_slot(slot_name: String, target_slot_idx: int = -1) -> bool:
+	if not CLOTHING_SLOTS.has(slot_name):
+		return false
+	var cur_id := str(_clothing_slots.get(slot_name, ""))
+	if cur_id.is_empty():
+		return false
+	if infinite_mode:
+		_clothing_slots[slot_name] = ""
+		inventory_changed.emit()
+		return true
+	if _is_valid_slot(target_slot_idx) and _get_slot_raw(target_slot_idx).is_empty():
+		_set_slot_raw(target_slot_idx, {"id": cur_id, "count": 1})
+		_clothing_slots[slot_name] = ""
+		inventory_changed.emit()
+		return true
+	var added := add_item(cur_id, 1)
+	if added <= 0:
+		return false
+	_clothing_slots[slot_name] = ""
+	inventory_changed.emit()
+	return true
+
+
+func clear_all_clothing(return_to_inventory: bool = false) -> void:
+	var changed := false
+	for slot_name in CLOTHING_SLOTS:
+		var cid := str(_clothing_slots.get(slot_name, ""))
+		if not cid.is_empty():
+			if return_to_inventory and not infinite_mode:
+				add_item(cid, 1)
+			_clothing_slots[slot_name] = ""
+			changed = true
+	if changed:
+		inventory_changed.emit()
+
+
+func serialize_clothing() -> Dictionary:
+	var out: Dictionary = {}
+	for slot_name in CLOTHING_SLOTS:
+		var cid := str(_clothing_slots.get(slot_name, ""))
+		if not cid.is_empty() and ItemCatalog.is_clothing(cid):
+			out[slot_name] = cid
+		else:
+			out[slot_name] = ""
+	return out
+
+
+func deserialize_clothing(data: Variant) -> bool:
+	_reset_clothing_slots()
+	if typeof(data) != TYPE_DICTIONARY:
+		inventory_changed.emit()
+		return false
+	var d: Dictionary = data as Dictionary
+	for slot_name in CLOTHING_SLOTS:
+		var cid := str(d.get(slot_name, ""))
+		if not cid.is_empty() and ItemCatalog.is_clothing(cid) and ItemCatalog.get_clothing_slot(cid) == slot_name:
+			_clothing_slots[slot_name] = cid
+	inventory_changed.emit()
+	return true
 
 
 # --- Fleisch-Verderben & Braten am Lagerfeuer/Ofen (v0.62.0) ---

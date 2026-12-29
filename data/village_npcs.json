@@ -1,6 +1,6 @@
 {
-  "version": "1.0",
-  "description": "Datengetriebenes 11-NPC-System & einstellbare Tagesablauf-Tabelle (Umbrakar: Hollow, Etappe 3). Eriks Laternen-Regel gilt strikt: morgens AN (06:00), abends AUS (18:30).",
+  "version": "2.0",
+  "description": "Datengetriebenes 11-NPC-System & einstellbare Tagesablauf-Tabelle (Umbrakar: Hollow, Etappe 4). Eriks Laternen-Regel gilt strikt: morgens AN (06:00), abends AUS (18:30).",
   "schedule_table": [
     { "time": "06:00", "hour": 6.0, "roles": ["laternenmeisterin"], "activity": "laternen_an", "location": "Dorfplatz & Wege", "animation": "Laterne_Bedienen" },
     { "time": "06:30", "hour": 6.5, "roles": ["all"], "activity": "aufstehen", "location": "Wohnhaeuser", "animation": "Walk_Run" },
@@ -10,7 +10,7 @@
     { "time": "13:30-18:00", "hour": 13.5, "roles": ["all"], "activity": "arbeit_nachmittag", "location": "Arbeitsplaetze & Markt", "animation": "Work" },
     { "time": "18:00", "hour": 18.0, "roles": ["haendler"], "activity": "markt_abbau", "location": "Marktstand & Lager", "animation": "Tragen" },
     { "time": "18:30", "hour": 18.5, "roles": ["laternenmeisterin"], "activity": "laternen_aus", "location": "Dorfplatz & Wege", "animation": "Laterne_Bedienen" },
-    { "time": "19:30-06:00", "hour": 19.5, "roles": ["all_civil"], "activity": "schlafen", "location": "Eigenes Bett", "animation": "Idle" }
+    { "time": "19:00-06:00", "hour": 19.0, "roles": ["all_civil"], "activity": "schlafen", "location": "Eigenes Bett", "animation": "Idle" }
   ],
   "villagers": [
     { "id": "npc_zauberer", "name": "Dorfzauberer", "role": "zauberer", "gender": "male", "outfit_id": "zauberer", "home_building": "haus_zauberer", "workplace": "haus_zauberer" },

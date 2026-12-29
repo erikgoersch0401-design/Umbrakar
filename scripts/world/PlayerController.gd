@@ -691,6 +691,8 @@ func sync_equipped_tool() -> void:
 		var active_armor := inventory.get_active_armor_id() if inventory != null and inventory.has_method("get_active_armor_id") else ""
 		if _avatar.has_method("set_equipped_armor"):
 			_avatar.set_equipped_armor(active_armor)
+		if inventory != null and inventory.has_method("get_equipped_clothing") and _avatar.has_method("set_equipped_clothing"):
+			_avatar.set_equipped_clothing(inventory.get_equipped_clothing())
 		_avatar.set_first_person_hidden(not third_person)
 	hands_changed.emit(r_id, l_id)
 

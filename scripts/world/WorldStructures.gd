@@ -74,6 +74,7 @@ var _surface_bunker_interior_lamps: Array[Dictionary] = []
 var _surface_bunker_door: BuildingDoor = null
 var _has_surface_bunker_door: bool = false
 var _last_surface_bunker_open: bool = false
+var _npc_opened_doors: Dictionary = {} # BuildingDoor -> remaining open seconds
 
 const INTERIOR_CULL_RADIUS_M: float = 44.0
 
@@ -111,8 +112,11 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 	harbor_props_meta.clear()
 	fisher_piers_meta.clear()
 	building_doors.clear()
+	_npc_opened_doors.clear()
 	village_loot_chests.clear()
 	village_wells.clear()
+	village_lanterns.clear()
+	market_stalls.clear()
 	interactive_seats.clear()
 	interactive_beds.clear()
 	farmhouse_pens.clear()
@@ -175,6 +179,12 @@ func populate(generator: TerrainGenerator, spawn_pos: Vector3, force_starter_vil
 static func is_night_lamp_time(time_of_day: float) -> bool:
 	var hour := fposmod(time_of_day * 24.0, 24.0)
 	return hour >= 18.0 or hour < 6.0
+
+
+static func is_village_lantern_lit_time(time_of_day: float) -> bool:
+	# Eriks verbindliche Laternen-Regel: morgens 06:00 AN, abends 18:30 AUS (NICHT umkehren!)
+	var hour := fposmod(time_of_day * 24.0, 24.0)
+	return hour >= 6.0 and hour < 18.5
 
 
 func _apply_night_lamp_entry(entry: Dictionary, is_on: bool) -> void:
@@ -608,18 +618,90 @@ func try_interact_underground_bunker(player_pos: Vector3, has_keycard: bool = fa
 	return {"handled": false}
 
 
-func open_door_for_npc(npc_pos: Vector3, max_dist: float = 2.35) -> bool:
+func open_door_for_npc(npc_pos: Vector3, max_dist: float = 2.65) -> bool:
 	var opened_any := false
+	var max_d_sq := max_dist * max_dist
 	for d in building_doors:
-		if d == null or not is_instance_valid(d) or d.is_open:
+		if d == null or not is_instance_valid(d) or d == _surface_bunker_door:
+			continue
+		var dp: Vector3
+		if d.has_meta("_cached_door_gpos"):
+			dp = d.get_meta("_cached_door_gpos") as Vector3
+		else:
+			dp = d.global_position
+			if d.is_inside_tree():
+				d.set_meta("_cached_door_gpos", dp)
+		var dx := dp.x - npc_pos.x
+		if absf(dx) > max_dist:
+			continue
+		var dz := dp.z - npc_pos.z
+		if absf(dz) > max_dist:
+			continue
+		if absf(dp.y - npc_pos.y) > 2.4:
+			continue
+		if (dx * dx + dz * dz) <= max_d_sq:
+			if not d.is_open:
+				d.toggle()
+				_npc_opened_doors[d] = 3.2
+				opened_any = true
+			elif _npc_opened_doors.has(d):
+				_npc_opened_doors[d] = 3.2
+	return opened_any
+
+
+func step_npc_door_autoclose(delta: float, residents: Array, player_pos: Vector3 = Vector3(1e9, 0.0, 1e9)) -> int:
+	if _npc_opened_doors.is_empty():
+		return 0
+	var closed_count := 0
+	var to_erase: Array = []
+	for d_key in _npc_opened_doors.keys():
+		var d := d_key as BuildingDoor
+		if d == null or not is_instance_valid(d) or not d.is_open:
+			to_erase.append(d_key)
 			continue
 		var dp := d.global_position
-		if absf(dp.y - npc_pos.y) > 2.2:
-			continue
-		if Vector2(dp.x - npc_pos.x, dp.z - npc_pos.z).length() <= max_dist:
-			d.toggle()
-			opened_any = true
-	return opened_any
+		var someone_near := (
+			absf(player_pos.y - dp.y) <= 2.6
+			and Vector2(player_pos.x - dp.x, player_pos.z - dp.z).length() <= 2.35
+		)
+		if not someone_near:
+			for r in residents:
+				if r == null or not is_instance_valid(r):
+					continue
+				if "is_dead" in r and bool(r.is_dead):
+					continue
+				var rp: Vector3 = r.global_position
+				if absf(rp.y - dp.y) <= 2.4 and Vector2(rp.x - dp.x, rp.z - dp.z).length() <= 2.35:
+					someone_near = true
+					break
+		if someone_near:
+			_npc_opened_doors[d_key] = 2.6
+		else:
+			var rem := float(_npc_opened_doors[d_key]) - delta
+			if rem <= 0.0:
+				d.toggle()
+				to_erase.append(d_key)
+				closed_count += 1
+			else:
+				_npc_opened_doors[d_key] = rem
+	for k in to_erase:
+		_npc_opened_doors.erase(k)
+	return closed_count
+
+
+func get_npc_opened_door_count() -> int:
+	return _npc_opened_doors.size()
+
+
+func get_church_door_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for b in village_buildings_meta:
+		var bid := str(b.get("id", ""))
+		if bid in ["haus_kirche_zwei_boegen", "wuestentempel"]:
+			var dp: Vector3 = b.get("church_door_pos", b.get("door_front", Vector3.ZERO)) as Vector3
+			if dp != Vector3.ZERO:
+				out.append(dp)
+	return out
 
 
 func find_nearest_building_door(
@@ -651,6 +733,7 @@ func try_interact_building_door(
 	if door == null:
 		return {"handled": false}
 	var opened := door.toggle()
+	_npc_opened_doors.erase(door)
 	if door == _surface_bunker_door:
 		update_surface_bunker_interior_lights()
 	return {
@@ -1571,9 +1654,13 @@ func populate_market_stall_goods(
 
 	var items: Array[Node3D] = []
 	var make_mat := func(col: Color, rough: float = 0.72) -> StandardMaterial3D:
+		var mkey := "mkt_%s_%.2f" % [col.to_html(false), rough]
+		if _pbr_cache.has(mkey):
+			return _pbr_cache[mkey] as StandardMaterial3D
 		var m := StandardMaterial3D.new()
 		m.albedo_color = col
 		m.roughness = rough
+		_pbr_cache[mkey] = m
 		return m
 
 	# 1) Brotlaibe
@@ -1581,6 +1668,7 @@ func populate_market_stall_goods(
 		var bread := MeshInstance3D.new()
 		var bm := BoxMesh.new(); bm.size = Vector3(0.24, 0.12, 0.16)
 		bread.mesh = bm; bread.material_override = make_mat.call(Color(0.72, 0.50, 0.26), 0.85)
+		bread.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		bread.position = Vector3(-0.72 + float(bi) * 0.28, 0.98, 0.22)
 		goods_root.add_child(bread); items.append(bread)
 	# 2) Apfel-Kiste mit einzelnen Aepfeln
@@ -1589,12 +1677,14 @@ func populate_market_stall_goods(
 	var cbox := MeshInstance3D.new()
 	var cbm := BoxMesh.new(); cbm.size = Vector3(0.42, 0.14, 0.30)
 	cbox.mesh = cbm; cbox.material_override = make_mat.call(Color(0.44, 0.30, 0.18), 0.88)
+	cbox.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cbox.position = Vector3(0.0, 0.07, 0.0)
 	crate.add_child(cbox)
 	for ai in 3:
 		var ap := MeshInstance3D.new()
 		var sm := SphereMesh.new(); sm.radius = 0.055; sm.height = 0.11; sm.radial_segments = 8; sm.rings = 5
 		ap.mesh = sm; ap.material_override = make_mat.call(Color(0.78, 0.20, 0.16), 0.48)
+		ap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ap.position = Vector3(-0.11 + float(ai) * 0.11, 0.15, 0.0)
 		crate.add_child(ap)
 	goods_root.add_child(crate); items.append(crate)
@@ -1603,12 +1693,14 @@ func populate_market_stall_goods(
 		var jug := MeshInstance3D.new()
 		var jm := CylinderMesh.new(); jm.top_radius = 0.055; jm.bottom_radius = 0.085; jm.height = 0.24; jm.radial_segments = 8
 		jug.mesh = jm; jug.material_override = make_mat.call(Color(0.62, 0.42, 0.30), 0.65)
+		jug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		jug.position = Vector3(0.42 + float(ji) * 0.22, 1.04, 0.20)
 		goods_root.add_child(jug); items.append(jug)
 	# 4) Stoffrolle (Umbrakar-Blau)
 	var roll := MeshInstance3D.new()
 	var rm := CylinderMesh.new(); rm.top_radius = 0.07; rm.bottom_radius = 0.07; rm.height = 0.42; rm.radial_segments = 10
 	roll.mesh = rm; roll.material_override = make_mat.call(Color(0.114, 0.388, 0.722), 0.86)
+	roll.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	roll.position = Vector3(0.86, 1.00, 0.22)
 	roll.rotation_degrees.z = 90.0
 	goods_root.add_child(roll); items.append(roll)
@@ -1617,6 +1709,7 @@ func populate_market_stall_goods(
 	shutter.name = "NightShutter"
 	var shm := BoxMesh.new(); shm.size = Vector3(2.25, 0.92, 0.08)
 	shutter.mesh = shm; shutter.material_override = make_mat.call(Color(0.28, 0.19, 0.12), 0.90)
+	shutter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shutter.position = Vector3(0.0, 1.38, 0.56)
 	shutter.visible = false
 	root.add_child(shutter)
@@ -1636,6 +1729,14 @@ func populate_market_stall_goods(
 	}
 	market_stalls.append(entry)
 	return entry
+
+
+func get_market_stalls_for_village(village_key: String = "") -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for st in market_stalls:
+		if village_key == "" or str(st.get("village_key", "")) == village_key:
+			out.append(st)
+	return out
 
 
 func set_market_stall_open(entry: Dictionary, is_open: bool, visible_count: int = -1) -> void:
@@ -2073,7 +2174,8 @@ func _place_bench_with_seat(
 	pos: Vector3,
 	yaw_deg: float,
 	style: Dictionary,
-	seat_label: String = "Dorfbank"
+	seat_label: String = "Dorfbank",
+	village_key: String = ""
 ) -> Node3D:
 	var inst := _place_prop_glb(parent, "res://assets/models/props/dorf_bank.glb", node_name, pos, yaw_deg, style, 1.0, 1.2)
 	if inst == null:
@@ -2099,6 +2201,7 @@ func _place_bench_with_seat(
 	inst.add_child(sb)
 	# dorf_bank.glb hat die Rueckenlehne bei -Z -> sitzender Spieler/NPC blickt nach +Z lokal (yaw_deg + 180)
 	var seat_xform := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos)
+	var bgroup := "%s::%s" % [village_key, node_name]
 	for si in 2:
 		var sx := -0.44 if si == 0 else 0.44
 		interactive_seats.append({
@@ -2108,6 +2211,8 @@ func _place_bench_with_seat(
 			"label": seat_label,
 			"building_id": "dorf_bank",
 			"seat_type": "bench",
+			"village_key": village_key,
+			"bench_group": bgroup,
 			"occupied_by": "",
 		})
 	return inst
@@ -2242,14 +2347,15 @@ func _build_farmhouse_pen(
 	return pen_info
 
 
-func _place_street_lantern(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, style: Dictionary) -> Node3D:
+func _place_street_lantern(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, style: Dictionary, village_key: String = "") -> Node3D:
 	var lan := _place_prop_glb(parent, "res://assets/models/props/dorf_laterne.glb", node_name, pos, yaw_deg, style, 1.0, 1.2)
 	if lan == null:
 		return null
+	var on_col: Color = style.get("light_color", Color(1.0, 0.78, 0.42)) as Color
 	var pl := OmniLight3D.new()
 	pl.name = "LanternLight"
 	pl.position = Vector3(0.0, 2.04, 0.60)
-	pl.light_color = style.get("light_color", Color(1.0, 0.78, 0.42))
+	pl.light_color = on_col
 	pl.light_energy = 1.9
 	pl.omni_range = 11.5
 	pl.shadow_enabled = false
@@ -2257,6 +2363,23 @@ func _place_street_lantern(parent: Node3D, node_name: String, pos: Vector3, yaw_
 	pl.distance_fade_begin = 42.0
 	pl.distance_fade_length = 12.0
 	lan.add_child(pl)
+	var stand_pos := pos + Basis(Vector3.UP, deg_to_rad(yaw_deg)) * Vector3(0.0, 0.0, 0.95)
+	var initial_lit := is_village_lantern_lit_time(_last_lamp_time_of_day)
+	var l_entry := {
+		"lantern_id": "%s_%s_%d" % [village_key, node_name, village_lanterns.size()],
+		"village_key": village_key,
+		"kind": "standing",
+		"node": lan,
+		"light": pl,
+		"glass_mat": null,
+		"on_color": on_col,
+		"on_energy": 1.9,
+		"pos": pos,
+		"stand_pos": stand_pos,
+		"is_lit": initial_lit,
+	}
+	set_lantern_lit(l_entry, initial_lit)
+	village_lanterns.append(l_entry)
 	return lan
 
 
@@ -2398,7 +2521,8 @@ func _populate_village_props(
 	vc: Vector3,
 	style: Dictionary,
 	path_segments: Array[Dictionary],
-	placed_buildings: Array[Dictionary]
+	placed_buildings: Array[Dictionary],
+	village_key: String = ""
 ) -> Dictionary:
 	var props_root := Node3D.new()
 	props_root.name = "Dorf_Ausstattung"
@@ -2417,7 +2541,7 @@ func _populate_village_props(
 		var lz := vc.z + sin(ang) * 8.75
 		var ly := generator.get_surface_height_smooth(lx, lz) - 0.03
 		var yaw := rad_to_deg(atan2(vc.x - lx, vc.z - lz))
-		if _place_street_lantern(props_root, "PlatzLaterne_%d" % li, Vector3(lx, ly, lz), yaw, style) != null:
+		if _place_street_lantern(props_root, "PlatzLaterne_%d" % li, Vector3(lx, ly, lz), yaw, style, village_key) != null:
 			lantern_cnt += 1
 
 	# 2 Baenke gegenueber am Brunnen-Rand (Blick Richtung Brunnen)
@@ -2427,7 +2551,7 @@ func _populate_village_props(
 		var bz := vc.z + sin(bang) * 6.0
 		var by := generator.get_surface_height_smooth(bx, bz) - 0.02
 		var byaw := rad_to_deg(atan2(vc.x - bx, vc.z - bz))
-		if _place_bench_with_seat(props_root, "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, "Dorfbank") != null:
+		if _place_bench_with_seat(props_root, "PlatzBank_%d" % bi, Vector3(bx, by, bz), byaw, style, "Dorfbank", village_key) != null:
 			bench_cnt += 1
 
 	# 1 Wegweiser am Hauptzugang des Marktplatzes (seitlich neben dem Weg, niemals mitten auf dem Weg!)
@@ -2514,7 +2638,7 @@ func _populate_village_props(
 		var lp2 := p0.lerp(p1, 0.56) + side2 * (2.25 * side_sign)
 		var ly2 := generator.get_surface_height_smooth(lp2.x, lp2.y) - 0.03
 		var lyaw := rad_to_deg(atan2(-side2.x * side_sign, -side2.y * side_sign))
-		if _place_street_lantern(props_root, "WegLaterne_%d" % pi, Vector3(lp2.x, ly2, lp2.y), lyaw, style) != null:
+		if _place_street_lantern(props_root, "WegLaterne_%d" % pi, Vector3(lp2.x, ly2, lp2.y), lyaw, style, village_key) != null:
 			lantern_cnt += 1
 
 	return {
@@ -2566,12 +2690,24 @@ func _build_container_loot(container_type: String, style_key: String, salt: int)
 			out.append({"id": "heiltrank", "count": 1, "label": "1× Heiltrank"})
 		else:
 			out.append({"id": "beeren", "count": 3, "label": "3× Waldbeeren"})
+		var market_clothes := [
+			"kleidung_hut_stroh", "kleidung_kappe_haendler", "kleidung_weste_haendler",
+			"kleidung_umhang_kurz", "kleidung_guertel_taschen", "kleidung_kopftuch_baeuerin",
+		]
+		var mc_id := str(market_clothes[posmod(salt, market_clothes.size())])
+		out.append({"id": mc_id, "count": 1, "label": "1× %s" % ItemCatalog.get_item_name(mc_id)})
 	else:
 		out.append({"id": "holzbretter", "count": 3 + (salt % 3), "label": "%d× Eichen-Bretter" % (3 + (salt % 3))})
 		out.append({"id": "eisen", "count": 2 + (salt % 2), "label": "%d× Eisenerz" % (2 + (salt % 2))})
 		out.append({"id": "fackel", "count": 2, "label": "2× Fackel"})
 		out.append({"id": "fasern", "count": 3 + (salt % 2), "label": "%d× Fasern" % (3 + (salt % 2))})
 		out.append({"id": "stein", "count": 2, "label": "2× Stein"})
+		var chest_clothes := [
+			"kleidung_hemd_bauer", "kleidung_kordelguertel", "kleidung_kappe_laterne",
+			"kleidung_umhang_kurz", "kleidung_kraeutertasche", "kleidung_barett_buergermeister",
+		]
+		var cc_id := str(chest_clothes[posmod(salt, chest_clothes.size())])
+		out.append({"id": cc_id, "count": 1, "label": "1× %s" % ItemCatalog.get_item_name(cc_id)})
 	return out
 
 
@@ -3287,6 +3423,19 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 						"label": str(bs_d.get("label", b_id)),
 						"assigned": false,
 					})
+		var market_stall_id := ""
+		if is_stall:
+			market_stall_id = "%s_stall_%d" % [lm_key, stall_count]
+			populate_market_stall_goods(v_root, market_stall_id, Vector3(wx, base_y, wz), yaw_deg, lm_key)
+		var church_door_world := Vector3.ZERO
+		var church_side_pos := Vector3.ZERO
+		if b_id in ["haus_kirche_zwei_boegen", "wuestentempel"]:
+			var cd_local := Vector3(float(door_cfg.get("x", 0.0)), 0.0, float(door_cfg.get("z", sz.z * 0.5)))
+			church_door_world = b_xform * (cd_local * b_scale)
+			church_door_world.y = generator.get_surface_height_smooth(church_door_world.x, church_door_world.z)
+			var side_z := float(door_cfg.get("ramp_top_z", sz.z * 0.5 + 1.2)) + 0.65
+			var cs_raw := b_xform * (Vector3(3.15, 0.0, side_z) * b_scale)
+			church_side_pos = Vector3(cs_raw.x, generator.get_surface_height_smooth(cs_raw.x, cs_raw.z), cs_raw.z)
 		var b_rec := {
 			"village_key": lm_key,
 			"biome": biome_id,
@@ -3295,6 +3444,9 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"pos": Vector3(wx, base_y, wz),
 			"door_front": door_world,
 			"station_door_front": station_door_w,
+			"church_door_pos": church_door_world,
+			"church_side_pos": church_side_pos,
+			"market_stall_id": market_stall_id,
 			"yaw_deg": yaw_deg,
 			"slope_diff": float(site.get("slope_diff", 0.0)),
 			"has_door": has_door,
@@ -3366,7 +3518,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 
 	# 4) Vorratstruhe + Laternen, Baenke, Wegweiser, Kisten/Faesser & Blumenzaeune
 	_add_village_loot_chest(v_root, generator, vc, style, lm_key)
-	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings)
+	var prop_stats := _populate_village_props(v_root, generator, vc, style, path_segments, placed_buildings, lm_key)
 
 	# 5) Berufsbezogene menschliche Dorfbewohner planen (KEINE Dorfzwerge! Pro Berufsgebaeude >= 1 Bewohner)
 	var well_front := Vector3(vc.x + 2.8, generator.get_surface_height_smooth(vc.x + 2.8, vc.z + 2.8), vc.z + 2.8)
@@ -3407,6 +3559,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 				"role": "haendler", "name": m_name, "gender": m_gender, "dwarf": false,
 				"wps": m_wps, "home": m_home, "work_pos": wp_pos, "work_look_pos": wp_look, "work_action": wp_act,
 				"station_door_front": st_door, "merchant_profile": m_prof, "initial_water": 2, "stagger_idx": stall_seen,
+				"market_stall_id": str(pb.get("market_stall_id", "")),
 				"pref_bid": "haus_bauer",
 			})
 			stall_seen += 1
@@ -3460,7 +3613,19 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 				"pref_bid": "",
 			})
 		elif b_id in ["haus_kirche_zwei_boegen", "wuestentempel"]:
-			resident_defs.append({"role": "hueter", "name": "Tempelhüter", "gender": "male", "dwarf": false, "wps": [dfp_g, well_side], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
+			# Kircheneingang IMMER frei: Tempelhueter steht seitlich neben dem Portal, niemals mittig in der Tuer!
+			var h_side: Vector3 = pb.get("church_side_pos", Vector3.ZERO) as Vector3
+			if h_side == Vector3.ZERO:
+				var hy_rad := deg_to_rad(float(pb.get("yaw_deg", 0.0)))
+				var h_right := Vector3(cos(hy_rad), 0.0, -sin(hy_rad))
+				h_side = dfp_g + h_right * 3.15
+				h_side.y = generator.get_surface_height_smooth(h_side.x, h_side.z)
+			resident_defs.append({
+				"role": "hueter", "name": "Tempelhüter", "gender": "male", "dwarf": false,
+				"wps": [h_side, well_side], "home": h_side,
+				"work_pos": h_side, "work_look_pos": well_pos_v, "work_action": "preach",
+				"station_door_front": Vector3.ZERO, "pref_bid": "",
+			})
 		elif b_id == "windmuehle":
 			resident_defs.append({"role": "mueller", "name": "Dorfmüller", "gender": "male", "dwarf": false, "wps": [dfp_g, well_front], "home": dfp_g, "work_pos": Vector3.ZERO, "work_look_pos": Vector3.ZERO, "work_action": "", "pref_bid": ""})
 
@@ -3526,6 +3691,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"work_action": str(rd.get("work_action", "")),
 			"station_door_front": rd.get("station_door_front", Vector3.ZERO) as Vector3,
 			"merchant_profile": str(rd.get("merchant_profile", "")),
+			"market_stall_id": str(rd.get("market_stall_id", "")),
 			"initial_water": int(rd.get("initial_water", 0)),
 			"stagger_idx": int(rd.get("stagger_idx", 0)),
 			"home_building_id": str(chosen_bed.get("building_id", pref_bid)),

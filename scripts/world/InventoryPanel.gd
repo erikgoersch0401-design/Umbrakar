@@ -13,7 +13,9 @@ signal craft_requested(recipe_id: String)
 
 var _inventory: PlayerInventory = null
 var _selected_slot: int = -1
+var _selected_clothing_slot: String = ""
 var _slot_buttons: Array[Button] = []
+var _clothing_slot_buttons: Dictionary = {}
 var _left_hand_btn: Button = null
 var _left_hand_action_btn: Button = null
 var _info_label: Label = null
@@ -26,6 +28,10 @@ var _creative_catalog_count: int = 0
 
 func get_creative_catalog_count() -> int:
 	return _creative_catalog_count
+
+
+func get_clothing_slot_button_count() -> int:
+	return _clothing_slot_buttons.size()
 
 
 func _ready() -> void:
@@ -48,12 +54,14 @@ func open_panel() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	visible = true
 	_selected_slot = -1
+	_selected_clothing_slot = ""
 	refresh()
 
 
 func close_panel() -> void:
 	visible = false
 	_selected_slot = -1
+	_selected_clothing_slot = ""
 
 
 func _input(event: InputEvent) -> void:
@@ -157,17 +165,40 @@ func _build_ui() -> void:
 	cols.add_child(left_vb)
 
 	var hands_row := HBoxContainer.new()
-	hands_row.add_theme_constant_override("separation", 12)
+	hands_row.add_theme_constant_override("separation", 8)
 	left_vb.add_child(hands_row)
 
 	_left_hand_btn = _make_slot_button(PlayerInventory.LEFT_HAND_SLOT, "L")
 	hands_row.add_child(_left_hand_btn)
 
+	var vsep := VSeparator.new()
+	hands_row.add_child(vsep)
+
+	var cloth_vb := VBoxContainer.new()
+	cloth_vb.add_theme_constant_override("separation", 2)
+	hands_row.add_child(cloth_vb)
+
+	var cloth_hdr := Label.new()
+	cloth_hdr.text = "Kleidung (Kopf · Oberteil · Umhang · Accessoire)"
+	cloth_hdr.add_theme_font_size_override("font_size", 10)
+	cloth_hdr.add_theme_color_override("font_color", Color("#E6F4FF"))
+	cloth_vb.add_child(cloth_hdr)
+
+	var cloth_row := HBoxContainer.new()
+	cloth_row.add_theme_constant_override("separation", 6)
+	cloth_vb.add_child(cloth_row)
+	_clothing_slot_buttons.clear()
+	for cslot in PlayerInventory.CLOTHING_SLOTS:
+		var clbl := str(PlayerInventory.CLOTHING_SLOT_LABELS.get(cslot, cslot))
+		var cbtn := _make_clothing_slot_button(cslot, clbl)
+		cloth_row.add_child(cbtn)
+		_clothing_slot_buttons[cslot] = cbtn
+
 	var lh_desc := Label.new()
-	lh_desc.text = "Linke Hand [L]  |  F = Hand tauschen · Alt+1–8 = links ausrüsten\n[Q] = 3D-Item auf den Boden droppen · [B] = Modulbau-Baurahmen"
+	lh_desc.text = "F = Hand tauschen\nQ = 3D-Drop · B = Bau"
 	lh_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lh_desc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	lh_desc.add_theme_font_size_override("font_size", 11)
+	lh_desc.add_theme_font_size_override("font_size", 10)
 	lh_desc.add_theme_color_override("font_color", Color("#A9C8E4"))
 	hands_row.add_child(lh_desc)
 
@@ -224,7 +255,7 @@ func _build_ui() -> void:
 	_info_label = Label.new()
 	_info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_info_label.text = "Wähle einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
+	_info_label.text = "Wähle einen Platz, um Kleidung anzuziehen, Items zu droppen oder Plätze zu tauschen."
 	_info_label.add_theme_font_size_override("font_size", 12)
 	_info_label.add_theme_color_override("font_color", Color("#E6F4FF"))
 	info_hb.add_child(_info_label)
@@ -239,6 +270,7 @@ func _build_ui() -> void:
 		if _inventory != null and _selected_slot >= 0 and _selected_slot < PlayerInventory.TOTAL_SLOTS:
 			_inventory.swap_with_left_hand(_selected_slot)
 			_selected_slot = -1
+			_selected_clothing_slot = ""
 			refresh()
 	)
 	info_hb.add_child(_left_hand_action_btn)
@@ -250,9 +282,21 @@ func _build_ui() -> void:
 	_consume_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_consume_btn.visible = false
 	_consume_btn.pressed.connect(func():
-		if _selected_slot >= 0 and _inventory != null:
+		if _inventory == null:
+			return
+		if not _selected_clothing_slot.is_empty():
+			if _inventory.unequip_clothing_slot(_selected_clothing_slot):
+				_selected_clothing_slot = ""
+			refresh()
+			return
+		if _selected_slot >= 0:
 			var sl_c := _inventory.get_slot(_selected_slot)
 			var cid := str(sl_c.get("id", ""))
+			if ItemCatalog.is_clothing(cid):
+				if _inventory.equip_clothing_from_slot(_selected_slot):
+					_selected_slot = -1
+				refresh()
+				return
 			if ItemCatalog.is_armor(cid):
 				_inventory.equip_armor(cid)
 				refresh()
@@ -320,17 +364,113 @@ class _DragSlotButton extends Button:
 		return {"source": "inventory", "slot_idx": slot_idx}
 
 	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-		return (data is Dictionary) and str((data as Dictionary).get("source", "")) == "inventory" and (data as Dictionary).has("slot_idx")
+		if not (data is Dictionary):
+			return false
+		var src := str((data as Dictionary).get("source", ""))
+		if src == "inventory" and (data as Dictionary).has("slot_idx"):
+			return true
+		if src == "clothing" and (data as Dictionary).has("clothing_slot"):
+			return true
+		return false
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		if panel_ref == null or panel_ref._inventory == null or not (data is Dictionary):
+			return
+		var d: Dictionary = data as Dictionary
+		if str(d.get("source", "")) == "clothing":
+			var cslot := str(d.get("clothing_slot", ""))
+			panel_ref._inventory.unequip_clothing_slot(cslot, slot_idx)
+			panel_ref._selected_slot = -1
+			panel_ref._selected_clothing_slot = ""
+			panel_ref.refresh()
+			return
+		var from_idx := int(d.get("slot_idx", -1))
+		if from_idx < 0 or from_idx == slot_idx:
+			return
+		panel_ref._inventory.swap_slots(from_idx, slot_idx)
+		panel_ref._selected_slot = -1
+		panel_ref._selected_clothing_slot = ""
+		panel_ref.refresh()
+
+
+class _ClothingSlotButton extends Button:
+	var clothing_slot: String = ""
+	var panel_ref: InventoryPanel = null
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		if panel_ref == null or panel_ref._inventory == null or clothing_slot.is_empty():
+			return null
+		var cid := panel_ref._inventory.get_equipped_clothing_in_slot(clothing_slot)
+		if cid.is_empty():
+			return null
+		if get_viewport() != null and get_viewport().gui_is_dragging():
+			var preview := TextureRect.new()
+			preview.custom_minimum_size = Vector2(48, 48)
+			preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			preview.modulate = Color(1, 1, 1, 0.85)
+			var icon_n := get_node_or_null("Icon") as TextureRect
+			if icon_n != null and icon_n.texture != null:
+				preview.texture = icon_n.texture
+			set_drag_preview(preview)
+		return {"source": "clothing", "clothing_slot": clothing_slot}
+
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		if panel_ref == null or panel_ref._inventory == null or not (data is Dictionary):
+			return false
+		var d: Dictionary = data as Dictionary
+		if str(d.get("source", "")) != "inventory" or not d.has("slot_idx"):
+			return false
+		var s := panel_ref._inventory.get_slot(int(d["slot_idx"]))
+		if s.is_empty():
+			return false
+		var cid := str(s.get("id", ""))
+		return ItemCatalog.is_clothing(cid) and ItemCatalog.get_clothing_slot(cid) == clothing_slot
 
 	func _drop_data(_at_position: Vector2, data: Variant) -> void:
 		if panel_ref == null or panel_ref._inventory == null or not (data is Dictionary):
 			return
 		var from_idx := int((data as Dictionary).get("slot_idx", -1))
-		if from_idx < 0 or from_idx == slot_idx:
-			return
-		panel_ref._inventory.swap_slots(from_idx, slot_idx)
-		panel_ref._selected_slot = -1
-		panel_ref.refresh()
+		if from_idx >= 0:
+			panel_ref._inventory.equip_clothing_from_slot(from_idx)
+			panel_ref._selected_slot = -1
+			panel_ref._selected_clothing_slot = ""
+			panel_ref.refresh()
+
+
+func _make_clothing_slot_button(cslot: String, label_txt: String) -> Button:
+	var btn := _ClothingSlotButton.new()
+	btn.clothing_slot = cslot
+	btn.panel_ref = self
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(58, 58)
+	btn.clip_contents = true
+	btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.14, 0.24, 0.94), Color("#2E86DE"), 1))
+	btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.11, 0.25, 0.42, 0.96), Color("#E6F4FF"), 2))
+	btn.add_theme_stylebox_override("pressed", _make_panel_style(Color(0.14, 0.34, 0.56, 0.98), Color("#E6F4FF"), 2))
+	var icon := TextureRect.new()
+	icon.name = "Icon"
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 6
+	icon.offset_top = 12
+	icon.offset_right = -6
+	icon.offset_bottom = -4
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(icon)
+
+	var tag := Label.new()
+	tag.name = "SlotTag"
+	tag.text = label_txt
+	tag.position = Vector2(4, 1)
+	tag.add_theme_font_size_override("font_size", 8)
+	tag.add_theme_color_override("font_color", Color("#A9C8E4"))
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(tag)
+
+	btn.pressed.connect(func(): _on_clothing_slot_clicked(cslot))
+	return btn
 
 
 func _make_slot_button(idx: int, corner_txt: String) -> Button:
@@ -382,9 +522,45 @@ func _make_slot_button(idx: int, corner_txt: String) -> Button:
 	return btn
 
 
+func _on_clothing_slot_clicked(cslot: String) -> void:
+	if _inventory == null:
+		return
+	if _selected_slot >= 0:
+		var sl := _inventory.get_slot(_selected_slot)
+		var cid := str(sl.get("id", ""))
+		if ItemCatalog.is_clothing(cid) and ItemCatalog.get_clothing_slot(cid) == cslot:
+			_inventory.equip_clothing_from_slot(_selected_slot)
+			_selected_slot = -1
+			_selected_clothing_slot = ""
+			refresh()
+			return
+		_selected_slot = -1
+	if _selected_clothing_slot == cslot:
+		# Zweiter Klick legt angezogenes Kleidungsstueck direkt wieder ab!
+		_inventory.unequip_clothing_slot(cslot)
+		_selected_clothing_slot = ""
+	else:
+		_selected_clothing_slot = cslot
+	refresh()
+
+
 func _on_slot_clicked(idx: int) -> void:
 	if _inventory == null:
 		return
+	if not _selected_clothing_slot.is_empty():
+		var sl_t := _inventory.get_slot(idx)
+		if sl_t.is_empty():
+			_inventory.unequip_clothing_slot(_selected_clothing_slot, idx)
+			_selected_clothing_slot = ""
+			refresh()
+			return
+		var tid := str(sl_t.get("id", ""))
+		if ItemCatalog.is_clothing(tid) and ItemCatalog.get_clothing_slot(tid) == _selected_clothing_slot:
+			_inventory.equip_clothing_from_slot(idx)
+			_selected_clothing_slot = ""
+			refresh()
+			return
+		_selected_clothing_slot = ""
 	if _selected_slot == -1:
 		_selected_slot = idx
 	elif _selected_slot == idx:
@@ -440,15 +616,53 @@ func refresh() -> void:
 		else:
 			_left_hand_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.10, 0.14, 0.94), Color(0.55, 0.45, 0.28, 0.82), 1))
 
+	for cslot in _clothing_slot_buttons.keys():
+		var cbtn := _clothing_slot_buttons[cslot] as Button
+		if cbtn == null:
+			continue
+		var eq_id := _inventory.get_equipped_clothing_in_slot(str(cslot))
+		var cicon := cbtn.get_node_or_null("Icon") as TextureRect
+		var sl_lbl := str(PlayerInventory.CLOTHING_SLOT_LABELS.get(cslot, cslot))
+		if eq_id.is_empty():
+			if cicon != null: cicon.texture = null
+			cbtn.tooltip_text = "Kleidung (%s): leer" % sl_lbl
+		else:
+			if cicon != null: cicon.texture = ItemCatalog.get_icon_texture(eq_id)
+			cbtn.tooltip_text = "%s: %s (Klick zum Auswählen / Doppelklick zum Ablegen)" % [sl_lbl, ItemCatalog.get_item_name(eq_id)]
+		if _selected_clothing_slot == str(cslot):
+			cbtn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.34, 0.56, 0.98), Color("#E6F4FF"), 2))
+		elif not eq_id.is_empty():
+			cbtn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.09, 0.25, 0.44, 0.96), Color("#2BD478"), 2))
+		else:
+			cbtn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.06, 0.14, 0.24, 0.94), Color("#2E86DE"), 1))
+
 	if _info_label != null and _consume_btn != null:
-		if _selected_slot >= 0:
+		if not _selected_clothing_slot.is_empty():
+			var eq_id := _inventory.get_equipped_clothing_in_slot(_selected_clothing_slot)
+			var sl_lbl := str(PlayerInventory.CLOTHING_SLOT_LABELS.get(_selected_clothing_slot, _selected_clothing_slot))
+			if not eq_id.is_empty():
+				var cinfo := ItemCatalog.get_item(eq_id)
+				_info_label.text = "[Angezogen · %s] %s\n%s" % [sl_lbl, ItemCatalog.get_item_name(eq_id), str(cinfo.get("desc", ""))]
+				_consume_btn.text = "Ablegen"
+				_consume_btn.visible = true
+			else:
+				_info_label.text = "Kleidungs-Platz (%s) ist leer — ziehe ein passendes Kleidungsstück hierher oder klicke im Rucksack auf „Anziehen“." % sl_lbl
+				_consume_btn.visible = false
+			if _drop_btn != null:
+				_drop_btn.visible = false
+			if _left_hand_action_btn != null:
+				_left_hand_action_btn.visible = false
+		elif _selected_slot >= 0:
 			var sl := _inventory.get_slot(_selected_slot)
 			var is_left_sel := (_selected_slot == PlayerInventory.LEFT_HAND_SLOT)
 			if not sl.is_empty():
 				var iid := str(sl["id"])
 				var info := ItemCatalog.get_item(iid)
 				var extra := ""
-				if ItemCatalog.is_shield(iid):
+				if ItemCatalog.is_clothing(iid):
+					var cs := ItemCatalog.get_clothing_slot(iid)
+					extra = " · Kleidung (%s)" % str(PlayerInventory.CLOTHING_SLOT_LABELS.get(cs, cs))
+				elif ItemCatalog.is_shield(iid):
 					extra = " · Schaden: %.1f · Blockschutz: -%d %%" % [ItemCatalog.get_attack_damage(iid), int(round(ItemCatalog.get_shield_reduction(iid) * 100.0))]
 				elif ItemCatalog.is_weapon(iid) or ItemCatalog.is_tool_item(iid):
 					extra = " · Schaden: %.1f" % ItemCatalog.get_attack_damage(iid)
@@ -463,7 +677,10 @@ func refresh() -> void:
 				var prefix := "[Linke Hand] " if is_left_sel else ""
 				var q_lbl := "∞" if is_inf else ("×%d" % int(sl["count"]))
 				_info_label.text = "%s%s (%s)%s\n%s" % [prefix, ItemCatalog.get_item_name(iid), q_lbl, extra, str(info.get("desc", ""))]
-				if ItemCatalog.is_armor(iid):
+				if ItemCatalog.is_clothing(iid):
+					_consume_btn.text = "Anziehen"
+					_consume_btn.visible = true
+				elif ItemCatalog.is_armor(iid):
 					_consume_btn.text = "Angelegt" if (_inventory.get_active_armor_id() == iid) else "Rüstung anlegen"
 					_consume_btn.visible = true
 				else:
@@ -472,7 +689,7 @@ func refresh() -> void:
 				if _drop_btn != null:
 					_drop_btn.visible = true
 				if _left_hand_action_btn != null:
-					_left_hand_action_btn.visible = not is_left_sel
+					_left_hand_action_btn.visible = (not is_left_sel) and (not ItemCatalog.is_clothing(iid))
 			else:
 				_info_label.text = "Leere linke Hand — klicke einen Platz, um ihn hier auszurüsten." if is_left_sel else "Leerer Platz — klicke einen belegten Platz, um ihn hierher zu verschieben."
 				_consume_btn.visible = false
@@ -481,7 +698,7 @@ func refresh() -> void:
 				if _left_hand_action_btn != null:
 					_left_hand_action_btn.visible = false
 		else:
-			_info_label.text = "KREATIV-MODUS aktiv: Unendliche Items! Klicke rechts im Kreativ-Katalog ein beliebiges Item an." if is_inf else "Klicke einen Platz, um Details zu sehen, ihn als 3D-Objekt zu droppen oder Plätze zu tauschen."
+			_info_label.text = "KREATIV-MODUS aktiv: Unendliche Items & alle 27 NPC-Kleidungsstücke! Klicke rechts im Katalog oder oben in die Kleidungs-Slots." if is_inf else "Klicke einen Platz, um Kleidung anzuziehen, Items als 3D-Objekt zu droppen oder Plätze zu tauschen."
 			_consume_btn.visible = false
 			if _drop_btn != null:
 				_drop_btn.visible = false

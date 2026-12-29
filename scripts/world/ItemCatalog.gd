@@ -436,6 +436,177 @@ const ITEMS := {
 		"icon_path": "res://assets/icons/items_equipment/schild_umbrakit.png",
 		"desc": "Gehörnter Orvex-Großschild mit höchstem Schutz im Spiel.",
 	},
+
+	# === 27 Anziehbare Dorfbewohner-Kleidungsstuecke (Etappe 4: Kopf, Oberteil, Umhang, Accessoire) ===
+	# --- Kopfbedeckungen (9, clothing_slot = "head") ---
+	"kleidung_barett_buergermeister": {
+		"name": "Bürgermeister-Barett", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/barett_buergermeister.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_barett_buergermeister.png",
+		"desc": "Festliches tiefblaues Samtbarett des Dorfbürgermeisters. Im Inventar anziehbar.",
+	},
+	"kleidung_hut_stroh": {
+		"name": "Bauern-Strohhut", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/hut_stroh.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_hut_stroh.png",
+		"desc": "Geflochtener breiter Strohhut gegen Sonne und Regen. Im Inventar anziehbar.",
+	},
+	"kleidung_kappe_haendler": {
+		"name": "Händlerkappe", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kappe_haendler.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kappe_haendler.png",
+		"desc": "Schlichte Stoffkappe der Markt- und Handelsleute. Im Inventar anziehbar.",
+	},
+	"kleidung_kappe_laterne": {
+		"name": "Laternenkappe", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kappe_laterne.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kappe_laterne.png",
+		"desc": "Wetterfeste blaue Schirmkappe der Laternenmeisterin. Im Inventar anziehbar.",
+	},
+	"kleidung_kappe_metzger": {
+		"name": "Metzgerkappe", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kappe_metzger.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kappe_metzger.png",
+		"desc": "Saubere Arbeitskappe aus der Dorfmetzgerei. Im Inventar anziehbar.",
+	},
+	"kleidung_kopftuch_baeuerin": {
+		"name": "Bäuerinnen-Kopftuch", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kopftuch_baeuerin.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kopftuch_baeuerin.png",
+		"desc": "Traditionelles gebundenes Kopftuch aus Naturleinen. Im Inventar anziehbar.",
+	},
+	"kleidung_hut_spitz_zauberer": {
+		"name": "Zauberer-Spitzhut", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/hut_spitz_zauberer.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_hut_spitz_zauberer.png",
+		"desc": "Tiefblauer Spitzhut mit goldenem Band aus dem Magierturm. Im Inventar anziehbar.",
+	},
+	"kleidung_hut_spitz_hexe": {
+		"name": "Hexen-Spitzhut", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/hut_spitz_hexe.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_hut_spitz_hexe.png",
+		"desc": "Violetter Hexen-Spitzhut mit Kräuterband. Im Inventar anziehbar.",
+	},
+	"kleidung_helm_wache": {
+		"name": "Dorfwachen-Helm", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/helm_wache.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_helm_wache.png",
+		"desc": "Stahlhelm der Umbrakar-Dorfwache. Im Inventar anziehbar.",
+	},
+
+	# --- Oberteile / Maentel / Schuerzen / Roben (11, clothing_slot = "torso") ---
+	"kleidung_mantel_festlich": {
+		"name": "Bürgermeister-Festmantel", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_mantel_festlich.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_mantel_festlich.png",
+		"desc": "Würdevoller tiefblauer Amtsmantel mit Goldborte. Im Inventar anziehbar.",
+	},
+	"kleidung_hemd_bauer": {
+		"name": "Bauernhemd", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_hemd_bauer.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_hemd_bauer.png",
+		"desc": "Robustes gewebtes Arbeitshemd in Naturtönen. Im Inventar anziehbar.",
+	},
+	"kleidung_bluse_schuerze": {
+		"name": "Bäuerinnen-Bluse & Schürze", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_bluse_schuerze_baeuerin.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_bluse_schuerze.png",
+		"desc": "Zweiteilige Hoftracht aus Bluse und langer Schürze. Im Inventar anziehbar.",
+	},
+	"kleidung_lederschuerze_schmied": {
+		"name": "Schmiede-Lederschürze", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_lederschuerze_schmied.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_lederschuerze_schmied.png",
+		"desc": "Dicke feuerfeste Lederschürze für Amboss und Schmelzofen. Im Inventar anziehbar.",
+	},
+	"kleidung_schuerze_metzger": {
+		"name": "Metzgerschürze", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_schuerze_hell_metzger.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_schuerze_metzger.png",
+		"desc": "Feste Arbeits-Leinenschürze des Dorfmetzgers. Im Inventar anziehbar.",
+	},
+	"kleidung_weste_haendler": {
+		"name": "Händlerweste", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_weste_haendler.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_weste_haendler.png",
+		"desc": "Gepflegte Markthändler-Weste mit Umbrakar-blauer Schärpe. Im Inventar anziehbar.",
+	},
+	"kleidung_jacke_laterne": {
+		"name": "Laternenjacke", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_jacke_laterne.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_jacke_laterne.png",
+		"desc": "Wetterfeste blaue Dienstjacke mit Goldgürtel für Abend- und Morgenrunden.",
+	},
+	"kleidung_gewand_zauberer": {
+		"name": "Zauberer-Gewand", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_gewand_lang.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_gewand_zauberer.png",
+		"desc": "Langes arkanes Magiergewand in Umbrakar-Blau mit Goldkragen.",
+	},
+	"kleidung_kleid_hexe": {
+		"name": "Hexenkleid", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_kleid_hexe.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kleid_hexe.png",
+		"desc": "Dunkelviolettes langes Hexengewand mit moosgrüner Schärpe.",
+	},
+	"kleidung_kutte_prediger": {
+		"name": "Zwei-Bögen-Kutte", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_kutte_prediger.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kutte_prediger.png",
+		"desc": "Schlichte Tempelkutte mit blauer Zwei-Bögen-Stola.",
+	},
+	"kleidung_brustpanzer_wache": {
+		"name": "Wachen-Waffenrock & Brustpanzer", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_brustpanzer_wache.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_brustpanzer_wache.png",
+		"desc": "Uniform-Brustpanzer der Dorfwache mit blauem Wappenband.",
+	},
+
+	# --- Umhang (1, clothing_slot = "cloak") ---
+	"kleidung_umhang_kurz": {
+		"name": "Kurzer Umhang", "category": "clothing", "clothing_slot": "cloak", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/umhang_kurz.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_umhang_kurz.png",
+		"desc": "Kurzer Umbrakar-blauer Schulterumhang. Auch über Rüstungen tragbar.",
+	},
+
+	# --- Accessoires (6, clothing_slot = "accessory") ---
+	"kleidung_amtskette_gold": {
+		"name": "Goldene Amtskette", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/amtskette_gold.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_amtskette_gold.png",
+		"desc": "Schwere goldene Amtskette mit Medaillon des Dorfbürgermeisters.",
+	},
+	"kleidung_guertel_taschen": {
+		"name": "Gürteltaschen", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/guertel_taschen.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_guertel_taschen.png",
+		"desc": "Ledergürtel mit praktischen Werkzeug- und Handelstaschen.",
+	},
+	"kleidung_kordelguertel": {
+		"name": "Kordelgürtel", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kordelguertel.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kordelguertel.png",
+		"desc": "Geflochtener Naturhanf-Kordelgürtel für Alltagskleidung.",
+	},
+	"kleidung_kraeutertasche": {
+		"name": "Kräutertasche", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kraeutertasche.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kraeutertasche.png",
+		"desc": "Hüfttasche voller frisch gesammelter Alchemie-Kräuter.",
+	},
+	"kleidung_glaubenssymbol_buch": {
+		"name": "Zwei-Bögen-Buch & Symbol", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/glaubenssymbol_buch.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_glaubenssymbol_buch.png",
+		"desc": "Gebundenes Tempelbuch mit dem Zeichen der Zwei Bögen für den Gürtel.",
+	},
+	"kleidung_schluesselbund_oelkanne": {
+		"name": "Schlüsselbund & Ölkanne", "category": "clothing", "clothing_slot": "accessory", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/schluesselbund_oelkanne.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_schluesselbund_oelkanne.png",
+		"desc": "Messing-Ölkanne und Schlüsselbund der Dorflaternen-Meisterin.",
+	},
 }
 
 static var _icon_cache: Dictionary = {}
@@ -461,6 +632,37 @@ static func get_item_name(item_id: String) -> String:
 static func is_armor(item_id: String) -> bool:
 	var d: Dictionary = ITEMS.get(item_id, {})
 	return str(d.get("category", "")) == "armor"
+
+
+static func is_clothing(item_id: String) -> bool:
+	var d: Dictionary = ITEMS.get(item_id, {})
+	return str(d.get("category", "")) == "clothing"
+
+
+static func get_clothing_slot(item_id: String) -> String:
+	var d: Dictionary = ITEMS.get(item_id, {})
+	if str(d.get("category", "")) != "clothing":
+		return ""
+	return str(d.get("clothing_slot", ""))
+
+
+static func get_all_clothing_ids() -> Array[String]:
+	var out: Array[String] = []
+	for k in ITEMS.keys():
+		if str(ITEMS[k].get("category", "")) == "clothing":
+			out.append(str(k))
+	out.sort()
+	return out
+
+
+static func get_clothing_ids_for_slot(slot_name: String) -> Array[String]:
+	var out: Array[String] = []
+	for k in ITEMS.keys():
+		var d: Dictionary = ITEMS[k]
+		if str(d.get("category", "")) == "clothing" and str(d.get("clothing_slot", "")) == slot_name:
+			out.append(str(k))
+	out.sort()
+	return out
 
 
 static func get_armor_reduction(item_id: String) -> float:

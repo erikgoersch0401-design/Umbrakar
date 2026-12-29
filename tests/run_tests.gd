@@ -95,6 +95,7 @@ func _run_all() -> void:
 	await _test_etappe1b_60fps_optimizations()
 	await _test_etappe2_grafik_upgrade()
 	await _test_etappe3_character_and_fauna()
+	await _test_etappe4_villagers_clothing_village_life()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -8514,6 +8515,369 @@ func _test_etappe3_character_and_fauna() -> void:
 	cm3.shutdown()
 	cm3.queue_free()
 	await process_frame
+
+
+func _test_etappe4_villagers_clothing_village_life() -> void:
+	print("--- Test Etappe 4: Berufs-Optik ohne Einheitshemd, Bart-Mix, Hut-Ausrichtung, 27 anziehbare Kleidungs-Items & Dorfleben ---")
+
+	# 1. Alle 16 Berufs-Outfits haben eigene PBR-Koerpertextur (KEIN weisses Einheitshemd!), Material-Cache & Bart-Mix
+	var all_oids: Array[String] = [
+		"buergermeister", "wache", "schmied", "metzger", "haendler", "zauberer",
+		"prediger", "hueter", "bauer", "mueller", "handwerker", "fischer",
+		"hexe", "baeuerin", "laternenmeisterin", "haendlerin",
+	]
+	var tex_paths_seen: Dictionary = {}
+	var all_tex_exist := true
+	var non_white_shirts := 0
+	var distinct_shirt_colors: Dictionary = {}
+	var male_bearded := 0
+	var male_clean_shaven := 0
+	var female_beards := 0
+	var mat_cache_ok := true
+	for oid in all_oids:
+		var out_d := NpcClothingCatalog.get_outfit(oid)
+		var tp := NpcClothingCatalog.get_body_texture_path(oid)
+		if tp.is_empty() or not ResourceLoader.exists(tp):
+			all_tex_exist = false
+		else:
+			tex_paths_seen[tp] = true
+			var img := Image.new()
+			if img.load(ProjectSettings.globalize_path(tp)) == OK:
+				# Sample den gesamten Oberkoerper-/Kleidungs-Bereich der UV-Textur und pruefe gegen weisses Einheitshemd
+				var avg_r := 0.0; var avg_g := 0.0; var avg_b := 0.0; var cnt := 0
+				for py in range(int(img.get_height() * 0.22), int(img.get_height() * 0.84), 16):
+					for px in range(int(img.get_width() * 0.08), int(img.get_width() * 0.92), 16):
+						var c := img.get_pixel(px, py)
+						avg_r += c.r; avg_g += c.g; avg_b += c.b; cnt += 1
+				if cnt > 0:
+					avg_r /= float(cnt); avg_g /= float(cnt); avg_b /= float(cnt)
+					if avg_r < 0.80 or avg_g < 0.80 or avg_b < 0.80:
+						non_white_shirts += 1
+					var qkey := "%d_%d_%d" % [int(round(avg_r * 36.0)), int(round(avg_g * 36.0)), int(round(avg_b * 36.0))]
+					distinct_shirt_colors[qkey] = true
+		var is_fem := str(out_d.get("gender", "male")) == "female"
+		var has_b := NpcClothingCatalog.has_beard(oid)
+		if is_fem:
+			if has_b:
+				female_beards += 1
+		else:
+			if has_b:
+				male_bearded += 1
+			else:
+				male_clean_shaven += 1
+		var m1 := NpcClothingCatalog.get_body_material(oid)
+		var m2 := NpcClothingCatalog.get_body_material(oid)
+		if m1 == null or m1 != m2:
+			mat_cache_ok = false
+	_assert(all_tex_exist and tex_paths_seen.size() == 16 and non_white_shirts >= 14 and distinct_shirt_colors.size() >= 8, "Etappe4: Alle 16 Berufs-Outfits nutzen eigene PBR-Koerpertexturen statt weissem Einheitshemd (unique=%d, non_white=%d, farben=%d)" % [tex_paths_seen.size(), non_white_shirts, distinct_shirt_colors.size()])
+	_assert(male_bearded >= 4 and male_clean_shaven >= 4 and female_beards == 0, "Etappe4: Gezielter Bart-Mix bei Maennern (mit Bart=%d, glatt=%d) & Frauen strikt bartlos (%d)" % [male_bearded, male_clean_shaven, female_beards])
+	_assert(mat_cache_ok, "Etappe4: NpcClothingCatalog cacht Berufs-Materialien (Draw-Call-Effizienz)")
+
+	# 2. Kalibrierte Hut-/Kleidungs-Bone-Ausrichtung (Maennlich & Weiblich, kein Schweben / kein Clipping)
+	var all_parts := NpcClothingCatalog.get_all_wearable_part_paths()
+	var mount_specs_ok := all_parts.size() == 27
+	var head_height_diff_ok := true
+	var torso_spine1_ok := true
+	for pp in all_parts:
+		var sm := NpcClothingCatalog.get_part_mount_spec(pp, false, false)
+		var sf := NpcClothingCatalog.get_part_mount_spec(pp, true, false)
+		var bone := str(sm.get("bone", ""))
+		if not (bone in ["head", "spine1", "spine2", "hips"]):
+			mount_specs_ok = false
+		var pm: Vector3 = sm.get("pos", Vector3.ZERO) as Vector3
+		var pf: Vector3 = sf.get("pos", Vector3.ZERO) as Vector3
+		if bone == "head":
+			if pm.y < 0.08 or pm.y > 0.30 or pf.y >= pm.y:
+				head_height_diff_ok = false
+		elif bone == "spine1":
+			if absf(pm.y) > 0.09:
+				torso_spine1_ok = false
+	_assert(mount_specs_ok and head_height_diff_ok and torso_spine1_ok, "Etappe4: Alle %d Kleidungsteile haben kalibrierte Bone-Mounts (Head m/f-Hoehenversatz & Spine1-Torso ohne Schweben)" % all_parts.size())
+
+	# Live-Spawn Stichprobe ueber Berufe (inkl. Mann mit Bart, Mann glatt, Frau, Wache mit HandGripModifier)
+	var sample_roles := [
+		{"role": "buergermeister", "name": "Bürgermeister", "gender": "male"},
+		{"role": "wache", "name": "Dorfwache", "gender": "male"},
+		{"role": "schmied", "name": "Dorfschmied", "gender": "male"},
+		{"role": "metzger", "name": "Dorfmetzger", "gender": "male"},
+		{"role": "hexe", "name": "Dorfhexe", "gender": "female"},
+		{"role": "laternenmeisterin", "name": "Laternenmeisterin", "gender": "female"},
+		{"role": "hueter", "name": "Tempelhüter", "gender": "male"},
+		{"role": "mueller", "name": "Dorfmüller", "gender": "male"},
+		{"role": "handwerker", "name": "Dorfhandwerker", "gender": "male"},
+	]
+	var live_outfits_ok := true
+	var live_shadow_clean := true
+	var live_guard_grip_ok := false
+	for sr in sample_roles:
+		var r_npc := VillageResident.new()
+		root.add_child(r_npc)
+		var ok_r := r_npc.setup(str(sr["role"]), str(sr["name"]), Vector3.ZERO, [Vector3.ZERO], false, {}, null, null, "e4_sample", "", Vector3.ZERO, Vector3.ZERO, "", {"gender": str(sr["gender"])})
+		if not ok_r or r_npc.get_applied_body_texture_path().is_empty():
+			live_outfits_ok = false
+		if sr["gender"] == "female" and not r_npc.is_female_model():
+			live_outfits_ok = false
+		if sr["gender"] == "male" and r_npc.is_female_model():
+			live_outfits_ok = false
+		if r_npc._head_attach != null:
+			for mi in _collect_mesh_instances_recursive(r_npc._head_attach):
+				if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					live_shadow_clean = false
+		if sr["role"] == "wache":
+			r_npc.set_tool_stowed(false)
+			await process_frame
+			live_guard_grip_ok = (r_npc._hand_grip_mod != null and r_npc._hand_grip_mod.grip_right and r_npc._hand_grip_mod.grip_left and r_npc._hand_grip_mod.left_shield_guard)
+		r_npc.queue_free()
+	_assert(live_outfits_ok and live_shadow_clean and live_guard_grip_ok, "Etappe4: Live-Dorfbewohner (m/w, 9+ Berufe) laden Standard-Rig + eigene Textur, 0 Schatten auf Anbauteilen & Wachen-HandGrip aktiv")
+
+	# 3. Alle 27 NPC-Kleidungsstuecke als eigenstaendige, anziehbare Spieler-Items in ItemCatalog, WorldItemDrop, Haendlern & Truhen
+	var clothing_ids := ItemCatalog.get_all_clothing_ids()
+	var head_ids := ItemCatalog.get_clothing_ids_for_slot("head")
+	var torso_ids := ItemCatalog.get_clothing_ids_for_slot("torso")
+	var cloak_ids := ItemCatalog.get_clothing_ids_for_slot("cloak")
+	var acc_ids := ItemCatalog.get_clothing_ids_for_slot("accessory")
+	var all_ids := ItemCatalog.get_all_ids()
+	var all_27_valid := clothing_ids.size() == 27 and head_ids.size() == 9 and torso_ids.size() == 11 and cloak_ids.size() == 1 and acc_ids.size() == 6
+	var all_icons_models_ok := true
+	var covered_glbs: Dictionary = {}
+	for cid in clothing_ids:
+		if not ItemCatalog.is_clothing(cid) or not (cid in all_ids):
+			all_27_valid = false
+		var def_c := ItemCatalog.get_item(cid)
+		var mp := ItemCatalog.get_model_path(cid)
+		var ip := str(def_c.get("icon_path", ""))
+		if mp.is_empty() or not ResourceLoader.exists(mp) or ip.is_empty() or not ResourceLoader.exists(ip) or str(def_c.get("desc", "")).is_empty():
+			all_icons_models_ok = false
+		else:
+			covered_glbs[mp] = true
+		if ItemCatalog.get_max_stack(cid) != 1:
+			all_27_valid = false
+	var drop_3d_ok := true
+	var sample_drop := WorldItemDrop.new()
+	root.add_child(sample_drop)
+	sample_drop.setup("kleidung_hut_spitz_zauberer", 1, Vector3.ZERO, Vector3.ZERO)
+	var drop_mis := _collect_mesh_instances_recursive(sample_drop)
+	if drop_mis.is_empty():
+		drop_3d_ok = false
+	for dmi in drop_mis:
+		if dmi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			drop_3d_ok = false
+	sample_drop.queue_free()
+	var merchant_clothing: Dictionary = {}
+	for prof_k in VillageResident.MERCHANT_OFFER_TEMPLATES.keys():
+		for off_d in (VillageResident.MERCHANT_OFFER_TEMPLATES[prof_k] as Array):
+			var gid := str((off_d as Dictionary).get("give_id", ""))
+			if ItemCatalog.is_clothing(gid):
+				merchant_clothing[gid] = true
+	var ws_loot_chk := WorldStructures.new()
+	var chest_clothing_found := false
+	for seed_i in 24:
+		var loot_c := ws_loot_chk._build_container_loot("markt_vorrat", "wiesen", seed_i)
+		for le in loot_c:
+			if ItemCatalog.is_clothing(str((le as Dictionary).get("id", ""))):
+				chest_clothing_found = true
+				break
+		if chest_clothing_found:
+			break
+	ws_loot_chk.queue_free()
+	_assert(all_27_valid and all_icons_models_ok and covered_glbs.size() == 27, "Etappe4: Alle 27 NPC-Kleidungsstuecke (9 Kopf, 11 Torso, 1 Umhang, 6 Accessoire) als eigene Items mit Icon & GLB registriert")
+	_assert(drop_3d_ok and merchant_clothing.size() == 27 and chest_clothing_found, "Etappe4: Kleidungs-3D-Drop (0 Schatten), alle %d/27 Teile bei Dorf-Haendlern & Truhen-Loot verfuegbar" % merchant_clothing.size())
+
+	# 4. PlayerInventory (4 persistente Kleidungs-Slots, serialize()==33 kompatibel), InventoryPanel & PlayerAvatar 3rd-Person + Ruestungs-Kompatibilitaet
+	var pinv := PlayerInventory.new()
+	pinv.add_item("kleidung_hut_spitz_zauberer", 1)
+	pinv.add_item("kleidung_barett_buergermeister", 1)
+	pinv.add_item("kleidung_mantel_festlich", 1)
+	pinv.add_item("kleidung_umhang_kurz", 1)
+	pinv.add_item("kleidung_amtskette_gold", 1)
+	var eq1 := pinv.equip_clothing_from_slot(0)
+	var eq_swap := pinv.equip_clothing_from_slot(1)
+	var eq_torso := pinv.equip_clothing_from_slot(2)
+	var eq_cloak := pinv.equip_clothing_from_slot(3)
+	var eq_acc := pinv.equip_clothing_from_slot(4)
+	var swap_returned := pinv.count_item("kleidung_hut_spitz_zauberer") == 1 and pinv.get_equipped_clothing_in_slot("head") == "kleidung_barett_buergermeister"
+	var ser_len_ok := pinv.serialize().size() == PlayerInventory.TOTAL_SLOTS + 1
+	var cl_ser := pinv.serialize_clothing()
+	var pinv2 := PlayerInventory.new()
+	var cl_deser_ok := pinv2.deserialize_clothing(cl_ser) and pinv2.get_equipped_clothing_in_slot("head") == "kleidung_barett_buergermeister" and pinv2.get_equipped_clothing_in_slot("torso") == "kleidung_mantel_festlich" and pinv2.get_equipped_clothing_in_slot("cloak") == "kleidung_umhang_kurz" and pinv2.get_equipped_clothing_in_slot("accessory") == "kleidung_amtskette_gold"
+	var uneq_ok := pinv2.unequip_clothing_slot("head") and pinv2.get_equipped_clothing_in_slot("head") == "" and pinv2.count_item("kleidung_barett_buergermeister") == 1
+	_assert(eq1 and eq_swap and eq_torso and eq_cloak and eq_acc and swap_returned and ser_len_ok and cl_deser_ok and uneq_ok, "Etappe4: PlayerInventory 4 Kleidungs-Slots (Anziehen/Tauschen/Ablegen/Persistenz) & serialize().size()==33 kompatibel")
+
+	var inv_panel := InventoryPanel.new()
+	root.add_child(inv_panel)
+	inv_panel.bind_inventory(pinv)
+	await process_frame
+	var panel_cl_slots := inv_panel.get_clothing_slot_button_count()
+	inv_panel.queue_free()
+	_assert(panel_cl_slots == 4, "Etappe4: InventoryPanel zeigt alle 4 Kleidungs-Slots (Kopf, Oberteil, Umhang, Accessoire, anzahl=%d)" % panel_cl_slots)
+
+	var av4 := PlayerAvatar.new()
+	root.add_child(av4)
+	await process_frame
+	av4.set_equipped_armor("eisen_ruestung")
+	av4.set_equipped_clothing(pinv.get_equipped_clothing())
+	await process_frame
+	var av_cl_cnt := av4.get_equipped_clothing_count()
+	var av_cl_vis_3rd := av4.has_visible_clothing()
+	var av_armor_compat := av4._armor_nodes.size() == 4
+	var helm_hidden := true
+	var chest_hidden := true
+	for an in av4._armor_nodes:
+		if is_instance_valid(an):
+			if an.name == "PlayerArmor_helm" and an.visible:
+				helm_hidden = false
+			if an.name == "PlayerArmor_brustpanzer" and an.visible:
+				chest_hidden = false
+	av4.set_first_person_hidden(true)
+	var av_cl_hidden_1st := not av4.has_visible_clothing()
+	av4.set_first_person_hidden(false)
+	var av_cl_shadow_clean := true
+	for cnode in av4._clothing_nodes.values():
+		if cnode != null and is_instance_valid(cnode):
+			for mi in _collect_mesh_instances_recursive(cnode):
+				if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					av_cl_shadow_clean = false
+	var torso_tex_ok := true
+	var torso_tex_cnt := 0
+	for tid in torso_ids:
+		var tmat := NpcClothingCatalog.get_player_torso_material(tid)
+		if tmat == null or tmat.albedo_texture == null:
+			torso_tex_ok = false
+		else:
+			torso_tex_cnt += 1
+	av4.queue_free()
+	_assert(av_cl_cnt == 4 and av_cl_vis_3rd and av_cl_hidden_1st and av_cl_shadow_clean and torso_tex_ok and torso_tex_cnt == 11, "Etappe4: PlayerAvatar montiert 4 Kleidungs-Slots sichtbar in 3rd-Person (0 Schatten, %d/11 Skinned-Torso-Texturen) & blendet sie in 1st-Person aus" % torso_tex_cnt)
+	_assert(av_armor_compat and helm_hidden and chest_hidden, "Etappe4: Spieler-Kleidung sauber mit Ruestungs-System v0.66.0 vertraeglich (_armor_nodes=4, Helm/Brustpanzer ohne Clipping)")
+
+	# 5. Perfekt getimtes Dorfleben: Laternen-Registrierung, freier Kircheneingang, Tuer-Oeffnen/Auto-Close & Tagesablauf (06:00 AN / 18:30 AUS)
+	var gen4 := TerrainGenerator.new("482917305")
+	var cm4 := ChunkManager.new()
+	root.add_child(cm4)
+	var sp4 := gen4.find_spawn_position()
+	cm4.initialize_world("482917305", null, sp4, 4, true, gen4)
+	var ws4 := WorldStructures.new()
+	root.add_child(ws4)
+	ws4.populate(gen4, sp4, true)
+	var fm4 := FaunaManager.new()
+	root.add_child(fm4)
+	var dummy_p := Node3D.new()
+	var vc4: Vector3 = sp4
+	if not ws4.village_plaza_meta.is_empty():
+		vc4 = ws4.village_plaza_meta[0]["center"] as Vector3
+	elif not ws4.village_centers.is_empty():
+		var vc2_0: Vector2 = ws4.village_centers[0]
+		vc4 = Vector3(vc2_0.x, gen4.get_surface_height_smooth(vc2_0.x, vc2_0.y), vc2_0.y)
+	dummy_p.position = vc4 + Vector3(0.0, 0.0, 3.0)
+	root.add_child(dummy_p)
+	fm4.setup(cm4, dummy_p, ws4, "482917305")
+	fm4.spawn_residents_near(vc4, 140.0)
+	await process_frame
+
+	var vk4 := ""
+	for pl in ws4.village_resident_plans:
+		if Vector2((pl["village_center"] as Vector3).x - vc4.x, (pl["village_center"] as Vector3).z - vc4.z).length() < 5.0:
+			vk4 = str(pl.get("village_key", ""))
+			break
+	var v_lanterns4 := ws4.get_lanterns_for_village(vk4)
+	var v_stalls4 := ws4.get_market_stalls_for_village(vk4)
+	var lantern_shadows_off := true
+	for le in v_lanterns4:
+		var pl_l := le.get("light") as OmniLight3D
+		if pl_l != null and pl_l.shadow_enabled:
+			lantern_shadows_off = false
+	_assert(v_lanterns4.size() >= 4 and lantern_shadows_off and v_stalls4.size() >= 1, "Etappe4: Dorf registriert %d Strassenlaternen (0 Schattenlichter) & %d Marktstaende mit 3D-Waren" % [v_lanterns4.size(), v_stalls4.size()])
+
+	# Kircheneingang IMMER frei (Tempelhueter >= 2.2 m vom Kirchenportal entfernt!)
+	var church_doors := ws4.get_church_door_positions()
+	var church_clear_ok := true
+	var min_hueter_dist := 999.0
+	for plan in ws4.village_resident_plans:
+		if str(plan.get("role_id", "")) == "hueter":
+			var hp_h: Vector3 = plan.get("home_pos", Vector3.ZERO) as Vector3
+			for cdp in church_doors:
+				var dh := Vector2(hp_h.x - cdp.x, hp_h.z - cdp.z).length()
+				min_hueter_dist = minf(min_hueter_dist, dh)
+				if dh < 2.2:
+					church_clear_ok = false
+	_assert(church_doors.size() >= 1 and church_clear_ok, "Etappe4: Kircheneingang stets frei (Tempelhueter seitlich positioniert, min_dist=%.2f m >= 2.2 m)" % min_hueter_dist)
+
+	# NPC oeffnet geschlossene Gebaeudetuer selbststaendig & step_npc_door_autoclose schliesst sie danach wieder
+	var test_door := BuildingDoor.new()
+	root.add_child(test_door)
+	test_door.setup("TestHaustuer", 1.2, 2.1, false, 96.0, {})
+	test_door.global_position = vc4 + Vector3(12.0, 0.0, 0.0)
+	ws4.building_doors.append(test_door)
+	var walker := VillageResident.new()
+	root.add_child(walker)
+	walker.setup("bauer", "TuerTester", vc4 + Vector3(9.6, 0.0, 0.0), [vc4 + Vector3(14.5, 0.0, 0.0)], false, {}, cm4, dummy_p, vk4, "", Vector3.ZERO, Vector3.ZERO, "", {"world_structures": ws4})
+	walker.global_position = vc4 + Vector3(10.2, 0.0, 0.0)
+	var door_was_closed := not test_door.is_open
+	walker._move_toward_point(vc4 + Vector3(14.5, 0.0, 0.0), 0.1, false, 1.0)
+	var door_opened_by_npc := test_door.is_open and walker.doors_opened_count >= 1
+	walker.global_position = vc4 + Vector3(16.5, 0.0, 0.0)
+	for _dc in 10:
+		ws4.step_npc_door_autoclose(0.5, [walker], vc4 + Vector3(40.0, 0.0, 40.0))
+	var door_autoclosed := not test_door.is_open
+	walker.queue_free()
+	test_door.queue_free()
+	_assert(door_was_closed and door_opened_by_npc and door_autoclosed, "Etappe4: NPC oeffnet geschlossene Gebaeudetuer selbstaendig & Tuer schliesst sich danach automatisch")
+
+	# Eriks Laternen-Regel (06:00 AN, 18:30 AUS), Markt-Auf/Abbau, Mittagspause zu zweit + 25s Cooldown & 19:00 Nachtruhe
+	_assert(WorldStructures.is_village_lantern_lit_time(6.0 / 24.0) and (not WorldStructures.is_village_lantern_lit_time(18.5 / 24.0)) and (not VillageResident.is_village_sleep_time(18.5 / 24.0)) and VillageResident.is_village_sleep_time(19.0 / 24.0), "Etappe4: Zeitregeln exakt (06:00 Laternen AN, 18:30 Laternen AUS, 19:00 Nachtruhe)")
+	var active_r := fm4.get_active_residents()
+	var lm_npc: VillageResident = null
+	var mkt_npc: VillageResident = null
+	var grd_npc: VillageResident = null
+	for r in active_r:
+		if r.role_id == "laternenmeisterin" and lm_npc == null:
+			lm_npc = r
+		elif r.role_id == "haendler" and mkt_npc == null:
+			mkt_npc = r
+		elif r.role_id == "wache" and grd_npc == null:
+			grd_npc = r
+	# 06:00 Laternen AN
+	for le in v_lanterns4:
+		ws4.set_lantern_lit(le, false)
+	fm4.set_time_of_day(6.0 / 24.0)
+	var lm_on_triggered := lm_npc != null and lm_npc.is_lantern_round_active() and lm_npc._lantern_target_lit
+	# 07:00 Marktaufbau
+	fm4.set_time_of_day(7.0 / 24.0)
+	var mkt_up_triggered := mkt_npc != null and mkt_npc.is_market_busy()
+	# 12:20 Mittagspause auf Baenken + 25s Begruessungs-Cooldown
+	fm4.set_time_of_day(12.2 / 24.0)
+	var paired_bench_any := false
+	var greet_cd_ok := false
+	for r in active_r:
+		if r._walking_to_seat or r.is_sitting:
+			paired_bench_any = true
+		if not greet_cd_ok and r.role_id == "buergermeister":
+			var g1 := r.greet_target(dummy_p.global_position, NpcClothingCatalog.get_greeting_line(12.2, r.role_id, 0))
+			var g2 := r.greet_target(dummy_p.global_position, "Doppelt")
+			greet_cd_ok = g1 and (not g2)
+	# 18:00 Marktabbau & 18:30 Laternen AUS
+	if mkt_npc != null:
+		mkt_npc._market_task = ""
+	if lm_npc != null:
+		lm_npc._lantern_round_active = false
+	fm4.set_time_of_day(18.0 / 24.0)
+	var mkt_down_triggered := mkt_npc != null and mkt_npc.is_market_busy()
+	fm4.set_time_of_day(18.5 / 24.0)
+	var lm_off_triggered := lm_npc != null and lm_npc.is_lantern_round_active() and (not lm_npc._lantern_target_lit)
+	# 19:00 Wache bleibt nachts auf Patrouille
+	fm4.set_time_of_day(19.0 / 24.0)
+	var guard_awake_night := grd_npc != null and (not grd_npc.is_sleeping)
+	_assert(lm_on_triggered and lm_off_triggered, "Etappe4: Laternenmeisterin startet 06:00 AN-Runde & 18:30 AUS-Runde (strikt Eriks Regel)")
+	_assert(mkt_up_triggered and mkt_down_triggered, "Etappe4: Markthaendler startet 07:00 Aufbau & 18:00 Abbau am echten Dorf-Marktstand")
+	_assert(paired_bench_any and greet_cd_ok and guard_awake_night, "Etappe4: Mittagspause 12:00-13:30 paart Bewohner auf Baenken, 25s Begruessungs-Cooldown & Wachen patrouillieren nachts")
+
+	fm4.clear_all()
+	fm4.queue_free()
+	dummy_p.queue_free()
+	ws4.queue_free()
+	cm4.shutdown()
+	cm4.queue_free()
+	await process_frame
+
 
 
 

@@ -467,6 +467,12 @@ func load_world(p_world_data: Dictionary, custom_base_dir: String = "", custom_r
 			var lh_raw: Variant = state.get("left_hand", {})
 			if typeof(lh_raw) == TYPE_DICTIONARY and not (lh_raw as Dictionary).is_empty():
 				inventory.set_left_hand(str(lh_raw.get("id", "")), int(lh_raw.get("count", 0)))
+		if state.has("clothing_slots") and inventory.has_method("deserialize_clothing"):
+			inventory.deserialize_clothing(state.get("clothing_slots"))
+		if state.has("equipped_armor_id"):
+			var saved_arm := str(state.get("equipped_armor_id", ""))
+			if not saved_arm.is_empty() and inventory.has_item(saved_arm, 1):
+				inventory.equip_armor(saved_arm)
 	else:
 		inventory.setup_starter_loadout()
 	var saved_hp := float(state.get("player_hp", PlayerController.MAX_HP)) if not state.is_empty() else PlayerController.MAX_HP
@@ -646,6 +652,8 @@ func save_current_world() -> bool:
 		"player_hp": player.current_hp,
 		"inventory": inventory.serialize() if inventory != null else [],
 		"left_hand": inventory.get_left_hand() if inventory != null else {},
+		"clothing_slots": inventory.serialize_clothing() if (inventory != null and inventory.has_method("serialize_clothing")) else {},
+		"equipped_armor_id": inventory.equipped_armor_id if inventory != null else "",
 		"player_position": [pos.x, pos.y, pos.z],
 		"player_yaw": player.get_yaw(),
 		"player_pitch": player.get_pitch(),
@@ -1056,6 +1064,8 @@ func _step_structures_and_interactions(delta: float) -> void:
 		return
 	ws_l.step_animations(delta)
 	ws_l.step_shaft_lifts(delta, player)
+	if fauna_manager != null and is_instance_valid(fauna_manager):
+		ws_l.step_npc_door_autoclose(delta, fauna_manager.get_active_residents(), player.global_position)
 	if day_night != null:
 		ws_l.update_day_night_lights(day_night.time_of_day)
 		if fauna_manager != null:

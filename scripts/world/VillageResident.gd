@@ -228,6 +228,9 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "kristallschwert", "give_qty": 1, "cost_id": "kristall", "cost_qty": 3, "stock": 2, "max_stock": 2},
 		{"give_id": "umbrakitschwert", "give_qty": 1, "cost_id": "umbrakit", "cost_qty": 3, "stock": 2, "max_stock": 2},
 		{"give_id": "umbrakitschild", "give_qty": 1, "cost_id": "umbrakit", "cost_qty": 3, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_lederschuerze_schmied", "give_qty": 1, "cost_id": "leder", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_helm_wache", "give_qty": 1, "cost_id": "eisen", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_brustpanzer_wache", "give_qty": 1, "cost_id": "eisen", "cost_qty": 3, "stock": 3, "max_stock": 3},
 	],
 	"metzger_verarbeitung": [
 		{"give_id": "poekelfleisch", "give_qty": 2, "cost_id": "rohes_fleisch", "cost_qty": 2, "stock": 8, "max_stock": 8},
@@ -241,6 +244,16 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "fackel", "give_qty": 2, "cost_id": "kohle", "cost_qty": 2, "stock": 4, "max_stock": 4},
 		{"give_id": "beeren", "give_qty": 3, "cost_id": "holz", "cost_qty": 2, "stock": 4, "max_stock": 4},
 		{"give_id": "eisen", "give_qty": 2, "cost_id": "stein", "cost_qty": 5, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_hut_stroh", "give_qty": 1, "cost_id": "fasern", "cost_qty": 4, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_hemd_bauer", "give_qty": 1, "cost_id": "wolle", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_kappe_haendler", "give_qty": 1, "cost_id": "wolle", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_weste_haendler", "give_qty": 1, "cost_id": "leder", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_guertel_taschen", "give_qty": 1, "cost_id": "leder", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_barett_buergermeister", "give_qty": 1, "cost_id": "wolle", "cost_qty": 4, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_mantel_festlich", "give_qty": 1, "cost_id": "wolle", "cost_qty": 5, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_amtskette_gold", "give_qty": 1, "cost_id": "gold", "cost_qty": 2, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_kappe_metzger", "give_qty": 1, "cost_id": "wolle", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_schuerze_metzger", "give_qty": 1, "cost_id": "wolle", "cost_qty": 3, "stock": 3, "max_stock": 3},
 	],
 	"markt_b": [
 		{"give_id": "wasser", "give_qty": 1, "cost_id": "stein", "cost_qty": 2, "stock": 2, "max_stock": 4, "is_water": true},
@@ -248,6 +261,15 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "heilkraeuter", "give_qty": 2, "cost_id": "fasern", "cost_qty": 3, "stock": 4, "max_stock": 4},
 		{"give_id": "steinschwert", "give_qty": 1, "cost_id": "stein", "cost_qty": 4, "stock": 2, "max_stock": 2},
 		{"give_id": "leder", "give_qty": 2, "cost_id": "holzbretter", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_kopftuch_baeuerin", "give_qty": 1, "cost_id": "fasern", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_bluse_schuerze", "give_qty": 1, "cost_id": "wolle", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_kappe_laterne", "give_qty": 1, "cost_id": "wolle", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_jacke_laterne", "give_qty": 1, "cost_id": "leder", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_schluesselbund_oelkanne", "give_qty": 1, "cost_id": "kupfer", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_kordelguertel", "give_qty": 1, "cost_id": "fasern", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_umhang_kurz", "give_qty": 1, "cost_id": "wolle", "cost_qty": 4, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_kutte_prediger", "give_qty": 1, "cost_id": "wolle", "cost_qty": 4, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_glaubenssymbol_buch", "give_qty": 1, "cost_id": "holzbretter", "cost_qty": 3, "stock": 2, "max_stock": 2},
 	],
 	"zauberer": [
 		{"give_id": "kraeuter_sud", "give_qty": 1, "cost_id": "wasser", "cost_qty": 1, "stock": 2, "max_stock": 3, "is_potion": true},
@@ -255,6 +277,8 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "heiltrank", "give_qty": 1, "cost_id": "heilkraeuter", "cost_qty": 2, "stock": 2, "max_stock": 3, "is_potion": true},
 		{"give_id": "kristall_elixier", "give_qty": 1, "cost_id": "kristall", "cost_qty": 1, "stock": 1, "max_stock": 2, "is_potion": true},
 		{"give_id": "wasser", "give_qty": 1, "cost_id": "blume", "cost_qty": 2, "stock": 2, "max_stock": 4, "is_water": true},
+		{"give_id": "kleidung_hut_spitz_zauberer", "give_qty": 1, "cost_id": "kristall", "cost_qty": 1, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_gewand_zauberer", "give_qty": 1, "cost_id": "wolle", "cost_qty": 5, "stock": 2, "max_stock": 2},
 	],
 	"hexe": [
 		{"give_id": "kraeuter_sud", "give_qty": 1, "cost_id": "pilz", "cost_qty": 2, "stock": 2, "max_stock": 3, "is_potion": true},
@@ -262,6 +286,9 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "heiltrank", "give_qty": 1, "cost_id": "beeren", "cost_qty": 4, "stock": 2, "max_stock": 3, "is_potion": true},
 		{"give_id": "kristall_elixier", "give_qty": 1, "cost_id": "wasser", "cost_qty": 2, "stock": 1, "max_stock": 2, "is_potion": true},
 		{"give_id": "heilkraeuter", "give_qty": 2, "cost_id": "fasern", "cost_qty": 3, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_hut_spitz_hexe", "give_qty": 1, "cost_id": "pilz", "cost_qty": 3, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_kleid_hexe", "give_qty": 1, "cost_id": "wolle", "cost_qty": 5, "stock": 2, "max_stock": 2},
+		{"give_id": "kleidung_kraeutertasche", "give_qty": 1, "cost_id": "heilkraeuter", "cost_qty": 3, "stock": 3, "max_stock": 3},
 	],
 }
 
@@ -335,6 +362,8 @@ var _anim_player: AnimationPlayer = null
 var _col_shape: CollisionShape3D = null
 var _head_attach: BoneAttachment3D = null
 var _torso_attach: BoneAttachment3D = null
+var _spine1_attach: BoneAttachment3D = null
+var _hips_attach: BoneAttachment3D = null
 var _right_hand_attach: BoneAttachment3D = null
 var _left_hand_attach: BoneAttachment3D = null
 var _hand_grip_slot: Node3D = null
@@ -346,6 +375,9 @@ var _shield_prop: Node3D = null
 var _guard_gear: Node3D = null
 var _role_gear: Node3D = null
 var _outfit_id: String = ""
+var _body_texture_applied: String = ""
+var _has_beard: bool = false
+var _headwear_node: Node3D = null
 var _modular_clothing_root: Node3D = null
 var _clothing_slots: Dictionary = {}
 var _water_bucket_prop: Node3D = null
@@ -380,6 +412,19 @@ var _sit_timer: float = 0.0
 var _sit_cooldown: float = 12.0
 var _target_seat: Dictionary = {}
 var _walking_to_seat: bool = false
+var _pending_seat_talk_partner_pos: Vector3 = Vector3.ZERO
+var _pending_seat_talk_lines: Array[String] = []
+var _pending_seat_sit_duration: float = 16.0
+var _avoid_ray_timer: float = 0.0
+var _door_check_timer: float = 0.0
+var _ground_sample_xz: Vector2 = Vector2(1e9, 1e9)
+var _ground_sample_y: float = 0.0
+var _avoid_side_sign: float = 0.0
+var _avoid_hold_timer: float = 0.0
+var _stuck_timer: float = 0.0
+var _stuck_check_timer: float = 0.0
+var _last_progress_pos: Vector3 = Vector3.ZERO
+var doors_opened_count: int = 0
 var _lod_meshes: Array[MeshInstance3D] = []
 var _lod_shadows_on: bool = true
 var _lod_anim_active: bool = true
@@ -391,8 +436,9 @@ static var _scene_cache: Dictionary = {}
 
 
 static func is_village_sleep_time(time_of_day: float) -> bool:
+	# 19:00-06:00 Schlafenszeit (laesst 18:00 Markt-Abbau & 18:30 Laternen-AUS sauber abschliessen!)
 	var h := fposmod(time_of_day * 24.0, 24.0)
-	return h >= 18.0 or h < 6.0
+	return h >= 19.0 or h < 6.0
 
 
 func set_paused(p: bool) -> void:
@@ -588,6 +634,7 @@ func setup(
 	_chunk_manager = p_chunk_manager
 	_player_ref = p_player
 	_rng_phase = float(posmod(display_name.hash() ^ int(p_home_pos.x * 13.0), 1000)) * 0.001
+	_avoid_ray_timer = _rng_phase * 0.24
 	_sit_cooldown = 8.0 + _rng_phase * 14.0
 
 	name = "Resident_%s_%s" % [role_id, village_key.replace(" ", "_")]
@@ -622,8 +669,9 @@ func setup(
 	if use_glb == VILLAGER_GLB or use_glb == VILLAGER_FEMALE_GLB:
 		_model_root.scale = Vector3.ONE * (0.91 if want_female else 0.94)
 	add_child(_model_root)
-	_apply_role_tints(_model_root, cfg, p_biome_style)
 	_attach_role_props(_model_root)
+	if _body_texture_applied.is_empty():
+		_apply_role_tints(_model_root, cfg, p_biome_style)
 	HollowMaterials.harden_node_materials(_model_root, true)
 	_lod_meshes.clear()
 	_collect_lod_meshes(_model_root)
@@ -690,17 +738,7 @@ func _make_mat(col: Color, rough: float = 0.82, metal: float = 0.0, emis: Color 
 func _attach_role_props(model: Node3D) -> void:
 	if model == null:
 		return
-	var iron_mat := _make_mat(Color(0.68, 0.72, 0.78), 0.34, 0.84)
-	var steel_dark := _make_mat(Color(0.28, 0.33, 0.40), 0.38, 0.76)
-	var gold_mat := _make_mat(Color(0.88, 0.74, 0.32), 0.36, 0.72)
 	var wood_mat := _make_mat(Color(0.46, 0.30, 0.18), 0.86, 0.0)
-	var leather_mat := _make_mat(Color(0.26, 0.16, 0.10), 0.82, 0.05)
-	var apron_dark := _make_mat(Color(0.20, 0.14, 0.11), 0.86, 0.05)
-	var navy_mat := _make_mat(Color(0.07, 0.18, 0.36), 0.80, 0.05)
-	var royal_blue := _make_mat(Color(0.14, 0.36, 0.68), 0.76, 0.05)
-	var accent_red := _make_mat(Color(0.68, 0.18, 0.16), 0.84, 0.0)
-	var straw_mat := _make_mat(Color(0.84, 0.72, 0.42), 0.90, 0.0)
-	var linen_mat := _make_mat(Color(0.90, 0.86, 0.78), 0.88, 0.0)
 	var water_mat := _make_mat(Color(0.24, 0.76, 0.98), 0.18, 0.0, Color(0.16, 0.62, 0.92), 0.6)
 
 	_skeleton = _find_skeleton(model)
@@ -710,6 +748,8 @@ func _attach_role_props(model: Node3D) -> void:
 		_skeleton.add_child(_hand_grip_mod)
 	_head_attach = _make_bone_attach(_skeleton, "HeadAttachment", ["mixamorig_Head", "mixamorig:Head", "Head"])
 	_torso_attach = _make_bone_attach(_skeleton, "TorsoAttachment", ["mixamorig_Spine2", "mixamorig:Spine2", "Spine2"])
+	_spine1_attach = _make_bone_attach(_skeleton, "Spine1Attachment", ["mixamorig_Spine1", "mixamorig:Spine1", "Spine1"])
+	_hips_attach = _make_bone_attach(_skeleton, "HipsAttachment", ["mixamorig_Hips", "mixamorig:Hips", "Hips"])
 	_right_hand_attach = _make_bone_attach(_skeleton, "RightHandAttachment", ["mixamorig_RightHand", "mixamorig:RightHand", "RightHand"])
 	_left_hand_attach = _make_bone_attach(_skeleton, "LeftHandAttachment", ["mixamorig_LeftHand", "mixamorig:LeftHand", "LeftHand"])
 
@@ -749,10 +789,10 @@ func _attach_role_props(model: Node3D) -> void:
 	_back_shield_slot = Node3D.new()
 	_back_shield_slot.name = "BackShieldSlot"
 	if _torso_attach != null:
-		_back_holster_slot.position = Vector3(0.02, 0.03, -0.155)
+		_back_holster_slot.position = Vector3(0.02, 0.03, -0.175)
 		_back_holster_slot.rotation_degrees = Vector3(0.0, 0.0, -36.0)
 		_torso_attach.add_child(_back_holster_slot)
-		_back_shield_slot.position = Vector3(0.0, 0.02, -0.19)
+		_back_shield_slot.position = Vector3(0.0, 0.02, -0.215)
 		_back_shield_slot.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 		_torso_attach.add_child(_back_shield_slot)
 	else:
@@ -780,453 +820,9 @@ func _attach_role_props(model: Node3D) -> void:
 	_left_grip_slot.add_child(b_grp)
 	_water_bucket_prop = b_grp
 
-	var torso_parent: Node3D = _torso_attach if _torso_attach != null else model
-	var torso_y := 0.0 if _torso_attach != null else 1.38
-	var head_parent: Node3D = _head_attach if _head_attach != null else model
-	var hy := 0.18 if _head_attach != null else 1.80
-
-	# Diagonaler Leder-Tragegurt ueber Brust/Ruecken fuer alle Rollen mit ablegbarem Werkzeug/Waffe
-	if role_id in ["schmied", "wache", "zauberer", "hexe", "metzger", "bauer", "hueter", "handwerker"]:
-		var harness := MeshInstance3D.new()
-		harness.name = "BackHarnessStrap"
-		var hbm := BoxMesh.new()
-		hbm.size = Vector3(0.055, 0.44, 0.26)
-		harness.mesh = hbm
-		harness.position = Vector3(0.0, torso_y + 0.02, 0.0)
-		harness.rotation_degrees = Vector3(0.0, 0.0, -34.0)
-		harness.material_override = leather_mat
-		torso_parent.add_child(harness)
-
-	if role_id == "schmied":
-		# Schwere Lederschuerze fuer den Dorfschmied + Schmiedehammer (Hand / Ruecken)
-		var apron := MeshInstance3D.new()
-		apron.name = "SmithLeatherApron"
-		var abm := BoxMesh.new()
-		abm.size = Vector3(0.34, 0.56, 0.05)
-		apron.mesh = abm
-		apron.position = Vector3(0.0, torso_y - 0.16, 0.135)
-		apron.material_override = apron_dark
-		torso_parent.add_child(apron)
-		var buckle := MeshInstance3D.new()
-		var bkm := BoxMesh.new()
-		bkm.size = Vector3(0.36, 0.055, 0.24)
-		buckle.mesh = bkm
-		buckle.position = Vector3(0.0, torso_y - 0.14, 0.0)
-		buckle.material_override = leather_mat
-		torso_parent.add_child(buckle)
-
-		var h_pivot := Node3D.new()
-		h_pivot.name = "SmithHammerProp"
-		var shaft := MeshInstance3D.new()
-		var s_bm := CylinderMesh.new()
-		s_bm.top_radius = 0.022; s_bm.bottom_radius = 0.024; s_bm.height = 0.52; s_bm.radial_segments = 8
-		shaft.mesh = s_bm; shaft.position = Vector3(0.0, 0.18, 0.0); shaft.material_override = wood_mat
-		h_pivot.add_child(shaft)
-		var head := MeshInstance3D.new()
-		var hd_bm := BoxMesh.new()
-		hd_bm.size = Vector3(0.11, 0.12, 0.22)
-		head.mesh = hd_bm; head.position = Vector3(0.0, 0.42, 0.0); head.material_override = iron_mat
-		h_pivot.add_child(head)
-		_hand_grip_slot.add_child(h_pivot)
-		_work_prop = h_pivot
-
-	elif role_id == "metzger":
-		# Metzger-Schuerze + Hackbeil (Hand / Ruecken)
-		var mapron := MeshInstance3D.new()
-		mapron.name = "ButcherApron"
-		var mab := BoxMesh.new()
-		mab.size = Vector3(0.33, 0.54, 0.045)
-		mapron.mesh = mab; mapron.position = Vector3(0.0, torso_y - 0.15, 0.132); mapron.material_override = linen_mat
-		torso_parent.add_child(mapron)
-		var stripe := MeshInstance3D.new()
-		var msb := BoxMesh.new()
-		msb.size = Vector3(0.34, 0.07, 0.05)
-		stripe.mesh = msb; stripe.position = Vector3(0.0, torso_y - 0.36, 0.135); stripe.material_override = accent_red
-		torso_parent.add_child(stripe)
-
-		var c_pivot := Node3D.new()
-		c_pivot.name = "ButcherCleaverProp"
-		var handle := MeshInstance3D.new()
-		var h_bm := CylinderMesh.new()
-		h_bm.top_radius = 0.020; h_bm.bottom_radius = 0.022; h_bm.height = 0.20; h_bm.radial_segments = 8
-		handle.mesh = h_bm; handle.position = Vector3(0.0, 0.05, 0.0); handle.material_override = wood_mat
-		c_pivot.add_child(handle)
-		var blade := MeshInstance3D.new()
-		var b_bm := BoxMesh.new()
-		b_bm.size = Vector3(0.018, 0.26, 0.14)
-		blade.mesh = b_bm; blade.position = Vector3(0.0, 0.25, 0.03); blade.material_override = iron_mat
-		c_pivot.add_child(blade)
-		_hand_grip_slot.add_child(c_pivot)
-		_work_prop = c_pivot
-
-	elif role_id == "wache":
-		# Eisen-Brustpanzer, Schulterplatten, Helm, Schwert (Hand/Ruecken) & Wappenschild (Hand/Ruecken)
-		var gear := Node3D.new()
-		gear.name = "GuardGear"
-		var cuirass := MeshInstance3D.new()
-		cuirass.name = "GuardCuirass"
-		var cbm := BoxMesh.new()
-		cbm.size = Vector3(0.38, 0.38, 0.27)
-		cuirass.mesh = cbm; cuirass.position = Vector3(0.0, torso_y + 0.01, 0.0); cuirass.material_override = steel_dark
-		gear.add_child(cuirass)
-		var tabard := MeshInstance3D.new()
-		var tbm := BoxMesh.new()
-		tbm.size = Vector3(0.24, 0.50, 0.29)
-		tabard.mesh = tbm; tabard.position = Vector3(0.0, torso_y - 0.10, 0.0); tabard.material_override = navy_mat
-		gear.add_child(tabard)
-		for px_s in [-0.23, 0.23]:
-			var pauldron := MeshInstance3D.new()
-			var pm := SphereMesh.new()
-			pm.radius = 0.105; pm.height = 0.14
-			pauldron.mesh = pm; pauldron.position = Vector3(float(px_s), torso_y + 0.14, 0.0); pauldron.material_override = iron_mat
-			gear.add_child(pauldron)
-		torso_parent.add_child(gear)
-		_guard_gear = gear
-
-		var helm_root := Node3D.new()
-		helm_root.name = "GuardHelm"
-		var helm := MeshInstance3D.new()
-		var hc := CylinderMesh.new()
-		hc.top_radius = 0.125; hc.bottom_radius = 0.155; hc.height = 0.16; hc.radial_segments = 14
-		helm.mesh = hc; helm.position = Vector3(0.0, hy - 0.02, 0.0); helm.material_override = iron_mat
-		helm_root.add_child(helm)
-		var crest := MeshInstance3D.new()
-		var cr := BoxMesh.new()
-		cr.size = Vector3(0.036, 0.09, 0.21)
-		crest.mesh = cr; crest.position = Vector3(0.0, hy + 0.08, 0.0); crest.material_override = royal_blue
-		helm_root.add_child(crest)
-		head_parent.add_child(helm_root)
-
-		# Langschwert sauber IN der geschlossenen rechten Faust (echtes PBR-Eisenschwert-GLB mit Fallback)
-		var sword := Node3D.new()
-		sword.name = "GuardSwordProp"
-		var sw_glb := "res://assets/models/weapons/eisen/schwert_eisen.glb"
-		if ResourceLoader.exists(sw_glb):
-			var sw_ps := ResourceLoader.load(sw_glb) as PackedScene
-			if sw_ps != null:
-				var sw_inst := sw_ps.instantiate() as Node3D
-				if sw_inst != null:
-					sw_inst.position = Vector3(0.0, -0.026, 0.0)
-					sw_inst.scale = Vector3.ONE * 0.92
-					sword.add_child(sw_inst)
-		if sword.get_child_count() == 0:
-			var grip := MeshInstance3D.new()
-			var gm := CylinderMesh.new()
-			gm.top_radius = 0.018; gm.bottom_radius = 0.020; gm.height = 0.22; gm.radial_segments = 8
-			grip.mesh = gm; grip.position = Vector3(0.0, 0.0, 0.0); grip.material_override = leather_mat
-			sword.add_child(grip)
-			var pommel := MeshInstance3D.new()
-			var pom := SphereMesh.new()
-			pom.radius = 0.034; pom.height = 0.068
-			pommel.mesh = pom; pommel.position = Vector3(0.0, -0.12, 0.0); pommel.material_override = gold_mat
-			sword.add_child(pommel)
-			var guard_bar := MeshInstance3D.new()
-			var gbm := BoxMesh.new()
-			gbm.size = Vector3(0.04, 0.032, 0.24)
-			guard_bar.mesh = gbm; guard_bar.position = Vector3(0.0, 0.12, 0.0); guard_bar.material_override = iron_mat
-			sword.add_child(guard_bar)
-			var s_blade := MeshInstance3D.new()
-			var sbm := BoxMesh.new()
-			sbm.size = Vector3(0.016, 0.86, 0.055)
-			s_blade.mesh = sbm; s_blade.position = Vector3(0.0, 0.56, 0.0); s_blade.material_override = iron_mat
-			sword.add_child(s_blade)
-		_hand_grip_slot.add_child(sword)
-		_work_prop = sword
-
-		# Umbrakar-Wappenschild (echtes PBR-Eisenschild-GLB, Griffstange exakt im linken Faustkanal!)
-		var shield := Node3D.new()
-		shield.name = "GuardShieldProp"
-		var sh_glb := "res://assets/models/weapons/eisen/schild_eisen.glb"
-		if ResourceLoader.exists(sh_glb):
-			var sh_ps := ResourceLoader.load(sh_glb) as PackedScene
-			if sh_ps != null:
-				var sh_inst := sh_ps.instantiate() as Node3D
-				if sh_inst != null:
-					sh_inst.name = "GuardShieldMesh"
-					sh_inst.scale = Vector3.ONE * 0.90
-					shield.add_child(sh_inst)
-		if shield.get_child_count() == 0:
-			var sh_body := MeshInstance3D.new()
-			var shb := BoxMesh.new()
-			shb.size = Vector3(0.42, 0.58, 0.045)
-			sh_body.mesh = shb; sh_body.position = Vector3(0.0, 0.0, 0.046); sh_body.material_override = navy_mat
-			shield.add_child(sh_body)
-			var sh_rim := MeshInstance3D.new()
-			var shr := BoxMesh.new()
-			shr.size = Vector3(0.45, 0.61, 0.030)
-			sh_rim.mesh = shr; sh_rim.position = Vector3(0.0, 0.0, 0.036); sh_rim.material_override = iron_mat
-			shield.add_child(sh_rim)
-			var sh_boss := MeshInstance3D.new()
-			var shbs := SphereMesh.new()
-			shbs.radius = 0.07; shbs.height = 0.06
-			sh_boss.mesh = shbs; sh_boss.position = Vector3(0.0, 0.02, 0.078); sh_boss.material_override = gold_mat
-			shield.add_child(sh_boss)
-		_left_grip_slot.add_child(shield)
-		_shield_prop = shield
-		_apply_shield_prop_pose(false)
-
-	elif role_id == "zauberer":
-		# Dorfzauberer: blauer Magierumhang, spitzer Hut, Silberbart, Arkanstab (Hand/Ruecken)
-		var cloak := MeshInstance3D.new()
-		cloak.name = "WizardMantle"
-		var clm := BoxMesh.new()
-		clm.size = Vector3(0.40, 0.44, 0.25)
-		cloak.mesh = clm; cloak.position = Vector3(0.0, torso_y - 0.04, -0.02); cloak.material_override = navy_mat
-		torso_parent.add_child(cloak)
-		var trim := MeshInstance3D.new()
-		var trm := BoxMesh.new()
-		trm.size = Vector3(0.10, 0.52, 0.27)
-		trim.mesh = trm; trim.position = Vector3(0.0, torso_y - 0.12, 0.0); trim.material_override = gold_mat
-		torso_parent.add_child(trim)
-
-		var zg := Node3D.new()
-		zg.name = "WizardGear"
-		var robe_blue := _make_mat(Color(0.14, 0.28, 0.62), 0.84)
-		var beard_mat := _make_mat(Color(0.84, 0.85, 0.88), 0.90)
-		var orb_cyan := _make_mat(Color(0.28, 0.88, 1.0), 0.16, 0.1, Color(0.22, 0.82, 1.0), 2.0)
-		var brim := MeshInstance3D.new()
-		var br_m := CylinderMesh.new()
-		br_m.top_radius = 0.31; br_m.bottom_radius = 0.33; br_m.height = 0.035; br_m.radial_segments = 16
-		brim.mesh = br_m; brim.position = Vector3(0.0, hy, 0.0); brim.material_override = robe_blue
-		zg.add_child(brim)
-		var band := MeshInstance3D.new()
-		var bd_m := CylinderMesh.new()
-		bd_m.top_radius = 0.155; bd_m.bottom_radius = 0.17; bd_m.height = 0.055; bd_m.radial_segments = 14
-		band.mesh = bd_m; band.position = Vector3(0.0, hy + 0.045, 0.0); band.material_override = gold_mat
-		zg.add_child(band)
-		var cone := MeshInstance3D.new()
-		var cn_m := CylinderMesh.new()
-		cn_m.top_radius = 0.02; cn_m.bottom_radius = 0.155; cn_m.height = 0.46; cn_m.radial_segments = 14
-		cone.mesh = cn_m; cone.position = Vector3(0.0, hy + 0.26, -0.02); cone.rotation_degrees.x = -8.0; cone.material_override = robe_blue
-		zg.add_child(cone)
-		var beard := MeshInstance3D.new()
-		beard.name = "WizardBeard"
-		var b_m := CylinderMesh.new()
-		b_m.top_radius = 0.085; b_m.bottom_radius = 0.025; b_m.height = 0.24; b_m.radial_segments = 10
-		beard.mesh = b_m; beard.position = Vector3(0.0, (-0.12 if _head_attach != null else 1.44), 0.11); beard.material_override = beard_mat
-		zg.add_child(beard)
-		head_parent.add_child(zg)
-		_role_gear = zg
-
-		var staff := Node3D.new()
-		staff.name = "ArcaneStaffProp"
-		var s_shaft := MeshInstance3D.new()
-		var ssm := CylinderMesh.new()
-		ssm.top_radius = 0.022; ssm.bottom_radius = 0.026; ssm.height = 1.65; ssm.radial_segments = 8
-		s_shaft.mesh = ssm; s_shaft.position = Vector3(0.0, 0.10, 0.0); s_shaft.material_override = wood_mat
-		staff.add_child(s_shaft)
-		var orb := MeshInstance3D.new()
-		var om := SphereMesh.new()
-		om.radius = 0.085; om.height = 0.17
-		orb.mesh = om; orb.position = Vector3(0.0, 0.96, 0.0); orb.material_override = orb_cyan
-		staff.add_child(orb)
-		_hand_grip_slot.add_child(staff)
-		_work_prop = staff
-
-	elif role_id == "hexe":
-		# Weibliche Dorfhexe (auf weiblicher Vorlage OHNE Bart!): Hexen-Umhang, geschnallter Spitzhut, Smaragdstab (Hand/Ruecken)
-		var robe_purp := _make_mat(Color(0.24, 0.12, 0.38), 0.82)
-		var band_teal := _make_mat(Color(0.18, 0.72, 0.56), 0.50)
-		var orb_em := _make_mat(Color(0.26, 0.92, 0.52), 0.16, 0.1, Color(0.20, 0.86, 0.46), 2.0)
-
-		var shawl := MeshInstance3D.new()
-		shawl.name = "WitchShawl"
-		var swm := CylinderMesh.new()
-		swm.top_radius = 0.14; swm.bottom_radius = 0.24; swm.height = 0.16; swm.radial_segments = 14
-		shawl.mesh = swm; shawl.position = Vector3(0.0, torso_y - 0.02, -0.01); shawl.material_override = robe_purp
-		torso_parent.add_child(shawl)
-		var sash := MeshInstance3D.new()
-		sash.name = "WitchSash"
-		var ssm_b := BoxMesh.new()
-		ssm_b.size = Vector3(0.32, 0.07, 0.24)
-		sash.mesh = ssm_b; sash.position = Vector3(0.0, torso_y - 0.16, 0.0); sash.material_override = band_teal
-		torso_parent.add_child(sash)
-
-		var wg := Node3D.new()
-		wg.name = "WitchGear"
-		var wbrim := MeshInstance3D.new()
-		var wbr_m := CylinderMesh.new()
-		wbr_m.top_radius = 0.34; wbr_m.bottom_radius = 0.37; wbr_m.height = 0.032; wbr_m.radial_segments = 18
-		wbrim.mesh = wbr_m; wbrim.position = Vector3(0.0, hy, 0.0); wbrim.material_override = robe_purp
-		wg.add_child(wbrim)
-		var wband := MeshInstance3D.new()
-		var wbd_m := CylinderMesh.new()
-		wbd_m.top_radius = 0.155; wbd_m.bottom_radius = 0.17; wbd_m.height = 0.055; wbd_m.radial_segments = 14
-		wband.mesh = wbd_m; wband.position = Vector3(0.0, hy + 0.045, 0.0); wband.material_override = band_teal
-		wg.add_child(wband)
-		var buckle_h := MeshInstance3D.new()
-		var bhm := BoxMesh.new()
-		bhm.size = Vector3(0.075, 0.062, 0.025)
-		buckle_h.mesh = bhm; buckle_h.position = Vector3(0.0, hy + 0.048, 0.165); buckle_h.material_override = gold_mat
-		wg.add_child(buckle_h)
-		var wcone := MeshInstance3D.new()
-		var wcn_m := CylinderMesh.new()
-		wcn_m.top_radius = 0.018; wcn_m.bottom_radius = 0.155; wcn_m.height = 0.52; wcn_m.radial_segments = 14
-		wcone.mesh = wcn_m; wcone.position = Vector3(0.0, hy + 0.28, -0.05); wcone.rotation_degrees.x = -16.0; wcone.material_override = robe_purp
-		wg.add_child(wcone)
-		var braid := MeshInstance3D.new()
-		braid.name = "WitchBraid"
-		var brm := CylinderMesh.new()
-		brm.top_radius = 0.036; brm.bottom_radius = 0.018; brm.height = 0.34; brm.radial_segments = 8
-		braid.mesh = brm; braid.position = Vector3(0.08, hy - 0.18, -0.09); braid.rotation_degrees.x = 12.0; braid.material_override = _make_mat(Color(0.24, 0.15, 0.10), 0.85)
-		wg.add_child(braid)
-		head_parent.add_child(wg)
-		_role_gear = wg
-
-		var wstaff := Node3D.new()
-		wstaff.name = "WitchStaffProp"
-		var ws_shaft := MeshInstance3D.new()
-		var wssm := CylinderMesh.new()
-		wssm.top_radius = 0.020; wssm.bottom_radius = 0.025; wssm.height = 1.62; wssm.radial_segments = 8
-		ws_shaft.mesh = wssm; ws_shaft.position = Vector3(0.0, 0.10, 0.0); ws_shaft.material_override = wood_mat
-		wstaff.add_child(ws_shaft)
-		var worb := MeshInstance3D.new()
-		var wom := SphereMesh.new()
-		wom.radius = 0.080; wom.height = 0.16
-		worb.mesh = wom; worb.position = Vector3(0.0, 0.94, 0.0); worb.material_override = orb_em
-		wstaff.add_child(worb)
-		_hand_grip_slot.add_child(wstaff)
-		_work_prop = wstaff
-
-	elif role_id == "buergermeister":
-		# Buergermeister: tiefblauer Umbrakar-Amtsmantel, goldene Amtskette, Federhut & Urkundenrolle
-		var mg := Node3D.new()
-		mg.name = "MayorMantle"
-		var coat := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(0.42, 0.46, 0.26)
-		coat.mesh = cm; coat.position = Vector3(0.0, torso_y - 0.02, -0.01); coat.material_override = navy_mat
-		mg.add_child(coat)
-		# Goldene Amtskette auf der Brust
-		var chain := MeshInstance3D.new()
-		chain.name = "MayorGoldChain"
-		var chm := TorusMesh.new()
-		chm.inner_radius = 0.095; chm.outer_radius = 0.125
-		chain.mesh = chm; chain.position = Vector3(0.0, torso_y + 0.07, 0.125); chain.rotation_degrees.x = 74.0; chain.material_override = gold_mat
-		mg.add_child(chain)
-		var medal := MeshInstance3D.new()
-		var mdm := CylinderMesh.new()
-		mdm.top_radius = 0.048; mdm.bottom_radius = 0.048; mdm.height = 0.018; mdm.radial_segments = 12
-		medal.mesh = mdm; medal.position = Vector3(0.0, torso_y - 0.02, 0.145); medal.rotation_degrees.x = 90.0; medal.material_override = gold_mat
-		mg.add_child(medal)
-		torso_parent.add_child(mg)
-		_role_gear = mg
-
-		var mhat := Node3D.new()
-		mhat.name = "MayorHat"
-		var mbrim := MeshInstance3D.new()
-		var mbm := CylinderMesh.new()
-		mbm.top_radius = 0.24; mbm.bottom_radius = 0.26; mbm.height = 0.04; mbm.radial_segments = 14
-		mbrim.mesh = mbm; mbrim.position = Vector3(0.0, hy, 0.0); mbrim.material_override = navy_mat
-		mhat.add_child(mbrim)
-		var mcrown := MeshInstance3D.new()
-		var mcm := CylinderMesh.new()
-		mcm.top_radius = 0.15; mcm.bottom_radius = 0.17; mcm.height = 0.14; mcm.radial_segments = 14
-		mcrown.mesh = mcm; mcrown.position = Vector3(0.0, hy + 0.08, 0.0); mcrown.material_override = navy_mat
-		mhat.add_child(mcrown)
-		var mband := MeshInstance3D.new()
-		var mbandm := CylinderMesh.new()
-		mbandm.top_radius = 0.172; mbandm.bottom_radius = 0.174; mbandm.height = 0.032; mbandm.radial_segments = 14
-		mband.mesh = mbandm; mband.position = Vector3(0.0, hy + 0.035, 0.0); mband.material_override = gold_mat
-		mhat.add_child(mband)
-		head_parent.add_child(mhat)
-
-		var scroll := Node3D.new()
-		scroll.name = "MayorScrollProp"
-		var sc_m := MeshInstance3D.new()
-		var scm := CylinderMesh.new()
-		scm.top_radius = 0.032; scm.bottom_radius = 0.032; scm.height = 0.34; scm.radial_segments = 10
-		sc_m.mesh = scm; sc_m.position = Vector3(0.0, 0.08, 0.0); sc_m.material_override = linen_mat
-		scroll.add_child(sc_m)
-		_hand_grip_slot.add_child(scroll)
-		_work_prop = scroll
-
-	elif role_id == "bauer":
-		# Bauer/Baeuerin: Strohhut + Heugabel (Hand/Ruecken)
-		var shat := Node3D.new()
-		shat.name = "FarmerStrawHat"
-		var sb := MeshInstance3D.new()
-		var sbm := CylinderMesh.new()
-		sbm.top_radius = 0.28; sbm.bottom_radius = 0.30; sbm.height = 0.028; sbm.radial_segments = 16
-		sb.mesh = sbm; sb.position = Vector3(0.0, hy - 0.01, 0.0); sb.material_override = straw_mat
-		shat.add_child(sb)
-		var sc := MeshInstance3D.new()
-		var scm := CylinderMesh.new()
-		scm.top_radius = 0.13; scm.bottom_radius = 0.16; scm.height = 0.12; scm.radial_segments = 14
-		sc.mesh = scm; sc.position = Vector3(0.0, hy + 0.06, 0.0); sc.material_override = straw_mat
-		shat.add_child(sc)
-		head_parent.add_child(shat)
-		_role_gear = shat
-
-		var fork := Node3D.new()
-		fork.name = "FarmerPitchforkProp"
-		var f_sh := MeshInstance3D.new()
-		var fsm := CylinderMesh.new()
-		fsm.top_radius = 0.018; fsm.bottom_radius = 0.022; fsm.height = 1.48; fsm.radial_segments = 8
-		f_sh.mesh = fsm; f_sh.position = Vector3(0.0, 0.15, 0.0); f_sh.material_override = wood_mat
-		fork.add_child(f_sh)
-		var f_bar := MeshInstance3D.new()
-		var fbm := BoxMesh.new()
-		fbm.size = Vector3(0.24, 0.03, 0.03)
-		f_bar.mesh = fbm; f_bar.position = Vector3(0.0, 0.88, 0.0); f_bar.material_override = iron_mat
-		fork.add_child(f_bar)
-		for tx in [-0.10, 0.0, 0.10]:
-			var tine := MeshInstance3D.new()
-			var tm := CylinderMesh.new()
-			tm.top_radius = 0.006; tm.bottom_radius = 0.012; tm.height = 0.22; tm.radial_segments = 6
-			tine.mesh = tm; tine.position = Vector3(float(tx), 1.00, 0.0); tine.material_override = iron_mat
-			fork.add_child(tine)
-		_hand_grip_slot.add_child(fork)
-		_work_prop = fork
-
-	elif role_id == "hueter":
-		# Tempelhueter: Zwei-Boegen-Stola + Zeremonialstab
-		var stole := MeshInstance3D.new()
-		stole.name = "TempleStole"
-		var stm := BoxMesh.new()
-		stm.size = Vector3(0.18, 0.52, 0.28)
-		stole.mesh = stm; stole.position = Vector3(0.0, torso_y - 0.06, 0.0); stole.material_override = royal_blue
-		torso_parent.add_child(stole)
-		_role_gear = stole
-		var cstaff := Node3D.new()
-		cstaff.name = "TempleStaffProp"
-		var cs_s := MeshInstance3D.new()
-		var cssm := CylinderMesh.new()
-		cssm.top_radius = 0.020; cssm.bottom_radius = 0.024; cssm.height = 1.62; cssm.radial_segments = 8
-		cs_s.mesh = cssm; cs_s.position = Vector3(0.0, 0.10, 0.0); cs_s.material_override = wood_mat
-		cstaff.add_child(cs_s)
-		var ring := MeshInstance3D.new()
-		var rtm := TorusMesh.new()
-		rtm.inner_radius = 0.06; rtm.outer_radius = 0.09
-		ring.mesh = rtm; ring.position = Vector3(0.0, 0.96, 0.0); ring.material_override = gold_mat
-		cstaff.add_child(ring)
-		_hand_grip_slot.add_child(cstaff)
-		_work_prop = cstaff
-
-	elif role_id == "handwerker":
-		var mallet := Node3D.new()
-		mallet.name = "CraftMalletProp"
-		var ms := MeshInstance3D.new()
-		var msm := CylinderMesh.new()
-		msm.top_radius = 0.018; msm.bottom_radius = 0.020; msm.height = 0.42; msm.radial_segments = 8
-		ms.mesh = msm; ms.position = Vector3(0.0, 0.14, 0.0); ms.material_override = wood_mat
-		mallet.add_child(ms)
-		var mh := MeshInstance3D.new()
-		var mhm := BoxMesh.new()
-		mhm.size = Vector3(0.09, 0.10, 0.17)
-		mh.mesh = mhm; mh.position = Vector3(0.0, 0.34, 0.0); mh.material_override = wood_mat
-		mallet.add_child(mh)
-		_hand_grip_slot.add_child(mallet)
-		_work_prop = mallet
-
-	elif role_id in ["laternenmeisterin", "prediger"]:
-		var oid := role_id
-		apply_outfit(oid)
-		var w_node := torso_parent.get_node_or_null("Clothing_werkzeug") as Node3D
-		if w_node == null and _hand_grip_slot != null:
-			w_node = _hand_grip_slot.get_node_or_null("Clothing_werkzeug") as Node3D
-		if w_node != null:
-			_work_prop = w_node
+	# Einheitliche, kalibrierte Berufs-Ausstattung fuer ALLE Dorfbewohner (Etappe 4: keine Box-Platzhalter, kein weisses Einheitshemd!)
+	var oid := NpcClothingCatalog.resolve_outfit_id(role_id, gender)
+	apply_outfit(oid)
 	_sync_npc_hand_grip(true)
 
 
@@ -1247,8 +843,8 @@ func _apply_shield_prop_pose(stowed: bool) -> void:
 func _sync_npc_hand_grip(instant: bool = false) -> void:
 	if _hand_grip_mod == null or not is_instance_valid(_hand_grip_mod):
 		return
-	var r_hold := (not _tool_stowed) and (_work_prop != null and is_instance_valid(_work_prop))
-	var l_shield := (not _tool_stowed) and (_shield_prop != null and is_instance_valid(_shield_prop))
+	var r_hold := (not _tool_stowed) and (_work_prop != null and is_instance_valid(_work_prop) and _work_prop.visible)
+	var l_shield := (not _tool_stowed) and (_shield_prop != null and is_instance_valid(_shield_prop) and _shield_prop.visible)
 	var l_bucket := (_water_bucket_prop != null and is_instance_valid(_water_bucket_prop) and _water_bucket_prop.visible)
 	var l_hold := l_shield or l_bucket
 	if instant:
@@ -1270,6 +866,8 @@ func set_tool_stowed(stowed: bool) -> void:
 			want_parent.add_child(_work_prop)
 			_work_prop.position = Vector3.ZERO
 			_work_prop.rotation = Vector3.ZERO
+		if not stowed:
+			_work_prop.visible = true
 	if _shield_prop != null and is_instance_valid(_shield_prop):
 		var want_sh: Node3D = _back_shield_slot if stowed else _left_grip_slot
 		if want_sh != null and _shield_prop.get_parent() != want_sh:
@@ -1301,30 +899,150 @@ func get_outfit_id() -> String:
 	return _outfit_id
 
 
+func get_applied_body_texture_path() -> String:
+	return _body_texture_applied
+
+
+func get_has_beard() -> bool:
+	return _has_beard
+
+
+func get_headwear_node() -> Node3D:
+	return _headwear_node
+
+
 func get_loaded_clothing_slots() -> Dictionary:
 	return _clothing_slots.duplicate()
 
 
-## Tauscht separate GLB-Kleidungsteile am bestehenden Rig aus (kein neues Koerper-GLB noetig!).
+func _get_mount_parent_for_bone(bone_key: String) -> Node3D:
+	match bone_key:
+		"head":
+			return _head_attach if (_head_attach != null and is_instance_valid(_head_attach)) else _model_root
+		"spine1":
+			if _spine1_attach != null and is_instance_valid(_spine1_attach):
+				return _spine1_attach
+			return _torso_attach if (_torso_attach != null and is_instance_valid(_torso_attach)) else _model_root
+		"spine2":
+			return _torso_attach if (_torso_attach != null and is_instance_valid(_torso_attach)) else _model_root
+		"hips":
+			if _hips_attach != null and is_instance_valid(_hips_attach):
+				return _hips_attach
+			return _spine1_attach if (_spine1_attach != null and is_instance_valid(_spine1_attach)) else _model_root
+		_:
+			return _spine1_attach if (_spine1_attach != null and is_instance_valid(_spine1_attach)) else _model_root
+
+
+func _apply_profession_body_material(outfit_id: String, outfit: Dictionary) -> void:
+	_body_texture_applied = ""
+	if _model_root == null:
+		return
+	var hair_hex := str(outfit.get("haarfarbe", "#3b281b"))
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			if mi.mesh != null:
+				for s in mi.mesh.get_surface_count():
+					var base := mi.get_active_material(s)
+					var mn := base.resource_name.to_lower() if base != null else ""
+					if mn.contains("femalehair") or mi.name == "Sphere" or mi.name == "FemaleLongHairMesh":
+						var hmat := NpcClothingCatalog.get_hair_material(outfit_id, hair_hex)
+						if hmat != null:
+							mi.set_surface_override_material(s, hmat)
+					elif mi.skin != null or mn.contains("material_0") or (base is StandardMaterial3D and (base as StandardMaterial3D).albedo_texture != null):
+						var bmat := NpcClothingCatalog.get_body_material(outfit_id, base)
+						if bmat != null:
+							mi.set_surface_override_material(s, bmat)
+							_body_texture_applied = NpcClothingCatalog.get_body_texture_path(outfit_id)
+		for ch in nd.get_children():
+			if not ch.has_meta("npc_clothing_slot"):
+				stk.append(ch)
+
+
+func _tint_part_meshes(root_n: Node, tint_hex: String, key_prefix: String) -> void:
+	if root_n == null or tint_hex.is_empty():
+		return
+	var stk: Array[Node] = [root_n]
+	var idx := 0
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			if mi.mesh != null:
+				for s in mi.mesh.get_surface_count():
+					if s == 0:
+						var base := mi.get_active_material(s)
+						var tmat := NpcClothingCatalog.get_tinted_part_material(base, tint_hex, "%s_%d" % [key_prefix, idx])
+						mi.set_surface_override_material(s, tmat)
+			idx += 1
+		for ch in nd.get_children():
+			stk.append(ch)
+
+
+func _disable_part_shadows(root_n: Node) -> void:
+	if root_n == null:
+		return
+	var stk: Array[Node] = [root_n]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.set_meta("_no_lod_shadow", true)
+		for ch in nd.get_children():
+			stk.append(ch)
+
+
+func _configure_hand_tool_offset(inst: Node3D, part_path: String) -> void:
+	var fn := part_path.get_file().to_lower()
+	if fn.contains("schwert_"):
+		inst.position = Vector3(0.0, -0.026, 0.0)
+		inst.scale = Vector3.ONE * 0.92
+	elif fn.contains("hammer_schmied"):
+		inst.position = Vector3(0.0, 0.14, 0.0)
+		inst.scale = Vector3.ONE * 0.95
+	elif fn.contains("beil_metzger"):
+		inst.position = Vector3(0.0, 0.04, 0.0)
+		inst.scale = Vector3.ONE * 0.95
+	elif fn.contains("stab_"):
+		inst.position = Vector3(0.0, 0.08, 0.0)
+		inst.scale = Vector3.ONE * 0.95
+	elif fn.contains("heugabel"):
+		inst.position = Vector3(0.0, 0.08, 0.0)
+		inst.scale = Vector3.ONE * 0.92
+	elif fn.contains("zuendstab_laterne"):
+		inst.position = Vector3(0.0, 0.10, 0.0)
+		inst.scale = Vector3.ONE * 0.92
+	elif fn.contains("korb_ernte"):
+		inst.position = Vector3(0.0, -0.22, 0.04)
+		inst.scale = Vector3.ONE * 0.85
+	elif fn.contains("urkundenrolle"):
+		inst.position = Vector3(0.0, 0.02, 0.0)
+		inst.scale = Vector3.ONE * 0.88
+
+
+## Tauscht separate GLB-Kleidungsteile & gecachte Berufs-Koerpertextur am bestehenden Rig aus (kein neues Koerper-GLB noetig!).
 func apply_outfit(outfit_id: String, variant: Dictionary = {}) -> bool:
 	var outfit := NpcClothingCatalog.get_outfit(outfit_id)
 	if outfit.is_empty():
 		return false
 	_outfit_id = outfit_id
+	_has_beard = (not is_female_model()) and bool(outfit.get("has_beard", false))
 	if _modular_clothing_root != null and is_instance_valid(_modular_clothing_root):
 		_modular_clothing_root.queue_free()
 	_modular_clothing_root = Node3D.new()
 	_modular_clothing_root.name = "ModularClothingRoot"
 	_clothing_slots.clear()
+	_headwear_node = null
 
-	var head_parent: Node3D = _head_attach if (_head_attach != null and is_instance_valid(_head_attach)) else _model_root
-	var torso_parent: Node3D = _torso_attach if (_torso_attach != null and is_instance_valid(_torso_attach)) else _model_root
 	var hand_parent: Node3D = _hand_grip_slot if (_hand_grip_slot != null and is_instance_valid(_hand_grip_slot)) else _model_root
 	var left_parent: Node3D = _left_grip_slot if (_left_grip_slot != null and is_instance_valid(_left_grip_slot)) else _model_root
-	if head_parent == null or torso_parent == null:
+	if _model_root == null:
 		return false
 
-	# Entferne alte modulare Slot-Knoten sowie doppelte prozedurale Platzhalter-Props falls vorhanden
+	# Entferne alte modulare Slot-Knoten sowie etwaige alte Props sauber
 	for leg_n in [_role_gear, _work_prop, _shield_prop, _guard_gear]:
 		if leg_n != null and is_instance_valid(leg_n):
 			leg_n.queue_free()
@@ -1332,47 +1050,121 @@ func apply_outfit(outfit_id: String, variant: Dictionary = {}) -> bool:
 	_work_prop = null
 	_shield_prop = null
 	_guard_gear = null
-	for p_node in [head_parent, torso_parent, hand_parent, left_parent]:
-		if p_node == null:
+	for p_node in [_head_attach, _torso_attach, _spine1_attach, _hips_attach, _hand_grip_slot, _left_grip_slot, _back_holster_slot, _back_shield_slot, _model_root]:
+		if p_node == null or not is_instance_valid(p_node):
 			continue
 		for old_n in p_node.get_children():
-			if old_n.has_meta("npc_clothing_slot"):
+			if old_n.has_meta("npc_clothing_slot") or old_n.name in ["WizardBeard", "WitchBraid"]:
 				old_n.queue_free()
 
-	var slot_map := {
-		"oberteil": {"parent": torso_parent, "pos": Vector3(0.0, 0.0, 0.0) if _torso_attach != null else Vector3(0.0, 1.24, 0.0), "rot": Vector3.ZERO},
-		"kopfbedeckung": {"parent": head_parent, "pos": Vector3(0.0, 0.14, 0.0) if _head_attach != null else Vector3(0.0, 1.72, 0.0), "rot": Vector3.ZERO},
-		"accessoire": {"parent": torso_parent, "pos": Vector3(0.0, 0.0, 0.0) if _torso_attach != null else Vector3(0.0, 1.24, 0.0), "rot": Vector3.ZERO},
-		"werkzeug": {"parent": hand_parent, "pos": Vector3.ZERO, "rot": Vector3.ZERO},
-		"werkzeug_zweit": {"parent": left_parent, "pos": Vector3.ZERO, "rot": Vector3.ZERO},
-	}
+	# 1) Berufsbezogene PBR-Koerpertextur (eliminiert weisses Einheitshemd komplett!)
+	_apply_profession_body_material(outfit_id, outfit)
 
+	var is_fem := is_female_model()
+	var part_tints: Dictionary = outfit.get("part_tints", {}) as Dictionary
 	var loaded_any := false
-	for slot_name in slot_map.keys():
+
+	# 2) Kalibrierte 3D-Montage fuer Kopfbedeckung & Accessoire (Torso-Kleidung liegt 100 % geskinnt & clipping-frei auf Mesh_0!)
+	for slot_name in ["kopfbedeckung", "accessoire"]:
 		var part_path := str(outfit.get(slot_name, ""))
 		if part_path.is_empty():
 			continue
 		var inst := NpcClothingCatalog.load_part_instance(part_path)
 		if inst == null:
 			continue
-		var cfg: Dictionary = slot_map[slot_name]
-		var target_p: Node3D = cfg["parent"] as Node3D
+		var spec := NpcClothingCatalog.get_part_mount_spec(part_path, is_fem, false)
+		var target_p := _get_mount_parent_for_bone(str(spec.get("bone", "spine1")))
 		inst.name = "Clothing_%s" % slot_name
 		inst.set_meta("npc_clothing_slot", slot_name)
 		inst.set_meta("part_path", part_path)
-		inst.position = cfg["pos"] as Vector3
-		inst.rotation_degrees = cfg["rot"] as Vector3
+		inst.position = spec["pos"] as Vector3
+		inst.rotation_degrees = spec["rot"] as Vector3
+		inst.scale = spec["scale"] as Vector3
+		if part_tints.has(slot_name):
+			_tint_part_meshes(inst, str(part_tints[slot_name]), "%s_%s" % [outfit_id, slot_name])
+		_disable_part_shadows(inst)
 		if target_p != null:
 			target_p.add_child(inst)
 			_clothing_slots[slot_name] = part_path
 			loaded_any = true
-			if slot_name == "werkzeug" and bool(outfit.get("werkzeug_nur_am_arbeitsplatz", false)):
-				inst.visible = is_working
-	if variant.has("koerper_skala") and _model_root != null:
-		_model_root.scale = Vector3.ONE * clampf(float(variant["koerper_skala"]), 0.88, 1.12)
-	elif outfit.has("koerper_skala") and _model_root != null:
-		_model_root.scale = Vector3.ONE * clampf(float(outfit["koerper_skala"]), 0.88, 1.12)
+			if slot_name == "kopfbedeckung":
+				_headwear_node = inst
+			elif slot_name == "oberteil" and outfit_id == "wache":
+				_guard_gear = inst
+
+	# 3) Charakteristische Zusatzdetails: Silberbart fuer Dorfzauberer (erhaelt v0.54.2 WizardBeard), Zopf fuer Dorfhexe (WitchBraid)
+	var head_p := _get_mount_parent_for_bone("head")
+	if head_p != null:
+		if outfit_id == "zauberer" and not is_fem:
+			var beard := MeshInstance3D.new()
+			beard.name = "WizardBeard"
+			beard.set_meta("npc_clothing_slot", "beard")
+			var b_m := CylinderMesh.new()
+			b_m.top_radius = 0.062; b_m.bottom_radius = 0.016; b_m.height = 0.21; b_m.radial_segments = 10
+			beard.mesh = b_m
+			beard.position = Vector3(0.0, (-0.015 if _head_attach != null else 1.62), 0.118)
+			beard.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+			beard.material_override = NpcClothingCatalog.get_hair_material("zauberer_beard", "#d6dae0")
+			beard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			beard.set_meta("_no_lod_shadow", true)
+			head_p.add_child(beard)
+			_role_gear = beard
+		elif outfit_id == "hexe" and is_fem:
+			var braid := MeshInstance3D.new()
+			braid.name = "WitchBraid"
+			braid.set_meta("npc_clothing_slot", "braid")
+			var brm := CylinderMesh.new()
+			brm.top_radius = 0.032; brm.bottom_radius = 0.016; brm.height = 0.30; brm.radial_segments = 8
+			braid.mesh = brm
+			braid.position = Vector3(0.068, (-0.115 if _head_attach != null else 1.52), -0.095)
+			braid.rotation_degrees = Vector3(14.0, 0.0, -8.0)
+			braid.material_override = NpcClothingCatalog.get_hair_material("hexe_braid", "#2a1812")
+			braid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			braid.set_meta("_no_lod_shadow", true)
+			head_p.add_child(braid)
+			_role_gear = braid
+
+	# 4) Rechte-Hand-Werkzeug / Waffe (_work_prop) & Linke-Hand-Schild (_shield_prop) fuer Stow/Draw & HandGripModifier
+	var w_path := str(outfit.get("werkzeug", ""))
+	if not w_path.is_empty() and hand_parent != null:
+		var w_inst := NpcClothingCatalog.load_part_instance(w_path)
+		if w_inst != null:
+			var w_pivot := Node3D.new()
+			w_pivot.name = "GuardSwordProp" if outfit_id == "wache" else "Clothing_werkzeug"
+			w_pivot.set_meta("npc_clothing_slot", "werkzeug")
+			w_pivot.set_meta("part_path", w_path)
+			_configure_hand_tool_offset(w_inst, w_path)
+			_disable_part_shadows(w_inst)
+			w_pivot.add_child(w_inst)
+			hand_parent.add_child(w_pivot)
+			_work_prop = w_pivot
+			_clothing_slots["werkzeug"] = w_path
+			loaded_any = true
+			if bool(outfit.get("werkzeug_nur_am_arbeitsplatz", false)):
+				w_pivot.visible = is_working
+
+	var w2_path := str(outfit.get("werkzeug_zweit", ""))
+	if not w2_path.is_empty() and left_parent != null:
+		var s_inst := NpcClothingCatalog.load_part_instance(w2_path)
+		if s_inst != null:
+			var s_pivot := Node3D.new()
+			s_pivot.name = "GuardShieldProp" if outfit_id == "wache" else "Clothing_werkzeug_zweit"
+			s_pivot.set_meta("npc_clothing_slot", "werkzeug_zweit")
+			s_pivot.set_meta("part_path", w2_path)
+			s_inst.scale = Vector3.ONE * 0.90
+			_disable_part_shadows(s_inst)
+			s_pivot.add_child(s_inst)
+			left_parent.add_child(s_pivot)
+			_shield_prop = s_pivot
+			_clothing_slots["werkzeug_zweit"] = w2_path
+			loaded_any = true
+			_apply_shield_prop_pose(_tool_stowed)
+
+	# 5) Natuerliche Groessenvariation bezogen auf Standard-Skala (1.80 m Spieler-Referenz)
+	var base_scale := 0.94 if not is_fem else 0.95
+	var role_scale := float(variant.get("koerper_skala", outfit.get("koerper_skala", 1.0)))
 	if _model_root != null:
+		_model_root.scale = Vector3.ONE * clampf(base_scale * role_scale, 0.86, 1.04)
 		_lod_meshes.clear()
 		_collect_lod_meshes(_model_root)
 		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _lod_shadows_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1382,6 +1174,7 @@ func apply_outfit(outfit_id: String, variant: Dictionary = {}) -> bool:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				else:
 					mi.cast_shadow = mode
+	_sync_npc_hand_grip(true)
 	return loaded_any
 
 
@@ -1491,8 +1284,6 @@ func get_lod_state() -> Dictionary:
 func _sample_ground_y(wx: float, wz: float, fallback_y: float) -> float:
 	if _chunk_manager != null and _chunk_manager.generator != null:
 		var gy := _chunk_manager.get_surface_height_world(wx, wz)
-		if fallback_y > gy + 0.55:
-			return fallback_y
 		if gy >= float(TerrainGenerator.SEA_LEVEL) - 0.15:
 			return gy
 		if fallback_y >= float(TerrainGenerator.SEA_LEVEL) + 0.2:
@@ -1670,6 +1461,9 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 		return
 	if _world_structures != null and is_instance_valid(_world_structures):
 		if not _world_structures.claim_seat(seat, display_name):
+			_walking_to_seat = false
+			_target_seat.clear()
+			_pending_seat_talk_lines.clear()
 			return
 	var sp: Vector3 = seat.get("pos", Vector3.ZERO) as Vector3
 	var syaw := float(seat.get("yaw_deg", 0.0))
@@ -1679,13 +1473,38 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 	is_sitting = true
 	_walking_to_seat = false
 	_target_seat = seat
-	_sit_timer = 10.0 + _rng_phase * 8.0
+	_sit_timer = _pending_seat_sit_duration if not _pending_seat_talk_lines.is_empty() else (10.0 + _rng_phase * 8.0)
 	is_working = false
-	# Kalibrierte Sitzen-Animation: Gesaess liegt bei ~0.48m ueber NPC-Ursprung!
-	global_position = Vector3(sp.x + fwd.x * 0.10, sp.y - 0.48, sp.z + fwd.z * 0.10)
+	# Kalibrierte Sitzen-Animation: Gesaess ruht sauber auf der Sitzflaeche (~0.34 m unter Sitzkante)
+	global_position = Vector3(sp.x + fwd.x * 0.14, sp.y - 0.34, sp.z + fwd.z * 0.14)
 	rotation.y = face_rad
 	set_tool_stowed(true)
 	_play_anim("Sit", true)
+	if not _pending_seat_talk_lines.is_empty():
+		var talk_lines := _pending_seat_talk_lines.duplicate()
+		var partner_p := _pending_seat_talk_partner_pos
+		_pending_seat_talk_lines.clear()
+		_pending_seat_talk_partner_pos = Vector3.ZERO
+		start_group_talk(partner_p, talk_lines, _sit_timer)
+
+
+func assign_paired_bench_seat(seat: Dictionary, partner_pos: Vector3, talk_lines: Array[String], sit_duration: float = 16.0) -> bool:
+	if seat.is_empty() or is_dead or is_sleeping or is_hostile_to_player or _trading_paused or is_complaining:
+		return false
+	if role_id == "wache" or _lantern_round_active or _market_task != "" or is_fetching_water:
+		return false
+	if is_sitting or _walking_to_seat:
+		return false
+	_target_seat = seat
+	_walking_to_seat = true
+	is_working = false
+	_leaving_station = false
+	_returning_to_work = false
+	_pending_seat_talk_partner_pos = partner_pos
+	_pending_seat_talk_lines = talk_lines.duplicate()
+	_pending_seat_sit_duration = maxf(8.0, sit_duration)
+	set_tool_stowed(true)
+	return true
 
 
 func stop_sitting() -> void:
@@ -1696,6 +1515,8 @@ func stop_sitting() -> void:
 	is_sitting = false
 	_walking_to_seat = false
 	_target_seat.clear()
+	_pending_seat_talk_lines.clear()
+	_pending_seat_talk_partner_pos = Vector3.ZERO
 	_sit_timer = 0.0
 	_sit_cooldown = 18.0 + _rng_phase * 14.0
 	_play_anim("Idle", true)
@@ -1781,8 +1602,14 @@ func start_group_talk(partner_pos: Vector3, lines: Array[String], duration: floa
 	_talk_timer = maxf(3.6, duration)
 	var to_t := partner_pos - global_position
 	if Vector2(to_t.x, to_t.z).length_squared() > 0.04:
-		_target_yaw = atan2(to_t.x, to_t.z)
-		rotation.y = _target_yaw
+		var raw_yaw := atan2(to_t.x, to_t.z)
+		if is_sitting:
+			var diff_ang := wrapf(raw_yaw - rotation.y, -PI, PI)
+			rotation.y += clampf(diff_ang, -0.24, 0.24)
+			_target_yaw = rotation.y
+		else:
+			_target_yaw = raw_yaw
+			rotation.y = _target_yaw
 	if not is_sitting:
 		_play_anim("Reden", true)
 	show_speech_bubble(_group_talk_lines[0], 3.5)
@@ -2099,7 +1926,26 @@ func _exit_sleep_pose() -> void:
 		_returning_via_door = (station_door_front != Vector3.ZERO)
 
 
-func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist: float, force_elevated: bool) -> Vector2:
+func _is_ignorable_obstacle_collider(col: Object) -> bool:
+	if col == null:
+		return true
+	if col is Node:
+		var cn := col as Node
+		if cn.name == "DoorCollider":
+			return true
+		var p1 := cn.get_parent()
+		if p1 != null:
+			if p1 is BuildingDoor:
+				return true
+			var p2 := p1.get_parent()
+			if p2 != null and p2 is BuildingDoor:
+				return true
+		if _walking_to_seat and cn.name == "BenchCollider":
+			return true
+	return false
+
+
+func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist: float, force_elevated: bool, delta: float) -> Vector2:
 	var dir := desired_dir
 	# 1) Strenge Brunnen-Umgehung: kein Dorfbewohner laeuft jemals durch den Dorfbrunnen!
 	if well_pos != Vector3.ZERO and not force_elevated:
@@ -2114,24 +1960,43 @@ func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist:
 			var tang_b := Vector2(radial.y, -radial.x)
 			var best_t := tang_a if tang_a.dot(dir) >= tang_b.dot(dir) else tang_b
 			dir = (best_t * 0.85 + radial * 0.45).normalized()
-	# 2) Physik-Raycast gegen feste Hindernisse (Waende, Zaeune, Brunnenring) auf Layer 1
+	# 2) Gethrottelter 4-Hz-Physik-Raycast gegen Waende, Baenke & Zaeune (ignoriert Tueren & Zielbank!)
+	if _avoid_hold_timer > 0.0:
+		_avoid_hold_timer = maxf(0.0, _avoid_hold_timer - delta)
+	_avoid_ray_timer -= delta
 	var directed_task := is_fetching_water or _lantern_round_active or _market_task != ""
 	if not force_elevated and not directed_task and is_inside_tree():
-		var world := get_world_3d()
-		if world != null and world.direct_space_state != null:
-			var orig := global_position + Vector3(0.0, 0.85, 0.0)
-			var fwd3 := Vector3(dir.x, 0.0, dir.y)
-			var q := PhysicsRayQueryParameters3D.create(orig, orig + fwd3 * 0.72, 1, [get_rid()])
-			var hit := world.direct_space_state.intersect_ray(q)
-			if not hit.is_empty():
-				var hn: Vector3 = hit.get("normal", Vector3.ZERO) as Vector3
-				var hn2 := Vector2(hn.x, hn.z)
-				if hn2.length_squared() > 0.01:
-					hn2 = hn2.normalized()
-					var tang := Vector2(-hn2.y, hn2.x)
-					if tang.dot(dir) < 0.0:
-						tang = -tang
-					dir = (tang * 0.88 + hn2 * 0.25).normalized()
+		if _avoid_hold_timer <= 0.0 and _avoid_ray_timer <= 0.0:
+			_avoid_ray_timer = 0.24 + _rng_phase * 0.04
+			var world := get_world_3d()
+			if world != null and world.direct_space_state != null:
+				var space := world.direct_space_state
+				var orig := global_position + Vector3(0.0, 0.85, 0.0)
+				var excl := [get_rid()]
+				var fwd3 := Vector3(dir.x, 0.0, dir.y)
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + fwd3 * 0.82, 1, excl))
+				if not hit.is_empty() and not _is_ignorable_obstacle_collider(hit.get("collider")):
+					var dir_l := dir.rotated(0.55)
+					var dir_r := dir.rotated(-0.55)
+					var hit_l := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + Vector3(dir_l.x, 0.0, dir_l.y) * 0.78, 1, excl))
+					var hit_r := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + Vector3(dir_r.x, 0.0, dir_r.y) * 0.78, 1, excl))
+					var l_blocked := (not hit_l.is_empty()) and (not _is_ignorable_obstacle_collider(hit_l.get("collider")))
+					var r_blocked := (not hit_r.is_empty()) and (not _is_ignorable_obstacle_collider(hit_r.get("collider")))
+					if not l_blocked and r_blocked:
+						_avoid_side_sign = 1.0
+					elif not r_blocked and l_blocked:
+						_avoid_side_sign = -1.0
+					elif _avoid_side_sign == 0.0:
+						var hn: Vector3 = hit.get("normal", Vector3.ZERO) as Vector3
+						var hn2 := Vector2(hn.x, hn.z)
+						if hn2.length_squared() > 0.01:
+							var tang := Vector2(-hn2.y, hn2.x).normalized()
+							_avoid_side_sign = 1.0 if tang.dot(dir) >= 0.0 else -1.0
+						else:
+							_avoid_side_sign = 1.0 if _rng_phase >= 0.5 else -1.0
+					_avoid_hold_timer = 0.45
+		if _avoid_hold_timer > 0.0 and _avoid_side_sign != 0.0:
+			dir = dir.rotated(_avoid_side_sign * 0.68).normalized()
 	return dir
 
 
@@ -2139,12 +2004,22 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 	var to_t := target - global_position
 	var flat_d := Vector2(to_t.x, to_t.z).length()
 	if flat_d <= 0.48:
+		_stuck_timer = 0.0
+		_stuck_check_timer = 0.0
+		_avoid_hold_timer = 0.0
 		return true
+	# Tueren ZUERST oeffnen (6 Hz gethrottelt, 1. Schritt sofort), BEVOR Hindernis-Raycasts pruefen!
+	_door_check_timer -= delta
+	if _door_check_timer <= 0.0:
+		_door_check_timer = 0.16
+		if _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("open_door_for_npc"):
+			if _world_structures.open_door_for_npc(global_position, 2.65):
+				doors_opened_count += 1
 	var cur_xz := Vector2(global_position.x, global_position.z)
 	var dir_xz := Vector2(to_t.x, to_t.z) / maxf(flat_d, 0.001)
 	var eff_speed := _move_speed * speed_mult
 	var step_dist := minf(flat_d, eff_speed * delta)
-	dir_xz = _avoid_well_and_obstacles(cur_xz, dir_xz, step_dist, force_elevated)
+	dir_xz = _avoid_well_and_obstacles(cur_xz, dir_xz, step_dist, force_elevated, delta)
 	var next_x := global_position.x + dir_xz.x * step_dist
 	var next_z := global_position.z + dir_xz.y * step_dist
 	# Hard-Clamp ausserhalb des Brunnenrings
@@ -2155,14 +2030,39 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 			var push := dv.normalized() if dv.length_squared() > 0.001 else Vector2(0.0, 1.0)
 			next_x = well_pos.x + push.x * min_well_r
 			next_z = well_pos.z + push.y * min_well_r
-	if _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("open_door_for_npc"):
-		_world_structures.open_door_for_npc(global_position, 2.35)
-	var gy_next := _chunk_manager.get_surface_height_world(next_x, next_z) if (_chunk_manager != null and _chunk_manager.generator != null) else target.y
-	# Fix: global_position.y darf NICHT selbst is_elevated_wp triggern (verhindert dauerhaftes Schweben in der Luft!)
-	var is_elevated_wp := force_elevated or (role_id == "wache" and not is_ground_guard) or (target.y > gy_next + 0.65)
-	var ground_target_y := _sample_ground_y(next_x, next_z, target.y)
-	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else ground_target_y
+	var is_tower_guard := (role_id == "wache" and not is_ground_guard)
+	var gy_next := target.y
+	if not is_tower_guard:
+		var dgx := next_x - _ground_sample_xz.x
+		var dgz := next_z - _ground_sample_xz.y
+		if (dgx * dgx + dgz * dgz) >= 0.0324: # >= 0.18 m bewegt -> exakt neu samplen (1x statt 2x!)
+			_ground_sample_xz = Vector2(next_x, next_z)
+			_ground_sample_y = _sample_ground_y(next_x, next_z, target.y)
+		gy_next = _ground_sample_y
+	# Strikt bodennah bleiben (kein Luftlaufen!); Hoehen-Interpolation nur fuer Wachturm-Wachen oder nahe Innenraum-Ziele (<= 5.5 m)
+	var is_elevated_wp := is_tower_guard or (force_elevated and flat_d <= 5.5 and target.y > gy_next + 0.35)
+	var next_y := lerpf(global_position.y, target.y, minf(1.0, step_dist / maxf(flat_d, 0.05))) if is_elevated_wp else gy_next
 	global_position = Vector3(next_x, next_y, next_z)
+	# Sanfte Feststeck-Erkennung & Seitenschritt-Befreiung
+	_stuck_check_timer += delta
+	if _stuck_check_timer >= 0.35:
+		var moved_xz := Vector2(global_position.x - _last_progress_pos.x, global_position.z - _last_progress_pos.z).length()
+		_last_progress_pos = global_position
+		if moved_xz < 0.09:
+			_stuck_timer += _stuck_check_timer
+			if _stuck_timer >= 1.4:
+				_stuck_timer = 0.0
+				_avoid_side_sign = -1.0 if _avoid_side_sign >= 0.0 else 1.0
+				_avoid_hold_timer = 0.55
+				var side_v := Vector2(-dir_xz.y, dir_xz.x) * (_avoid_side_sign * 0.45)
+				var sx := global_position.x + side_v.x
+				var sz := global_position.z + side_v.y
+				_ground_sample_xz = Vector2(sx, sz)
+				_ground_sample_y = _sample_ground_y(sx, sz, global_position.y)
+				global_position = Vector3(sx, _ground_sample_y if not is_elevated_wp else global_position.y, sz)
+		else:
+			_stuck_timer = 0.0
+		_stuck_check_timer = 0.0
 	_target_yaw = atan2(dir_xz.x, dir_xz.y)
 	rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.5))
 	_play_anim("Run" if speed_mult >= 1.35 else "Walk")
@@ -2351,8 +2251,10 @@ func _physics_process(delta: float) -> void:
 		_play_anim("Idle")
 		return
 
-	# 2) Daemmerung/Nacht (18:00-06:00): Jeder Bewohner geht gezielt in SEIN eigenes Bett! (Wachen bleiben wach)
-	if is_village_sleep_time(_current_time_of_day) and has_bed:
+	# 2) Daemmerung/Nacht (19:00-06:00): Jeder Bewohner geht gezielt in SEIN eigenes Bett! (Wachen bleiben wach)
+	var cur_h := fposmod(_current_time_of_day * 24.0, 24.0)
+	var finish_evening_duty := (_lantern_round_active or _market_task != "") and cur_h >= 18.0 and cur_h < 19.5
+	if is_village_sleep_time(_current_time_of_day) and has_bed and not finish_evening_duty:
 		if is_sleeping:
 			global_position = bed_pos
 			rotation.y = deg_to_rad(bed_yaw_deg)
@@ -2370,7 +2272,7 @@ func _physics_process(delta: float) -> void:
 			_enter_sleep_immediately()
 		return
 
-	# 3) Morgen (06:00-18:00): Aus dem eigenen Bett aufstehen und geordnet aus der Tuer treten
+	# 3) Morgen (06:00-19:00): Aus dem eigenen Bett aufstehen und geordnet aus der Tuer treten
 	if is_sleeping:
 		_exit_sleep_pose()
 	if _wake_leaving_bed and bed_door_front != Vector3.ZERO:
@@ -2378,8 +2280,16 @@ func _physics_process(delta: float) -> void:
 			_wake_leaving_bed = false
 		return
 
-	# 4) Ruhiges Gespraech nach [E] oder Gruppengespraech
+	# 4) Ruhiges Gespraech nach [E] oder Gruppengespraech (aufrecht ODER sitzend auf Dorfbank!)
 	_tick_speech_and_social(delta)
+	if is_sitting:
+		if _talk_timer > 0.0:
+			_talk_timer = maxf(0.0, _talk_timer - delta)
+		_sit_timer -= delta
+		_play_anim("Sit")
+		if _sit_timer <= 0.0:
+			stop_sitting()
+		return
 	if _talk_timer > 0.0:
 		_talk_timer -= delta
 		if not is_in_group_talk and _player_ref != null and is_instance_valid(_player_ref) and _player_ref.global_position.distance_to(global_position) > 6.5:
@@ -2396,13 +2306,7 @@ func _physics_process(delta: float) -> void:
 
 	_is_waving = false
 
-	# 4b) Autonomes Sitzen auf Dorfbank oder Kirchenbank
-	if is_sitting:
-		_sit_timer -= delta
-		_play_anim("Sit")
-		if _sit_timer <= 0.0:
-			stop_sitting()
-		return
+	# 4b) Autonomes Hingehen zu einer freien Dorfbank oder Kirchenbank
 	if _walking_to_seat and not _target_seat.is_empty():
 		var sp_t: Vector3 = _target_seat.get("pos", Vector3.ZERO) as Vector3
 		if _move_toward_point(sp_t, delta, false):
@@ -2583,6 +2487,7 @@ func _ensure_market_carry_prop() -> MeshInstance3D:
 	mat.albedo_color = Color(0.50, 0.33, 0.18)
 	mat.roughness = 0.86
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0.0, 1.05, 0.42)
 	mi.visible = false
 	add_child(mi)
@@ -2607,8 +2512,10 @@ func trigger_market_packup() -> bool:
 
 
 func trigger_market_buildup() -> bool:
-	if _market_stall.is_empty() or is_dead or is_sleeping:
+	if _market_stall.is_empty() or is_dead:
 		return false
+	if is_sleeping:
+		_exit_sleep_pose()
 	stop_sitting()
 	var items: Array = _market_stall.get("goods_items", []) as Array
 	_market_steps_left = maxi(1, items.size())
@@ -2695,8 +2602,10 @@ func set_lantern_route(lanterns: Array[Dictionary]) -> void:
 
 
 func trigger_lantern_round(turn_on: bool) -> bool:
-	if _lantern_route.is_empty() or is_dead or is_sleeping:
+	if _lantern_route.is_empty() or is_dead:
 		return false
+	if is_sleeping:
+		_exit_sleep_pose()
 	stop_sitting()
 	_lantern_round_active = true
 	_lantern_target_lit = turn_on

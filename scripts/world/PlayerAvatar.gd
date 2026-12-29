@@ -54,10 +54,13 @@ var _swing_duration: float = 0.42
 var _cur_bone_euler: Dictionary = {}
 var _head_attach: BoneAttachment3D = null
 var _torso_attach: BoneAttachment3D = null
+var _spine2_attach: BoneAttachment3D = null
 var _hips_attach: BoneAttachment3D = null
 var _equipped_armor_id: String = ""
 var _armor_nodes: Array[Node3D] = []
 var _armor_scene_cache: Dictionary = {}
+var _equipped_clothing: Dictionary = {"head": "", "torso": "", "cloak": "", "accessory": ""}
+var _clothing_nodes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -149,6 +152,13 @@ func _load_character() -> void:
 				_torso_attach.bone_name = cand
 				_skeleton.add_child(_torso_attach)
 				break
+		for cand in ["mixamorig_Spine2", "mixamorig:Spine2", "Spine2"]:
+			if _bone_idx.has(cand):
+				_spine2_attach = BoneAttachment3D.new()
+				_spine2_attach.name = "Spine2ClothingAttachment"
+				_spine2_attach.bone_name = cand
+				_skeleton.add_child(_spine2_attach)
+				break
 		for cand in ["mixamorig_Hips", "mixamorig:Hips", "Hips"]:
 			if _bone_idx.has(cand):
 				_hips_attach = BoneAttachment3D.new()
@@ -166,6 +176,15 @@ func _load_character() -> void:
 		var pending_a := _equipped_armor_id
 		_equipped_armor_id = ""
 		set_equipped_armor(pending_a)
+	var has_pending_cloth := false
+	for k in _equipped_clothing.keys():
+		if not str(_equipped_clothing[k]).is_empty():
+			has_pending_cloth = true
+			break
+	if has_pending_cloth:
+		var pending_c := _equipped_clothing.duplicate()
+		_equipped_clothing = {"head": "", "torso": "", "cloak": "", "accessory": ""}
+		set_equipped_clothing(pending_c)
 
 
 func _sync_hand_grip_modifier(instant: bool = false, suppress_arms: bool = false) -> void:
@@ -368,6 +387,175 @@ func set_equipped_armor(armor_item_id: String) -> void:
 		var parent_n: Node3D = entry["parent"] as Node3D
 		parent_n.add_child(inst)
 		_armor_nodes.append(inst)
+	_refresh_clothing_armor_compatibility()
+
+
+func get_equipped_clothing() -> Dictionary:
+	return _equipped_clothing.duplicate()
+
+
+func has_visible_clothing() -> bool:
+	if _first_person_hidden:
+		return false
+	if not str(_equipped_clothing.get("torso", "")).is_empty():
+		return true
+	for k in _clothing_nodes.keys():
+		var nd := _clothing_nodes[k] as Node3D
+		if nd != null and is_instance_valid(nd) and nd.visible:
+			return true
+	return false
+
+
+func get_equipped_clothing_count() -> int:
+	var cnt := 0
+	if not str(_equipped_clothing.get("torso", "")).is_empty():
+		cnt += 1
+	for k in _clothing_nodes.keys():
+		var nd := _clothing_nodes[k] as Node3D
+		if nd != null and is_instance_valid(nd):
+			cnt += 1
+	return cnt
+
+
+func _find_player_body_mesh() -> MeshInstance3D:
+	if _model_root == null or not is_instance_valid(_model_root):
+		return null
+	var stk: Array[Node] = [_model_root]
+	while not stk.is_empty():
+		var nd: Node = stk.pop_back()
+		if nd is MeshInstance3D and nd.name == "Mesh_0":
+			return nd as MeshInstance3D
+		for ch in nd.get_children():
+			stk.append(ch)
+	return null
+
+
+func _apply_skinned_torso_clothing(torso_item_id: String) -> bool:
+	var body_mi := _find_player_body_mesh()
+	if body_mi == null:
+		return false
+	if torso_item_id.is_empty():
+		body_mi.material_override = null
+		return false
+	var base_mat: Material = body_mi.mesh.surface_get_material(0) if (body_mi.mesh != null and body_mi.mesh.get_surface_count() > 0) else null
+	var cmat := NpcClothingCatalog.get_player_torso_material(torso_item_id, base_mat)
+	if cmat == null:
+		body_mi.material_override = null
+		return false
+	body_mi.material_override = cmat
+	return true
+
+
+func _clear_clothing_nodes() -> void:
+	for k in _clothing_nodes.keys():
+		var nd := _clothing_nodes[k] as Node3D
+		if nd != null and is_instance_valid(nd):
+			nd.queue_free()
+	_clothing_nodes.clear()
+	_apply_skinned_torso_clothing("")
+
+
+func _get_clothing_bone_parent(bone_key: String) -> Node3D:
+	match bone_key:
+		"head":
+			return _head_attach if _head_attach != null else _model_root
+		"spine1":
+			return _torso_attach if _torso_attach != null else _model_root
+		"spine2":
+			if _spine2_attach != null:
+				return _spine2_attach
+			return _torso_attach if _torso_attach != null else _model_root
+		"hips":
+			return _hips_attach if _hips_attach != null else _model_root
+		_:
+			return _torso_attach if _torso_attach != null else _model_root
+
+
+func _disable_clothing_shadows(node: Node) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_disable_clothing_shadows(ch)
+
+
+func _refresh_clothing_armor_compatibility() -> void:
+	var has_head_cloth := not str(_equipped_clothing.get("head", "")).is_empty()
+	var has_torso_cloth := not str(_equipped_clothing.get("torso", "")).is_empty()
+	var armor_chest_vis := (not _equipped_armor_id.is_empty()) and (not has_torso_cloth)
+	for an in _armor_nodes:
+		if an == null or not is_instance_valid(an):
+			continue
+		var suppress := false
+		if an.name == "PlayerArmor_helm" and has_head_cloth:
+			suppress = true
+		elif an.name == "PlayerArmor_brustpanzer" and has_torso_cloth:
+			suppress = true
+		an.visible = (not _first_person_hidden) and (not suppress)
+	for slot_name in _clothing_nodes.keys():
+		var cn := _clothing_nodes[slot_name] as Node3D
+		if cn == null or not is_instance_valid(cn):
+			continue
+		cn.visible = not _first_person_hidden
+		var ppath := str(cn.get_meta("part_path", ""))
+		if not ppath.is_empty() and str(slot_name) in ["cloak", "accessory"]:
+			var spec := NpcClothingCatalog.get_part_mount_spec(ppath, false, armor_chest_vis)
+			cn.position = spec["pos"] as Vector3
+
+
+func set_equipped_clothing(clothing_map: Dictionary) -> void:
+	var norm := {"head": "", "torso": "", "cloak": "", "accessory": ""}
+	for slot_name in norm.keys():
+		var cid := str(clothing_map.get(slot_name, ""))
+		if not cid.is_empty() and ItemCatalog.is_clothing(cid) and ItemCatalog.get_clothing_slot(cid) == slot_name:
+			norm[slot_name] = cid
+	var same := true
+	for slot_name in norm.keys():
+		if str(_equipped_clothing.get(slot_name, "")) != str(norm[slot_name]):
+			same = false
+			break
+	if same and (not _loaded or _clothing_nodes.size() > 0 or not str(norm["torso"]).is_empty() or (norm["head"] == "" and norm["torso"] == "" and norm["cloak"] == "" and norm["accessory"] == "")):
+		_refresh_clothing_armor_compatibility()
+		return
+	_equipped_clothing = norm
+	_clear_clothing_nodes()
+	if not _loaded or _model_root == null:
+		return
+	var armor_chest_vis := (not _equipped_armor_id.is_empty()) and str(_equipped_clothing.get("torso", "")).is_empty()
+	# Torso-Kleidung direkt geskinnt & clipping-frei auf Mesh_0 (mit Fallback auf 3D-GLB falls Textur fehlt)
+	var torso_cid := str(_equipped_clothing.get("torso", ""))
+	var torso_skinned := false
+	if not torso_cid.is_empty():
+		torso_skinned = _apply_skinned_torso_clothing(torso_cid)
+	for slot_name in ["head", "torso", "cloak", "accessory"]:
+		if slot_name == "torso" and torso_skinned:
+			continue
+		var cid := str(_equipped_clothing.get(slot_name, ""))
+		if cid.is_empty():
+			continue
+		var ppath := ItemCatalog.get_model_path(cid)
+		if ppath.is_empty():
+			continue
+		var inst := NpcClothingCatalog.load_part_instance(ppath)
+		if inst == null:
+			continue
+		var spec := NpcClothingCatalog.get_part_mount_spec(ppath, false, armor_chest_vis and slot_name in ["cloak", "accessory"])
+		var parent_n := _get_clothing_bone_parent(str(spec.get("bone", "spine1")))
+		if parent_n == null:
+			inst.queue_free()
+			continue
+		inst.name = "PlayerClothing_%s" % slot_name
+		inst.set_meta("clothing_slot", slot_name)
+		inst.set_meta("item_id", cid)
+		inst.set_meta("part_path", ppath)
+		inst.position = spec["pos"] as Vector3
+		inst.rotation_degrees = spec["rot"] as Vector3
+		inst.scale = spec["scale"] as Vector3
+		inst.visible = not _first_person_hidden
+		_disable_clothing_shadows(inst)
+		HollowMaterials.harden_node_materials(inst, true)
+		parent_n.add_child(inst)
+		_clothing_nodes[slot_name] = inst
+	_refresh_clothing_armor_compatibility()
 
 
 func trigger_swing(hand: String = "right", action_kind: String = "chop") -> void:
@@ -418,9 +606,7 @@ func set_first_person_hidden(hidden: bool) -> void:
 	for mi in _mesh_instances:
 		if mi != null and is_instance_valid(mi):
 			mi.visible = not hidden
-	for an in _armor_nodes:
-		if an != null and is_instance_valid(an):
-			an.visible = not hidden
+	_refresh_clothing_armor_compatibility()
 	if _tool_rig != null:
 		_tool_rig.visible = (not hidden) and _tool_rig.has_held_visual()
 	if _tool_rig_left != null:

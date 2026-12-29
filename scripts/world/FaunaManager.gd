@@ -69,6 +69,9 @@ var difficulty: String = "Normal"
 var paused: bool = false
 var _underground_mode: bool = false
 var current_time_of_day: float = 7.0 / 24.0
+var _last_schedule_hour: float = -1.0
+var _social_tick_timer: float = 0.0
+var _triggered_day_events: Dictionary = {} # event_id -> true (resets each day)
 
 
 func set_underground_mode(active: bool) -> void:
@@ -124,10 +127,157 @@ func get_hostile_spawn_rate_multiplier() -> float:
 
 
 func set_time_of_day(tod: float) -> void:
+	var prev_h := _last_schedule_hour
 	current_time_of_day = fposmod(tod, 1.0)
+	var cur_h := fposmod(current_time_of_day * 24.0, 24.0)
 	for r in _residents:
 		if is_instance_valid(r) and not r.is_dead:
 			r.set_time_of_day(current_time_of_day)
+	if cur_h < 5.5 or (prev_h >= 0.0 and cur_h + 6.0 < prev_h):
+		_triggered_day_events.clear()
+	_check_village_schedule_milestones(cur_h)
+	_last_schedule_hour = cur_h
+
+
+func _check_village_schedule_milestones(cur_h: float) -> void:
+	if _residents.is_empty():
+		return
+	# 1) 06:00 Laternenmeisterin schaltet jede Laterne einzeln AN (STRIKT Eriks Regel!)
+	if cur_h >= 6.0 and cur_h < 6.85 and not _triggered_day_events.has("lantern_on"):
+		var fired := false
+		for r in _residents:
+			if is_instance_valid(r) and not r.is_dead and r.role_id == "laternenmeisterin":
+				if r.trigger_lantern_round(true):
+					fired = true
+		if fired:
+			_triggered_day_events["lantern_on"] = true
+	# 2) 07:00 Markthaendler bauen Waren am Marktstand auf (Tragen-Animation)
+	if cur_h >= 7.0 and cur_h < 7.85 and not _triggered_day_events.has("market_buildup"):
+		var fired_m := false
+		for r in _residents:
+			if is_instance_valid(r) and not r.is_dead and r.role_id == "haendler":
+				if r.trigger_market_buildup():
+					fired_m = true
+		if fired_m:
+			_triggered_day_events["market_buildup"] = true
+	# 3) 12:00-13:30 Mittagspause zu zweit auf Dorfbaenken mit 3D-Sprechblasen & Gruppengespraechen
+	if cur_h >= 12.0 and cur_h < 13.5 and not _triggered_day_events.has("midday_pause"):
+		if _schedule_midday_bench_pairs() > 0:
+			_triggered_day_events["midday_pause"] = true
+	# 4) 18:00 Markthaendler raeumen Waren ab
+	if cur_h >= 18.0 and cur_h < 18.45 and not _triggered_day_events.has("market_packup"):
+		var fired_p := false
+		for r in _residents:
+			if is_instance_valid(r) and not r.is_dead and r.role_id == "haendler":
+				if r.trigger_market_packup():
+					fired_p = true
+		if fired_p:
+			_triggered_day_events["market_packup"] = true
+	# 5) 18:30 Laternenmeisterin schaltet jede Laterne einzeln AUS (STRIKT Eriks Regel!)
+	if cur_h >= 18.5 and cur_h < 18.95 and not _triggered_day_events.has("lantern_off"):
+		var fired_off := false
+		for r in _residents:
+			if is_instance_valid(r) and not r.is_dead and r.role_id == "laternenmeisterin":
+				if r.trigger_lantern_round(false):
+					fired_off = true
+		if fired_off:
+			_triggered_day_events["lantern_off"] = true
+
+
+func _schedule_midday_bench_pairs() -> int:
+	if world_structures == null or _residents.is_empty():
+		return 0
+	var paired_count := 0
+	# Benches nach bench_group buendeln (je 2 Sitze pro Dorfbank!)
+	var groups: Dictionary = {}
+	for seat in world_structures.interactive_seats:
+		if str(seat.get("occupied_by", "")) != "":
+			continue
+		if str(seat.get("seat_type", "bench")) != "bench":
+			continue
+		var bg := str(seat.get("bench_group", ""))
+		if bg.is_empty():
+			var sid := str(seat.get("seat_id", ""))
+			bg = sid.split("_seat_")[0] if sid.contains("_seat_") else sid
+		if not groups.has(bg):
+			groups[bg] = []
+		(groups[bg] as Array).append(seat)
+
+	var used_res: Dictionary = {}
+	var topic_idx := 0
+	for bg in groups.keys():
+		var pair_seats: Array = groups[bg] as Array
+		if pair_seats.size() < 2:
+			continue
+		var s0: Dictionary = pair_seats[0]
+		var s1: Dictionary = pair_seats[1]
+		var bench_pos: Vector3 = s0.get("pos", Vector3.ZERO) as Vector3
+		var bench_vk := str(s0.get("village_key", ""))
+		var candidates: Array[VillageResident] = []
+		for r in _residents:
+			if not is_instance_valid(r) or r.is_dead or r.is_sleeping or r.is_hostile_to_player:
+				continue
+			if used_res.has(r) or r.role_id == "wache" or r.is_sitting or r._walking_to_seat:
+				continue
+			if r.is_lantern_round_active() or r.is_market_busy() or r.is_fetching_water:
+				continue
+			if not bench_vk.is_empty() and r.village_key != bench_vk:
+				continue
+			if r.global_position.distance_to(bench_pos) <= 42.0:
+				candidates.append(r)
+		if candidates.size() < 2:
+			continue
+		var r0 := candidates[0]
+		var r1 := candidates[1]
+		var lines := NpcClothingCatalog.get_group_topic(topic_idx)
+		topic_idx += 1
+		var p0: Vector3 = s0.get("pos", bench_pos) as Vector3
+		var p1: Vector3 = s1.get("pos", bench_pos) as Vector3
+		var lines_b: Array[String] = []
+		if lines.size() >= 2:
+			for li in range(1, lines.size()):
+				lines_b.append(lines[li])
+			lines_b.append(lines[0])
+		else:
+			lines_b = lines.duplicate()
+		if r0.assign_paired_bench_seat(s0, p1, lines, 18.0) and r1.assign_paired_bench_seat(s1, p0, lines_b, 18.0):
+			used_res[r0] = true
+			used_res[r1] = true
+			paired_count += 1
+	return paired_count
+
+
+func _step_village_social(delta: float) -> void:
+	_social_tick_timer += delta
+	if _social_tick_timer < 0.5:
+		return
+	_social_tick_timer = 0.0
+	if _residents.is_empty() or _underground_mode:
+		return
+	var cur_h := fposmod(current_time_of_day * 24.0, 24.0)
+	if cur_h < 6.0 or cur_h >= 19.0:
+		return
+	# Begruessungen an Spieler (25s Cooldown in VillageResident.greet_target) & zwischen Passanten
+	var has_player := (player_ref != null and is_instance_valid(player_ref))
+	var ppos := player_ref.global_position if has_player else Vector3(1e9, 0.0, 1e9)
+	for i in _residents.size():
+		var r := _residents[i]
+		if not is_instance_valid(r) or r.is_dead or r.is_sleeping or r.is_hostile_to_player:
+			continue
+		if not r.can_greet() or r.is_sitting or r.is_in_group_talk or r.is_lantern_round_active() or r.is_market_busy():
+			continue
+		if has_player and r.global_position.distance_squared_to(ppos) <= 23.04: # <= 4.8 m
+			r.greet_target(ppos, NpcClothingCatalog.get_greeting_line(cur_h, r.role_id, i))
+			continue
+		for j in range(i + 1, _residents.size()):
+			var other := _residents[j]
+			if not is_instance_valid(other) or other.is_dead or other.is_sleeping or other.is_hostile_to_player:
+				continue
+			if r.global_position.distance_squared_to(other.global_position) <= 12.96: # <= 3.6 m
+				r.greet_target(other.global_position, NpcClothingCatalog.get_greeting_line(cur_h, r.role_id, i + j))
+				if other.can_greet() and not other.is_sitting and not other.is_in_group_talk:
+					other.greet_target(r.global_position, NpcClothingCatalog.get_greeting_line(cur_h, other.role_id, j + 1))
+				break
 
 
 func set_paused(p: bool) -> void:
@@ -180,6 +330,9 @@ func clear_all() -> void:
 	_spawned_pens.clear()
 	_spawned_resident_keys.clear()
 	_spawned_ug_zones.clear()
+	_last_schedule_hour = -1.0
+	_social_tick_timer = 0.0
+	_triggered_day_events.clear()
 
 
 func get_active_count() -> int:
@@ -267,6 +420,7 @@ func _process(delta: float) -> void:
 	if _roll_call_timer >= 4.0:
 		_roll_call_timer = 0.0
 		run_mayor_roll_call()
+	_step_village_social(delta)
 	if _update_timer < get_update_interval():
 		return
 	_update_timer = 0.0
@@ -369,6 +523,24 @@ func spawn_village_resident(plan: Dictionary) -> VillageResident:
 		village_status_message.emit(msg)
 	)
 	var vk := str(plan.get("village_key", ""))
+	if world_structures != null:
+		if vr.role_id == "laternenmeisterin":
+			var v_lanterns := world_structures.get_lanterns_for_village(vk)
+			if not v_lanterns.is_empty():
+				vr.set_lantern_route(v_lanterns)
+		elif vr.role_id == "haendler":
+			var v_stalls := world_structures.get_market_stalls_for_village(vk)
+			if not v_stalls.is_empty():
+				var want_sid := str(plan.get("market_stall_id", ""))
+				var chosen_st: Dictionary = {}
+				if not want_sid.is_empty():
+					for st in v_stalls:
+						if str(st.get("stall_id", "")) == want_sid:
+							chosen_st = st
+							break
+				if chosen_st.is_empty():
+					chosen_st = v_stalls[int(plan.get("stagger_idx", 0)) % v_stalls.size()]
+				vr.set_market_stall(chosen_st)
 	if _hostile_villages.has(vk):
 		vr.set_village_hostile(true)
 	if not pkey.is_empty():

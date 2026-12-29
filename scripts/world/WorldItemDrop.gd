@@ -67,7 +67,12 @@ var _collected: bool = false
 
 
 static func get_drop_glb_path(p_item_id: String) -> String:
-	return str(DROP_MODELS.get(p_item_id, "res://assets/models/item_drops/drop_steinbrocken.glb"))
+	if DROP_MODELS.has(p_item_id):
+		return str(DROP_MODELS[p_item_id])
+	var mp := ItemCatalog.get_model_path(p_item_id)
+	if not mp.is_empty() and ResourceLoader.exists(mp):
+		return mp
+	return "res://assets/models/item_drops/drop_steinbrocken.glb"
 
 
 static func has_drop_glb(p_item_id: String) -> bool:
@@ -92,15 +97,47 @@ func setup(p_item_id: String, p_count: int, spawn_pos: Vector3, launch_vel: Vect
 	_build_visual()
 
 
+static func _compute_local_aabb(node: Node3D) -> AABB:
+	var combined := AABB()
+	var has_any := false
+	var stk: Array = [[node, Transform3D.IDENTITY]]
+	while not stk.is_empty():
+		var pair: Array = stk.pop_back()
+		var nd: Node = pair[0]
+		var xf: Transform3D = pair[1]
+		if nd is MeshInstance3D:
+			var mi := nd as MeshInstance3D
+			if mi.mesh != null:
+				var a := xf * mi.mesh.get_aabb()
+				combined = a if not has_any else combined.merge(a)
+				has_any = true
+		for ch in nd.get_children():
+			if ch is Node3D:
+				stk.append([ch, xf * (ch as Node3D).transform])
+	return combined
+
+
 func _build_visual() -> void:
 	var path := get_drop_glb_path(item_id)
 	if not _scene_cache.has(path) and ResourceLoader.exists(path):
 		_scene_cache[path] = ResourceLoader.load(path)
 	var packed := _scene_cache.get(path, null) as PackedScene
 	if packed != null:
-		_visual = packed.instantiate() as Node3D
-		if _visual != null:
-			_visual.scale = Vector3.ONE * 0.88
+		var inst := packed.instantiate() as Node3D
+		if inst != null:
+			var pivot := Node3D.new()
+			pivot.name = "DropVisualPivot"
+			if ItemCatalog.is_clothing(item_id) or ItemCatalog.is_armor(item_id):
+				var ab := _compute_local_aabb(inst)
+				var max_dim := maxf(ab.size.x, maxf(ab.size.y, ab.size.z))
+				var sc := clampf(0.56 / maxf(max_dim, 0.12), 0.42, 1.35)
+				inst.scale = Vector3.ONE * sc
+				var center := ab.position + ab.size * 0.5
+				inst.position = -center * sc + Vector3(0.0, 0.22, 0.0)
+			else:
+				inst.scale = Vector3.ONE * 0.88
+			pivot.add_child(inst)
+			_visual = pivot
 			add_child(_visual)
 			_disable_drop_shadows(_visual)
 	if _visual == null:
@@ -132,7 +169,7 @@ func _build_visual() -> void:
 
 func _disable_drop_shadows(node: Node) -> void:
 	if node is MeshInstance3D:
-		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if ItemCatalog.is_clothing(item_id) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for ch in node.get_children():
 		_disable_drop_shadows(ch)
 
