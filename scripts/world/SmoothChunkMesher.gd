@@ -869,7 +869,7 @@ static func build_smooth_chunk(
 		solid_arrays[Mesh.ARRAY_COLOR] = cols
 		solid_arrays[Mesh.ARRAY_INDEX] = indices
 
-	var water_arrays := _build_subdivided_water(cx, cz, heights, dim, delta_cache, any_deltas, surface_fluid_cols)
+	var water_arrays := _build_subdivided_water(cx, cz, heights, dim, delta_cache, any_deltas, surface_fluid_cols, generator)
 	var cave_water_arrays := _build_cave_water_arrays(cx, cz, chunk_regions)
 
 	return {
@@ -1187,10 +1187,13 @@ static func _build_subdivided_water(
 	dim: int,
 	delta_cache: Dictionary,
 	any_deltas: bool,
-	surface_fluid_cols: Dictionary
+	surface_fluid_cols: Dictionary,
+	generator: TerrainGenerator = null
 ) -> Array:
 	var water_cap := float(TerrainGenerator.SEA_LEVEL) + 2.2
 	var sea_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - WATER_DROP
+	var base_wx_f := float(cx * CHUNK_SIZE)
+	var base_wz_f := float(cz * CHUNK_SIZE)
 
 	# Fast-Path fuer unveraenderte Chunks (keine zusaetzliche Laufzeit!)
 	if not any_deltas and surface_fluid_cols.is_empty():
@@ -1225,11 +1228,12 @@ static func _build_subdivided_water(
 				var sy := heights[hz * dim + hx]
 				corner_h[gz * (sub + 1) + gx] = sy
 				var depth := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
+				var flow := generator.sample_river_flow_fast(base_wx_f + lx, base_wz_f + lz) if (generator != null and sy <= water_cap) else Vector3.ZERO
 				w_verts.append(Vector3(lx, sea_y, lz))
 				w_norms.append(Vector3.UP)
 				w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
 				w_uvs.append(Vector2(lx / float(CHUNK_SIZE), lz / float(CHUNK_SIZE)))
-				w_cols.append(Color(depth, 0.0, 0.0, 1.0))
+				w_cols.append(Color(depth, 0.5 + 0.45 * flow.x, 0.5 + 0.45 * flow.y, clampf(flow.z, 0.0, 0.95)))
 
 		var stride := sub + 1
 		for gz in sub:
@@ -1330,11 +1334,12 @@ static func _build_subdivided_water(
 				corner_want[gz * stride_e + gx] = 1
 				any_want = true
 			var depth_e := clampf((sea_y - eff_sy) / 16.0, 0.0, 1.0)
+			var flow_e := generator.sample_river_flow_fast(float(wx), float(wz)) if (generator != null and want_w) else Vector3.ZERO
 			w_verts_e.append(Vector3(float(gx), sea_y, float(gz)))
 			w_norms_e.append(Vector3.UP)
 			w_tans_e.append(1.0); w_tans_e.append(0.0); w_tans_e.append(0.0); w_tans_e.append(1.0)
 			w_uvs_e.append(Vector2(float(gx) / float(CHUNK_SIZE), float(gz) / float(CHUNK_SIZE)))
-			w_cols_e.append(Color(depth_e, 0.0, 0.0, 1.0))
+			w_cols_e.append(Color(depth_e, 0.5 + 0.45 * flow_e.x, 0.5 + 0.45 * flow_e.y, clampf(flow_e.z, 0.0, 0.95)))
 
 	if not any_want:
 		return []
@@ -1879,7 +1884,7 @@ static func _build_lod_chunk(
 		solid_arrays[Mesh.ARRAY_COLOR] = cols
 		solid_arrays[Mesh.ARRAY_INDEX] = indices
 
-	var water_arrays := _build_lod_water(h_coarse, sample_dim, cells, step)
+	var water_arrays := _build_lod_water(h_coarse, sample_dim, cells, step, cx, cz, generator)
 
 	return {
 		"coord": Vector2i(cx, cz),
@@ -1910,13 +1915,23 @@ static func _build_lod_chunk(
 	}
 
 
-static func _build_lod_water(h_coarse: PackedFloat32Array, sample_dim: int, cells: int, step: int) -> Array:
+static func _build_lod_water(
+	h_coarse: PackedFloat32Array,
+	sample_dim: int,
+	cells: int,
+	step: int,
+	cx: int = 0,
+	cz: int = 0,
+	generator: TerrainGenerator = null
+) -> Array:
 	var sea_y := float(TerrainGenerator.SEA_LEVEL) + 0.35 - WATER_DROP
 	var water_cap := sea_y + 2.6
 	var stride := cells + 1
 	var corner_want := PackedByteArray()
 	corner_want.resize(stride * stride)
 	var any_want := false
+	var base_wx_f := float(cx * CHUNK_SIZE)
+	var base_wz_f := float(cz * CHUNK_SIZE)
 
 	var w_verts := PackedVector3Array()
 	var w_norms := PackedVector3Array()
@@ -1936,11 +1951,12 @@ static func _build_lod_water(h_coarse: PackedFloat32Array, sample_dim: int, cell
 				corner_want[gz * stride + gx] = 1
 				any_want = true
 			var depth_e := clampf((sea_y - sy) / 16.0, 0.0, 1.0)
+			var flow_e := generator.sample_river_flow_fast(base_wx_f + fx, base_wz_f + fz) if (generator != null and sy <= water_cap) else Vector3.ZERO
 			w_verts.append(Vector3(fx, sea_y, fz))
 			w_norms.append(Vector3.UP)
 			w_tans.append(1.0); w_tans.append(0.0); w_tans.append(0.0); w_tans.append(1.0)
 			w_uvs.append(Vector2(fx / float(CHUNK_SIZE), fz / float(CHUNK_SIZE)))
-			w_cols.append(Color(depth_e, 0.0, 0.0, 1.0))
+			w_cols.append(Color(depth_e, 0.5 + 0.45 * flow_e.x, 0.5 + 0.45 * flow_e.y, clampf(flow_e.z, 0.0, 0.95)))
 
 	if not any_want:
 		return []

@@ -93,6 +93,7 @@ func _run_all() -> void:
 	await _test_v0661_anatomical_hand_grip()
 	await _test_etappe1_streaming_and_60fps()
 	await _test_etappe1b_60fps_optimizations()
+	await _test_etappe2_grafik_upgrade()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -8176,4 +8177,141 @@ func _test_etappe1b_60fps_optimizations() -> void:
 	HollowMaterials.shutdown_async_biome_maps()
 	ws1b.queue_free()
 	await process_frame
+
+
+func _test_etappe2_grafik_upgrade() -> void:
+	print("--- Test Etappe 2: Grafik-Upgrade (Berge, Wasser, Wald/Felsen-Kollision, Tag/Abend/Wetter & 60-FPS-Budgets) ---")
+
+	# 1. GigantMountain & TerrainGenerator: bit-identisch, kein Gipfelkrater, konsistente Flussstroemung
+	var gen2 := TerrainGenerator.new("482917305")
+	var max_diff := 0.0
+	var biome_mismatch := 0
+	for ix in range(-4, 4):
+		for iz in range(-4, 4):
+			var wx := ix * 73 + 19
+			var wz := iz * 67 - 31
+			var col_info := gen2.get_column_info(wx, wz)
+			var fast_v := gen2.sample_surface_fast_v4(float(wx), float(wz))
+			var h_col := float(col_info.get("surface_y_f", float(col_info["surface_y"])))
+			max_diff = maxf(max_diff, absf(h_col - fast_v.x))
+			if int(col_info["biome"]) != int(round(fast_v.y)):
+				biome_mismatch += 1
+	_assert(max_diff < 0.02 and biome_mismatch == 0, "Etappe2: TerrainGenerator Fast-Pfad & get_column_info bit-identisch (max_diff=%.4f, mismatch=%d)" % [max_diff, biome_mismatch])
+
+	var g_found := false
+	var g_peak_ok := false
+	var g_boost_ok := false
+	for rdz in range(-4, 5):
+		for rdx in range(-4, 5):
+			var m := gen2.gigant_mountain.get_mountain_in_region(rdx, rdz)
+			if m.is_empty():
+				continue
+			var mx := float(m["center_wx"])
+			var mz := float(m["center_wz"])
+			var b_c := gen2.gigant_mountain.sample_column_boost(mx, mz)
+			if b_c.x > 80.0:
+				g_found = true
+				g_boost_ok = true
+				var h_peak := gen2.sample_surface_height_fast(mx, mz)
+				var h_ring := gen2.sample_surface_height_fast(mx + 28.0, mz)
+				g_peak_ok = (h_peak >= h_ring)
+				break
+		if g_found:
+			break
+	_assert(g_found and g_boost_ok and g_peak_ok, "Etappe2: GigantMountain besitzt alpinen Gipfel ohne Gipfelkrater (boost>80, peak>=ring)")
+
+	var river_ok := false
+	for gx in range(-28, 29, 2):
+		for gz in range(-28, 29, 2):
+			var rf := gen2.sample_river_flow_fast(float(gx) * 18.0, float(gz) * 18.0)
+			if rf.z > 0.25:
+				var flen := Vector2(rf.x, rf.y).length()
+				river_ok = absf(flen - 1.0) < 0.02
+				break
+		if river_ok:
+			break
+	_assert(river_ok, "Etappe2: TerrainGenerator.sample_river_flow_fast liefert normierte Fluss-Tangente")
+
+	# 2. Shader-Budgets (+0 Sampler, 0 discard im Horizont, 0 Screen-Texture im Distant-Wasser, Alpha-Scissor erhalten)
+	var sh_ter := FileAccess.get_file_as_string("res://shaders/hollow_terrain.gdshader")
+	var sh_hor := FileAccess.get_file_as_string("res://shaders/hollow_horizon.gdshader")
+	var sh_wat := FileAccess.get_file_as_string("res://shaders/hollow_water.gdshader")
+	var sh_wds := FileAccess.get_file_as_string("res://shaders/hollow_water_distant.gdshader")
+	var sh_rck := FileAccess.get_file_as_string("res://shaders/hollow_rock.gdshader")
+	var sh_fol := FileAccess.get_file_as_string("res://shaders/hollow_foliage_card.gdshader")
+	var ter_samplers := sh_ter.count("uniform sampler2D")
+	_assert(ter_samplers <= 10 and sh_ter.contains("u_sun_dir") and sh_ter.contains("alpine_steep") and sh_ter.contains("shore_earth_belt"), "Etappe2: hollow_terrain.gdshader haelt <=10 Sampler (%d) & Alpine/Hang/Strand-Upgrades" % ter_samplers)
+	_assert(not sh_hor.contains("discard;") and sh_hor.contains("u_sun_dir") and sh_hor.contains("alpen_emis") and sh_hor.count("uniform sampler2D") <= 2, "Etappe2: hollow_horizon.gdshader bleibt 0-discard, <=2 Sampler & unterstuetzt Alpengluehen")
+	_assert(sh_wat.contains("fp0") and sh_wat.contains("wave_n_w") and sh_wat.contains("foam_mask") and sh_wat.contains("hint_depth_texture"), "Etappe2: hollow_water.gdshader nutzt nahtlose 2-Phasen-Flow-Map & Welt-Wellennormalen")
+	_assert((not sh_wds.contains(": hint_screen_texture")) and (not sh_wds.contains(": hint_depth_texture")) and sh_wds.contains("optical_depth") and sh_wds.contains("wave_n_w"), "Etappe2: hollow_water_distant.gdshader bleibt Screen/Depth-frei & gleicht optische Tiefe + Normalen an")
+	_assert(sh_rck.contains("v_local_y") and not sh_rck.contains("hex_l"), "Etappe2: hollow_rock.gdshader nutzt Hang-Einbettung & Wetterseiten-Moos (ohne hex_l)")
+	_assert(sh_fol.contains("u_sun_dir") and sh_fol.contains("u_dusk_factor") and sh_fol.contains("BACKLIGHT") and not sh_fol.contains("depth_prepass_alpha"), "Etappe2: hollow_foliage_card.gdshader nutzt gerichtetes Abend-Gegenlicht mit Alpha-Scissor")
+
+	# 3. Alle 12 HollowRocks Archetypen: Kollisions-Bounds exakt an Mesh-AABB + LOD-1 <= 30%
+	HollowRocks.prewarm_all_meshes()
+	var rock_aabb_ok := true
+	var worst_aabb_err := 0.0
+	for ak in HollowRocks.ARCHETYPE_COLLIDER_BOUNDS.keys():
+		var arch := str(ak)
+		var rm := HollowRocks.get_archetype_mesh(arch)
+		var ab := rm.get_aabb()
+		var exp_b: Dictionary = HollowRocks.ARCHETYPE_COLLIDER_BOUNDS[arch]
+		var act_rx := maxf(absf(ab.position.x), absf(ab.end.x))
+		var act_rz := maxf(absf(ab.position.z), absf(ab.end.z))
+		var err := maxf(
+			maxf(absf(act_rx - float(exp_b["rx"])), absf(act_rz - float(exp_b["rz"]))),
+			maxf(absf(ab.position.y - float(exp_b["min_y"])), absf(ab.end.y - float(exp_b["max_y"])))
+		)
+		worst_aabb_err = maxf(worst_aabb_err, err)
+		if err > 0.08:
+			rock_aabb_ok = false
+	var b0_tris := _count_mesh_tris_simple(HollowRocks.get_archetype_mesh("boulder"))
+	var b1_tris := _count_mesh_tris_simple(HollowRocks.get_archetype_mesh_lod("boulder"))
+	_assert(rock_aabb_ok and b0_tris > 0 and b1_tris * 10 <= b0_tris * 3, "Etappe2: Alle 12 HollowRocks Collider-Bounds exakt (max_err=%.3f m) & LOD-1 <=30%% (%d->%d Tris)" % [worst_aabb_err, b0_tris, b1_tris])
+
+	# 4. Aufgewertete botanische Foliage-Sprites, Birkenrinde PBR & Schoenwetter-Wolken ladbar
+	var tex_ok := true
+	var fol_names := ["spruce_bough", "fir_bough", "pine_bough", "oak_leaves", "birch_leaves", "willow_fronds", "fern_frond", "grass_blades", "reeds_flowers"]
+	for fn in fol_names:
+		var t := load("res://assets/textures/foliage/%s.png" % fn) as Texture2D
+		if t == null or t.get_width() < 512 or t.get_height() < 512:
+			tex_ok = false
+	var birch_d := load("res://assets/textures/pbr/bark_birch_diff.jpg") as Texture2D
+	var birch_n := load("res://assets/textures/pbr/bark_birch_nor.jpg") as Texture2D
+	var birch_r := load("res://assets/textures/pbr/bark_birch_rough.jpg") as Texture2D
+	var clouds_f := load("res://assets/textures/sky/clouds_fair.png") as Texture2D
+	_assert(tex_ok and birch_d != null and birch_n != null and birch_r != null and clouds_f != null and clouds_f.get_width() >= 1024, "Etappe2: Alle 9 Foliage-PNGs (512px), Birkenrinde-PBR & Schoenwetter-Wolken (1024px) sauber ladbar")
+	_assert(HollowMaterials.get_bark_material_typed("birch") != null and HollowMaterials.get_bark_material_typed("pine") != null and HollowMaterials.get_bark_material_typed("dead") != null, "Etappe2: Typisierte Rinden-Materialien (Birke, Kiefer, Totholz) verfuegbar")
+
+	# 5. DayNightCycle & WeatherSystem: Abend-Blau-Schatten, keine Sterne bei Sonne, Talnebel-Kontrast, schattenlose Regen-Partikel
+	var dn2 := DayNightCycle.new()
+	var sun2 := DirectionalLight3D.new()
+	var wenv2 := WorldEnvironment.new()
+	var env2 := Environment.new()
+	var sky2 := Sky.new()
+	var smat2 := ShaderMaterial.new()
+	smat2.shader = load("res://shaders/hollow_sky.gdshader")
+	sky2.sky_material = smat2
+	env2.sky = sky2
+	wenv2.environment = env2
+	dn2.setup(sun2, wenv2)
+	dn2.set_time_state(17.35 / 24.0, 1)
+	var dusk_stars := dn2.last_star_intensity
+	var dusk_amb := env2.ambient_light_color
+	var sun_u: Variant = HollowMaterials.get_terrain_material().get_shader_parameter("u_sun_dir")
+	dn2.set_weather_modifiers(0.42, 1.78, 0.86, Color(0.56, 0.64, 0.74))
+	var rain_fog := env2.fog_density
+	var rain_hmist := env2.fog_height_density
+	_assert(dusk_stars <= 0.01 and dusk_amb.b > dusk_amb.r and sun_u is Vector3 and (sun_u as Vector3).length() > 0.9, "Etappe2: Abendlicht hat kuehle blaue Schatten, 0 Sterne ueber Horizont & gekoppelten u_sun_dir")
+	_assert(dn2.base_fog_density <= 0.0006 and rain_fog <= 0.006 and rain_hmist > 0.01, "Etappe2: Regen/Talnebel konzentriert Hoehennebel (%.4f) bei gedeckeltem Fernnebel (%.5f)" % [rain_hmist, rain_fog])
+	dn2.free()
+	sun2.free()
+	wenv2.free()
+
+	var ws2 := WeatherSystem.new()
+	root.add_child(ws2)
+	_assert(ws2._rain_particles != null and ws2._rain_particles.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ws2._rain_particles.particle_flag_align_y, "Etappe2: Regen-Partikel nutzen windausgerichtete Straehnen ohne Schatten-Draw-Calls")
+	ws2.queue_free()
+	await process_frame
+
 

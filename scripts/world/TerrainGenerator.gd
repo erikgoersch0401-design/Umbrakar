@@ -2066,8 +2066,10 @@ func sample_surface_fast_v4(wx_f: float, wz_f: float) -> Vector4:
 	if slope_weight > 0.001:
 		var erosion := _ridge_erosion_noise.get_noise_2d(wx_f, wz_f)
 		var gully := 1.0 - absf(erosion)
-		h_float += (gully - 0.46) * 2.6 * slope_weight
-		h_float += sin(h_float * 0.22 + erosion * 1.1) * 0.70 * slope_weight
+		var sharp_gully := gully * gully
+		h_float += (gully * 0.55 + sharp_gully * 0.45 - 0.44) * 3.4 * slope_weight
+		var strata_phase := h_float * 0.19 + erosion * 3.4
+		h_float += (sin(strata_phase) * 0.75 + sin(strata_phase * 2.0) * 0.25) * 0.36 * slope_weight * slope_weight
 
 	var dist_sq := wx_f * wx_f + wz_f * wz_f
 	if dist_sq > 52.0 * 52.0:
@@ -2113,6 +2115,38 @@ func sample_surface_fast_v4(wx_f: float, wz_f: float) -> Vector4:
 
 func sample_surface_height_fast(wx: float, wz: float) -> float:
 	return sample_surface_fast_v4(wx, wz).x
+
+
+## Zero-Allocation Flussstroemungs-Vektor fuer Wasser-Meshes (Etappe 2, Ziel 03):
+## Gibt Vector3(flow_dir_x, flow_dir_z, flow_strength) zurueck; Vector3.ZERO ausserhalb von Fluesse/Baechen.
+func sample_river_flow_fast(wx_f: float, wz_f: float) -> Vector3:
+	if (wx_f * wx_f + wz_f * wz_f) <= 48.0 * 48.0:
+		return Vector3.ZERO
+	var f0 := _biome_region_noise.get_noise_2d(wx_f * 1.45 - 97.0, wz_f * 1.45 + 63.0)
+	var ab := absf(f0)
+	if ab >= 0.125:
+		return Vector3.ZERO
+	var eps := 3.0
+	var fx := _biome_region_noise.get_noise_2d((wx_f + eps) * 1.45 - 97.0, wz_f * 1.45 + 63.0) - f0
+	var fz := _biome_region_noise.get_noise_2d(wx_f * 1.45 - 97.0, (wz_f + eps) * 1.45 + 63.0) - f0
+	# Tangente senkrecht zum Flussband-Gradienten zeigt exakt entlang des Flusslaufs
+	var tx := -fz
+	var tz := fx
+	var t_len := sqrt(tx * tx + tz * tz)
+	if t_len < 0.00001:
+		return Vector3.ZERO
+	tx /= t_len
+	tz /= t_len
+	# Konsistente Flussrichtung talwaerts ueber weiten 56-m-Makrogradienten (kein 180-Grad-Flip an lokalen Bodenwellen)
+	var c_fwd := _continent_noise.get_noise_2d(wx_f + tx * 56.0, wz_f + tz * 56.0)
+	var c_bwd := _continent_noise.get_noise_2d(wx_f - tx * 56.0, wz_f - tz * 56.0)
+	var dc := c_fwd - c_bwd
+	if dc > 0.002 or (absf(dc) <= 0.002 and (tx * 0.73 + tz * 0.68) < 0.0):
+		tx = -tx
+		tz = -tz
+	var t := clampf(1.0 - ab / 0.125, 0.0, 1.0)
+	var strength := t * t * (3.0 - 2.0 * t)
+	return Vector3(tx, tz, strength)
 
 
 func get_surface_height_smooth(wx: float, wz: float) -> float:
@@ -2275,13 +2309,15 @@ func get_column_info(wx: int, wz: int) -> Dictionary:
 	var base_elev := maxf(maxf(mount_boost, gigant_boost), dune_boost) + hill_boost * hill_atten
 	var h_float := float(SEA_LEVEL) + p_base_bias + cont * p_cont_amp + base_elev + detail + micro
 
-	# Erosionsrinnen und leichte Schichtstufen NUR an echten Berghängen (Wueste bleibt geschwungen!)
+	# Erosionsrinnen und alpine Felsband-Stufen NUR an echten Berghängen (Wueste bleibt geschwungen!)
 	var slope_weight := clampf((mount_boost + gigant_boost - 6.0) / 30.0, 0.0, 1.0)
 	if slope_weight > 0.001:
 		var erosion := _ridge_erosion_noise.get_noise_2d(wx_f, wz_f)
 		var gully := 1.0 - absf(erosion)
-		h_float += (gully - 0.46) * 2.6 * slope_weight
-		h_float += sin(h_float * 0.22 + erosion * 1.1) * 0.70 * slope_weight
+		var sharp_gully := gully * gully
+		h_float += (gully * 0.55 + sharp_gully * 0.45 - 0.44) * 3.4 * slope_weight
+		var strata_phase := h_float * 0.19 + erosion * 3.4
+		h_float += (sin(strata_phase) * 0.75 + sin(strata_phase * 2.0) * 0.25) * 0.36 * slope_weight * slope_weight
 
 	# Flussbett-/Tal-Erosion mit weicher C1-Smoothstep-Huellkurve
 	if dist_sq > 52.0 * 52.0:

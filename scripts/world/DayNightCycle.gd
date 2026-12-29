@@ -190,40 +190,42 @@ func _apply_lighting() -> void:
 
 	var sun_phase := (time_of_day - 0.25) * TAU
 	var sun_height := sin(sun_phase)
-	var day_factor := clampf((sun_height + 0.12) / 0.50, 0.0, 1.0)
-	var dusk_factor := clampf(1.0 - absf(sun_height) / 0.26, 0.0, 1.0)
+	var day_factor := clampf((sun_height + 0.12) / 0.48, 0.0, 1.0)
+	var dusk_factor := clampf(1.0 - absf(sun_height) / 0.34, 0.0, 1.0)
+	var sky_sun_dir := Vector3(cos(sun_phase) * 0.85, sin(sun_phase), -0.52).normalized()
+	var sky_moon_dir := Vector3(-cos(sun_phase) * 0.85, -sin(sun_phase), 0.42).normalized()
 
 	if sun_height >= -0.08:
-		var pitch := -clampf(sun_height, 0.08, 1.0) * (PI * 0.40)
-		var yaw := (time_of_day - 0.5) * PI * 0.95 + 0.52
-		_sun_light.rotation = Vector3(pitch, yaw, 0.0)
-		var warm_col := Color("#FF9D52").lerp(Color("#FFF5E4"), clampf(sun_height * 2.0, 0.0, 1.0))
+		# Sonnenlicht-Richtung direkt an Himmels-Sonne koppeln (exaktes Alpengluehen, Wasser-Glint & Schatten!)
+		var light_from := Vector3(sky_sun_dir.x, maxf(0.16, sky_sun_dir.y), sky_sun_dir.z).normalized()
+		_sun_light.basis = Basis.looking_at(-light_from, Vector3.UP)
+		var warm_col := Color("#FF8E3E").lerp(Color("#FFF6E6"), clampf((sun_height - 0.04) * 2.15, 0.0, 1.0))
 		_sun_light.light_color = warm_col
-		_sun_light.light_energy = lerpf(0.62, 1.48, day_factor) * weather_sun_mult
+		var dusk_boost := dusk_factor * 0.24
+		_sun_light.light_energy = (lerpf(0.86, 1.54, day_factor) + dusk_boost) * weather_sun_mult
 		_sun_light.shadow_enabled = true
 	else:
-		_sun_light.rotation = Vector3(-0.72, -0.65, 0.0)
+		var moon_from := Vector3(sky_moon_dir.x, maxf(0.26, sky_moon_dir.y), sky_moon_dir.z).normalized()
+		_sun_light.basis = Basis.looking_at(-moon_from, Vector3.UP)
 		_sun_light.light_color = Color("#7FB2E8")
 		_sun_light.light_energy = 0.30 * weather_sun_mult
 		_sun_light.shadow_enabled = false
 
-	# Satte, natuerliche Tages- und warm-goldene Abendstimmung (nicht ausgewaschen!)
-	var day_sky_top := Color("#134B96")
-	var day_sky_hor := Color("#6DA5D1")
-	var dusk_sky_top := Color("#213560")
-	var dusk_sky_hor := Color("#D88952")
+	# Satte alpine Tages- und kontrastreiche warm-goldene Abendstimmung (Ziel 12 & Ziel 13)
+	var day_sky_top := Color("#104A98")
+	var day_sky_hor := Color("#78B2DC")
+	var dusk_sky_top := Color("#172B58")
+	var dusk_sky_hor := Color("#E48848")
 	var night_sky_top := Color("#071426")
 	var night_sky_hor := Color("#132A48")
 
-	var sky_top := night_sky_top.lerp(day_sky_top, day_factor).lerp(dusk_sky_top, dusk_factor * 0.55) * weather_sky_tint
-	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.68) * weather_sky_tint
-	var ground_hor := sky_hor.darkened(0.06)
+	var sky_top := night_sky_top.lerp(day_sky_top, day_factor).lerp(dusk_sky_top, dusk_factor * 0.68) * weather_sky_tint
+	var sky_hor := night_sky_hor.lerp(day_sky_hor, day_factor).lerp(dusk_sky_hor, dusk_factor * 0.78) * weather_sky_tint
+	var ground_hor := sky_hor.darkened(0.08)
 	var ground_bot := Color("#06131E").lerp(Color("#1A303D"), day_factor)
 
 	if _sky_shader_mat != null:
-		var sky_sun_dir := Vector3(cos(sun_phase) * 0.85, sin(sun_phase), -0.52).normalized()
-		var sky_moon_dir := Vector3(-cos(sun_phase) * 0.85, -sin(sun_phase), 0.42).normalized()
-		var star_intensity := clampf(1.0 - day_factor * 1.45, 0.0, 1.0) * clampf(1.0 - cloud_storm_weight * 0.82 - cloud_normal_weight * 0.42, 0.08, 1.0)
+		var star_intensity := clampf((0.02 - sun_height) / 0.24, 0.0, 1.0) * clampf(1.0 - cloud_storm_weight * 0.82 - cloud_normal_weight * 0.42, 0.08, 1.0)
 		last_star_intensity = star_intensity
 		last_moon_dir = sky_moon_dir
 		_sky_shader_mat.set_shader_parameter("u_sky_top", sky_top)
@@ -233,7 +235,7 @@ func _apply_lighting() -> void:
 		_sky_shader_mat.set_shader_parameter("u_sun_dir", sky_sun_dir)
 		_sky_shader_mat.set_shader_parameter("u_moon_dir", sky_moon_dir)
 		_sky_shader_mat.set_shader_parameter("u_cloud_density", cloud_density_override)
-		_sky_shader_mat.set_shader_parameter("u_cloud_color", Color("#F2F6FA").lerp(Color("#FFD5AC"), dusk_factor * 0.55) * weather_sky_tint)
+		_sky_shader_mat.set_shader_parameter("u_cloud_color", Color("#F5F8FC").lerp(Color("#FFCA94"), dusk_factor * 0.65) * weather_sky_tint)
 		_sky_shader_mat.set_shader_parameter("u_day_factor", day_factor)
 		_sky_shader_mat.set_shader_parameter("u_dusk_factor", dusk_factor)
 		_sky_shader_mat.set_shader_parameter("u_fair_weight", cloud_fair_weight)
@@ -273,18 +275,24 @@ func _apply_lighting() -> void:
 		_sun_light.light_energy *= float(prof.get("sun_energy_mult", 0.0))
 		_sun_light.shadow_enabled = false
 	else:
+		# Tiefe kuehle blaue Talschatten bei Daemmerung (Ziel 13) statt verwaschenem Beige
 		_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		_env.ambient_light_sky_contribution = 0.85
-		_env.ambient_light_color = Color("#1F3654").lerp(Color("#93B2CE"), day_factor).lerp(Color("#CC9B70"), dusk_factor * 0.30)
-		_env.ambient_light_energy = lerpf(0.20, 0.36, day_factor) * weather_ambient_mult
-		_env.fog_light_color = sky_hor
-		_env.fog_density = clampf(lerpf(base_fog_density * 1.18, base_fog_density * 0.78, day_factor) * weather_fog_mult, 0.00028, 0.018)
-		_env.fog_aerial_perspective = 0.68
-		_env.fog_sun_scatter = 0.28
-		_env.fog_height = 54.0
-		_env.fog_height_density = clampf(0.0065 * weather_fog_mult, 0.0, 0.05)
-		_env.fog_sky_affect = 0.12
-		_env.volumetric_fog_albedo = sky_hor.lerp(Color(0.95, 0.90, 0.84), dusk_factor * 0.45)
-	var aerial_col := Color("#162840").lerp(Color("#6F99C4"), day_factor).lerp(Color("#C98A5E"), dusk_factor * 0.58) * weather_sky_tint
-	HollowMaterials.set_atmosphere_params(sky_hor, aerial_col, dusk_factor)
-	HollowMaterials.set_water_sky_reflect(sky_hor.lerp(sky_top, 0.45))
+		_env.ambient_light_sky_contribution = lerpf(0.86, 0.72, dusk_factor)
+		_env.ambient_light_color = Color("#1B3152").lerp(Color("#8EB0D2"), day_factor).lerp(Color("#253D68"), dusk_factor * 0.62)
+		_env.ambient_light_energy = lerpf(0.20, 0.34, day_factor) * (1.0 - dusk_factor * 0.20) * weather_ambient_mult
+
+		# Kontrasterhaltender Nebel: klare Fernsicht bei Sonnenschein (Ziel 12), geschichteter Talnebel bei Regen/Nebel (Ziel 11)
+		var mist_t := clampf((weather_fog_mult - 1.0) / 2.0, 0.0, 1.0)
+		var fog_col := sky_hor.lerp(Color("#546B82"), mist_t * 0.36)
+		_env.fog_light_color = fog_col
+		_env.fog_density = clampf(lerpf(base_fog_density * 1.10, base_fog_density * 0.72, day_factor) * weather_fog_mult, 0.00026, 0.0056)
+		_env.fog_aerial_perspective = lerpf(0.68, 0.42, mist_t)
+		_env.fog_sun_scatter = lerpf(0.30, 0.14, mist_t) + dusk_factor * 0.18
+		_env.fog_height = lerpf(28.0, 62.0, mist_t)
+		_env.fog_height_density = clampf(lerpf(0.0038, 0.036, mist_t) * maxf(1.0, weather_fog_mult * 0.68), 0.0, 0.055)
+		_env.fog_sky_affect = lerpf(0.08, 0.24, mist_t)
+		_env.volumetric_fog_albedo = fog_col.lerp(Color(0.95, 0.86, 0.76), dusk_factor * 0.45)
+		_env.volumetric_fog_density = lerpf(0.0011, 0.0038, mist_t)
+	var aerial_col := Color("#162840").lerp(Color("#6A9ACA"), day_factor).lerp(Color("#6E7B9C"), dusk_factor * 0.56) * weather_sky_tint
+	HollowMaterials.set_atmosphere_params(sky_hor, aerial_col, dusk_factor, sky_sun_dir)
+	HollowMaterials.set_water_sky_reflect(sky_hor.lerp(sky_top, 0.48))

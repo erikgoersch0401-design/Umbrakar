@@ -24,18 +24,18 @@ const ROCK_LABELS := {
 }
 
 const ARCHETYPE_COLLIDER_BOUNDS := {
-	"boulder": {"rx": 1.25, "rz": 1.10, "min_y": -0.48, "max_y": 1.08},
-	"granite": {"rx": 1.45, "rz": 1.32, "min_y": -0.65, "max_y": 1.45},
-	"basalt": {"rx": 0.92, "rz": 0.92, "min_y": -0.35, "max_y": 1.35},
-	"sandstone": {"rx": 1.52, "rz": 1.14, "min_y": -0.46, "max_y": 1.12},
-	"slate": {"rx": 1.38, "rz": 1.02, "min_y": -0.24, "max_y": 0.82},
-	"pebble": {"rx": 0.82, "rz": 0.72, "min_y": -0.22, "max_y": 0.38},
-	"crystal_cluster": {"rx": 0.68, "rz": 0.68, "min_y": -0.28, "max_y": 2.00},
-	"monolith": {"rx": 0.88, "rz": 0.74, "min_y": -0.22, "max_y": 2.75},
-	"spire": {"rx": 0.88, "rz": 0.82, "min_y": -0.55, "max_y": 3.10},
-	"slab_flat": {"rx": 1.65, "rz": 1.28, "min_y": -0.30, "max_y": 0.42},
-	"nachtglanz": {"rx": 1.12, "rz": 1.04, "min_y": -0.50, "max_y": 1.05},
-	"glutader": {"rx": 1.16, "rz": 1.08, "min_y": -0.52, "max_y": 1.10}
+	"boulder": {"rx": 1.56, "rz": 1.28, "min_y": -0.48, "max_y": 0.98},
+	"granite": {"rx": 1.66, "rz": 1.71, "min_y": -0.63, "max_y": 1.42},
+	"basalt": {"rx": 0.90, "rz": 0.89, "min_y": -0.36, "max_y": 1.53},
+	"sandstone": {"rx": 1.59, "rz": 1.37, "min_y": -0.45, "max_y": 0.94},
+	"slate": {"rx": 1.57, "rz": 1.19, "min_y": -0.33, "max_y": 0.77},
+	"pebble": {"rx": 1.02, "rz": 0.74, "min_y": -0.18, "max_y": 0.31},
+	"crystal_cluster": {"rx": 0.65, "rz": 0.82, "min_y": -0.34, "max_y": 1.99},
+	"monolith": {"rx": 0.90, "rz": 0.72, "min_y": -0.22, "max_y": 2.70},
+	"spire": {"rx": 1.03, "rz": 0.90, "min_y": -0.59, "max_y": 3.06},
+	"slab_flat": {"rx": 1.84, "rz": 1.39, "min_y": -0.30, "max_y": 0.36},
+	"nachtglanz": {"rx": 1.14, "rz": 1.16, "min_y": -0.50, "max_y": 1.05},
+	"glutader": {"rx": 1.28, "rz": 1.12, "min_y": -0.52, "max_y": 1.04}
 }
 
 static var _cache: Dictionary = {}
@@ -70,16 +70,16 @@ static func get_rock_mesh(rock_type: String) -> ArrayMesh:
 		return _cache[rock_type]
 	var mesh: ArrayMesh
 	match rock_type:
-		"felsen": mesh = _build_fractured_boulder(Vector3(1.42, 0.92, 1.24), 11, 0.28, 3, false)
-		"granit": mesh = _build_fractured_boulder(Vector3(1.65, 1.25, 1.48), 23, 0.34, 4, false)
+		"felsen": mesh = _build_fractured_boulder(Vector3(1.44, 0.96, 1.28), 11, 0.30, 6, false, true)
+		"granit": mesh = _build_fractured_boulder(Vector3(1.66, 1.26, 1.50), 23, 0.32, 5, false, true)
 		"basalt": mesh = _build_basalt_cluster()
 		"sandstein": mesh = _build_sandstone_outcrop()
-		"kalkstein": mesh = _build_fractured_boulder(Vector3(1.38, 1.04, 1.20), 47, 0.24, 3, false)
+		"kalkstein": mesh = _build_fractured_boulder(Vector3(1.40, 1.02, 1.22), 47, 0.28, 6, false, true)
 		"schiefer": mesh = _build_slate_formation()
 		"flusskiesel": mesh = _build_pebble_cluster()
-		"nachtglanz": mesh = _build_fractured_boulder(Vector3(1.22, 0.98, 1.12), 71, 0.36, 5, true)
-		"glutader": mesh = _build_fractured_boulder(Vector3(1.28, 1.02, 1.16), 89, 0.38, 5, true)
-		_: mesh = _build_fractured_boulder(Vector3(1.40, 0.90, 1.22), 11, 0.28, 3, false)
+		"nachtglanz": mesh = _build_fractured_boulder(Vector3(1.24, 1.00, 1.14), 71, 0.36, 7, true, false)
+		"glutader": mesh = _build_fractured_boulder(Vector3(1.30, 1.04, 1.18), 89, 0.38, 7, true, false)
+		_: mesh = _build_fractured_boulder(Vector3(1.42, 0.94, 1.24), 11, 0.30, 6, false, true)
 	mesh.surface_set_material(0, HollowMaterials.get_rock_material(rock_type))
 	_cache[rock_type] = mesh
 	return mesh
@@ -94,8 +94,8 @@ static func get_archetype_mesh(shape_key: String) -> ArrayMesh:
 		return _arch_cache[shape_key]
 	var mesh: ArrayMesh
 	match shape_key:
-		"boulder": mesh = _build_fractured_boulder(Vector3(1.42, 0.92, 1.24), 11, 0.28, 3, false)
-		"granite": mesh = _build_fractured_boulder(Vector3(1.65, 1.25, 1.48), 23, 0.34, 4, false)
+		"boulder": mesh = _build_fractured_boulder(Vector3(1.44, 0.96, 1.28), 11, 0.30, 6, false, true)
+		"granite": mesh = _build_fractured_boulder(Vector3(1.66, 1.26, 1.50), 23, 0.32, 5, false, true)
 		"basalt": mesh = _build_basalt_cluster()
 		"sandstone": mesh = _build_sandstone_outcrop()
 		"slate": mesh = _build_slate_formation()
@@ -104,13 +104,15 @@ static func get_archetype_mesh(shape_key: String) -> ArrayMesh:
 		"monolith": mesh = _build_monolith()
 		"spire": mesh = _build_spire()
 		"slab_flat": mesh = _build_slab_flat()
-		_: mesh = _build_fractured_boulder(Vector3(1.40, 0.92, 1.22), 11, 0.28, 3, false)
+		"nachtglanz": mesh = _build_fractured_boulder(Vector3(1.24, 1.00, 1.14), 71, 0.36, 7, true, false)
+		"glutader": mesh = _build_fractured_boulder(Vector3(1.30, 1.04, 1.18), 89, 0.38, 7, true, false)
+		_: mesh = _build_fractured_boulder(Vector3(1.42, 0.94, 1.24), 11, 0.30, 6, false, true)
 	mesh.surface_set_material(0, HollowMaterials.get_instanced_rock_material())
 	_arch_cache[shape_key] = mesh
 	return mesh
 
 
-## Subdiv-1-LOD-Felsmeshes fuer Mittel-/Fernbereich (80 statt 320-1280 Dreiecke je Fels, identisches PBR-Material).
+## Subdiv-1-LOD-Felsmeshes fuer Mittel-/Fernbereich (80 statt 380-1280 Dreiecke je Fels, identisches PBR-Material).
 static func get_archetype_mesh_lod(shape_key: String) -> ArrayMesh:
 	if _arch_lod_cache.has(shape_key):
 		return _arch_lod_cache[shape_key]
@@ -119,29 +121,29 @@ static func get_archetype_mesh_lod(shape_key: String) -> ArrayMesh:
 	var mesh: ArrayMesh = null
 	match shape_key:
 		"boulder":
-			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.42, 0.92, 1.24), 11, 0.28, 3, false, 1)
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.44, 0.96, 1.28), 11, 0.30, 6, false, 1)
 		"granite":
-			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.65, 1.25, 1.48), 23, 0.34, 4, false, 1)
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.66, 1.26, 1.50), 23, 0.32, 5, false, 1)
 		"basalt":
-			_append_fractured_ico(st, Vector3(0.0, 0.26, 0.0), Vector3(0.95, 1.18, 0.88), 31, 0.24, 3, false, 1, Vector3(0.05, 0.2, -0.04))
-			_append_fractured_ico(st, Vector3(0.55, 0.04, 0.24), Vector3(0.68, 0.78, 0.62), 37, 0.22, 2, false, 1, Vector3(-0.08, 0.9, 0.06))
+			_append_fractured_ico(st, Vector3(0.0, 0.28, 0.0), Vector3(0.95, 1.22, 0.88), 31, 0.26, 6, false, 1, Vector3(0.04, 0.2, -0.04))
+			_append_fractured_ico(st, Vector3(0.55, 0.06, 0.24), Vector3(0.68, 0.82, 0.62), 37, 0.24, 5, false, 1, Vector3(-0.08, 0.9, 0.06))
 		"sandstone":
-			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.75, 0.92, 1.28), 37, 0.24, 3, false, 1)
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.75, 0.94, 1.28), 37, 0.24, 5, false, 1)
 		"slate":
-			_append_fractured_ico(st, Vector3(0.0, 0.16, 0.0), Vector3(1.58, 0.52, 1.12), 53, 0.24, 4, false, 1, Vector3(0.16, 0.0, 0.12))
+			_append_fractured_ico(st, Vector3(0.0, 0.16, 0.0), Vector3(1.58, 0.52, 1.12), 53, 0.26, 6, false, 1, Vector3(0.16, 0.0, 0.12))
 		"pebble":
 			_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.66, 0.34, 0.56), 61, 0.14, 1, false, 1)
 			_append_fractured_ico(st, Vector3(0.54, -0.05, 0.24), Vector3(0.42, 0.25, 0.36), 63, 0.15, 1, false, 1)
 		"crystal_cluster":
 			mesh = _build_crystal_cluster()
 		"monolith":
-			_append_fractured_ico(st, Vector3(0.0, 0.82, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.22, 3, false, 1, Vector3(0.04, 0.1, -0.04))
+			_append_fractured_ico(st, Vector3(0.0, 0.82, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.24, 6, false, 1, Vector3(0.04, 0.1, -0.04))
 		"spire":
-			_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.26, 3, false, 1, Vector3(0.08, 0.0, -0.06))
+			_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.28, 6, false, 1, Vector3(0.08, 0.0, -0.06))
 		"slab_flat":
-			_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.16, 2, false, 1)
+			_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.18, 4, false, 1)
 		_:
-			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.40, 0.92, 1.22), 11, 0.28, 3, false, 1)
+			_append_fractured_ico(st, Vector3.ZERO, Vector3(1.42, 0.94, 1.24), 11, 0.30, 6, false, 1)
 	if mesh == null:
 		st.index()
 		st.generate_normals()
@@ -163,6 +165,7 @@ static func _build_crystal_cluster() -> ArrayMesh:
 	]
 	for sp in specs:
 		_add_crystal_prism(st, sp[0], float(sp[1]), float(sp[2]), sp[3])
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -188,8 +191,8 @@ static func _add_crystal_prism(st: SurfaceTool, base: Vector3, rad: float, heigh
 static func _build_monolith() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, 0.78, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.22, 3, false, 2, Vector3(0.04, 0.1, -0.04))
-	_append_fractured_ico(st, Vector3(0.18, 1.55, -0.10), Vector3(0.68, 1.12, 0.58), 93, 0.20, 2, false, 2, Vector3(-0.06, 0.3, 0.05))
+	_append_fractured_ico(st, Vector3(0.0, 0.78, 0.0), Vector3(0.92, 1.92, 0.76), 91, 0.24, 6, false, 2, Vector3(0.04, 0.1, -0.04))
+	_append_fractured_ico(st, Vector3(0.18, 1.55, -0.10), Vector3(0.68, 1.12, 0.58), 93, 0.22, 5, false, 2, Vector3(-0.06, 0.3, 0.05))
 	st.index()
 	st.generate_normals()
 	return st.commit()
@@ -198,7 +201,7 @@ static func _build_monolith() -> ArrayMesh:
 static func _build_spire() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.26, 3, false, 2, Vector3(0.08, 0.0, -0.06))
+	_append_fractured_ico(st, Vector3(0.0, 0.65, 0.0), Vector3(0.95, 2.35, 0.88), 97, 0.28, 6, false, 2, Vector3(0.08, 0.0, -0.06))
 	st.index()
 	st.generate_normals()
 	return st.commit()
@@ -207,46 +210,60 @@ static func _build_spire() -> ArrayMesh:
 static func _build_slab_flat() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.16, 2, false, 2)
+	_append_fractured_ico(st, Vector3(0.0, -0.08, 0.0), Vector3(1.92, 0.44, 1.48), 103, 0.20, 5, false, 2)
 	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
-## --- Unterteilte Bruch-Ikosphaere (echte Fels-Facetten & glatte Normale) ---
+## --- Kantig gebrochene Felsen + integrierte Fuss-Geroellsteine (+0 Draw-Calls, Ziel 09 & 10) ---
 
-static func _build_fractured_boulder(scale: Vector3, seed_val: int, rough_amp: float, cut_planes: int, has_veins: bool) -> ArrayMesh:
+static func _build_fractured_boulder(scale: Vector3, seed_val: int, rough_amp: float, cut_planes: int, has_veins: bool, add_rubble: bool = false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_fractured_ico(st, Vector3.ZERO, scale, seed_val, rough_amp, cut_planes, has_veins, 2)
+	if add_rubble:
+		# 3 halb eingebettete Geroellsteine direkt am Felssockel (+60 Tris, 0 extra Draws -> geerdete Hang-Integration!)
+		var rubble_specs := [
+			[Vector3(scale.x * 0.68, -scale.y * 0.30, scale.z * 0.32), Vector3(0.32, 0.20, 0.26), seed_val + 17],
+			[Vector3(-scale.x * 0.56, -scale.y * 0.32, scale.z * 0.46), Vector3(0.28, 0.18, 0.24), seed_val + 31],
+			[Vector3(scale.x * 0.18, -scale.y * 0.34, -scale.z * 0.66), Vector3(0.30, 0.19, 0.25), seed_val + 47],
+		]
+		for rs in rubble_specs:
+			_append_fractured_ico(st, rs[0], rs[1], int(rs[2]), 0.26, 4, false, 0)
 	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
 static func _build_basalt_cluster() -> ArrayMesh:
-	# Organische vulkanische Basalt-Felsgruppe (keine kantigen 6-Eck-Prismen oder Low-Poly-Oktaeder!)
+	# Abgefast-sechseckige vulkanische Basalt-Saeulengruppe (Ziel 10 #3, sauber indiziert!)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, 0.26, 0.0), Vector3(0.95, 1.18, 0.88), 31, 0.24, 3, false, 2, Vector3(0.05, 0.2, -0.04))
-	_append_fractured_ico(st, Vector3(0.58, 0.04, 0.24), Vector3(0.68, 0.78, 0.62), 37, 0.22, 2, false, 2, Vector3(-0.08, 0.9, 0.06))
-	_append_fractured_ico(st, Vector3(-0.54, -0.02, 0.30), Vector3(0.62, 0.66, 0.58), 41, 0.20, 2, false, 2, Vector3(0.06, 1.8, -0.07))
-	_append_fractured_ico(st, Vector3(0.14, 0.06, -0.54), Vector3(0.60, 0.84, 0.56), 43, 0.24, 3, false, 2, Vector3(-0.05, 2.5, 0.05))
+	var cols := [
+		[Vector3(0.0, -0.34, 0.0), 0.44, 1.76, 0.18],
+		[Vector3(0.56, -0.36, 0.20), 0.36, 1.38, 0.62],
+		[Vector3(-0.54, -0.36, 0.26), 0.35, 1.24, 1.15],
+		[Vector3(0.14, -0.36, -0.56), 0.34, 1.46, 2.05],
+		[Vector3(-0.42, -0.36, -0.44), 0.30, 0.96, 2.75],
+	]
+	for c in cols:
+		_add_beveled_hex_column(st, c[0], float(c[1]), float(c[2]), float(c[3]))
 	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
 static func _build_sandstone_outcrop() -> ArrayMesh:
-	# Organisch erodierter Felsvorsprung (geschichtet durch Wellen-Skalierung, KEINE Scheiben!)
+	# Horizontal geschichteter Sandstein-Block mit deutlichen Erosions-Stufen (Ziel 10 #4)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var base := _make_icosphere(2)
-	var planes := _make_cut_planes(37, 3)
+	var planes := _make_cut_planes(37, 5)
 	for tri in base:
-		var va := _deform_sandstone(tri[0], Vector3(1.75, 0.92, 1.28), planes)
-		var vb := _deform_sandstone(tri[1], Vector3(1.75, 0.92, 1.28), planes)
-		var vc := _deform_sandstone(tri[2], Vector3(1.75, 0.92, 1.28), planes)
+		var va := _deform_sandstone(tri[0], Vector3(1.76, 0.94, 1.30), planes)
+		var vb := _deform_sandstone(tri[1], Vector3(1.76, 0.94, 1.30), planes)
+		var vc := _deform_sandstone(tri[2], Vector3(1.76, 0.94, 1.30), planes)
 		_emit_tri(st, va, vb, vc, Color.WHITE)
 	st.index()
 	st.generate_normals()
@@ -254,23 +271,26 @@ static func _build_sandstone_outcrop() -> ArrayMesh:
 
 
 static func _build_slate_formation() -> ArrayMesh:
+	# 3 scharf gebrochene, schraeg geschichtete Schieferplatten (Ziel 10 #6)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, 0.12, 0.0), Vector3(1.58, 0.48, 1.12), 53, 0.24, 4, false, 2, Vector3(0.18, 0.0, 0.12))
-	_append_fractured_ico(st, Vector3(-0.32, 0.34, 0.22), Vector3(1.22, 0.38, 0.92), 59, 0.26, 4, false, 2, Vector3(-0.22, 0.0, 0.16))
+	_append_fractured_ico(st, Vector3(0.0, 0.08, 0.0), Vector3(1.62, 0.40, 1.14), 53, 0.24, 6, false, 2, Vector3(0.20, 0.0, 0.14))
+	_append_fractured_ico(st, Vector3(-0.28, 0.32, 0.20), Vector3(1.28, 0.32, 0.92), 59, 0.26, 6, false, 2, Vector3(0.24, 0.12, 0.18))
+	_append_fractured_ico(st, Vector3(0.22, 0.46, -0.18), Vector3(0.96, 0.26, 0.76), 67, 0.24, 5, false, 1, Vector3(0.22, -0.18, 0.12))
 	st.index()
 	st.generate_normals()
 	return st.commit()
 
 
 static func _build_pebble_cluster() -> ArrayMesh:
-	# Natuerliche Gruppe aus 4 glatt geschliffenen, organischen Ufer-/Feldsteinen (Subdiv 2, keine kantigen Oktaeder!)
+	# Natuerliche Gruppe aus 5 glatt geschliffenen, organischen Flusskieseln (Subdiv 2, >= 300 Verts, Ziel 10 #7)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.58, 0.32, 0.48), 61, 0.14, 1, false, 2)
-	_append_fractured_ico(st, Vector3(0.58, -0.05, 0.24), Vector3(0.42, 0.25, 0.36), 63, 0.15, 1, false, 2)
-	_append_fractured_ico(st, Vector3(-0.48, -0.06, 0.32), Vector3(0.38, 0.22, 0.32), 67, 0.14, 1, false, 2)
-	_append_fractured_ico(st, Vector3(0.14, -0.06, -0.44), Vector3(0.34, 0.20, 0.30), 69, 0.15, 1, false, 2)
+	_append_fractured_ico(st, Vector3(0.0, -0.02, 0.0), Vector3(0.58, 0.32, 0.48), 61, 0.12, 1, false, 2)
+	_append_fractured_ico(st, Vector3(0.58, -0.05, 0.24), Vector3(0.42, 0.24, 0.36), 63, 0.13, 1, false, 2)
+	_append_fractured_ico(st, Vector3(-0.48, -0.06, 0.32), Vector3(0.38, 0.22, 0.32), 67, 0.12, 1, false, 2)
+	_append_fractured_ico(st, Vector3(0.14, -0.06, -0.44), Vector3(0.34, 0.20, 0.30), 69, 0.13, 1, false, 2)
+	_append_fractured_ico(st, Vector3(-0.34, -0.07, -0.32), Vector3(0.28, 0.17, 0.24), 73, 0.12, 1, false, 1)
 	st.index()
 	st.generate_normals()
 	return st.commit()
@@ -294,10 +314,11 @@ static func _append_fractured_ico(st: SurfaceTool, offset: Vector3, scale: Vecto
 static func _make_cut_planes(seed_val: int, count: int) -> Array:
 	var planes: Array = []
 	for i in count:
-		var ang := float(seed_val * 13 + i * 73) * 0.17
-		var elev := sin(float(seed_val + i * 19) * 0.31) * 0.65 + 0.15
+		# Gleichmaessig verteilte Bruch-Azimute (Goldener Winkel) fuer markante natuerliche Spaltflaechen
+		var ang := float(seed_val) * 0.67 + float(i) * 2.39996
+		var elev := sin(float(seed_val * 3 + i * 19) * 0.37) * 0.62 + 0.18
 		var n := Vector3(cos(ang), elev, sin(ang)).normalized()
-		var dist := 0.68 + float((seed_val + i * 29) % 10) * 0.025
+		var dist := 0.64 + float((seed_val + i * 29) % 10) * 0.026
 		planes.append([n, dist])
 	return planes
 
@@ -306,52 +327,70 @@ static func _deform_point(p: Vector3, scale: Vector3, seed_val: int, rough_amp: 
 	var s := float(seed_val) * 0.73
 	var n1 := sin(p.x * 3.1 + s) * cos(p.y * 2.9 - s * 0.5) * sin(p.z * 3.3 + s * 0.3)
 	var n2 := sin((p.x + p.z) * 5.7 - s) * cos(p.y * 4.9 + s * 0.8) * 0.45
-	var r := 1.0 + (n1 * 0.7 + n2 * 0.3) * rough_amp
+	var ridge := (1.0 - absf(sin(p.x * 4.2 - p.z * 3.7 + s))) * 0.14 - 0.07
+	var r := 1.0 + (n1 * 0.68 + n2 * 0.32) * rough_amp + ridge * rough_amp
 	var q := p * r
 	for pl in planes:
 		var pn: Vector3 = pl[0]
 		var pd: float = pl[1]
 		var d := q.dot(pn)
 		if d > pd:
-			q -= pn * (d - pd) * 0.78
+			# Scharfe planare Spaltflaechen (0.91 statt 0.78) fuer echte kantige Felsfacetten (Ziel 09)
+			q -= pn * (d - pd) * 0.91
 	q = Vector3(q.x * scale.x, q.y * scale.y, q.z * scale.z)
 	# Flacher Boden zum sicheren Eingraben im Hang
-	if q.y < -scale.y * 0.52:
-		q.y = -scale.y * 0.52
+	if q.y < -scale.y * 0.50:
+		q.y = -scale.y * 0.50
 	return q
 
 
 static func _deform_sandstone(p: Vector3, scale: Vector3, planes: Array) -> Vector3:
-	var strata := sin(p.y * 10.5 + sin(p.x * 2.4) * 0.8) * 0.11
-	var wave := sin(p.x * 2.8 + p.z * 2.1) * 0.14
+	# Markante waagerechte Sandstein-Schichtstufen (Ziel 10 #4)
+	var strata_s := sin(p.y * 12.5 + sin(p.x * 2.4) * 0.75)
+	var strata := (strata_s * 0.75 + sin(p.y * 25.0) * 0.25) * 0.15
+	var wave := sin(p.x * 2.8 + p.z * 2.1) * 0.12
 	var q := p * (1.0 + strata + wave)
 	for pl in planes:
 		var pn: Vector3 = pl[0]
 		var pd: float = pl[1]
 		var d := q.dot(pn)
 		if d > pd:
-			q -= pn * (d - pd) * 0.65
+			q -= pn * (d - pd) * 0.82
 	q = Vector3(q.x * scale.x, q.y * scale.y, q.z * scale.z)
-	if q.y < -scale.y * 0.50:
-		q.y = -scale.y * 0.50
+	if q.y < -scale.y * 0.48:
+		q.y = -scale.y * 0.48
 	return q
 
 
-static func _add_hex_column(st: SurfaceTool, base: Vector3, rad: float, height: float, rot: float) -> void:
+static func _add_beveled_hex_column(st: SurfaceTool, base: Vector3, rad: float, height: float, rot: float) -> void:
+	# Abgefaste vulkanische 6-Eck-Basaltsaeule mit gestufter Kopfkante & 3 Vertikal-Segmenten
 	var sides := 6
-	var top_tilt := Vector3(cos(rot) * 0.12, 0.0, sin(rot) * 0.12)
-	var b_pts: Array[Vector3] = []
-	var t_pts: Array[Vector3] = []
-	for i in sides:
-		var a := rot + TAU * float(i) / float(sides)
-		b_pts.append(base + Vector3(cos(a) * rad, 0.0, sin(a) * rad))
-		t_pts.append(base + Vector3(cos(a) * rad * 0.94, height + (cos(a) * top_tilt.x + sin(a) * top_tilt.z), sin(a) * rad * 0.94))
-	var top_center := base + Vector3(0.0, height + 0.04, 0.0)
+	var top_tilt := Vector3(cos(rot) * 0.11, 0.0, sin(rot) * 0.11)
+	var segs_y := [0.0, 0.48, 0.88, 1.0]
+	var rad_f := [1.04, 1.00, 0.96, 0.84]
+	var rings: Array = []
+	for si in segs_y.size():
+		var yf: float = float(segs_y[si])
+		var rf: float = float(rad_f[si])
+		var ring: Array[Vector3] = []
+		for i in sides:
+			var a := rot + TAU * float(i) / float(sides)
+			var jitter := 1.0 + sin(a * 3.0 + rot * 2.1 + yf * 4.0) * 0.045
+			var ry := height * yf + (cos(a) * top_tilt.x + sin(a) * top_tilt.z) * yf
+			ring.append(base + Vector3(cos(a) * rad * rf * jitter, ry, sin(a) * rad * rf * jitter))
+		rings.append(ring)
+	for si in range(segs_y.size() - 1):
+		var r0: Array[Vector3] = rings[si]
+		var r1: Array[Vector3] = rings[si + 1]
+		for i in sides:
+			var j := (i + 1) % sides
+			_emit_tri(st, r0[i], r0[j], r1[j], Color.WHITE)
+			_emit_tri(st, r0[i], r1[j], r1[i], Color.WHITE)
+	var top_ring: Array[Vector3] = rings[rings.size() - 1]
+	var top_center := base + Vector3(0.0, height + 0.02, 0.0)
 	for i in sides:
 		var j := (i + 1) % sides
-		_emit_tri(st, b_pts[i], b_pts[j], t_pts[j], Color.WHITE)
-		_emit_tri(st, b_pts[i], t_pts[j], t_pts[i], Color.WHITE)
-		_emit_tri(st, t_pts[i], t_pts[j], top_center, Color.WHITE)
+		_emit_tri(st, top_ring[i], top_ring[j], top_center, Color.WHITE)
 
 
 static func _make_icosphere(subdiv: int) -> Array:

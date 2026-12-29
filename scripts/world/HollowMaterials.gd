@@ -54,8 +54,13 @@ static var _foliage_mat: ShaderMaterial = null
 static var _grass_mat: ShaderMaterial = null
 static var _bark_dark_mat: StandardMaterial3D = null
 static var _bark_light_mat: StandardMaterial3D = null
+static var _bark_birch_mat: StandardMaterial3D = null
+static var _bark_pine_mat: StandardMaterial3D = null
+static var _bark_dead_mat: StandardMaterial3D = null
 static var _card_mats: Dictionary = {}
 static var _rock_mats: Dictionary = {}
+static var _last_sun_dir := Vector3(0.3, 0.6, -0.7)
+static var _last_dusk_factor: float = 0.0
 
 static var _tex_pbr: Dictionary = {}
 static var _mip_tex_cache: Dictionary = {}
@@ -145,6 +150,7 @@ static func ensure_initialized() -> void:
 	_horizon_terrain_mat.set_shader_parameter("u_sky_horizon", Color(0.68, 0.80, 0.92))
 	_horizon_terrain_mat.set_shader_parameter("u_aerial_color", Color(0.44, 0.60, 0.77))
 	_horizon_terrain_mat.set_shader_parameter("u_dusk_factor", 0.0)
+	_horizon_terrain_mat.set_shader_parameter("u_sun_dir", _last_sun_dir)
 	_horizon_terrain_mat.set_shader_parameter("u_anim_time", 0.0)
 
 	var w_shader := load("res://shaders/hollow_water.gdshader") as Shader
@@ -154,8 +160,8 @@ static func ensure_initialized() -> void:
 	_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
-	_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.28, 0.32))
-	_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.055, 0.125))
+	_water_mat.set_shader_parameter("u_shallow_color", Color(0.05, 0.34, 0.36))
+	_water_mat.set_shader_parameter("u_deep_color", Color(0.012, 0.058, 0.132))
 	_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_water_mat.set_shader_parameter("u_is_distant", 0.0)
@@ -195,8 +201,8 @@ static func ensure_initialized() -> void:
 	_distant_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_distant_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_distant_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
-	_distant_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.26, 0.30))
-	_distant_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.052, 0.120))
+	_distant_water_mat.set_shader_parameter("u_shallow_color", Color(0.05, 0.34, 0.36))
+	_distant_water_mat.set_shader_parameter("u_deep_color", Color(0.012, 0.058, 0.132))
 	_distant_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_distant_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_distant_water_mat.set_shader_parameter("u_is_distant", 1.0)
@@ -208,8 +214,8 @@ static func ensure_initialized() -> void:
 	_region_water_mat.set_shader_parameter("tex_water_albedo", _tex_water_albedo)
 	_region_water_mat.set_shader_parameter("tex_normal_a", _tex_water_n1)
 	_region_water_mat.set_shader_parameter("tex_normal_b", _tex_water_n2)
-	_region_water_mat.set_shader_parameter("u_shallow_color", Color(0.03, 0.28, 0.32))
-	_region_water_mat.set_shader_parameter("u_deep_color", Color(0.010, 0.055, 0.125))
+	_region_water_mat.set_shader_parameter("u_shallow_color", Color(0.05, 0.34, 0.36))
+	_region_water_mat.set_shader_parameter("u_deep_color", Color(0.012, 0.058, 0.132))
 	_region_water_mat.set_shader_parameter("u_wind_strength", 0.35)
 	_region_water_mat.set_shader_parameter("u_emissive_boost", 0.0)
 	_region_water_mat.set_shader_parameter("u_is_distant", 0.0)
@@ -231,8 +237,21 @@ static func ensure_initialized() -> void:
 	_grass_mat.set_shader_parameter("u_sway_scale", 0.20)
 	_grass_mat.set_shader_parameter("u_height_bias", 0.05)
 
-	_bark_dark_mat = _build_bark_material("bark_dark", Color(0.76, 0.70, 0.64), 0.92)
-	_bark_light_mat = _build_bark_material("bark_light", Color(1.02, 1.00, 0.97), 0.88)
+	_bark_dark_mat = _build_bark_material("bark_dark", Color(0.72, 0.66, 0.59), 0.92)
+	# Helle glatte Rinde (Buche/Esche/Weide): hellgrau-braun statt dunklem bark_light
+	_bark_light_mat = _build_bark_material("bark_dark", Color(0.96, 0.94, 0.89), 0.86)
+	_bark_light_mat.normal_scale = 0.85
+	# Weisse Birkenrinde mit dunklen Quer-Lentizellen (Ziel 05)
+	var birch_pref := "bark_birch" if _tex_pbr.has("bark_birch_diff") else "bark_dark"
+	_bark_birch_mat = _build_bark_material(birch_pref, Color(1.0, 1.0, 0.98), 0.82)
+	_bark_birch_mat.uv1_scale = Vector3(1.2, 2.2, 1.0)
+	_bark_birch_mat.normal_scale = 1.05
+	# Kiefernrinde: Vertex-Color-Verlauf von dunkler Borke unten zu rotbrauner Spiegelrinde oben (Ziel 04)
+	_bark_pine_mat = _build_bark_material("bark_dark", Color(1.0, 1.0, 1.0), 0.90)
+	_bark_pine_mat.vertex_color_use_as_albedo = true
+	# Verwittertes silbergraues Totholz (Ziel 05)
+	_bark_dead_mat = _build_bark_material("bark_dark", Color(0.84, 0.86, 0.88), 0.95)
+	_bark_dead_mat.normal_scale = 1.55
 
 
 static func get_terrain_material() -> ShaderMaterial:
@@ -290,6 +309,21 @@ static func get_bark_material(light_bark: bool = false) -> StandardMaterial3D:
 	return _bark_light_mat if light_bark else _bark_dark_mat
 
 
+static func get_bark_material_typed(bark_kind: String) -> StandardMaterial3D:
+	ensure_initialized()
+	match bark_kind:
+		"birch":
+			return _bark_birch_mat
+		"pine":
+			return _bark_pine_mat
+		"dead":
+			return _bark_dead_mat
+		"light":
+			return _bark_light_mat
+		_:
+			return _bark_dark_mat
+
+
 static func get_foliage_card_material(card_key: String, tint: Color = Color.WHITE, sway_scale: float = 0.14, height_bias: float = 1.6) -> ShaderMaterial:
 	ensure_initialized()
 	var safe_key := card_key
@@ -312,6 +346,8 @@ static func get_foliage_card_material(card_key: String, tint: Color = Color.WHIT
 	mat.set_shader_parameter("u_anim_time", _anim_time)
 	mat.set_shader_parameter("u_height_bias", height_bias)
 	mat.set_shader_parameter("u_alpha_cut", 0.36)
+	mat.set_shader_parameter("u_sun_dir", _last_sun_dir)
+	mat.set_shader_parameter("u_dusk_factor", _last_dusk_factor)
 	_card_mats[cache_key] = mat
 	return mat
 
@@ -320,42 +356,45 @@ static func get_rock_material(rock_type: String) -> ShaderMaterial:
 	ensure_initialized()
 	if _rock_mats.has(rock_type):
 		return _rock_mats[rock_type]
-	var base := "rock"
+	var base := "alpine_rock"
 	var tint := Color(0.86, 0.88, 0.90)
 	var moss := 0.50
 	var rough := 0.90
-	var scale := 0.42
+	var scale := 0.72
 	var em_col := Color(0.0, 0.0, 0.0)
 	var em_str := 0.0
 	match rock_type:
 		"felsen":
-			base = "rock"; tint = Color(0.54, 0.57, 0.62); moss = 0.55; rough = 0.92; scale = 0.86
+			base = "alpine_rock"; tint = Color(0.84, 0.87, 0.91); moss = 0.62; rough = 0.92; scale = 0.74
 		"granit":
-			base = "rock"; tint = Color(0.68, 0.69, 0.70); moss = 0.34; rough = 0.90; scale = 0.96
+			base = "alpine_rock"; tint = Color(1.06, 1.07, 1.08); moss = 0.36; rough = 0.88; scale = 0.96
 		"basalt":
-			base = "basalt"; tint = Color(1.45, 1.52, 1.62); moss = 0.22; rough = 0.88; scale = 0.88
+			base = "basalt"; tint = Color(0.76, 0.82, 0.92); moss = 0.20; rough = 0.84; scale = 0.78
 		"sandstein":
-			base = "sandstone"; tint = Color(0.72, 0.58, 0.44); moss = 0.14; rough = 0.93; scale = 0.78
+			base = "sandstone"; tint = Color(1.06, 0.84, 0.60); moss = 0.12; rough = 0.93; scale = 0.74
 		"kalkstein":
-			base = "rock"; tint = Color(0.84, 0.83, 0.78); moss = 0.38; rough = 0.92; scale = 0.92
+			base = "alpine_rock"; tint = Color(1.26, 1.23, 1.13); moss = 0.32; rough = 0.94; scale = 0.86
 		"schiefer":
-			base = "basalt"; tint = Color(1.60, 1.72, 1.88); moss = 0.46; rough = 0.86; scale = 1.02
+			base = "basalt"; tint = Color(1.12, 1.22, 1.38); moss = 0.44; rough = 0.76; scale = 1.06
 		"flusskiesel":
-			base = "rock"; tint = Color(0.58, 0.60, 0.62); moss = 0.10; rough = 0.82; scale = 1.12
+			base = "alpine_rock"; tint = Color(0.88, 0.90, 0.92); moss = 0.06; rough = 0.46; scale = 1.24
 		"nachtglanz":
-			base = "basalt"; tint = Color(1.38, 1.48, 1.72); moss = 0.08; rough = 0.82; scale = 0.92
-			em_col = Color(0.18, 0.74, 1.0); em_str = 1.85
+			base = "basalt"; tint = Color(0.72, 0.68, 0.96); moss = 0.04; rough = 0.34; scale = 0.90
+			em_col = Color(0.32, 0.56, 1.0); em_str = 1.65
 		"glutader":
-			base = "basalt"; tint = Color(1.42, 1.28, 1.22); moss = 0.05; rough = 0.84; scale = 0.92
-			em_col = Color(1.0, 0.40, 0.10); em_str = 1.95
+			base = "basalt"; tint = Color(0.82, 0.72, 0.70); moss = 0.02; rough = 0.82; scale = 0.90
+			em_col = Color(1.0, 0.38, 0.08); em_str = 2.10
 		_:
 			pass
+	if not _tex_pbr.has(base + "_diff"):
+		base = "rock"
+	var moss_tex: Texture2D = _tex_pbr.get("moss_diff", _tex_pbr["grass_diff"])
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/hollow_rock.gdshader") as Shader
 	mat.set_shader_parameter("tex_albedo", _tex_pbr[base + "_diff"])
 	mat.set_shader_parameter("tex_normal", _tex_pbr[base + "_nor"])
 	mat.set_shader_parameter("tex_rough", _tex_pbr[base + "_rough"])
-	mat.set_shader_parameter("tex_moss", _tex_pbr["grass_diff"])
+	mat.set_shader_parameter("tex_moss", moss_tex)
 	mat.set_shader_parameter("u_tint", Vector3(tint.r, tint.g, tint.b))
 	mat.set_shader_parameter("u_triplanar_scale", scale)
 	mat.set_shader_parameter("u_moss_amount", moss)
@@ -375,15 +414,17 @@ static func get_instanced_rock_material() -> ShaderMaterial:
 	ensure_initialized()
 	if _inst_rock_mat != null:
 		return _inst_rock_mat
+	var rock_pref := "alpine_rock" if _tex_pbr.has("alpine_rock_diff") else "rock"
+	var moss_tex: Texture2D = _tex_pbr.get("moss_diff", _tex_pbr["grass_diff"])
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/hollow_rock.gdshader") as Shader
-	mat.set_shader_parameter("tex_albedo", _tex_pbr["rock_diff"])
-	mat.set_shader_parameter("tex_normal", _tex_pbr["rock_nor"])
-	mat.set_shader_parameter("tex_rough", _tex_pbr["rock_rough"])
-	mat.set_shader_parameter("tex_moss", _tex_pbr["grass_diff"])
+	mat.set_shader_parameter("tex_albedo", _tex_pbr[rock_pref + "_diff"])
+	mat.set_shader_parameter("tex_normal", _tex_pbr[rock_pref + "_nor"])
+	mat.set_shader_parameter("tex_rough", _tex_pbr[rock_pref + "_rough"])
+	mat.set_shader_parameter("tex_moss", moss_tex)
 	mat.set_shader_parameter("u_tint", Vector3(1.0, 1.0, 1.0))
-	mat.set_shader_parameter("u_triplanar_scale", 0.88)
-	mat.set_shader_parameter("u_moss_amount", 0.42)
+	mat.set_shader_parameter("u_triplanar_scale", 0.80)
+	mat.set_shader_parameter("u_moss_amount", 0.44)
 	mat.set_shader_parameter("u_base_roughness", 0.88)
 	mat.set_shader_parameter("u_rain_wetness", 0.0)
 	mat.set_shader_parameter("u_emissive_color", Vector3(0.0, 0.0, 0.0))
@@ -463,14 +504,32 @@ static func set_water_level(water_level: float) -> void:
 		_horizon_terrain_mat.set_shader_parameter("u_water_level", water_level)
 
 
-static func set_atmosphere_params(sky_horizon: Color, aerial_color: Color, dusk_factor: float = 0.0) -> void:
+static func set_atmosphere_params(sky_horizon: Color, aerial_color: Color, dusk_factor: float = 0.0, sun_dir: Vector3 = Vector3(0.3, 0.6, -0.7)) -> void:
 	if not _initialized:
 		return
 	var df := clampf(dusk_factor, 0.0, 1.0)
+	var sd := sun_dir.normalized() if sun_dir.length_squared() > 0.0001 else Vector3(0.3, 0.6, -0.7).normalized()
+	_last_sun_dir = sd
+	_last_dusk_factor = df
 	for m in [_terrain_mat, _distant_terrain_mat, _horizon_terrain_mat]:
 		if m != null:
 			m.set_shader_parameter("u_sky_horizon", sky_horizon)
 			m.set_shader_parameter("u_aerial_color", aerial_color)
+			m.set_shader_parameter("u_dusk_factor", df)
+			m.set_shader_parameter("u_sun_dir", sd)
+	for wm in [_water_mat, _well_water_mat, _distant_water_mat, _region_water_mat]:
+		if wm != null:
+			wm.set_shader_parameter("u_sky_horizon", sky_horizon)
+			wm.set_shader_parameter("u_aerial_color", aerial_color)
+			wm.set_shader_parameter("u_dusk_factor", df)
+			wm.set_shader_parameter("u_sun_dir", sd)
+	for fm in [_foliage_mat, _grass_mat]:
+		if fm != null:
+			fm.set_shader_parameter("u_dusk_factor", df)
+	for cm in _card_mats.values():
+		var m := cm as ShaderMaterial
+		if m != null:
+			m.set_shader_parameter("u_sun_dir", sd)
 			m.set_shader_parameter("u_dusk_factor", df)
 
 
@@ -526,8 +585,8 @@ static func _bind_terrain_params(mat: ShaderMaterial, is_distant: float, bmap_te
 	mat.set_shader_parameter("tex_biome_emis", _biome_emis_arr)
 	mat.set_shader_parameter("tex_earth", _tex_pbr["earth_diff"])
 	mat.set_shader_parameter("tex_earth_nor", _tex_pbr["earth_nor"])
-	mat.set_shader_parameter("tex_rock", _tex_pbr["rock_diff"])
-	mat.set_shader_parameter("tex_rock_nor", _tex_pbr["rock_nor"])
+	mat.set_shader_parameter("tex_rock", _tex_pbr.get("alpine_rock_diff", _tex_pbr["rock_diff"]))
+	mat.set_shader_parameter("tex_rock_nor", _tex_pbr.get("alpine_rock_nor", _tex_pbr["rock_nor"]))
 	mat.set_shader_parameter("u_loaded_chunk_mask", _dummy_mask_tex)
 	mat.set_shader_parameter("u_biome_map", bmap_tex)
 	mat.set_shader_parameter("u_biome_origin", Vector2(-cell_m * float(BIOME_MAP_SIZE) * 0.5, -cell_m * float(BIOME_MAP_SIZE) * 0.5))
@@ -538,6 +597,7 @@ static func _bind_terrain_params(mat: ShaderMaterial, is_distant: float, bmap_te
 	mat.set_shader_parameter("u_rain_wetness", 0.0)
 	mat.set_shader_parameter("u_triplanar_scale", 0.16)
 	mat.set_shader_parameter("u_is_distant_terrain", is_distant)
+	mat.set_shader_parameter("u_sun_dir", _last_sun_dir)
 
 
 static func _load_image_for_array(res_path: String, target_fmt: Image.Format) -> Image:
@@ -880,6 +940,17 @@ static func _load_pbr_textures() -> void:
 		for m in maps:
 			var key := "%s_%s" % [s, m]
 			_tex_pbr[key] = _load_tex("res://assets/textures/pbr/%s.jpg" % key, true)
+	# Zusaetzliche hochwertige PBR-Sets (Etappe 2): echter Alpenfels, sattes Bergwiesen-Moos & weisse Birkenrinde
+	for m in maps:
+		var af_path := "res://assets/textures/biome_grounds/ground_gebirge_fels_%s.jpg" % m
+		if FileAccess.file_exists(ProjectSettings.globalize_path(af_path)) or ResourceLoader.exists(af_path):
+			_tex_pbr["alpine_rock_%s" % m] = _load_tex(af_path, true)
+		var bb_path := "res://assets/textures/pbr/bark_birch_%s.jpg" % m
+		if FileAccess.file_exists(ProjectSettings.globalize_path(bb_path)) or ResourceLoader.exists(bb_path):
+			_tex_pbr["bark_birch_%s" % m] = _load_tex(bb_path, true)
+	var moss_path := "res://assets/textures/biome_grounds/ground_bergwiese_diff.jpg"
+	if FileAccess.file_exists(ProjectSettings.globalize_path(moss_path)) or ResourceLoader.exists(moss_path):
+		_tex_pbr["moss_diff"] = _load_tex(moss_path, true)
 
 
 static func _make_tileable_noise(seed_val: int, freq: float, octaves: int) -> FastNoiseLite:

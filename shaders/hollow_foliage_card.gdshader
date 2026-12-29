@@ -9,6 +9,8 @@ uniform float u_height_bias = 1.6;
 uniform float u_alpha_cut = 0.36;
 uniform vec3 u_tint : source_color = vec3(1.0, 1.0, 1.0);
 uniform float u_anim_time = 0.0;
+uniform vec3 u_sun_dir = vec3(0.3, 0.6, -0.7);
+uniform float u_dusk_factor = 0.0;
 
 varying float v_height;
 varying vec3 v_vcol;
@@ -26,7 +28,7 @@ void vertex() {
 	v_vcol = COLOR.rgb;
 	vec3 world_origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	v_world_origin = world_origin;
-	vec3 local_dome = normalize(vec3(VERTEX.x * 0.45, max(VERTEX.y, 0.55), VERTEX.z * 0.45));
+	vec3 local_dome = normalize(vec3(VERTEX.x * 0.42, max(VERTEX.y, 0.62), VERTEX.z * 0.42));
 	v_dome_world = normalize((MODEL_MATRIX * vec4(local_dome, 0.0)).xyz);
 	float phase = u_anim_time * (1.25 + u_wind_strength * 2.0) + world_origin.x * 0.37 + world_origin.z * 0.29;
 	float sway = (sin(phase) * 0.72 + cos(phase * 1.65 + VERTEX.y * 0.55) * 0.28) * u_sway_scale * (0.30 + u_wind_strength);
@@ -36,23 +38,28 @@ void vertex() {
 
 void fragment() {
 	vec4 tex = texture(tex_albedo, UV);
-	float root_ao = mix(0.58, 1.0, smoothstep(0.0, 0.65, 1.0 - UV.y));
+	float root_ao = mix(0.66, 1.0, smoothstep(0.0, 0.65, 1.0 - UV.y));
 	float hue_var = _foliage_hash21(floor(v_world_origin.xz * 0.5));
-	vec3 var_tint = mix(vec3(0.88, 0.96, 0.86), vec3(1.06, 1.02, 0.86), hue_var);
-	vec3 col = tex.rgb * u_tint * v_vcol * var_tint * root_ao * mix(1.0, 0.72, u_rain_wetness);
+	vec3 var_tint = mix(vec3(0.90, 0.98, 0.88), vec3(1.08, 1.03, 0.88), hue_var);
+	vec3 col = tex.rgb * u_tint * v_vcol * var_tint * root_ao * mix(1.0, 0.74, u_rain_wetness);
 
-	// Sanfte Kugel-/Krone-Normalen gegen harte Kreuzkarten-Kanten
-	vec3 dome_view = normalize((VIEW_MATRIX * vec4(normalize(v_dome_world), 0.0)).xyz);
+	// Sanfte Kugel-/Krone-Normalen gegen zu dunkle Baum-Unterseiten & Kreuzkarten-Kanten (Ziel 04, 05)
+	vec3 dome_n = normalize(v_dome_world);
+	vec3 dome_view = normalize((VIEW_MATRIX * vec4(dome_n, 0.0)).xyz);
 	if (dot(NORMAL, dome_view) < 0.0) {
 		dome_view = -dome_view;
 	}
-	NORMAL = normalize(mix(NORMAL, dome_view, 0.50));
+	NORMAL = normalize(mix(NORMAL, dome_view, 0.58));
+
+	// Warmes Abend-Gegenlicht durch Laub & Farnwedel (Ziel 06, Ziel 13)
+	float sun_side = smoothstep(-0.2, 0.85, dot(dome_n, normalize(u_sun_dir)));
+	vec3 trans_tint = mix(vec3(0.46, 0.58, 0.26), vec3(0.88, 0.56, 0.22), u_dusk_factor * 0.78);
 
 	ALBEDO = col;
 	ALPHA = tex.a;
 	ALPHA_SCISSOR_THRESHOLD = u_alpha_cut;
-	ROUGHNESS = mix(0.72, 0.34, u_rain_wetness);
+	ROUGHNESS = mix(0.68, 0.28, u_rain_wetness);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.20, 0.42, u_rain_wetness);
-	BACKLIGHT = col * vec3(0.42, 0.52, 0.24) * mix(0.5, 1.0, 1.0 - UV.y);
+	SPECULAR = mix(0.22, 0.48, u_rain_wetness);
+	BACKLIGHT = col * trans_tint * mix(0.55, 1.15, 1.0 - UV.y) * mix(0.75, 1.25, sun_side);
 }

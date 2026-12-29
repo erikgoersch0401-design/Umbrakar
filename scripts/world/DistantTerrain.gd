@@ -336,15 +336,23 @@ static func _build_grid_data(center: Vector2, gen: TerrainGenerator) -> Dictiona
 			var xm := maxi(0, gx - 1)
 			var xp := mini(n - 1, gx + 1)
 			var dx_span := maxf(0.5, coords_x[xp] - coords_x[xm])
-			var dhdx := (raw_h[row + xp] - raw_h[row + xm]) / dx_span
-			var dhdz := (raw_h[zp * n + gx] - raw_h[zm * n + gx]) / dz_span
+			var h_xp := raw_h[row + xp]
+			var h_xm := raw_h[row + xm]
+			var h_zp := raw_h[zp * n + gx]
+			var h_zm := raw_h[zm * n + gx]
+			var dhdx := (h_xp - h_xm) / dx_span
+			var dhdz := (h_zp - h_zm) / dz_span
 			var nn := Vector3(-dhdx, 1.0, -dhdz).normalized()
 			var idx := row + gx
 			norms[idx] = nn
 			var can_w := _canopy_weight_for_biome(biomes[idx], raw_h[idx], nn.y)
-			if can_w > 0.001:
-				var c0 := cols[idx]
-				cols[idx] = Color(c0.r, c0.g, can_w, c0.a)
+			# Lokale Konkavitaet / Grat-Signatur in COLOR.g (0 = Erosionsrinne, 0.5 = flach, 1 = Grat-Kamm)
+			var h_avg := 0.25 * (h_xp + h_xm + h_zp + h_zm)
+			var cell_span := 0.5 * (dx_span + dz_span)
+			var curv := clampf((raw_h[idx] - h_avg) / maxf(cell_span * 0.16, 1.1), -1.0, 1.0)
+			var relief_g := clampf(0.5 + curv * 0.5, 0.0, 1.0)
+			var c0 := cols[idx]
+			cols[idx] = Color(c0.r, relief_g, can_w, c0.a)
 
 	var indices := PackedInt32Array()
 	indices.resize((n - 1) * (n - 1) * 6)
@@ -407,7 +415,7 @@ static func _build_far_ring_data(center: Vector2, gen: TerrainGenerator) -> Dict
 				raw_h[idx] = sea_f - 10.0
 				biomes[idx] = TerrainGenerator.BIOME_PLAINS
 				verts[idx] = Vector3(lx, sea_f - 10.0, lz)
-				cols[idx] = Color(0.0, 0.0, 0.0, 1.0)
+				cols[idx] = Color(0.0, 0.5, 0.0, 1.0)
 				continue
 			var wx := center.x + lx
 			var sv := gen.sample_surface_fast_v4(wx, wz)
@@ -420,7 +428,7 @@ static func _build_far_ring_data(center: Vector2, gen: TerrainGenerator) -> Dict
 			raw_h[idx] = final_y
 			biomes[idx] = int(sv.y)
 			verts[idx] = Vector3(lx, final_y, lz)
-			cols[idx] = Color(0.0, 0.0, 0.0, 1.0)
+			cols[idx] = Color(0.0, 0.5, 0.0, 1.0)
 
 	var norms := PackedVector3Array()
 	norms.resize(count)
@@ -437,12 +445,20 @@ static func _build_far_ring_data(center: Vector2, gen: TerrainGenerator) -> Dict
 			var xm := maxi(0, gx - 1)
 			var xp := mini(n - 1, gx + 1)
 			var dx_span := maxf(1.0, coords[xp] - coords[xm])
-			var dhdx := (raw_h[row + xp] - raw_h[row + xm]) / dx_span
-			var dhdz := (raw_h[zp * n + gx] - raw_h[zm * n + gx]) / dz_span
+			var h_xp := raw_h[row + xp]
+			var h_xm := raw_h[row + xm]
+			var h_zp := raw_h[zp * n + gx]
+			var h_zm := raw_h[zm * n + gx]
+			var dhdx := (h_xp - h_xm) / dx_span
+			var dhdz := (h_zp - h_zm) / dz_span
 			var nn := Vector3(-dhdx, 1.0, -dhdz).normalized()
 			norms[idx] = nn
 			var can_w := _canopy_weight_for_biome(biomes[idx], raw_h[idx], nn.y)
-			cols[idx] = Color(0.0, 0.0, can_w, 1.0)
+			var h_avg := 0.25 * (h_xp + h_xm + h_zp + h_zm)
+			var cell_span := 0.5 * (dx_span + dz_span)
+			var curv := clampf((raw_h[idx] - h_avg) / maxf(cell_span * 0.15, 1.4), -1.0, 1.0)
+			var relief_g := clampf(0.5 + curv * 0.5, 0.0, 1.0)
+			cols[idx] = Color(0.0, relief_g, can_w, 1.0)
 
 	var indices := PackedInt32Array()
 	for gz in n - 1:

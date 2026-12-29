@@ -164,39 +164,39 @@ static func _make_entry(biome_key: String, idx: int, rock_name: String) -> Dicti
 		"fichtenwald":
 			var pool := ["boulder", "granite", "slate", "slab_flat", "basalt", "pebble"]
 			shape = pool[idx % pool.size()]
-			var lum := lerpf(0.32, 0.58, f0)
-			var w := (f1 - 0.5) * 0.06
-			base_col = Color(lum + w, lum + 0.02, lum - w * 0.5)
-			rough = lerpf(0.84, 0.96, f3)
-			coat = lerpf(0.35, 0.72, f1)
+			var lum := lerpf(0.46, 0.72, f0)
+			var cool := (f1 - 0.35) * 0.05
+			base_col = Color(lum - cool * 0.4, lum + 0.01, lum + cool)
+			rough = lerpf(0.84, 0.95, f3)
+			coat = lerpf(0.44, 0.80, f1)
 			coat_type = 0.0
 		"buchenwald":
 			var pool := ["boulder", "granite", "sandstone", "slab_flat", "pebble", "slate"]
 			shape = pool[idx % pool.size()]
-			var lum := lerpf(0.42, 0.68, f0)
+			var lum := lerpf(0.50, 0.76, f0)
 			var warm := lerpf(0.02, 0.08, f1)
-			base_col = Color(lum + warm, lum + warm * 0.45, lum - warm * 0.6)
-			rough = lerpf(0.82, 0.95, f3)
-			coat = lerpf(0.28, 0.62, f1)
+			base_col = Color(lum + warm, lum + warm * 0.45, lum - warm * 0.5)
+			rough = lerpf(0.82, 0.94, f3)
+			coat = lerpf(0.34, 0.68, f1)
 			coat_type = 0.0
 		"strand":
 			var pool := ["pebble", "sandstone", "slab_flat", "boulder", "basalt"]
 			shape = pool[idx % pool.size()]
-			var lum := lerpf(0.42, 0.70, f0)
-			var warm := lerpf(0.0, 0.07, f1)
-			base_col = Color(lum + warm, lum + warm * 0.6, lum - warm * 0.4)
-			rough = lerpf(0.62, 0.90, f3)
-			coat = lerpf(0.08, 0.34, f1)
+			var lum := lerpf(0.48, 0.76, f0)
+			var warm := lerpf(0.0, 0.06, f1)
+			base_col = Color(lum + warm, lum + warm * 0.55, lum - warm * 0.35)
+			rough = lerpf(0.38, 0.68, f3) if shape == "pebble" else lerpf(0.68, 0.90, f3)
+			coat = lerpf(0.05, 0.24, f1)
 			coat_type = 0.33
 		"berg":
 			var pool := ["spire", "granite", "basalt", "slate", "boulder", "slab_flat"]
 			shape = pool[idx % pool.size()]
-			var lum := lerpf(0.32, 0.66, f0)
-			var cool := lerpf(0.0, 0.06, f1)
+			var lum := lerpf(0.44, 0.74, f0)
+			var cool := lerpf(0.01, 0.07, f1)
 			base_col = Color(lum - cool * 0.4, lum, lum + cool)
-			rough = lerpf(0.80, 0.97, f3)
-			coat = lerpf(0.10, 0.44, f1)
-			coat_type = 0.33 if f2 > 0.62 else 0.0
+			rough = lerpf(0.78, 0.95, f3)
+			coat = lerpf(0.14, 0.48, f1)
+			coat_type = 0.33 if f2 > 0.64 else 0.0
 		"glimmer":
 			var pool := ["crystal_cluster", "spire", "slate", "boulder", "monolith", "pebble"]
 			shape = pool[idx % pool.size()]

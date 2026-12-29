@@ -38,6 +38,7 @@ uniform float u_anim_time = 0.0;
 uniform vec3 u_sky_horizon : source_color = vec3(0.68, 0.80, 0.92);
 uniform vec3 u_aerial_color : source_color = vec3(0.44, 0.60, 0.77);
 uniform float u_dusk_factor = 0.0;
+uniform vec3 u_sun_dir = vec3(0.3, 0.6, -0.7);
 
 // Exakte empfohlene Triplanar-Skalen aus BIOME_GROUNDS_MAPPING.json (Layer 0..16)
 const float BIOME_SCALES[17] = {
@@ -305,6 +306,11 @@ void fragment() {
 		col *= vec3(0.68, 0.74, 0.54);
 	} else if (b_l1 == 6 && cave_mask < 0.2) {
 		col = min(col, vec3(0.76, 0.80, 0.84));
+	} else if (b_l1 == 7 && cave_mask < 0.2) {
+		// Untere Berg-Auslaeufer (<96m): sattes Alpenmoos/-gras auf flachen Terrassen statt blankem weissem Stein (Ziel 01, 08)
+		float foothill_turf = (1.0 - smoothstep(86.0, 102.0, wp.y + (n_macro - 0.5) * 10.0)) * smoothstep(0.68, 0.86, slope + (n_patch - 0.5) * 0.08);
+		vec3 alpine_turf = vec3(0.22, 0.31, 0.14) * mix(0.84, 1.14, n_patch * 0.55 + n_micro * 0.45);
+		col = mix(col * vec3(0.72, 0.74, 0.78), alpine_turf, foothill_turf * 0.90);
 	} else if (b_l1 == 15 && cave_mask < 0.2) {
 		// Ascheforst: Kachel-Linien (Farbe + Normal-Map-Rand) eliminieren, matte Vulkanasche-Erde & fleckweise Glut
 		vec3 ash_dark = vec3(0.11, 0.10, 0.095) * mix(0.62, 1.32, n_macro * 0.55 + n_patch * 0.45) * mix(0.86, 1.14, n_micro);
@@ -314,44 +320,65 @@ void fragment() {
 		emissive_out *= smoothstep(0.58, 0.90, n_patch) * 0.52;
 	}
 
-	// Fern-Relief-Modulation & Waldkronen-Teppich gegen kahle Huegel im DistantTerrain (Ring A)
+	// Fern-Relief-Modulation (inkl. Konkavitaet aus COLOR.g) & Waldkronen-Teppich im DistantTerrain (Ring A)
+	float gully_hold = is_dist ? smoothstep(0.52, 0.16, layer_t) : 0.0;
+	float ridge_crest = is_dist ? smoothstep(0.56, 0.88, layer_t) : 0.0;
 	if (is_dist && cave_mask < 0.2) {
 		if (canopy_cov > 0.01) {
 			vec3 canopy_col = (b_l1 == 2)
 				? vec3(0.16, 0.28, 0.12)
-				: ((b_l1 == 15) ? vec3(0.10, 0.09, 0.09) : vec3(0.10, 0.21, 0.13));
+				: ((b_l1 == 15) ? vec3(0.10, 0.09, 0.09) : vec3(0.09, 0.20, 0.12));
 			canopy_col *= mix(0.82, 1.16, n_macro * 0.65 + n_patch * 0.35);
-			col = mix(col, canopy_col, canopy_cov * 0.72);
+			col = mix(col, canopy_col, canopy_cov * 0.75);
 		}
-		float dist_strata = mix(0.86, 1.10, strata * 0.6 + n_macro * 0.4);
-		float dist_slope_shade = mix(0.78, 1.04, smoothstep(0.35, 0.85, slope));
+		float dist_strata = mix(0.84, 1.10, strata * 0.45 + n_macro * 0.30 + layer_t * 0.25);
+		float dist_slope_shade = mix(0.78, 1.05, smoothstep(0.32, 0.85, slope));
 		col *= dist_strata * dist_slope_shade;
 	}
 
-	// 2) Fels & Erde fuer Steilwaende / gegrabene Flaechen / Untergrund
+	// 2) Fels, Hang-Schichtung, Strand-Uebergang & alpine Schneegrenze
 	bool is_clean_ground = (b_l1 == 6 || b_l1 == 7 || b_l1 == 8 || b_l1 == 10 || b_l1 == 11 || b_l1 == 13 || b_l1 == 5);
-	float cliff_mask = (1.0 - smoothstep(0.36, 0.68, slope + (n_patch - 0.5) * 0.10)) * (1.0 - cave_mask);
-	float earth_slope_mask = smoothstep(0.34, 0.58, slope) * (1.0 - smoothstep(0.62, 0.80, slope)) * (1.0 - cave_mask) * (is_clean_ground ? 0.18 : 0.72);
-	bool biome_allows_snow = (b_l1 == 1 || b_l1 == 4 || b_l1 == 5 || b_l1 == 7);
-	float eff_snow_line = mix(u_snow_line, 92.0, is_alpine);
-	float snow_mask = biome_allows_snow ? (smoothstep(eff_snow_line - 8.0, eff_snow_line + 12.0, wp.y + (n_macro - 0.4) * 14.0) * smoothstep(0.38, 0.72, slope) * (1.0 - cave_mask)) : 0.0;
-	float shore_height = (1.0 - smoothstep(u_water_level + 0.1, u_water_level + 2.8, wp.y + (n_macro - 0.5) * 1.4)) * smoothstep(0.42, 0.82, slope) * (1.0 - cave_mask);
-	// Nicht auf Futuro/Frosttundra/Ascheforst/Glimmer-Hain durch fremden Strandsand uebermalen
-	float shore_blend = shore_height * ((b_l1 == 8 || b_l1 == 11) ? 0.90 : ((b_l1 == 5 || b_l1 == 13 || b_l1 == 15) ? 0.0 : 0.55));
+	float alpine_steep = smoothstep(u_water_level + 22.0, u_water_level + 58.0, wp.y);
+	float cliff_hi = mix(0.74, 0.91, alpine_steep);
+	float cliff_lo = mix(0.42, 0.68, alpine_steep);
+	float cliff_mask = (1.0 - smoothstep(cliff_lo, cliff_hi, slope + (n_patch - 0.5) * 0.10)) * (1.0 - cave_mask);
+	float foothill_earth_allow = (b_l1 == 7) ? (1.0 - smoothstep(86.0, 102.0, wp.y + (n_macro - 0.5) * 10.0)) : 0.0;
+	float earth_allow = is_clean_ground ? mix(0.16, 0.88, foothill_earth_allow) : 0.90;
+	float earth_slope_mask = smoothstep(0.30, 0.54, slope) * (1.0 - smoothstep(0.70, 0.87, slope)) * (1.0 - cave_mask) * earth_allow;
+	bool biome_allows_snow = (b_l1 == 1 || b_l1 == 4 || b_l1 == 5 || b_l1 == 7 || b_l1 == 6);
+	float eff_snow_line = mix(u_snow_line, 96.0, is_alpine);
+	float snow_alt_m = smoothstep(eff_snow_line - 10.0, eff_snow_line + 16.0, wp.y + (n_macro - 0.44) * 20.0 + (n_patch - 0.5) * 9.0 + gully_hold * 14.0);
+	float snow_ledge = smoothstep(0.64, 0.88, sin(wp.y * 0.46 + n_macro * 2.8) * 0.5 + 0.5);
+	float snow_slope_m = smoothstep(0.76, 0.93, slope + gully_hold * 0.15 + snow_ledge * 0.06) * (1.0 - cliff_mask * 0.76);
+	float snow_mask = biome_allows_snow ? (snow_alt_m * snow_slope_m * (1.0 - cave_mask)) : 0.0;
+
+	// 3-Zonen-Strandverlauf (Ziel 07): glänzend-nasser Spuelsaum -> trockener Sand -> erdiger Saum -> Gras
+	float shore_warp = (n_macro - 0.5) * 1.45 + (n_patch - 0.5) * 0.65;
+	float shore_y = wp.y + shore_warp;
+	float shore_slope_ok = smoothstep(0.42, 0.82, slope) * (1.0 - cave_mask);
+	float shore_sand_zone = (1.0 - smoothstep(u_water_level + 0.6, u_water_level + 2.85, shore_y)) * shore_slope_ok;
+	float shore_earth_belt = smoothstep(u_water_level + 1.55, u_water_level + 2.55, shore_y) * (1.0 - smoothstep(u_water_level + 2.85, u_water_level + 4.35, shore_y)) * shore_slope_ok;
+	// Nicht auf Futuro/Frosttundra/Ascheforst durch fremden Strandsand uebermalen
+	float shore_allow = (b_l1 == 8 || b_l1 == 11) ? 0.94 : ((b_l1 == 5 || b_l1 == 13 || b_l1 == 15) ? 0.0 : 0.72);
+	float shore_blend = shore_sand_zone * shore_allow;
+	float shore_earth_w = shore_earth_belt * ((b_l1 == 5 || b_l1 == 13 || b_l1 == 15 || b_l1 == 10) ? 0.0 : 0.56);
 
 	bool need_rock = (cave_mask > 0.01) || (cliff_mask > 0.01);
-	bool need_earth = (cave_mask > 0.01) || (earth_slope_mask > 0.01) || (carved_mask > 0.01);
+	bool need_earth = (cave_mask > 0.01) || (earth_slope_mask > 0.01) || (carved_mask > 0.01) || (shore_earth_w > 0.01);
 
-	vec3 rock_col = vec3(0.32, 0.34, 0.36);
+	vec3 rock_col = vec3(0.30, 0.32, 0.36);
 	vec3 rock_n = flat_n;
 	if (need_rock) {
 		rock_col = sample_triplanar_dual_smart(tex_rock, wp, blend, u_triplanar_scale * 0.78, u_triplanar_scale * 0.22, macro_mix * 0.44, far_tex);
 		if (!skip_normals) {
 			rock_n = sample_triplanar_smart(tex_rock_nor, wp, blend, u_triplanar_scale * 0.78);
 		}
-		vec3 granite_dark = vec3(0.30, 0.32, 0.35);
-		rock_col = mix(rock_col * mix(0.78, 1.08, n_patch * 0.6 + strata * 0.4), granite_dark, 0.28);
-		rock_col *= mix(1.0, mix(0.64, 1.10, strata), high_cliff_m * 0.85);
+		float strata_ledge = smoothstep(0.56, 0.86, sin(wp.y * 0.46 + n_macro * 2.8 + n_fine * 0.9) * 0.5 + 0.5);
+		float gully_streak = smoothstep(0.24, 0.78, vnoise2(vec2(wp.x * 0.085 + wp.z * 0.085, wp.y * 0.022)));
+		vec3 alpine_slate = vec3(0.24, 0.27, 0.31);
+		rock_col = mix(rock_col * mix(0.76, 1.12, n_patch * 0.50 + strata * 0.32 + strata_ledge * 0.18), alpine_slate, 0.34);
+		rock_col *= mix(1.0, mix(0.60, 1.16, strata * 0.65 + strata_ledge * 0.35), high_cliff_m * 0.90);
+		rock_col *= mix(0.84, 1.06, gully_streak) * mix(1.0, 0.76, gully_hold * 0.65) * mix(1.0, 1.12, ridge_crest * 0.50);
 		rock_col *= mix(0.88, 1.08, n_fine * 0.55 + n_micro * 0.45);
 	}
 
@@ -365,45 +392,94 @@ void fragment() {
 		earth_col *= mix(0.84, 1.08, n_micro);
 	}
 
+	// Schutthalden- & Alpenmoos-Uebergang unterhalb der Schneegrenze (Ziel 01, 12)
+	if ((b_l1 == 1 || b_l1 == 4 || b_l1 == 7 || b_l1 == 6) && cave_mask < 0.2) {
+		float scree_band = smoothstep(eff_snow_line - 30.0, eff_snow_line - 8.0, wp.y + (n_macro - 0.5) * 14.0)
+			* (1.0 - smoothstep(eff_snow_line + 4.0, eff_snow_line + 20.0, wp.y)) * (1.0 - snow_mask);
+		if (scree_band > 0.01) {
+			vec3 moss_t = vec3(0.22, 0.29, 0.16) * mix(0.85, 1.12, n_patch);
+			vec3 scree_t = vec3(0.32, 0.34, 0.37) * mix(0.80, 1.16, n_micro * 0.5 + n_patch * 0.5);
+			vec3 trans_col = mix(moss_t, scree_t, smoothstep(0.36, 0.72, (1.0 - slope) * 1.2 + n_macro * 0.45));
+			col = mix(col, trans_col, scree_band * 0.62);
+			base_rough = mix(base_rough, 0.94, scree_band * 0.55);
+		}
+	}
+
 	if (cliff_mask > 0.01) {
-		// In Fels-/Berg-Biomen harmonischen 1K-Gebirgsfels einblenden, in Sandgebirge warmen Sandstein
+		// In Fels-/Berg-Biomen zerkluefteten Alpenfels einblenden (b_l1==6 Alpinschnee bleibt an Steilwaenden DUNKEL-FELS!)
 		vec3 c_rock_use = rock_col;
 		vec3 n_rock_use = rock_n;
 		if (b_l1 == 10) {
 			vec3 sandstone_strata = vec3(0.56, 0.37, 0.22) * mix(0.75, 1.12, strata) * mix(0.85, 1.08, n_patch);
 			c_rock_use = mix(col * vec3(0.88, 0.78, 0.66), sandstone_strata, 0.68);
 			n_rock_use = mix(norm_mix, rock_n, 0.55);
-		} else if (b_l1 == 7 || b_l1 == 6) {
-			c_rock_use = mix(col, rock_col, 0.38);
-			n_rock_use = mix(norm_mix, rock_n, 0.38);
+		} else if (b_l1 == 7) {
+			c_rock_use = mix(col * mix(0.76, 1.10, strata), rock_col, 0.52);
+			n_rock_use = mix(norm_mix, rock_n, 0.52);
+		} else if (b_l1 == 6) {
+			c_rock_use = rock_col * vec3(0.86, 0.90, 0.96);
+			n_rock_use = rock_n;
 		}
 		float h_grass = dot(col, vec3(0.299, 0.587, 0.114));
-		float h_rock = dot(c_rock_use, vec3(0.299, 0.587, 0.114)) + 0.12 * strata;
-		float cliff_hb = clamp((cliff_mask * 0.92 + (h_rock - h_grass) * 0.32 - 0.5) * 2.2 + 0.5, 0.0, 1.0);
-		col = mix(col, c_rock_use, cliff_hb * 0.94);
+		float h_rock = dot(c_rock_use, vec3(0.299, 0.587, 0.114)) + 0.14 * strata;
+		float cliff_hb = clamp((cliff_mask * 0.94 + (h_rock - h_grass) * 0.28 - 0.5) * 2.3 + 0.5, 0.0, 1.0);
+		col = mix(col, c_rock_use, cliff_hb * 0.96);
 		norm_mix = mix(norm_mix, n_rock_use, cliff_hb * 0.92);
-		base_rough = mix(base_rough, 0.90, cliff_hb * 0.74);
+		base_rough = mix(base_rough, 0.91, cliff_hb * 0.78);
 		emissive_out *= (1.0 - cliff_hb * 0.85);
 	}
+
+	// Realistische 3-Schicht-Hang-Erde (Ziel 08): dunkler Oberboden + Rasen-Ueberhang -> Ocker-Lehm -> feuchter Fuss
 	if (earth_slope_mask > 0.01) {
-		col = mix(col, earth_col, earth_slope_mask * 0.65);
-		norm_mix = mix(norm_mix, earth_n, earth_slope_mask * 0.65);
+		float slope_jitter = (n_fine - 0.5) * 0.08 + (n_patch - 0.5) * 0.05;
+		float top_humus_m = smoothstep(0.58, 0.75, slope + slope_jitter);
+		float overhang_ao = smoothstep(0.66, 0.76, slope + slope_jitter) * (1.0 - smoothstep(0.76, 0.84, slope + slope_jitter));
+		float damp_toe_m = (1.0 - smoothstep(0.36, 0.52, slope)) * smoothstep(u_water_level + 16.0, u_water_level + 1.0, wp.y);
+		vec3 humus_col = earth_col * vec3(0.46, 0.36, 0.26);
+		vec3 clay_ochre = earth_col * vec3(1.16, 0.88, 0.58) * mix(0.84, 1.14, strata * 0.60 + n_micro * 0.40);
+		vec3 toe_mud = earth_col * vec3(0.56, 0.46, 0.36);
+		vec3 layered_earth = mix(clay_ochre, humus_col, top_humus_m * 0.85);
+		layered_earth = mix(layered_earth, toe_mud, damp_toe_m * 0.72);
+		layered_earth *= (1.0 - overhang_ao * 0.34);
+		float pebble_fleck = smoothstep(0.76, 0.94, n_micro) * (1.0 - top_humus_m);
+		layered_earth = mix(layered_earth, vec3(0.46, 0.44, 0.40), pebble_fleck * 0.32);
+		col = mix(col, layered_earth, earth_slope_mask * 0.78);
+		norm_mix = mix(norm_mix, earth_n, earth_slope_mask * 0.74);
+		base_rough = mix(base_rough, mix(0.92, 0.54, damp_toe_m), earth_slope_mask * 0.70);
 	}
+
+	// Erdiger Uebergangsguertel zwischen Strand-Sand und Wiese/Wald (Ziel 07)
+	if (shore_earth_w > 0.01) {
+		float feather_e = shore_earth_w * smoothstep(0.24, 0.76, n_patch * 0.65 + n_fine * 0.35);
+		col = mix(col, earth_col * vec3(0.94, 0.84, 0.68), feather_e);
+		norm_mix = mix(norm_mix, earth_n, feather_e * 0.65);
+		base_rough = mix(base_rough, 0.92, feather_e * 0.60);
+	}
+
 	if (shore_blend > 0.01 && b_l1 != 8 && b_l1 != 11) {
 		int shore_layer = (w_crystal_v > 0.35 || b_l1 == 12) ? 11 : 8;
 		vec3 sh_col; vec3 sh_nor; float sh_rough; vec3 sh_emis;
 		sample_biome_layer(shore_layer, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, sh_col, sh_nor, sh_rough, sh_emis);
-		col = mix(col, sh_col, shore_blend);
-		norm_mix = mix(norm_mix, sh_nor, shore_blend);
-		base_rough = mix(base_rough, sh_rough, shore_blend);
+		// Dezente Windrippel-Struktur im trockenen Strandsand (Ziel 07)
+		float dry_zone = smoothstep(u_water_level + 0.75, u_water_level + 1.65, wp.y);
+		if (!far_tex && dry_zone > 0.05) {
+			float ripple = sin(wp.x * 3.1 + wp.z * 2.3 + n_fine * 2.8) * 0.5 + 0.5;
+			sh_col *= mix(1.0, mix(0.94, 1.05, ripple), dry_zone * 0.65);
+		}
+		float shore_feathered = clamp(shore_blend * (0.78 + 0.34 * n_patch), 0.0, 1.0);
+		col = mix(col, sh_col, shore_feathered);
+		norm_mix = mix(norm_mix, sh_nor, shore_feathered);
+		base_rough = mix(base_rough, sh_rough, shore_feathered);
 	}
-	if (snow_mask > 0.01 && biome_allows_snow && b_l1 != 6) {
+
+	if (snow_mask > 0.01 && biome_allows_snow) {
 		vec3 sn_col; vec3 sn_nor; float sn_rough; vec3 sn_emis;
 		sample_biome_layer(6, wp, blend, macro_mix, far_tex, skip_normals, skip_rough, slope, cave_mask, sn_col, sn_nor, sn_rough, sn_emis);
-		sn_col = min(sn_col, vec3(0.76, 0.80, 0.84));
-		col = mix(col, sn_col, snow_mask * 0.95);
-		norm_mix = mix(norm_mix, sn_nor, snow_mask * 0.95);
-		base_rough = mix(base_rough, sn_rough, snow_mask * 0.90);
+		sn_col = min(sn_col, vec3(0.78, 0.82, 0.87));
+		sn_col = mix(sn_col, vec3(0.92, 0.74, 0.64), u_dusk_factor * 0.42);
+		col = mix(col, sn_col, snow_mask * 0.96);
+		norm_mix = mix(norm_mix, sn_nor, snow_mask * 0.92);
+		base_rough = mix(base_rough, max(sn_rough, 0.76), snow_mask * 0.88);
 		emissive_out *= (1.0 - snow_mask);
 	}
 
@@ -471,32 +547,54 @@ void fragment() {
 		col = mix(col, earth_col * vec3(0.92, 0.86, 0.80), carved_mask * 0.62);
 	}
 
-	// Dynamischer nasser Uferstreifen NUR an der Oberflaeche (nie in trockenen Hoehlen!)
+	// Dynamischer glaenzend-nasser Spuelsaum & Regen-Pfuetzen (Ziel 07, Ziel 11) NUR an der Oberflaeche!
 	float surf_wet_gate = 1.0 - smoothstep(0.20, 0.65, cave_mask);
-	float shore_dark = (1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.45, wp.y)) * surf_wet_gate;
+	float swash_jitter = (n_patch - 0.5) * 0.26;
+	float shore_dark = (1.0 - smoothstep(u_water_level - 0.25, u_water_level + 1.25 + swash_jitter, wp.y)) * surf_wet_gate;
 	float submerged = (1.0 - smoothstep(u_water_level - 0.45, u_water_level + 0.05, wp.y)) * surf_wet_gate;
 	float shore_gloss = shore_dark * (1.0 - submerged);
-	float dark_wet = clamp(max(shore_dark * 0.78, u_rain_wetness * 0.68 * surf_wet_gate * smoothstep(0.35, 0.9, slope)), 0.0, 1.0);
-	float gloss_wet = clamp(max(shore_gloss, u_rain_wetness * 0.70 * surf_wet_gate * smoothstep(0.35, 0.9, slope) * (1.0 - submerged)), 0.0, 1.0);
-	col *= mix(1.0, 0.58, dark_wet);
+	float rain_puddle = 0.0;
+	if (u_rain_wetness > 0.05 && surf_wet_gate > 0.2 && !is_dist && cam_dist < 85.0 && wp.y > u_water_level + 0.45) {
+		rain_puddle = smoothstep(0.58, 0.76, n_patch * 0.65 + n_fine * 0.35)
+			* smoothstep(0.86, 0.96, slope)
+			* clamp(u_rain_wetness, 0.0, 1.0)
+			* (1.0 - snow_mask)
+			* surf_wet_gate;
+	}
+	float dark_wet = clamp(max(shore_dark * 0.84, max(u_rain_wetness * 0.66 * surf_wet_gate * smoothstep(0.32, 0.90, slope), rain_puddle * 0.72)), 0.0, 1.0);
+	float gloss_wet = clamp(max(shore_gloss * 0.95, u_rain_wetness * 0.72 * surf_wet_gate * smoothstep(0.35, 0.90, slope) * (1.0 - submerged)), 0.0, 1.0);
+	col *= mix(1.0, 0.54, dark_wet);
 
-	NORMAL_MAP = normalize(norm_mix);
-	NORMAL_MAP_DEPTH = (b_l1 == 10 && cave_mask < 0.2) ? 1.18 : mix(1.05, 0.55, snow_mask * 0.65);
+	// Gerichtetes rosa-goldenes Alpengluehen am Gigant-Berg & tiefe blaue Talschatten (Ziel 13)
+	if (u_dusk_factor > 0.02 && cave_mask < 0.2) {
+		float sun_facing = smoothstep(0.05, 0.68, dot(wn, normalize(u_sun_dir)));
+		float alpen_elev = smoothstep(eff_snow_line - 16.0, eff_snow_line + 28.0, wp.y);
+		float alpen_w = sun_facing * alpen_elev * u_dusk_factor;
+		col = mix(col, col * vec3(1.22, 0.82, 0.68) + vec3(0.18, 0.07, 0.04), alpen_w * 0.64);
+		emissive_out += vec3(0.22, 0.085, 0.045) * alpen_w * mix(0.42, 1.0, snow_mask);
+		float valley_shade = (1.0 - sun_facing) * (1.0 - alpen_elev) * u_dusk_factor;
+		col = mix(col, col * vec3(0.70, 0.80, 1.06), valley_shade * 0.48);
+	}
 
-	float rough = mix(base_rough, 0.26, gloss_wet);
+	vec3 final_norm = mix(norm_mix, vec3(0.5, 0.5, 1.0), rain_puddle * 0.85);
+	NORMAL_MAP = normalize(final_norm);
+	NORMAL_MAP_DEPTH = (b_l1 == 10 && cave_mask < 0.2) ? 1.18 : mix(1.08, 0.52, max(snow_mask * 0.65, rain_puddle * 0.85));
+
+	float rough = mix(base_rough, 0.20, gloss_wet);
+	rough = mix(rough, 0.08, rain_puddle);
 	rough = mix(rough, 0.38, w_l_kristall * cave_mask);
 
 	// Nahtlose blaue Luftperspektive ab 420 m (identisch zu hollow_horizon.gdshader fuer Ring-A -> Ring-B Uebergang)
 	if (cam_dist > 420.0 && cave_mask < 0.2) {
 		float haze_t = smoothstep(420.0, 2280.0, cam_dist);
-		float elev_clear = 1.0 - smoothstep(u_water_level + 10.0, u_water_level + 125.0, wp.y) * 0.28;
+		float elev_clear = 1.0 - smoothstep(u_water_level + 10.0, u_water_level + 125.0, wp.y) * 0.34;
 		vec3 haze_col = mix(u_aerial_color, u_sky_horizon, smoothstep(950.0, 2320.0, cam_dist) * 0.65);
-		col = mix(col, haze_col, clamp(haze_t * elev_clear * 0.68, 0.0, 0.76));
+		col = mix(col, haze_col, clamp(haze_t * elev_clear * 0.66, 0.0, 0.74));
 	}
 
 	ALBEDO = col;
 	EMISSION = emissive_out;
-	ROUGHNESS = clamp(rough, 0.14, 0.99);
+	ROUGHNESS = clamp(rough, 0.07, 0.99);
 	METALLIC = (b_l1 == 13 ? 0.16 * (1.0 - cave_mask) : 0.0);
-	SPECULAR = mix(0.22, 0.58, max(gloss_wet, max(w_crystal_v * 0.55, w_l_kristall * cave_mask * 0.55)));
+	SPECULAR = mix(0.22, 0.68, max(max(gloss_wet, rain_puddle), max(w_crystal_v * 0.55, w_l_kristall * cave_mask * 0.55)));
 }

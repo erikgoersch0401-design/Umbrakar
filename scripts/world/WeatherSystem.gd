@@ -69,11 +69,11 @@ const WEATHER_STATES := {
 	},
 	"Regen": {
 		"wind_strength": 0.78,
-		"rain_wetness": 0.85,
-		"fog_density_mult": 2.15,
-		"sun_energy_mult": 0.44,
-		"ambient_mult": 0.92,
-		"sky_tint": Color(0.56, 0.62, 0.70),
+		"rain_wetness": 0.88,
+		"fog_density_mult": 1.78,
+		"sun_energy_mult": 0.42,
+		"ambient_mult": 0.86,
+		"sky_tint": Color(0.56, 0.64, 0.74),
 		"precip": "rain",
 		"wind_push": 0.55,
 		"cloud_fair": 0.0,
@@ -84,10 +84,10 @@ const WEATHER_STATES := {
 	"Gewitter": {
 		"wind_strength": 1.32,
 		"rain_wetness": 1.0,
-		"fog_density_mult": 2.85,
+		"fog_density_mult": 2.25,
 		"sun_energy_mult": 0.24,
-		"ambient_mult": 0.76,
-		"sky_tint": Color(0.36, 0.42, 0.52),
+		"ambient_mult": 0.74,
+		"sky_tint": Color(0.36, 0.44, 0.56),
 		"precip": "rain",
 		"wind_push": 1.4,
 		"cloud_fair": 0.0,
@@ -97,11 +97,11 @@ const WEATHER_STATES := {
 	},
 	"Nebel": {
 		"wind_strength": 0.18,
-		"rain_wetness": 0.30,
-		"fog_density_mult": 4.4,
-		"sun_energy_mult": 0.52,
-		"ambient_mult": 1.02,
-		"sky_tint": Color(0.72, 0.78, 0.84),
+		"rain_wetness": 0.35,
+		"fog_density_mult": 2.95,
+		"sun_energy_mult": 0.56,
+		"ambient_mult": 0.96,
+		"sky_tint": Color(0.70, 0.77, 0.85),
 		"precip": "none",
 		"wind_push": 0.0,
 		"cloud_fair": 0.0,
@@ -446,44 +446,48 @@ func apply_weather(state_name: String, instant: bool = true) -> void:
 
 
 func _build_particles() -> void:
-	# Dezente Regen-Straehnen
+	# Feine schraege, windausgerichtete Regen-Straehnen ohne Schatten-Draw-Call-Last (Ziel 11)
 	_rain_particles = CPUParticles3D.new()
-	_rain_particles.amount = 180
-	_rain_particles.lifetime = 0.85
+	_rain_particles.amount = 280
+	_rain_particles.lifetime = 0.72
 	_rain_particles.emitting = false
+	_rain_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rain_particles.particle_flag_align_y = true
 	_rain_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_rain_particles.emission_box_extents = Vector3(22.0, 2.0, 22.0)
-	_rain_particles.direction = Vector3(0.18, -1.0, 0.08).normalized()
-	_rain_particles.spread = 4.0
-	_rain_particles.initial_velocity_min = 24.0
-	_rain_particles.initial_velocity_max = 30.0
+	_rain_particles.emission_box_extents = Vector3(24.0, 2.5, 24.0)
+	_rain_particles.direction = Vector3(0.24, -1.0, 0.10).normalized()
+	_rain_particles.spread = 3.5
+	_rain_particles.initial_velocity_min = 26.0
+	_rain_particles.initial_velocity_max = 33.0
 	var r_mesh := BoxMesh.new()
-	r_mesh.size = Vector3(0.03, 0.85, 0.03)
+	r_mesh.size = Vector3(0.011, 1.05, 0.011)
 	var r_mat := StandardMaterial3D.new()
 	r_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	r_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	r_mat.albedo_color = Color(0.75, 0.86, 0.96, 0.42)
+	r_mat.albedo_color = Color(0.76, 0.85, 0.94, 0.30)
 	r_mesh.material = r_mat
 	_rain_particles.mesh = r_mesh
 	add_child(_rain_particles)
 
 	# Feiner Nieselregen
 	_drizzle_particles = CPUParticles3D.new()
-	_drizzle_particles.amount = 90
-	_drizzle_particles.lifetime = 1.25
+	_drizzle_particles.amount = 110
+	_drizzle_particles.lifetime = 1.15
 	_drizzle_particles.emitting = false
+	_drizzle_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_drizzle_particles.particle_flag_align_y = true
 	_drizzle_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_drizzle_particles.emission_box_extents = Vector3(20.0, 2.0, 20.0)
-	_drizzle_particles.direction = Vector3(0.12, -1.0, 0.06).normalized()
-	_drizzle_particles.spread = 7.0
-	_drizzle_particles.initial_velocity_min = 12.0
-	_drizzle_particles.initial_velocity_max = 16.0
+	_drizzle_particles.direction = Vector3(0.14, -1.0, 0.07).normalized()
+	_drizzle_particles.spread = 6.0
+	_drizzle_particles.initial_velocity_min = 13.0
+	_drizzle_particles.initial_velocity_max = 17.0
 	var d_mesh := BoxMesh.new()
-	d_mesh.size = Vector3(0.02, 0.40, 0.02)
+	d_mesh.size = Vector3(0.014, 0.55, 0.014)
 	var d_mat := StandardMaterial3D.new()
 	d_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	d_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	d_mat.albedo_color = Color(0.78, 0.88, 0.95, 0.28)
+	d_mat.albedo_color = Color(0.80, 0.89, 0.96, 0.30)
 	d_mesh.material = d_mat
 	_drizzle_particles.mesh = d_mesh
 	add_child(_drizzle_particles)
@@ -493,6 +497,7 @@ func _build_particles() -> void:
 	_snow_particles.amount = 120
 	_snow_particles.lifetime = 3.2
 	_snow_particles.emitting = false
+	_snow_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_snow_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_snow_particles.emission_box_extents = Vector3(22.0, 2.0, 22.0)
 	_snow_particles.direction = Vector3(0.22, -1.0, 0.14).normalized()
@@ -517,6 +522,7 @@ func _build_particles() -> void:
 	_ash_particles.amount = 140
 	_ash_particles.lifetime = 3.8
 	_ash_particles.emitting = false
+	_ash_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ash_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_ash_particles.emission_box_extents = Vector3(22.0, 2.0, 22.0)
 	_ash_particles.direction = Vector3(0.35, -0.78, 0.18).normalized()
@@ -538,6 +544,7 @@ func _build_particles() -> void:
 	_wind_particles.amount = 110
 	_wind_particles.lifetime = 2.2
 	_wind_particles.emitting = false
+	_wind_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_wind_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_wind_particles.emission_box_extents = Vector3(24.0, 10.0, 24.0)
 	_wind_particles.direction = Vector3(0.92, -0.14, 0.36).normalized()

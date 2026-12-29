@@ -709,6 +709,13 @@ func _process(delta: float) -> void:
 	_update_underwater_mood()
 	if weather_system != null and day_night != null:
 		if weather_system._transition_t < 1.0 or weather_system._lightning_flash > 0.001:
+			var p_live: Dictionary = weather_system.get_state_params()
+			day_night.set_weather_modifiers(
+				float(p_live["sun_energy_mult"]),
+				float(p_live["fog_density_mult"]),
+				float(p_live["ambient_mult"]),
+				p_live["sky_tint"]
+			)
 			var cp_live := weather_system.get_sky_cloud_params()
 			day_night.set_sky_weather_profile(
 				float(cp_live["cloud_fair"]),
@@ -1464,7 +1471,7 @@ func _apply_performance_tuning() -> void:
 	if world_hud != null and world_hud.has_method("apply_hud_settings") and ss != null:
 		world_hud.apply_hud_settings(ss)
 	var r := chunk_manager.target_render_distance
-	day_night.base_fog_density = clampf(1.0 / maxf(200.0, float(r) * 32.0), 0.00095, 0.0020)
+	day_night.base_fog_density = clampf(0.52 / maxf(240.0, float(r) * 48.0), 0.00046, 0.00088)
 	if weather_system != null:
 		_on_weather_changed(weather_system.current_weather)
 	var ws_vis := get_node_or_null("WorldStructures") as WorldStructures

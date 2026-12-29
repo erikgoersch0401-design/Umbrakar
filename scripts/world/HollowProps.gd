@@ -14,73 +14,16 @@ static var _crystal_mat: StandardMaterial3D = null
 static func get_pine_mesh() -> ArrayMesh:
 	if _pine_mesh != null:
 		return _pine_mesh
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	# Dunkler, verjuengter Stamm
-	_add_cone(st, Vector3(0.0, 0.0, 0.0), 0.34, 0.14, 5.8, 7, Color("#332922"))
-	# 4 abgestufte nordische Tannen-Kronen (gedaempftes Blau-Gruen)
-	_add_cone(st, Vector3(0.0, 2.0, 0.0), 2.35, 0.35, 3.0, 8, Color("#1D3830"))
-	_add_cone(st, Vector3(0.0, 3.7, 0.0), 1.90, 0.28, 2.8, 8, Color("#214037"))
-	_add_cone(st, Vector3(0.0, 5.2, 0.0), 1.40, 0.20, 2.4, 7, Color("#254A3E"))
-	_add_cone(st, Vector3(0.0, 6.5, 0.0), 0.88, 0.04, 2.0, 7, Color("#2B5548"))
-
-	st.generate_normals()
-	_pine_mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.88
-	mat.metallic = 0.02
-	_pine_mesh.surface_set_material(0, mat)
+	# Harmonisiert mit HollowFoliage-Fichten-LOD statt alter spitzer Kegel-Optik
+	_pine_mesh = HollowFoliage.get_tree_mesh_lod("spruce", 1)
 	return _pine_mesh
 
 
 static func get_rock_mesh() -> ArrayMesh:
 	if _rock_mesh != null:
 		return _rock_mesh
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	# Unregelmaessiger geschichteter Schiefer-Fels
-	var rings := 4
-	var segs := 8
-	var pts: Array[Array] = []
-	for r in range(rings + 1):
-		var v := float(r) / float(rings)
-		var phi := v * PI
-		var row: Array[Vector3] = []
-		for s in range(segs):
-			var u := float(s) / float(segs)
-			var theta := u * TAU
-			var base := Vector3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta))
-			var wobble := 0.82 + 0.28 * sin(theta * 3.0 + float(r) * 1.9) * cos(phi * 2.0)
-			if r == rings:
-				wobble = 0.5
-			var p := base * wobble
-			p.y = (p.y + 0.72) * 0.92
-			row.append(p)
-		pts.append(row)
-
-	var col_top := Color("#3E4954")
-	var col_bot := Color("#232B33")
-	for r in range(rings):
-		for s in range(segs):
-			var sn := (s + 1) % segs
-			var a: Vector3 = pts[r][s]
-			var b: Vector3 = pts[r][sn]
-			var c: Vector3 = pts[r + 1][sn]
-			var d: Vector3 = pts[r + 1][s]
-			var ct := col_bot.lerp(col_top, clampf(a.y * 0.55, 0.0, 1.0))
-			_emit_tri(st, a, b, c, ct)
-			_emit_tri(st, a, c, d, ct)
-
-	st.generate_normals()
-	_rock_mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.82
-	mat.metallic = 0.06
-	_rock_mesh.surface_set_material(0, mat)
+	# Harmonisiert mit HollowRocks-Bruchfelsen (Subdiv-1-LOD, scharfe Bruchflaechen)
+	_rock_mesh = HollowRocks.get_archetype_mesh_lod("boulder")
 	return _rock_mesh
 
 

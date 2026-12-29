@@ -44,13 +44,32 @@ void sky() {
 	vec3 sun_d = normalize(u_sun_dir);
 	vec3 moon_d = normalize(u_moon_dir);
 
-	// 1. Himmel-Farbverlauf + warmes Horizon-Glühen in Sonnenrichtung
-	float h = pow(clamp(max(dir.y, 0.0), 0.0, 1.0), 0.50);
-	vec3 sky_col = mix(u_sky_horizon, u_sky_top, h);
+	// 1. Dreistufiger alpiner Himmelsverlauf: tiefes Zenit-Azurit -> klares Mittelblau -> leuchtender Horizont
+	// Bei Daemmerung (Ziel 13): warm-goldener Sonnenhorizont vs. tiefes kuehles Abendblau auf der Schattenseite
+	float up_y = clamp(max(dir.y, 0.0), 0.0, 1.0);
+	float h_zenith = pow(up_y, 0.46);
+	float h_mid = smoothstep(0.0, 0.34, up_y);
+	vec3 sky_mid = mix(u_sky_horizon, u_sky_top, 0.42);
+	vec3 sky_col = mix(u_sky_horizon, mix(sky_mid, u_sky_top, h_zenith), h_mid);
+
 	float sun_dot = max(dot(dir, sun_d), 0.0);
-	float horizon_glow = pow(sun_dot, 5.0) * (1.0 - smoothstep(0.0, 0.55, max(dir.y, 0.0)));
-	sky_col += vec3(1.0, 0.56, 0.24) * horizon_glow * clamp(u_dusk_factor * 0.72 + u_day_factor * 0.14, 0.0, 0.85) * (1.0 - u_storm_weight * 0.75);
-	sky_col = max(sky_col, vec3(0.07, 0.09, 0.13) * u_storm_weight * u_day_factor);
+	float anti_sun = clamp(-dot(dir.xz, normalize(sun_d.xz + vec2(0.0001))), 0.0, 1.0);
+	float hor_band = 1.0 - smoothstep(0.0, 0.52, up_y);
+	float low_band = 1.0 - smoothstep(0.0, 0.24, up_y);
+
+	// Goldener Sonnen-Horizontfaecher + kuehl-violettblauer Gegenhorizont bei Abendlicht (Ziel 13)
+	float broad_glow = pow(sun_dot, 3.0) * hor_band;
+	float tight_glow = pow(sun_dot, 12.0) * low_band;
+	float clear_sky_m = 1.0 - u_storm_weight * 0.78;
+	vec3 dusk_amber = vec3(1.00, 0.52, 0.18) * broad_glow * (u_dusk_factor * 0.78 + u_day_factor * 0.10);
+	vec3 dusk_core = vec3(1.00, 0.76, 0.44) * tight_glow * (u_dusk_factor * 0.65 + u_day_factor * 0.14);
+	sky_col += (dusk_amber + dusk_core) * clear_sky_m;
+	// Schattenseite des Abendhimmels bleibt tiefes alpines Kobalt/Indigo fuer satte blaue Talschatten
+	vec3 dusk_anti_tint = vec3(0.16, 0.25, 0.46);
+	sky_col = mix(sky_col, dusk_anti_tint, anti_sun * hor_band * u_dusk_factor * 0.48 * clear_sky_m);
+	// Kontrastreiche Schiefer-Regendecke statt flachem weissem Nebelbrei (Ziel 11)
+	vec3 storm_canopy = mix(vec3(0.24, 0.29, 0.36), vec3(0.11, 0.14, 0.19), h_zenith) * (0.28 + 0.72 * u_day_factor);
+	sky_col = mix(sky_col, storm_canopy, u_storm_weight * 0.52);
 
 	// 2. Dynamischer Sternenhimmel & Milchstraße (rotiert mit der Tageszeit, ohne Pixel-Kacheln)
 	if (u_star_intensity > 0.01 && dir.y > 0.01) {
@@ -70,18 +89,18 @@ void sky() {
 	// 3. Texturierte Sonne mit Korona & weichem atmosphärischen Mie-Halo
 	float sun_vis = smoothstep(-0.04, 0.05, dir.y) * smoothstep(-0.08, 0.08, sun_d.y);
 	if (sun_vis > 0.002) {
-		float halo_mie = pow(sun_dot, 18.0) * 0.24 + pow(sun_dot, 140.0) * 0.36;
-		vec3 sun_tint = mix(vec3(1.0, 0.68, 0.38), vec3(1.0, 0.96, 0.88), clamp(u_day_factor * (1.0 - u_dusk_factor * 0.65), 0.0, 1.0));
-		sky_col += sun_tint * halo_mie * sun_vis * (1.0 - u_storm_weight * 0.78);
+		float halo_mie = pow(sun_dot, 16.0) * 0.26 + pow(sun_dot, 120.0) * 0.42;
+		vec3 sun_tint = mix(vec3(1.0, 0.62, 0.30), vec3(1.0, 0.96, 0.88), clamp(u_day_factor * (1.0 - u_dusk_factor * 0.72), 0.0, 1.0));
+		sky_col += sun_tint * halo_mie * sun_vis * (1.0 - u_storm_weight * 0.82);
 		if (sun_dot > 0.90) {
 			vec3 s_r, s_u;
 			_basis_from_dir(sun_d, s_r, s_u);
-			float s_ang = mix(0.115, 0.145, u_dusk_factor);
+			float s_ang = mix(0.112, 0.148, u_dusk_factor);
 			vec2 s_uv = vec2(dot(dir, s_r), -dot(dir, s_u)) / (s_ang * 2.0) + 0.5;
 			if (s_uv.x > 0.01 && s_uv.x < 0.99 && s_uv.y > 0.01 && s_uv.y < 0.99) {
 				vec4 sun_t = texture(u_sun_tex, s_uv);
-				vec3 disc_col = sun_t.rgb * sun_tint * 1.75;
-				sky_col = mix(sky_col, sky_col + disc_col, sun_t.a * sun_vis * (1.0 - u_storm_weight * 0.72));
+				vec3 disc_col = sun_t.rgb * sun_tint * 1.85;
+				sky_col = mix(sky_col, sky_col + disc_col, sun_t.a * sun_vis * (1.0 - u_storm_weight * 0.75));
 			}
 		}
 	}
@@ -107,22 +126,22 @@ void sky() {
 
 	// 5. Dynamische 3-Typen-Wolkentexturen (Schönwetter / Normal / Gewitter) mit 2 Parallax-Schichten
 	if (dir.y > 0.015) {
-		float drift_t = u_anim_time * 0.0045 * max(0.15, u_cloud_speed);
-		vec2 dome_uv = dir.xz / (dir.y + 0.24);
-		vec2 uv_main = dome_uv * 0.38 + vec2(drift_t, drift_t * 0.48);
-		vec2 uv_det = dome_uv * 0.64 + vec2(-drift_t * 0.62 + 0.37, drift_t * 0.88 - 0.19);
+		float drift_t = u_anim_time * 0.0042 * max(0.15, u_cloud_speed);
+		vec2 dome_uv = dir.xz / (dir.y + 0.26);
+		vec2 uv_main = dome_uv * 0.34 + vec2(drift_t, drift_t * 0.44);
+		vec2 uv_det = dome_uv * 0.58 + vec2(-drift_t * 0.58 + 0.37, drift_t * 0.82 - 0.19);
 
 		vec4 fair_m = texture(u_cloud_fair_tex, uv_main);
 		vec4 fair_d = texture(u_cloud_fair_tex, uv_det);
-		vec4 fair_c = mix(fair_m, fair_d, 0.28);
+		vec4 fair_c = mix(fair_m, fair_d, 0.26);
 
-		vec4 norm_m = texture(u_cloud_normal_tex, uv_main * 0.92);
-		vec4 norm_d = texture(u_cloud_normal_tex, uv_det * 0.88);
-		vec4 norm_c = mix(norm_m, norm_d, 0.32);
+		vec4 norm_m = texture(u_cloud_normal_tex, uv_main * 0.90);
+		vec4 norm_d = texture(u_cloud_normal_tex, uv_det * 0.86);
+		vec4 norm_c = mix(norm_m, norm_d, 0.30);
 
-		vec4 strm_m = texture(u_cloud_storm_tex, uv_main * 0.82);
-		vec4 strm_d = texture(u_cloud_storm_tex, uv_det * 0.78);
-		vec4 strm_c = mix(strm_m, strm_d, 0.36);
+		vec4 strm_m = texture(u_cloud_storm_tex, uv_main * 0.80);
+		vec4 strm_d = texture(u_cloud_storm_tex, uv_det * 0.76);
+		vec4 strm_c = mix(strm_m, strm_d, 0.34);
 
 		float w_sum = max(u_fair_weight + u_normal_weight + u_storm_weight, 0.0001);
 		float wf = u_fair_weight / w_sum;
@@ -135,16 +154,28 @@ void sky() {
 		// Dichte steuert Sichtbarkeit ohne harte Abschneide-Kanten
 		float dens_scale = mix(0.68, 1.32, clamp(u_cloud_density, 0.0, 1.0));
 		float cloud_alpha = clamp(c_a * dens_scale, 0.0, 0.98);
-		cloud_alpha *= smoothstep(0.015, 0.22, dir.y);
+		cloud_alpha *= smoothstep(0.015, 0.20, dir.y);
 
-		// Richtungsabhängige Beleuchtung: Silber-Rand zur Sonne, Gold bei Dämmerung, Mondlicht bei Nacht
-		float sun_rim = pow(sun_dot, 6.0) * smoothstep(-0.12, 0.20, sun_d.y);
+		// Plastische Wolken-Beleuchtung: helle Cumulus-Kappen, blaugraue Unterseiten am Tag,
+		// golden-rosefarbene Unterseiten bei Abendsonne (Ziel 12 & Ziel 13)
+		float c_luma = clamp(dot(c_rgb, vec3(0.30, 0.59, 0.11)), 0.0, 1.0);
+		float cloud_top = smoothstep(0.38, 0.88, c_luma);
+		float sun_rim = pow(sun_dot, 5.0) * smoothstep(-0.12, 0.22, sun_d.y);
 		float moon_rim = pow(moon_dot, 10.0) * smoothstep(-0.08, 0.20, moon_d.y) * (1.0 - u_day_factor);
-		vec3 day_tint = mix(vec3(1.0, 0.76, 0.56), u_cloud_color, clamp(1.0 - u_dusk_factor * 0.65, 0.0, 1.0));
-		vec3 night_tint = vec3(0.14, 0.20, 0.30);
-		vec3 env_tint = mix(night_tint, day_tint, u_day_factor);
-		vec3 lit_cloud = c_rgb * env_tint * mix(1.0, 0.72, ws) + vec3(0.06, 0.08, 0.11) * ws * u_day_factor;
-		lit_cloud += vec3(1.0, 0.88, 0.68) * sun_rim * (0.28 + u_dusk_factor * 0.36) * (1.0 - ws * 0.62);
+
+		vec3 day_shadow = mix(vec3(0.62, 0.72, 0.86), vec3(0.28, 0.34, 0.44), ws);
+		vec3 day_lit = mix(u_cloud_color, vec3(0.56, 0.62, 0.70), ws * 0.75);
+		vec3 dusk_shadow = vec3(0.32, 0.30, 0.46);
+		vec3 dusk_lit = vec3(1.00, 0.68, 0.42);
+		vec3 cloud_day_col = mix(day_shadow, day_lit, cloud_top);
+		vec3 cloud_dusk_col = mix(dusk_shadow, dusk_lit, clamp(cloud_top * 0.75 + sun_dot * 0.55, 0.0, 1.0));
+		vec3 active_day = mix(cloud_day_col, cloud_dusk_col, u_dusk_factor * 0.80);
+		vec3 night_tint = vec3(0.12, 0.18, 0.28) * (0.55 + 0.45 * cloud_top);
+		vec3 lit_cloud = mix(night_tint, active_day, u_day_factor);
+
+		// Goldener / silberner Sonnenrand an der Wolkenkante
+		vec3 rim_col = mix(vec3(1.0, 0.94, 0.82), vec3(1.0, 0.62, 0.32), u_dusk_factor);
+		lit_cloud += rim_col * sun_rim * (0.28 + u_dusk_factor * 0.52) * (1.0 - ws * 0.65);
 		lit_cloud += vec3(0.56, 0.70, 0.90) * moon_rim * 0.24 * (1.0 - ws * 0.55);
 
 		// Internes Gewitter-Wetterleuchten in dichten Sturmwolken
@@ -153,7 +184,7 @@ void sky() {
 			lit_cloud += vec3(0.68, 0.80, 1.0) * u_lightning_flash * bolt_pocket * 1.35;
 		}
 
-		sky_col = mix(sky_col, lit_cloud, cloud_alpha * mix(0.66, 0.94, max(u_day_factor, ws * 0.82)));
+		sky_col = mix(sky_col, lit_cloud, cloud_alpha * mix(0.68, 0.95, max(u_day_factor, ws * 0.84)));
 	}
 
 	float gh = pow(clamp(max(-dir.y, 0.0), 0.0, 1.0), 0.55);

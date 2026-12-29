@@ -156,39 +156,51 @@ func _eval_mountain_boost(wx_f: float, wz_f: float, cwx: float, cwz: float, r: f
 	var rel_x := wx_f - cwx
 	var rel_z := wz_f - cwz
 	var pad := r + 36.0
-	if absf(rel_x) >= pad or absf(rel_z) >= pad or (rel_x * rel_x + rel_z * rel_z) >= pad * pad:
+	var raw_d_sq := rel_x * rel_x + rel_z * rel_z
+	if absf(rel_x) >= pad or absf(rel_z) >= pad or raw_d_sq >= pad * pad:
 		return Vector2.ZERO
-	# Breite Domain-Verzerrung fuer natuerliches 5-Ruecken-Massiv (keine steile Spitze!)
-	var wx_warp := rel_x + _detail_noise.get_noise_2d(wx_f * 0.50, wz_f * 0.50) * 24.0
-	var wz_warp := rel_z + _detail_noise.get_noise_2d(wx_f * 0.50 + 47.0, wz_f * 0.50 - 31.0) * 24.0
+	# Organische Domain-Verzerrung entlang der Flanken, am Gipfel sanft zentriert (kein Gipfelkrater!)
+	var warp_scale := lerpf(4.0, 22.0, clampf(raw_d_sq / (42.0 * 42.0), 0.0, 1.0))
+	var wx_warp := rel_x + _detail_noise.get_noise_2d(wx_f * 0.50, wz_f * 0.50) * warp_scale
+	var wz_warp := rel_z + _detail_noise.get_noise_2d(wx_f * 0.50 + 47.0, wz_f * 0.50 - 31.0) * warp_scale
 	var d_sq := wx_warp * wx_warp + wz_warp * wz_warp
 	if d_sq >= r * r:
 		return Vector2.ZERO
 	var d := sqrt(d_sq)
 	var t := 1.0 - (d / r)
 	var t_smooth := t * t * (3.0 - 2.0 * t)
+	# Konkave alpine Flanke mit markanter Gipfel-Silhouette statt glattem Kegel/Kuppel (Ziel 01, Ziel_Berg 02-07)
+	var t_alpine := lerpf(t_smooth, pow(t, 1.24), 0.54)
 	var ang := atan2(wz_warp, wx_warp)
-	# 5 sanfte Stern-Ruecken mit begehbaren Tal-Saetteln (Zielreferenz 20-32 Grad!)
-	var arete := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + _detail_noise.get_noise_2d(wx_f * 0.55, wz_f * 0.55) * 1.1)
+	var ang_det := _detail_noise.get_noise_2d(wx_f * 0.55, wz_f * 0.55)
+	# 5 scharfe alpine Hauptgrate + eingekerbte Erosionsrinnen (Couloirs) zwischen den Graten
+	var arete_raw := 0.5 + 0.5 * cos(ang * 5.0 + base_phase + ang_det * 1.25)
+	var arete_sharp := pow(arete_raw, 1.60)
+	var couloir_carve := pow(1.0 - arete_raw, 2.25) * sin(t * PI) * 0.095
 	var ridge := clampf(_ridge_noise.get_noise_2d(wx_f, wz_f) * 0.5 + 0.5, 0.0, 1.0)
-	# Deutliche Schulter-Terrassen bei ~35 %, ~60 % und ~82 % der Hoehe
-	var sh_a_d := (t - 0.35) / 0.12
-	var sh_b_d := (t - 0.62) / 0.10
-	var sh_c_d := (t - 0.76) / 0.08
-	var shoulder_a := exp(-sh_a_d * sh_a_d) * 0.055
-	var shoulder_b := exp(-sh_b_d * sh_b_d) * 0.048
-	var shoulder_c := exp(-sh_c_d * sh_c_d) * 0.018 * smoothstep(0.92, 0.72, t)
+	var ridge_sharp := pow(ridge, 1.35)
+	# Markante alpine Schulter-Terrassen & horizontale Felsbaender bei ~34 %, ~58 % und ~76 %
+	var sh_a_d := (t - 0.34) / 0.11
+	var sh_b_d := (t - 0.58) / 0.09
+	var sh_c_d := (t - 0.76) / 0.075
+	var shoulder_a := exp(-sh_a_d * sh_a_d) * 0.058
+	var shoulder_b := exp(-sh_b_d * sh_b_d) * 0.050
+	var shoulder_c := exp(-sh_c_d * sh_c_d) * 0.022 * smoothstep(0.92, 0.72, t)
 	var peak_damp_t := clampf(d / 28.0, 0.0, 1.0)
 	var peak_damp := peak_damp_t * peak_damp_t * (3.0 - 2.0 * peak_damp_t)
-	var eff_arete := lerpf(1.0, arete, peak_damp)
-	var profile := t_smooth * (0.82 + 0.18 * eff_arete) + (shoulder_a + shoulder_b + shoulder_c) * t
-	var crag := (ridge - 0.46) * 0.09 * pow(t, 0.70)
-	# Breiter Nebengipfel-Ruecken statt isoliertem Kegel
+	var eff_arete := lerpf(1.0, arete_sharp, peak_damp)
+	var strata_band := sin(t * 24.0 + ang_det * 2.4) * 0.012 * smoothstep(0.16, 0.40, t) * smoothstep(0.94, 0.74, t) * peak_damp
+	# Sanfter Schutthalden-Fuss am Uebergang zum Nadelwald-Vorland
+	var scree_apron := smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.22, 0.46, t)) * 0.032
+	var profile := t_alpine * (0.76 + 0.24 * eff_arete) - couloir_carve * peak_damp + (shoulder_a + shoulder_b + shoulder_c) * t + strata_band + scree_apron
+	var crag := (ridge_sharp - 0.38) * 0.135 * pow(t, 0.62) * peak_damp
+	# Scharfer alpiner Nebengipfel-Ruecken fuer asymmetrische Massiv-Silhouette
 	var sub_dx := rel_x - sub_ox
 	var sub_dz := rel_z - sub_oz
 	var sub_d := sqrt(sub_dx * sub_dx + sub_dz * sub_dz) / (r * 0.56)
 	var sub_t := clampf(1.0 - sub_d, 0.0, 1.0)
-	var sub_peak := (sub_t * sub_t * (3.0 - 2.0 * sub_t)) * 0.62
+	var sub_smooth := sub_t * sub_t * (3.0 - 2.0 * sub_t)
+	var sub_peak := lerpf(sub_smooth, pow(sub_t, 1.18), 0.45) * 0.64
 	var eff := clampf(maxf(profile + crag, sub_peak), 0.0, 1.04)
 	return Vector2(peak_delta * eff, 1.0 if t > 0.14 else 0.0)
 
