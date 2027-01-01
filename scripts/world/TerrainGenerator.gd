@@ -12,6 +12,8 @@ const SEA_LEVEL := 64
 const SECTOR_CAVE_SIZE := 128
 const HOLLOW_SEAL_MIN_DEPTH := 79.0
 const HOLLOW_SEAL_MAX_DEPTH := 86.0
+const HOHLSTEIN_MAGMA_SEAM_TOP_DEPTH := 76.0
+const HOHLSTEIN_MAGMA_SEAM_BOTTOM_DEPTH := 86.0
 
 const BIOME_SHORE := 0
 const BIOME_PLAINS := 1
@@ -3097,6 +3099,25 @@ func get_hollow_lava_info_at(world_pos: Vector3) -> Dictionary:
 			best_dist = 0.0
 			lava_y_hit = ly
 	return {"near_lava": best_dist <= 6.0, "in_lava": in_lava, "dist_to_lava": best_dist, "lava_y": lava_y_hit}
+
+
+## Hohlstein-/Unterwelt-Grenzschicht-Magma (Step 5):
+## Direkt ueber und entlang der versiegelten Tiefengrenze (HOLLOW_SEAL_MIN_DEPTH = 79 m)
+## liegt die abbaubare Magma-Grenzschicht (76..86 m Tiefe). Wird hier ein Block abgebaut,
+## erkennt FluidFlowSystem die Grenzschicht und laesst Magma gedeckelt in die Oeffnung laufen.
+func get_hohlstein_magma_boundary_info_at(world_pos: Vector3) -> Dictionary:
+	var sy := float(get_column_info(int(floor(world_pos.x)), int(floor(world_pos.z)))["surface_y"])
+	var depth := maxf(0.0, sy - world_pos.y)
+	var seam_y := sy - HOLLOW_SEAL_MIN_DEPTH
+	var in_boundary := (depth >= HOHLSTEIN_MAGMA_SEAM_TOP_DEPTH and depth <= HOHLSTEIN_MAGMA_SEAM_BOTTOM_DEPTH)
+	var in_sheet := absf(world_pos.y - seam_y) <= 1.25
+	return {
+		"in_boundary": in_boundary,
+		"in_sheet": in_sheet,
+		"depth": depth,
+		"seam_y": seam_y,
+		"surface_y": sy,
+	}
 
 
 ## Schutzregel fuer massiven Untergrund (v0.43.0):

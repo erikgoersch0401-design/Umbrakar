@@ -207,7 +207,12 @@ static func _add_bed(
 	var sx := scale_xz.x
 	var sz := scale_xz.y
 	var lbl := prefix + " · Holzbett"
-	_add_box(g, "Frame", Vector3(1.12 * sx, 0.24, 1.92 * sz), Vector3(0.0, 0.24, 0.0), pal["oak"], add_col, lbl, "holzbretter", 2, 3)
+	var frame_mi := _add_box(g, "Frame", Vector3(1.12 * sx, 0.24, 1.92 * sz), Vector3(0.0, 0.24, 0.0), pal["oak"], add_col, lbl, "holzbretter", 2, 3)
+	if add_col and frame_mi != null:
+		var fcol := frame_mi.get_node_or_null("Frame_Col") as StaticBody3D
+		if fcol != null:
+			fcol.set_meta("interactable_bed", true)
+			fcol.set_meta("bed_label", lbl)
 	for lx in [-0.50 * sx, 0.50 * sx]:
 		for lz in [-0.88 * sz, 0.88 * sz]:
 			_add_box(g, "Leg", Vector3(0.11, 0.30, 0.11), Vector3(float(lx), 0.15, float(lz)), pal["oak"], false, lbl)
@@ -244,7 +249,12 @@ static func _add_bunk_bed(
 	var low := Node3D.new()
 	low.name = "WoodenBed"
 	g.add_child(low)
-	_add_box(low, "FrameLow", Vector3(1.12 * sx, 0.20, 1.92 * sz), Vector3(0.0, 0.24, 0.0), pal["oak"], add_col, lbl, "holzbretter", 2, 3)
+	var fl_mi := _add_box(low, "FrameLow", Vector3(1.12 * sx, 0.20, 1.92 * sz), Vector3(0.0, 0.24, 0.0), pal["oak"], add_col, lbl, "holzbretter", 2, 3)
+	if add_col and fl_mi != null:
+		var flc := fl_mi.get_node_or_null("FrameLow_Col") as StaticBody3D
+		if flc != null:
+			flc.set_meta("interactable_bed", true)
+			flc.set_meta("bed_label", lbl + " (unten)")
 	_add_box(low, "MattressLow", Vector3(1.00 * sx, 0.16, 1.78 * sz), Vector3(0.0, 0.42, 0.0), pal["fabric_cream"], false, lbl)
 	_add_box(low, "PillowLow", Vector3(0.76 * sx, 0.11, 0.34 * sz), Vector3(0.0, 0.53, -0.62 * sz), pal["fabric_cream"], false, lbl)
 	_add_box(low, "BlanketLow", Vector3(1.02 * sx, 0.11, 1.12 * sz), Vector3(0.0, 0.50, 0.28 * sz), pal[blanket_low], false, lbl)
@@ -286,7 +296,12 @@ static func _add_chair(parent: Node3D, node_name: String, origin: Vector3, yaw_d
 	g.position = origin
 	g.rotation_degrees.y = yaw_deg
 	parent.add_child(g)
-	_add_box(g, "Seat", Vector3(0.46, 0.06, 0.46), Vector3(0.0, 0.46, 0.0), pal["wood"], add_col, lbl, "holzbretter", 1, 2)
+	var seat_mi := _add_box(g, "Seat", Vector3(0.46, 0.06, 0.46), Vector3(0.0, 0.46, 0.0), pal["wood"], add_col, lbl, "holzbretter", 1, 2)
+	if add_col and seat_mi != null:
+		var scol := seat_mi.get_node_or_null("Seat_Col") as StaticBody3D
+		if scol != null:
+			scol.set_meta("interactable_seat", true)
+			scol.set_meta("seat_label", lbl)
 	for lx in [-0.18, 0.18]:
 		for lz in [-0.18, 0.18]:
 			_add_box(g, "Leg", Vector3(0.06, 0.45, 0.06), Vector3(float(lx), 0.225, float(lz)), pal["oak"], false, lbl)
@@ -304,11 +319,14 @@ static func _register_seat_slot(root_node: Node3D, local_pos: Vector3, seat_yaw_
 	root_node.set_meta("seat_slots", arr)
 
 
-static func _register_cabinet_slot(root_node: Node3D, local_pos: Vector3, label: String) -> void:
+static func _register_cabinet_slot(root_node: Node3D, local_pos: Vector3, label: String, extra: Dictionary = {}) -> void:
 	if root_node == null:
 		return
 	var arr: Array = root_node.get_meta("cabinet_slots", []) as Array
-	arr.append({"local_pos": local_pos, "label": label})
+	var slot_d := {"local_pos": local_pos, "label": label}
+	for k in extra.keys():
+		slot_d[k] = extra[k]
+	arr.append(slot_d)
 	root_node.set_meta("cabinet_slots", arr)
 
 
@@ -330,8 +348,15 @@ static func _add_church_pew(
 	parent.add_child(g)
 	var pw := 1.88
 	# Solider Sitz & Kollisionskoerper (kein Durchlaufen mehr!)
-	_add_box(g, "SeatPlank", Vector3(pw, 0.08, 0.46), Vector3(0.0, 0.46, 0.0), pal["wood"], add_col, lbl, "holzbretter", 2, 2)
-	_add_box(g, "Backrest", Vector3(pw, 0.50, 0.08), Vector3(0.0, 0.74, 0.21), pal["oak"], add_col, lbl, "holzbretter", 2, 2)
+	var sp_mi := _add_box(g, "SeatPlank", Vector3(pw, 0.08, 0.46), Vector3(0.0, 0.46, 0.0), pal["wood"], add_col, lbl, "holzbretter", 2, 2)
+	var br_mi := _add_box(g, "Backrest", Vector3(pw, 0.50, 0.08), Vector3(0.0, 0.74, 0.21), pal["oak"], add_col, lbl, "holzbretter", 2, 2)
+	if add_col:
+		for m_n in [sp_mi, br_mi]:
+			if m_n != null:
+				for ch in m_n.get_children():
+					if ch is StaticBody3D:
+						(ch as StaticBody3D).set_meta("interactable_seat", true)
+						(ch as StaticBody3D).set_meta("seat_label", lbl)
 	_add_box(g, "TopRail", Vector3(pw + 0.06, 0.06, 0.11), Vector3(0.0, 1.00, 0.21), pal["oak"], false, lbl)
 	for sx in [-pw * 0.44, pw * 0.44]:
 		_add_box(g, "SideSupport", Vector3(0.10, 0.96, 0.50), Vector3(float(sx), 0.48, 0.02), pal["oak"], false, lbl)
@@ -341,40 +366,351 @@ static func _add_church_pew(
 		_register_seat_slot(root_for_meta, origin + Vector3(0.0, 0.48, 0.0), yaw_deg, lbl)
 
 
+static func _get_simple_mat(key: String, col: Color, rough: float = 0.72, metal: float = 0.0, emis: Color = Color.BLACK, emis_e: float = 0.0) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = metal
+	if emis_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emis
+		m.emission_energy_multiplier = emis_e
+	_mat_cache[key] = m
+	return m
+
+
+static func _get_marbled_meat_mat(cured: bool = false) -> StandardMaterial3D:
+	var key := "pbr_meat_cured" if cured else "pbr_meat_raw"
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var res := 128
+	var img := Image.create(res, res, false, Image.FORMAT_RGB8)
+	var base_c := Color(0.46, 0.14, 0.10) if cured else Color(0.68, 0.11, 0.12)
+	var deep_c := Color(0.30, 0.08, 0.06) if cured else Color(0.46, 0.06, 0.07)
+	var fat_c := Color(0.86, 0.74, 0.56) if cured else Color(0.96, 0.90, 0.84)
+	for py in res:
+		for px in res:
+			var u := float(px) / float(res)
+			var v := float(py) / float(res)
+			# Organische Muskelfasern + feine weisse Fettmarmorierung
+			var fiber := sin(u * 26.0 + sin(v * 14.0) * 1.8) * 0.5 + 0.5
+			var vein_a := absf(sin((u * 3.8 + v * 2.4) * PI + sin(v * 9.0) * 0.9))
+			var vein_b := absf(sin((u * 5.2 - v * 4.1) * PI + cos(u * 11.0) * 0.7))
+			var marbling := 0.0
+			if vein_a < 0.095 or vein_b < 0.065:
+				marbling = clampf(1.0 - minf(vein_a / 0.095, vein_b / 0.065), 0.0, 1.0)
+			var c := deep_c.lerp(base_c, 0.42 + fiber * 0.58)
+			c = c.lerp(fat_c, marbling * (0.62 if cured else 0.85))
+			img.set_pixel(px, py, c)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color.WHITE
+	m.roughness = 0.44 if cured else 0.34
+	m.metallic = 0.0
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * 2.4
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[key] = m
+	return m
+
+
+static func _add_mesh_part(parent: Node3D, node_name: String, mesh: Mesh, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.scale = scl
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 26.0
+	mi.lod_bias = 4.0
+	parent.add_child(mi)
+	return mi
+
+
+static func _add_butcher_steak(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, scale_f: float = 1.0) -> Node3D:
+	# Erkennbares rohes T-Bone / Ribeye-Steak mit weissem Fettrand, Marmorierung & Markknochen
+	var g := Node3D.new()
+	g.name = node_name
+	g.position = pos
+	g.rotation_degrees.y = yaw_deg
+	g.scale = Vector3.ONE * scale_f
+	parent.add_child(g)
+	var raw_m := _get_marbled_meat_mat(false)
+	var fat_m := _get_simple_mat("pbr_meat_fat", Color(0.95, 0.90, 0.82), 0.48)
+	var bone_m := _get_simple_mat("pbr_meat_bone", Color(0.93, 0.89, 0.81), 0.56)
+	var marrow_m := _get_simple_mat("pbr_meat_marrow", Color(0.76, 0.34, 0.30), 0.42)
+	# Hauptlappen (abgerundetes Steak) + auesserer Fettrand
+	var outer_c := CylinderMesh.new()
+	outer_c.top_radius = 0.145; outer_c.bottom_radius = 0.15; outer_c.height = 0.056; outer_c.radial_segments = 14
+	_add_mesh_part(g, "FatRim", outer_c, Vector3(0.0, 0.028, 0.0), fat_m, Vector3.ZERO, Vector3(1.22, 1.0, 0.86))
+	var meat_c := CylinderMesh.new()
+	meat_c.top_radius = 0.130; meat_c.bottom_radius = 0.135; meat_c.height = 0.062; meat_c.radial_segments = 14
+	_add_mesh_part(g, "MeatCore", meat_c, Vector3(-0.008, 0.031, 0.0), raw_m, Vector3.ZERO, Vector3(1.16, 1.0, 0.80))
+	var lobe_c := CylinderMesh.new()
+	lobe_c.top_radius = 0.078; lobe_c.bottom_radius = 0.082; lobe_c.height = 0.060; lobe_c.radial_segments = 12
+	_add_mesh_part(g, "MeatLobe", lobe_c, Vector3(0.105, 0.030, 0.042), raw_m, Vector3.ZERO, Vector3(1.05, 1.0, 0.82))
+	# T-Knochen mit zentralem Markring
+	var b_cyl := CylinderMesh.new()
+	b_cyl.top_radius = 0.024; b_cyl.bottom_radius = 0.024; b_cyl.height = 0.068; b_cyl.radial_segments = 10
+	_add_mesh_part(g, "BoneEye", b_cyl, Vector3(0.048, 0.034, -0.020), bone_m)
+	var m_cyl := CylinderMesh.new()
+	m_cyl.top_radius = 0.011; m_cyl.bottom_radius = 0.011; m_cyl.height = 0.071; m_cyl.radial_segments = 8
+	_add_mesh_part(g, "BoneMarrow", m_cyl, Vector3(0.048, 0.0355, -0.020), marrow_m)
+	var b_bar := BoxMesh.new(); b_bar.size = Vector3(0.13, 0.065, 0.022)
+	_add_mesh_part(g, "BoneStem", b_bar, Vector3(0.075, 0.033, 0.018), bone_m, Vector3(0.0, 32.0, 0.0))
+	return g
+
+
+static func _add_butcher_ham_leg(parent: Node3D, node_name: String, pos: Vector3, rot_deg: Vector3, scale_f: float = 1.0, cured: bool = true, hanging: bool = false) -> Node3D:
+	# Erkennbare Schinkenkeule mit geraeucherter Schwarte, Schnittflaeche & vorstehendem Gelenkknochen
+	var g := Node3D.new()
+	g.name = node_name
+	g.position = pos
+	g.rotation_degrees = rot_deg
+	g.scale = Vector3.ONE * scale_f
+	parent.add_child(g)
+	var rind_m := _get_simple_mat("pbr_ham_rind" if cured else "pbr_raw_ham_rind", Color(0.42, 0.16, 0.09) if cured else Color(0.76, 0.24, 0.22), 0.46)
+	var cut_m := _get_marbled_meat_mat(cured)
+	var bone_m := _get_simple_mat("pbr_meat_bone", Color(0.93, 0.89, 0.81), 0.56)
+	var twine_m := _get_simple_mat("pbr_butcher_twine", Color(0.84, 0.78, 0.64), 0.90)
+	# Birnenfoermige Keule
+	var belly := SphereMesh.new()
+	belly.radius = 0.125; belly.height = 0.34; belly.radial_segments = 14; belly.rings = 8
+	_add_mesh_part(g, "HamBody", belly, Vector3(0.0, 0.0, 0.0), rind_m, Vector3.ZERO, Vector3(1.0, 1.0, 0.84))
+	# Angeschnittene rote Fleischflaeche seitlich
+	var cut_disc := CylinderMesh.new()
+	cut_disc.top_radius = 0.092; cut_disc.bottom_radius = 0.096; cut_disc.height = 0.05; cut_disc.radial_segments = 12
+	_add_mesh_part(g, "HamCutFace", cut_disc, Vector3(0.0, -0.09, 0.0), cut_m)
+	# Verjuengter Haxen-Hals + hervortretender Knochen mit Gelenkkopf
+	var shank := CylinderMesh.new()
+	shank.top_radius = 0.042; shank.bottom_radius = 0.088; shank.height = 0.16; shank.radial_segments = 10
+	_add_mesh_part(g, "HamShank", shank, Vector3(0.0, 0.18, 0.0), rind_m)
+	var bone_shaft := CylinderMesh.new()
+	bone_shaft.top_radius = 0.022; bone_shaft.bottom_radius = 0.026; bone_shaft.height = 0.14; bone_shaft.radial_segments = 8
+	_add_mesh_part(g, "HamBone", bone_shaft, Vector3(0.0, 0.29, 0.0), bone_m)
+	for kb_x in [-0.018, 0.018]:
+		var knob := SphereMesh.new(); knob.radius = 0.022; knob.height = 0.044; knob.radial_segments = 8; knob.rings = 5
+		_add_mesh_part(g, "Knuckle", knob, Vector3(float(kb_x), 0.355, 0.0), bone_m)
+	# Metzger-Garn (Bindfaden)
+	for ty in [-0.05, 0.04, 0.12]:
+		var band := CylinderMesh.new()
+		band.top_radius = 0.118 if absf(float(ty)) < 0.06 else 0.096
+		band.bottom_radius = band.top_radius
+		band.height = 0.012; band.radial_segments = 12
+		_add_mesh_part(g, "Twine", band, Vector3(0.0, float(ty), 0.0), twine_m, Vector3.ZERO, Vector3(1.0, 1.0, 0.85))
+	if hanging:
+		var loop := CylinderMesh.new(); loop.top_radius = 0.008; loop.bottom_radius = 0.008; loop.height = 0.12; loop.radial_segments = 6
+		_add_mesh_part(g, "HangLoop", loop, Vector3(0.0, 0.40, 0.0), twine_m)
+	return g
+
+
+static func _add_butcher_sausage_links(parent: Node3D, node_name: String, pos: Vector3, yaw_deg: float, count: int = 3) -> Node3D:
+	var g := Node3D.new()
+	g.name = node_name
+	g.position = pos
+	g.rotation_degrees.y = yaw_deg
+	parent.add_child(g)
+	var saus_m := _get_simple_mat("pbr_sausage", Color(0.56, 0.18, 0.12), 0.38)
+	var twine_m := _get_simple_mat("pbr_butcher_twine", Color(0.84, 0.78, 0.64), 0.90)
+	for i in count:
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.026; cap.height = 0.135; cap.radial_segments = 8; cap.rings = 4
+		var ox := (float(i) - float(count - 1) * 0.5) * 0.118
+		var oz := sin(float(i) * 1.15) * 0.028
+		_add_mesh_part(g, "Sausage_%d" % i, cap, Vector3(ox, 0.028, oz), saus_m, Vector3(0.0, 12.0 if i % 2 == 0 else -12.0, 90.0))
+		if i < count - 1:
+			var knot := SphereMesh.new(); knot.radius = 0.011; knot.height = 0.022; knot.radial_segments = 6; knot.rings = 4
+			_add_mesh_part(g, "Knot_%d" % i, knot, Vector3(ox + 0.059, 0.028, oz), twine_m)
+	return g
+
+
+static func populate_cabinet_3d_items(contents_root: Node3D, slots: Array, w: float, h: float, depth: float) -> void:
+	if contents_root == null or not is_instance_valid(contents_root):
+		return
+	for ch in contents_root.get_children():
+		contents_root.remove_child(ch)
+		ch.queue_free()
+	var shelf_ys := [0.16, h * 0.39 + 0.02, h * 0.68 + 0.02]
+	var inner_w := maxf(0.42, w - 0.18)
+	var col_xs := [-inner_w * 0.30, 0.0, inner_w * 0.30]
+	var slot_idx := 0
+	for s_v in slots:
+		if slot_idx >= 9:
+			break
+		if not (s_v is Dictionary):
+			continue
+		var sd: Dictionary = s_v
+		var iid := str(sd.get("id", ""))
+		var qty := int(sd.get("count", 0))
+		if iid.is_empty() or qty <= 0:
+			continue
+		var row := slot_idx / 3
+		var col := slot_idx % 3
+		var ipos := Vector3(col_xs[col], shelf_ys[mini(row, shelf_ys.size() - 1)], 0.01)
+		_spawn_cabinet_item_prop(contents_root, "ShelfItem_%d_%s" % [slot_idx, iid], iid, qty, ipos, minf(inner_w / 3.2, depth * 0.72))
+		slot_idx += 1
+
+
+static func _spawn_cabinet_item_prop(parent: Node3D, node_name: String, item_id: String, qty: int, pos: Vector3, max_span: float) -> void:
+	var g := Node3D.new()
+	g.name = node_name
+	g.position = pos
+	parent.add_child(g)
+	var il := item_id.to_lower()
+	if il.contains("fleisch") or il.contains("gefluegel"):
+		_add_butcher_steak(g, "MeatProp", Vector3(0.0, 0.0, 0.0), 18.0, clampf(max_span / 0.36, 0.45, 0.78))
+	elif il == "brot" or il.contains("beeren") or il.contains("pilz"):
+		var bread_m := _get_simple_mat("cab_bread", Color(0.76, 0.52, 0.24), 0.84)
+		var crust_m := _get_simple_mat("cab_crust", Color(0.56, 0.34, 0.14), 0.88)
+		var loaf := SphereMesh.new(); loaf.radius = 0.085; loaf.height = 0.12; loaf.radial_segments = 10; loaf.rings = 6
+		_add_mesh_part(g, "Loaf", loaf, Vector3(0.0, 0.048, 0.0), bread_m, Vector3.ZERO, Vector3(1.25, 0.78, 0.88))
+		if qty >= 2:
+			_add_mesh_part(g, "Loaf2", loaf, Vector3(0.02, 0.115, -0.02), crust_m, Vector3(0.0, 22.0, 0.0), Vector3(1.10, 0.72, 0.82))
+	elif il.contains("trank") or il.contains("wasser") or il.contains("elixier") or il.contains("sud"):
+		var liq_col := Color(0.86, 0.18, 0.22) if il.contains("heil") else (Color(0.20, 0.78, 0.36) if il.contains("ausdauer") or il.contains("kraeuter") else Color(0.20, 0.72, 0.96))
+		var flask_m := _get_simple_mat("cab_flask_" + liq_col.to_html(false), liq_col, 0.16, 0.05, liq_col, 0.55)
+		var cork_m := _get_simple_mat("cab_cork", Color(0.58, 0.42, 0.24), 0.90)
+		var n_bottles := mini(2, maxi(1, qty))
+		for bi in n_bottles:
+			var bx := -0.048 + float(bi) * 0.096 if n_bottles > 1 else 0.0
+			var body := SphereMesh.new(); body.radius = 0.048; body.height = 0.11; body.radial_segments = 10; body.rings = 6
+			_add_mesh_part(g, "FlaskBody_%d" % bi, body, Vector3(bx, 0.055, 0.0), flask_m)
+			var neck := CylinderMesh.new(); neck.top_radius = 0.017; neck.bottom_radius = 0.024; neck.height = 0.058; neck.radial_segments = 8
+			_add_mesh_part(g, "FlaskNeck_%d" % bi, neck, Vector3(bx, 0.125, 0.0), flask_m)
+			var cork := CylinderMesh.new(); cork.top_radius = 0.015; cork.bottom_radius = 0.013; cork.height = 0.022; cork.radial_segments = 8
+			_add_mesh_part(g, "FlaskCork_%d" % bi, cork, Vector3(bx, 0.162, 0.0), cork_m)
+	elif il in ["eisen", "kupfer", "silber", "gold", "umbrakit", "kohle", "kristall", "stein"]:
+		var col_map := {
+			"eisen": Color(0.68, 0.72, 0.78), "kupfer": Color(0.82, 0.44, 0.24),
+			"silber": Color(0.86, 0.90, 0.95), "gold": Color(0.96, 0.78, 0.24),
+			"umbrakit": Color(0.18, 0.56, 0.96), "kohle": Color(0.16, 0.16, 0.19),
+			"kristall": Color(0.38, 0.84, 0.98), "stein": Color(0.56, 0.58, 0.60),
+		}
+		var ic: Color = col_map.get(il, Color(0.68, 0.72, 0.78))
+		var is_metal := il in ["eisen", "kupfer", "silber", "gold", "umbrakit"]
+		var em_e := 0.75 if il in ["umbrakit", "kristall"] else 0.0
+		var ing_m := _get_simple_mat("cab_ingot_" + il, ic, 0.34 if is_metal else 0.82, 0.82 if is_metal else 0.0, ic, em_e)
+		var bm := BoxMesh.new(); bm.size = Vector3(0.135, 0.044, 0.068)
+		var layers := mini(3, maxi(1, qty))
+		for li in layers:
+			var ly := 0.022 + float(li) * 0.044
+			var yaw_i := 14.0 if (li % 2 == 1) else -6.0
+			_add_mesh_part(g, "Ingot_%d" % li, bm, Vector3(0.0, ly, 0.0), ing_m, Vector3(0.0, yaw_i, 0.0))
+	elif il.contains("holz") or il.contains("bretter"):
+		var wood_m := _get_simple_mat("cab_plank", Color(0.64, 0.45, 0.26), 0.86)
+		var pm := BoxMesh.new(); pm.size = Vector3(0.17, 0.032, 0.095)
+		for pi in mini(3, maxi(1, qty)):
+			_add_mesh_part(g, "Plank_%d" % pi, pm, Vector3(0.0, 0.016 + float(pi) * 0.034, 0.0), wood_m, Vector3(0.0, float(pi) * 8.0 - 6.0, 0.0))
+	elif il.begins_with("kleidung_"):
+		var cloth_m := _get_simple_mat("cab_cloth", Color(0.18, 0.46, 0.78), 0.90)
+		var trim_m := _get_simple_mat("cab_cloth_trim", Color(0.86, 0.70, 0.28), 0.65)
+		var fm := BoxMesh.new(); fm.size = Vector3(0.16, 0.075, 0.13)
+		_add_mesh_part(g, "FoldedGarment", fm, Vector3(0.0, 0.038, 0.0), cloth_m, Vector3(0.0, 10.0, 0.0))
+		var tm := BoxMesh.new(); tm.size = Vector3(0.164, 0.018, 0.032)
+		_add_mesh_part(g, "FoldedRibbon", tm, Vector3(0.0, 0.044, 0.0), trim_m, Vector3(0.0, 10.0, 0.0))
+	else:
+		# Allgemeiner Vorratsbeutel / Holzkistchen
+		var box_m := _get_simple_mat("cab_misc_pouch", Color(0.54, 0.40, 0.26), 0.86)
+		var band_m := _get_simple_mat("cab_misc_band", Color(0.22, 0.52, 0.84), 0.72)
+		var sm := BoxMesh.new(); sm.size = Vector3(0.13, 0.11, 0.11)
+		_add_mesh_part(g, "SupplyBox", sm, Vector3(0.0, 0.055, 0.0), box_m)
+		var bm2 := BoxMesh.new(); bm2.size = Vector3(0.136, 0.024, 0.116)
+		_add_mesh_part(g, "SupplyBand", bm2, Vector3(0.0, 0.062, 0.0), band_m)
+
+
 static func _add_shelf(parent: Node3D, node_name: String, origin: Vector3, yaw_deg: float, w: float, h: float, pal: Dictionary, add_col: bool, lbl: String, root_for_meta: Node3D = null) -> void:
-	# Erkennbarer, hochwertiger Doppeltuer-Holzschrank mit Kranz, Sockel, Rahmen, Scharnieren & Messinggriffen (v0.56.0)
+	# Echter hohler Doppeltuer-Holzschrank mit animierbaren Fluegeltueren, Regalböden & 3D-Inhalt (Step 5)
 	var g := Node3D.new()
 	g.name = node_name
 	g.position = origin
 	g.rotation_degrees.y = yaw_deg
 	parent.add_child(g)
 	var depth := 0.48
-	# Korpus + Sockel + Dachkranz
-	_add_box(g, "Body", Vector3(w, h - 0.12, depth), Vector3(0.0, (h - 0.12) * 0.5 + 0.06, 0.0), pal["oak"], add_col, lbl, "holzbretter", 2, 3)
+	var wall_t := 0.055
+	var dark_in := _get_simple_mat("cab_dark_interior", Color(0.16, 0.11, 0.08), 0.94)
+	# Hohler Korpus (Rueckwand, Seitenwaende, Boden, Deckplatte, 2 Innenregale, Sockel, Kranz)
+	var body_h := h - 0.12
+	var body_cy := body_h * 0.5 + 0.06
+	_add_box(g, "BackPanel", Vector3(w, body_h, wall_t), Vector3(0.0, body_cy, -depth * 0.5 + wall_t * 0.5), dark_in, false, lbl)
+	_add_box(g, "SideLeft", Vector3(wall_t, body_h, depth), Vector3(-w * 0.5 + wall_t * 0.5, body_cy, 0.0), pal["oak"], false, lbl)
+	_add_box(g, "SideRight", Vector3(wall_t, body_h, depth), Vector3(w * 0.5 - wall_t * 0.5, body_cy, 0.0), pal["oak"], false, lbl)
+	_add_box(g, "BottomBoard", Vector3(w - wall_t * 1.5, 0.05, depth - wall_t), Vector3(0.0, 0.12, 0.01), pal["wood"], false, lbl)
+	_add_box(g, "ShelfBoard_0", Vector3(w - wall_t * 1.8, 0.04, depth - wall_t * 1.4), Vector3(0.0, h * 0.39, -0.01), pal["wood"], false, lbl)
+	_add_box(g, "ShelfBoard_1", Vector3(w - wall_t * 1.8, 0.04, depth - wall_t * 1.4), Vector3(0.0, h * 0.68, -0.01), pal["wood"], false, lbl)
+	_add_box(g, "TopBoard", Vector3(w, 0.06, depth), Vector3(0.0, h - 0.09, 0.0), pal["oak"], false, lbl)
 	_add_box(g, "Plinth", Vector3(w + 0.06, 0.08, depth + 0.05), Vector3(0.0, 0.04, 0.01), pal["oak"], false, lbl)
 	_add_box(g, "Crown", Vector3(w + 0.10, 0.09, depth + 0.08), Vector3(0.0, h - 0.045, 0.02), pal["oak"], false, lbl)
-	# Zwei klar abgegrenzte Schranktueren vorne (+Z) mit Fuellung, Beschlaegen & Messinggriffen
-	var door_w := (w - 0.14) * 0.5
+
+	# 3D-Inhalts-Container auf den Regalböden (wird von WorldStructures passend zum Inhalt gefuellt!)
+	var contents_root := Node3D.new()
+	contents_root.name = "CabinetContents"
+	g.add_child(contents_root)
+
+	# Zwei echte animierte Fluegeltueren mit Scharnier-Pivots aussen (+Z vorne)
+	var door_w := (w - 0.12) * 0.5
 	var door_h := h - 0.28
 	var door_y := h * 0.5
+	var left_pivot := Node3D.new()
+	left_pivot.name = "LeftDoorPivot"
+	left_pivot.position = Vector3(-w * 0.5 + 0.04, door_y, depth * 0.5 + 0.01)
+	g.add_child(left_pivot)
+	var right_pivot := Node3D.new()
+	right_pivot.name = "RightDoorPivot"
+	right_pivot.position = Vector3(w * 0.5 - 0.04, door_y, depth * 0.5 + 0.01)
+	g.add_child(right_pivot)
+
 	for side_i in [-1, 1]:
-		var sx := float(side_i) * (door_w * 0.5 + 0.02)
-		_add_box(g, "CabinetDoor_%d" % side_i, Vector3(door_w, door_h, 0.04), Vector3(sx, door_y, depth * 0.5 + 0.02), pal["wood"], false, lbl)
-		# Vertiefte Kassetten-Leiste
-		_add_box(g, "DoorTrimTop_%d" % side_i, Vector3(door_w - 0.08, 0.05, 0.02), Vector3(sx, door_y + door_h * 0.34, depth * 0.5 + 0.045), pal["oak"], false, lbl)
-		_add_box(g, "DoorTrimBot_%d" % side_i, Vector3(door_w - 0.08, 0.05, 0.02), Vector3(sx, door_y - door_h * 0.34, depth * 0.5 + 0.045), pal["oak"], false, lbl)
-		# Messinggriff nahe der Tuer-Mitte
-		var knob_x := float(side_i) * 0.075
-		_add_box(g, "BrassHandle_%d" % side_i, Vector3(0.032, 0.11, 0.045), Vector3(knob_x, door_y, depth * 0.5 + 0.055), pal["brass"], false, lbl)
-		# Scharniere aussen
-		var hinge_x := float(side_i) * (w * 0.5 - 0.05)
-		for hy in [door_y - door_h * 0.30, door_y + door_h * 0.30]:
-			_add_box(g, "Hinge_%d" % side_i, Vector3(0.08, 0.04, 0.03), Vector3(hinge_x, float(hy), depth * 0.5 + 0.04), pal["iron"], false, lbl)
+		var piv: Node3D = left_pivot if side_i == -1 else right_pivot
+		var inward := -float(side_i) # +1 fuer linke Tuer (waechst nach +X), -1 fuer rechte Tuer (waechst nach -X)
+		var leaf_cx := inward * (door_w * 0.5)
+		_add_box(piv, "CabinetDoor_%d" % side_i, Vector3(door_w, door_h, 0.04), Vector3(leaf_cx, 0.0, 0.01), pal["wood"], false, lbl)
+		_add_box(piv, "DoorTrimTop_%d" % side_i, Vector3(door_w - 0.08, 0.05, 0.02), Vector3(leaf_cx, door_h * 0.34, 0.035), pal["oak"], false, lbl)
+		_add_box(piv, "DoorTrimBot_%d" % side_i, Vector3(door_w - 0.08, 0.05, 0.02), Vector3(leaf_cx, -door_h * 0.34, 0.035), pal["oak"], false, lbl)
+		var knob_x := inward * (door_w - 0.075)
+		_add_box(piv, "BrassHandle_%d" % side_i, Vector3(0.032, 0.11, 0.045), Vector3(knob_x, 0.0, 0.045), pal["brass"], false, lbl)
+		for hy in [-door_h * 0.30, door_h * 0.30]:
+			_add_box(piv, "Hinge_%d" % side_i, Vector3(0.08, 0.04, 0.03), Vector3(inward * 0.02, float(hy), 0.03), pal["iron"], false, lbl)
+
+	# Solider Interaktions-Collider fuer den Schrank (Fokus-Prioritaet vor Etagenbett!)
+	var cab_sb: StaticBody3D = null
+	if add_col:
+		cab_sb = StaticBody3D.new()
+		cab_sb.name = "CabinetCollider"
+		cab_sb.collision_layer = 1
+		cab_sb.set_meta("interactable_container", true)
+		cab_sb.set_meta("is_cabinet", true)
+		cab_sb.set_meta("village_structure", true)
+		cab_sb.set_meta("structure_label", lbl)
+		ModularBuildingSystem.make_breakable_part(g, cab_sb, lbl, 2, "holzbretter", 2)
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(w + 0.04, h, depth + 0.12)
+		cs.shape = bx
+		cs.position = Vector3(0.0, h * 0.5, 0.03)
+		cab_sb.add_child(cs)
+		g.add_child(cab_sb)
+
 	# Deko oben auf dem Schrank (Krug + kleine Holzkiste)
 	_add_cyl(g, "Jar", 0.08, 0.07, 0.20, Vector3(-w * 0.24, h + 0.10, 0.02), pal["clay"], false, lbl, "stein", 10)
 	_add_box(g, "CrateProp", Vector3(0.24, 0.16, 0.20), Vector3(w * 0.22, h + 0.08, 0.02), pal["wood"], false, lbl)
 	if root_for_meta != null:
-		_register_cabinet_slot(root_for_meta, origin + Vector3(0.0, 0.85, 0.0), lbl)
+		_register_cabinet_slot(root_for_meta, origin + Vector3(0.0, 0.85, 0.0), lbl, {
+			"cabinet_node": g,
+			"left_door_pivot": left_pivot,
+			"right_door_pivot": right_pivot,
+			"contents_root": contents_root,
+			"collider": cab_sb,
+			"width": w,
+			"height": h,
+			"depth": depth,
+		})
+
 
 
 static func _add_weapon_rack(parent: Node3D, node_name: String, origin: Vector3, yaw_deg: float, pal: Dictionary, add_col: bool, lbl: String) -> void:
@@ -494,10 +830,15 @@ static func populate_catalog_interior(building_id: String, root: Node3D, add_col
 		_add_anvil_block(furn, "InnerAnvilBlock", Vector3(0.95, fy, -0.35), -90.0, pal, add_collision, "Schmiede · Innen-Amboss")
 		_add_box(furn, "CoalBin", Vector3(0.76, 0.52, 0.62), Vector3(0.95, fy + 0.26, 1.35), pal["oak"], add_collision, "Schmiede · Kohlenkiste", "holzbretter", 2, 2)
 		_add_box(furn, "CoalFill", Vector3(0.64, 0.10, 0.50), Vector3(0.95, fy + 0.52, 1.35), pal["coal"], false, "Schmiede · Kohle")
-		_add_shelf(furn, "ToolShelf", Vector3(-2.95, fy, -0.25), 90.0, 1.15, 1.65, pal, add_collision, "Schmiede · Werkzeugschrank", root)
-		_add_box(furn, "WoodStool", Vector3(0.36, 0.44, 0.36), Vector3(-2.15, fy + 0.22, -0.85), pal["oak"], add_collision, "Schmiede · Hocker")
+		_add_shelf(furn, "ToolShelf", Vector3(-2.95, fy, -0.42), 90.0, 1.12, 1.65, pal, add_collision, "Schmiede · Werkzeugschrank", root)
+		var stool_mi := _add_box(furn, "WoodStool", Vector3(0.36, 0.44, 0.36), Vector3(-2.15, fy + 0.22, -0.85), pal["oak"], add_collision, "Schmiede · Hocker")
+		if add_collision and stool_mi != null:
+			var stcol := stool_mi.get_node_or_null("WoodStool_Col") as StaticBody3D
+			if stcol != null:
+				stcol.set_meta("interactable_seat", true)
+				stcol.set_meta("seat_label", "Schmiede · Hocker")
 		_register_seat_slot(root, Vector3(-2.15, fy + 0.46, -0.85), 90.0, "Schmiede · Hocker", "stool")
-		_add_bunk_bed(furn, root, "WoodenBunkBed", Vector3(-2.42, fy, 1.38), 90.0, pal, add_collision, "Schmiede", "fabric_red", "fabric_blue", Vector2(0.90, 0.86))
+		_add_bunk_bed(furn, root, "WoodenBunkBed", Vector3(-2.40, fy, 1.50), 90.0, pal, add_collision, "Schmiede", "fabric_red", "fabric_blue", Vector2(0.86, 0.84))
 		# Arbeitsplatz am offenen Aussen-Amboss des GLBs (x=3.60, z=0.55)
 		root.set_meta("work_pos_local", Vector3(3.60, fy, 1.48))
 		root.set_meta("work_look_local", Vector3(3.60, 1.05, 0.55))
@@ -512,8 +853,8 @@ static func populate_catalog_interior(building_id: String, root: Node3D, add_col
 		_add_bed(furn, Vector3(-1.26, fy, -1.15), 0.0, pal, add_collision, "Bauernhaus", "fabric_red", root, "WoodenBed_1", Vector2(0.86, 0.90))
 		_add_bunk_bed(furn, root, "WoodenBunkBed_2", Vector3(-1.86, fy, 1.25), 90.0, pal, add_collision, "Bauernhaus", "fabric_sand", "fabric_blue", Vector2(0.92, 0.90))
 		_add_table(furn, "DiningTable", Vector3(1.85, fy, 0.45), Vector2(1.04, 0.76), 0.76, pal, add_collision, "Bauernhaus · Esstisch", true)
-		_add_chair(furn, "Chair_0", Vector3(1.18, fy, 0.45), 90.0, pal, add_collision, "Bauernhaus · Holzstuhl")
-		_add_chair(furn, "Chair_1", Vector3(1.85, fy, 1.08), 180.0, pal, add_collision, "Bauernhaus · Holzstuhl")
+		_add_chair(furn, "Chair_0", Vector3(1.18, fy, 0.45), 90.0, pal, add_collision, "Bauernhaus · Holzstuhl", root)
+		_add_chair(furn, "Chair_1", Vector3(1.85, fy, 1.08), 180.0, pal, add_collision, "Bauernhaus · Holzstuhl", root)
 		_add_shelf(furn, "Cupboard", Vector3(1.18, fy, -1.86), 0.0, 1.10, 1.82, pal, add_collision, "Bauernhaus · Vorratsschrank", root)
 		_add_box(furn, "HearthStove", Vector3(0.86, 0.92, 0.68), Vector3(2.26, fy + 0.46, -1.52), pal["stone"], add_collision, "Bauernhaus · Herdofen", "stein", 4, 3)
 		_add_box(furn, "HearthEmber", Vector3(0.46, 0.16, 0.18), Vector3(2.26, fy + 0.42, -1.16), pal["ember"], false, "Bauernhaus · Glut")
@@ -650,21 +991,29 @@ static func populate_modular_interior(building_id: String, root: Node3D, add_col
 		# Innenraum (Tuer (-1.0, 0.55, 2.0) bleibt frei!)
 		_add_box(furn, "ButcherBlock", Vector3(0.68, 0.86, 0.68), Vector3(0.30, fy + 0.43, -0.35), pal["oak"], add_collision, "Metzger · Hackblock", "holz", 3, 3)
 		_add_box(furn, "BlockTop", Vector3(0.72, 0.12, 0.72), Vector3(0.30, fy + 0.86, -0.35), pal["wood"], false, "Metzger · Hackblock")
-		_add_box(furn, "CleaverBlade", Vector3(0.26, 0.02, 0.12), Vector3(0.17, fy + 0.93, -0.25), pal["iron"], false, "Metzger · Hackmesser", "eisen")
-		_add_box(furn, "BlockMeat", Vector3(0.28, 0.10, 0.22), Vector3(0.41, fy + 0.97, -0.42), pal["meat"], false, "Metzger · Fleischstück")
+		_add_box(furn, "CleaverBlade", Vector3(0.26, 0.02, 0.12), Vector3(0.14, fy + 0.93, -0.22), pal["iron"], false, "Metzger · Hackmesser", "eisen")
+		_add_box(furn, "CleaverHandle", Vector3(0.14, 0.032, 0.036), Vector3(-0.02, fy + 0.932, -0.20), pal["oak"], false, "Metzger · Hackmesser")
+		# Echtes 3D-Steak mit Marmorierung, Fettrand & Markknochen auf dem Hackblock
+		_add_butcher_steak(furn, "BlockMeat", Vector3(0.42, fy + 0.92, -0.42), 24.0, 1.05)
 		_add_box(furn, "ButcherCounter", Vector3(1.55, 0.92, 0.62), Vector3(0.75, fy + 0.46, 1.05), pal["wood"], add_collision, "Metzger · Verkaufstresen", "holzbretter", 2, 3)
-		_add_box(furn, "CounterBoard", Vector3(0.56, 0.04, 0.38), Vector3(0.52, fy + 0.94, 1.05), pal["oak"], false, "Metzger · Schneidebrett")
-		_add_box(furn, "CounterMeat_0", Vector3(0.30, 0.11, 0.22), Vector3(0.52, fy + 1.01, 1.05), pal["meat"], false, "Metzger · Auslage")
-		_add_box(furn, "CounterMeat_1", Vector3(0.26, 0.10, 0.20), Vector3(1.12, fy + 0.97, 1.02), pal["meat"], false, "Metzger · Auslage")
-		# Fleisch-Haengegestell hinten
+		_add_box(furn, "CounterBoard", Vector3(0.64, 0.04, 0.40), Vector3(0.46, fy + 0.94, 1.05), pal["oak"], false, "Metzger · Schneidebrett")
+		# Frische 3D-Auslage auf dem Verkaufstresen: 2 marmorierte Steaks, 1 Schinkenkeule & Wurstkette!
+		_add_butcher_steak(furn, "CounterMeat_0", Vector3(0.34, fy + 0.96, 1.03), -16.0, 0.92)
+		_add_butcher_steak(furn, "CounterMeat_0b", Vector3(0.62, fy + 0.96, 1.08), 32.0, 0.85)
+		_add_butcher_ham_leg(furn, "CounterMeat_1", Vector3(1.06, fy + 1.01, 1.04), Vector3(0.0, 22.0, 82.0), 0.92, false, false)
+		_add_butcher_sausage_links(furn, "CounterSausages", Vector3(1.26, fy + 0.93, 1.16), -18.0, 3)
+		# Fleisch-Haengegestell hinten mit echten geraeucherten 3D-Schinkenkeulen & Wuersten
 		_add_box(furn, "HangingRackPostL", Vector3(0.10, 1.98, 0.10), Vector3(-1.05, fy + 0.99, -1.55), pal["oak"], add_collision, "Metzger · Fleisch-Hängegestell")
 		_add_box(furn, "HangingRackPostR", Vector3(0.10, 1.98, 0.10), Vector3(0.35, fy + 0.99, -1.55), pal["oak"], add_collision, "Metzger · Fleisch-Hängegestell")
 		_add_box(furn, "HangingRackBar", Vector3(1.52, 0.09, 0.09), Vector3(-0.35, fy + 1.94, -1.55), pal["oak"], false, "Metzger · Fleisch-Hängegestell")
-		for hx in [-0.72, -0.35, 0.02]:
-			_add_box(furn, "IronHook", Vector3(0.03, 0.20, 0.03), Vector3(float(hx), fy + 1.82, -1.55), pal["iron"], false, "Metzger · Fleischerhaken")
-			_add_box(furn, "CuredCut", Vector3(0.18, 0.42, 0.14), Vector3(float(hx), fy + 1.54, -1.55), pal["meat"], false, "Metzger · Räucherware")
-		_add_shelf(furn, "ButcherShelf", Vector3(-1.42, fy, -0.75), 90.0, 1.05, 1.65, pal, add_collision, "Metzger · Regal")
+		var ham_idx := 0
+		for hx in [-0.74, -0.35, 0.04]:
+			_add_box(furn, "IronHook_%d" % ham_idx, Vector3(0.03, 0.18, 0.03), Vector3(float(hx), fy + 1.84, -1.55), pal["iron"], false, "Metzger · Fleischerhaken")
+			_add_butcher_ham_leg(furn, "CuredCut_%d" % ham_idx, Vector3(float(hx), fy + 1.44, -1.55), Vector3(0.0, float(ham_idx) * 28.0 - 20.0, 0.0), 0.98 if ham_idx == 1 else 0.90, true, true)
+			ham_idx += 1
+		_add_shelf(furn, "ButcherShelf", Vector3(-1.42, fy, -0.75), 90.0, 1.05, 1.65, pal, add_collision, "Metzger · Vorratsschrank", root)
 		_add_cyl(furn, "SaltBarrel", 0.28, 0.30, 0.68, Vector3(-1.38, fy + 0.34, 0.08), pal["oak"], add_collision, "Metzger · Pökelfass", "holz", 12)
+		_add_bed(furn, Vector3(1.32, fy, -1.20), 0.0, pal, add_collision, "Metzger", "fabric_red", root, "ButcherBed", Vector2(0.74, 0.74))
 		_add_lamp(furn, Vector3(0.0, 2.85, 0.0), Color(1.0, 0.76, 0.42), 1.8, 8.0)
 		root.set_meta("work_pos_local", Vector3(-0.55, fy, -0.35))
 		root.set_meta("work_look_local", Vector3(0.30, fy + 0.90, -0.35))
@@ -681,6 +1030,7 @@ static func _build_watchtower_interior(root: Node3D, add_collision: bool, pal: D
 	# Erdgeschoss-Ausstattung (Durchgang x in [-1.6, -0.4], z in [0.5, 2.0] frei!)
 	_add_weapon_rack(furn, "GuardWeaponRack", Vector3(1.45, 0.55, 1.38), -90.0, pal, add_collision, "Stein-Wachturm · Waffenständer")
 	_add_table(furn, "GuardDesk", Vector3(-1.42, 0.55, -1.42), Vector2(0.88, 0.62), 0.76, pal, add_collision, "Stein-Wachturm · Wachpult", true)
+	_add_bunk_bed(furn, root, "GuardBunkBed", Vector3(1.44, 0.55, -1.36), 0.0, pal, add_collision, "Stein-Wachturm", "fabric_blue", "fabric_blue", Vector2(0.72, 0.72))
 	_add_lamp(furn, Vector3(0.0, 3.10, 0.0), Color(1.0, 0.80, 0.48), 1.9, 9.0)
 	_add_lamp(furn, Vector3(0.0, 6.20, 0.0), Color(1.0, 0.80, 0.48), 1.6, 8.5)
 

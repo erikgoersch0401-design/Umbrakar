@@ -759,9 +759,15 @@ OUTFIT_TEXTURE_SPECS = {
         "trousers": "#3B2B22", "boots": "#261D17",
         "skin": "#E2B996", "hair": "#6E3824", "weave": 0.040,
     },
+    "baumeister": {
+        "gender": "male", "has_beard": True, "garment": "merchant_vest",
+        "shirt": "#163A5F", "trim": "#D29B44", "accent": "#7C4E28",
+        "trousers": "#2C3542", "boots": "#221A14",
+        "skin": "#DDB38E", "hair": "#47311E", "weave": 0.048,
+    },
 }
 
-# Mapping of all 11 wearable player torso clothing items -> outfit spec key
+# Mapping of all 12 wearable player torso clothing items -> outfit spec key
 PLAYER_TORSO_ITEM_TO_SPEC = {
     "kleidung_mantel_festlich": "buergermeister",
     "kleidung_brustpanzer_wache": "wache",
@@ -774,6 +780,7 @@ PLAYER_TORSO_ITEM_TO_SPEC = {
     "kleidung_kleid_hexe": "hexe",
     "kleidung_bluse_schuerze": "baeuerin",
     "kleidung_jacke_laterne": "laternenmeisterin",
+    "kleidung_zunftweste_baumeister": "baumeister",
 }
 
 

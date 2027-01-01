@@ -748,6 +748,41 @@ static func _attach_roof_gables(building_id: String, root: Node3D, add_collision
 			sb.add_child(cs)
 			grp.add_child(sb)
 
+	# Step 5 Grafikfehler-Fix: Trauf- & First-Lichtspalte zwischen Oberwand und Dach sauber schliessen
+	var timber_mat := StandardMaterial3D.new()
+	_apply_pbr_set(timber_mat, "res://assets/models/buildings/haus_bauer_timber_oak_beam", "png", Color(0.56, 0.42, 0.28), 0.90)
+	timber_mat.uv1_triplanar = true
+	timber_mat.uv1_scale = Vector3.ONE * 0.75
+	timber_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	HollowMaterials.harden_material_sharpness(timber_mat)
+
+	var x_min := float(gable_specs[0]["x"])
+	var x_max := float(gable_specs[gable_specs.size() - 1]["x"])
+	var span_x := maxf(1.8, absf(x_max - x_min) + 0.28)
+	var mid_x := (x_min + x_max) * 0.5
+	var base_y_g := float(gable_specs[0]["y"])
+	var half_z_g := float(gable_specs[0]["w"]) * 0.5 - 0.16
+	var ridge_y := base_y_g + float(gable_specs[0]["h"]) - 0.08
+	for side_z in [-half_z_g, half_z_g]:
+		var eave := MeshInstance3D.new()
+		eave.name = "EaveSeal_%s" % ("S" if float(side_z) > 0.0 else "N")
+		var ebm := BoxMesh.new()
+		ebm.size = Vector3(span_x, 0.34, 0.34)
+		eave.mesh = ebm
+		eave.material_override = timber_mat
+		eave.position = Vector3(mid_x, base_y_g + 0.20, float(side_z))
+		eave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		grp.add_child(eave)
+	var ridge := MeshInstance3D.new()
+	ridge.name = "RidgeSeal"
+	var rbm := BoxMesh.new()
+	rbm.size = Vector3(span_x + 0.12, 0.24, 0.32)
+	ridge.mesh = rbm
+	ridge.material_override = timber_mat
+	ridge.position = Vector3(mid_x, ridge_y, 0.0)
+	ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	grp.add_child(ridge)
+
 
 static func _build_windmill_sails_node() -> Node3D:
 	var hub := Node3D.new()
@@ -837,7 +872,7 @@ static func make_breakable_part(
 	collider_sb.set_meta("module_label", label)
 
 
-## Verarbeitet einen Treffer auf ein einzelnes Gebaeudemodul -> gibt bei Zerstoerung die 3D-Drops zurueck!
+## Verarbeitet einen Treffer auf ein einzelnes Gebaeudemodul -> gibt bei Zerstoerung die 3D-Drops & Reparatur-Metadaten zurueck!
 static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 	if part_node == null or not is_instance_valid(part_node) or not part_node.has_meta("modular_part"):
 		return {"hit": false}
@@ -855,6 +890,20 @@ static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 	if hp <= 0:
 		var drop_id := str(part_node.get_meta("drop_id", "holz"))
 		var drop_cnt := int(part_node.get_meta("drop_count", 2))
+		var repair_spec := {
+			"part_name": str(part_node.name),
+			"parent_node": part_node.get_parent(),
+			"mod_id": str(part_node.get_meta("mod_id", "")),
+			"building_id": str(part_node.get_meta("building_id", "")),
+			"local_pos": part_node.position,
+			"local_rot_deg": part_node.rotation_degrees,
+			"local_scale": part_node.scale,
+			"label": label,
+			"max_hp": max_hp,
+			"drop_id": drop_id,
+			"drop_count": drop_cnt,
+			"world_pos": drop_pos,
+		}
 		# Falls das Bauteil Teil eines statischen Visual-Batches ist, Batch sauber aufloesen
 		var unbaked_roots: Dictionary = {}
 		if part_node.has_meta("_batched_root"):
@@ -879,6 +928,7 @@ static func damage_module_part(part_node: Node3D, dmg: int = 1) -> Dictionary:
 			"label": label,
 			"drop_pos": drop_pos,
 			"drops": [{"id": drop_id, "count": drop_cnt}],
+			"repair_spec": repair_spec,
 		}
 	part_node.set_meta("module_hp", hp)
 	return {
@@ -897,6 +947,8 @@ const _DEFAULT_BATCH_SKIP_SUBSTRINGS := [
 	"vaultdoor", "securitycamera", "winchcable", "winchdrum", "guidesheave",
 	"bunkerdoor", "campfireflame", "keycard_beacon", "lanternglass", "lampglass",
 	"fixtureglass", "fishingboat", "lantern", "lamp", "beacon",
+	"leftdoorpivot", "rightdoorpivot", "cabinetcontents", "cabinetdoor",
+	"dorfwegweiser", "signboard", "signpost",
 ]
 
 

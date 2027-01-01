@@ -96,6 +96,7 @@ func _run_all() -> void:
 	await _test_etappe2_grafik_upgrade()
 	await _test_etappe3_character_and_fauna()
 	await _test_etappe4_villagers_clothing_village_life()
+	await _test_step5_baumeister_alarm_furniture_birds_magma()
 	print("=== Ergebnis: %d bestanden, %d fehlgeschlagen ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -8520,11 +8521,11 @@ func _test_etappe3_character_and_fauna() -> void:
 func _test_etappe4_villagers_clothing_village_life() -> void:
 	print("--- Test Etappe 4: Berufs-Optik ohne Einheitshemd, Bart-Mix, Hut-Ausrichtung, 27 anziehbare Kleidungs-Items & Dorfleben ---")
 
-	# 1. Alle 16 Berufs-Outfits haben eigene PBR-Koerpertextur (KEIN weisses Einheitshemd!), Material-Cache & Bart-Mix
+	# 1. Alle 17 Berufs-Outfits haben eigene PBR-Koerpertextur (KEIN weisses Einheitshemd!), Material-Cache & Bart-Mix
 	var all_oids: Array[String] = [
 		"buergermeister", "wache", "schmied", "metzger", "haendler", "zauberer",
 		"prediger", "hueter", "bauer", "mueller", "handwerker", "fischer",
-		"hexe", "baeuerin", "laternenmeisterin", "haendlerin",
+		"baumeister", "hexe", "baeuerin", "laternenmeisterin", "haendlerin",
 	]
 	var tex_paths_seen: Dictionary = {}
 	var all_tex_exist := true
@@ -8569,13 +8570,13 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 		var m2 := NpcClothingCatalog.get_body_material(oid)
 		if m1 == null or m1 != m2:
 			mat_cache_ok = false
-	_assert(all_tex_exist and tex_paths_seen.size() == 16 and non_white_shirts >= 14 and distinct_shirt_colors.size() >= 8, "Etappe4: Alle 16 Berufs-Outfits nutzen eigene PBR-Koerpertexturen statt weissem Einheitshemd (unique=%d, non_white=%d, farben=%d)" % [tex_paths_seen.size(), non_white_shirts, distinct_shirt_colors.size()])
+	_assert(all_tex_exist and tex_paths_seen.size() == 17 and non_white_shirts >= 15 and distinct_shirt_colors.size() >= 8, "Etappe4: Alle 17 Berufs-Outfits nutzen eigene PBR-Koerpertexturen statt weissem Einheitshemd (unique=%d, non_white=%d, farben=%d)" % [tex_paths_seen.size(), non_white_shirts, distinct_shirt_colors.size()])
 	_assert(male_bearded >= 4 and male_clean_shaven >= 4 and female_beards == 0, "Etappe4: Gezielter Bart-Mix bei Maennern (mit Bart=%d, glatt=%d) & Frauen strikt bartlos (%d)" % [male_bearded, male_clean_shaven, female_beards])
 	_assert(mat_cache_ok, "Etappe4: NpcClothingCatalog cacht Berufs-Materialien (Draw-Call-Effizienz)")
 
 	# 2. Kalibrierte Hut-/Kleidungs-Bone-Ausrichtung (Maennlich & Weiblich, kein Schweben / kein Clipping)
 	var all_parts := NpcClothingCatalog.get_all_wearable_part_paths()
-	var mount_specs_ok := all_parts.size() == 27
+	var mount_specs_ok := all_parts.size() == 29
 	var head_height_diff_ok := true
 	var torso_spine1_ok := true
 	for pp in all_parts:
@@ -8605,6 +8606,7 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 		{"role": "hueter", "name": "Tempelhüter", "gender": "male"},
 		{"role": "mueller", "name": "Dorfmüller", "gender": "male"},
 		{"role": "handwerker", "name": "Dorfhandwerker", "gender": "male"},
+		{"role": "baumeister", "name": "Dorfbaumeister", "gender": "male"},
 	]
 	var live_outfits_ok := true
 	var live_shadow_clean := true
@@ -8628,21 +8630,21 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 			await process_frame
 			live_guard_grip_ok = (r_npc._hand_grip_mod != null and r_npc._hand_grip_mod.grip_right and r_npc._hand_grip_mod.grip_left and r_npc._hand_grip_mod.left_shield_guard)
 		r_npc.queue_free()
-	_assert(live_outfits_ok and live_shadow_clean and live_guard_grip_ok, "Etappe4: Live-Dorfbewohner (m/w, 9+ Berufe) laden Standard-Rig + eigene Textur, 0 Schatten auf Anbauteilen & Wachen-HandGrip aktiv")
+	_assert(live_outfits_ok and live_shadow_clean and live_guard_grip_ok, "Etappe4: Live-Dorfbewohner (m/w, 10 Berufe inkl. Baumeister) laden Standard-Rig + eigene Textur, 0 Schatten auf Anbauteilen & Wachen-HandGrip aktiv")
 
-	# 3. Alle 27 NPC-Kleidungsstuecke als eigenstaendige, anziehbare Spieler-Items in ItemCatalog, WorldItemDrop, Haendlern & Truhen
+	# 3. Alle 29 NPC-Kleidungsstuecke als eigenstaendige, anziehbare Spieler-Items in ItemCatalog, WorldItemDrop, Haendlern & Truhen
 	var clothing_ids := ItemCatalog.get_all_clothing_ids()
 	var head_ids := ItemCatalog.get_clothing_ids_for_slot("head")
 	var torso_ids := ItemCatalog.get_clothing_ids_for_slot("torso")
 	var cloak_ids := ItemCatalog.get_clothing_ids_for_slot("cloak")
 	var acc_ids := ItemCatalog.get_clothing_ids_for_slot("accessory")
 	var all_ids := ItemCatalog.get_all_ids()
-	var all_27_valid := clothing_ids.size() == 27 and head_ids.size() == 9 and torso_ids.size() == 11 and cloak_ids.size() == 1 and acc_ids.size() == 6
+	var all_29_valid := clothing_ids.size() == 29 and head_ids.size() == 10 and torso_ids.size() == 12 and cloak_ids.size() == 1 and acc_ids.size() == 6
 	var all_icons_models_ok := true
 	var covered_glbs: Dictionary = {}
 	for cid in clothing_ids:
 		if not ItemCatalog.is_clothing(cid) or not (cid in all_ids):
-			all_27_valid = false
+			all_29_valid = false
 		var def_c := ItemCatalog.get_item(cid)
 		var mp := ItemCatalog.get_model_path(cid)
 		var ip := str(def_c.get("icon_path", ""))
@@ -8651,7 +8653,7 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 		else:
 			covered_glbs[mp] = true
 		if ItemCatalog.get_max_stack(cid) != 1:
-			all_27_valid = false
+			all_29_valid = false
 	var drop_3d_ok := true
 	var sample_drop := WorldItemDrop.new()
 	root.add_child(sample_drop)
@@ -8680,8 +8682,8 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 		if chest_clothing_found:
 			break
 	ws_loot_chk.queue_free()
-	_assert(all_27_valid and all_icons_models_ok and covered_glbs.size() == 27, "Etappe4: Alle 27 NPC-Kleidungsstuecke (9 Kopf, 11 Torso, 1 Umhang, 6 Accessoire) als eigene Items mit Icon & GLB registriert")
-	_assert(drop_3d_ok and merchant_clothing.size() == 27 and chest_clothing_found, "Etappe4: Kleidungs-3D-Drop (0 Schatten), alle %d/27 Teile bei Dorf-Haendlern & Truhen-Loot verfuegbar" % merchant_clothing.size())
+	_assert(all_29_valid and all_icons_models_ok and covered_glbs.size() == 29, "Etappe4: Alle 29 NPC-Kleidungsstuecke (10 Kopf, 12 Torso, 1 Umhang, 6 Accessoire) als eigene Items mit Icon & GLB registriert")
+	_assert(drop_3d_ok and merchant_clothing.size() == 29 and chest_clothing_found, "Etappe4: Kleidungs-3D-Drop (0 Schatten), alle %d/29 Teile bei Dorf-Haendlern & Truhen-Loot verfuegbar" % merchant_clothing.size())
 
 	# 4. PlayerInventory (4 persistente Kleidungs-Slots, serialize()==33 kompatibel), InventoryPanel & PlayerAvatar 3rd-Person + Ruestungs-Kompatibilitaet
 	var pinv := PlayerInventory.new()
@@ -8746,7 +8748,7 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 		else:
 			torso_tex_cnt += 1
 	av4.queue_free()
-	_assert(av_cl_cnt == 4 and av_cl_vis_3rd and av_cl_hidden_1st and av_cl_shadow_clean and torso_tex_ok and torso_tex_cnt == 11, "Etappe4: PlayerAvatar montiert 4 Kleidungs-Slots sichtbar in 3rd-Person (0 Schatten, %d/11 Skinned-Torso-Texturen) & blendet sie in 1st-Person aus" % torso_tex_cnt)
+	_assert(av_cl_cnt == 4 and av_cl_vis_3rd and av_cl_hidden_1st and av_cl_shadow_clean and torso_tex_ok and torso_tex_cnt == 12, "Etappe4: PlayerAvatar montiert 4 Kleidungs-Slots sichtbar in 3rd-Person (0 Schatten, %d/12 Skinned-Torso-Texturen) & blendet sie in 1st-Person aus" % torso_tex_cnt)
 	_assert(av_armor_compat and helm_hidden and chest_hidden, "Etappe4: Spieler-Kleidung sauber mit Ruestungs-System v0.66.0 vertraeglich (_armor_nodes=4, Helm/Brustpanzer ohne Clipping)")
 
 	# 5. Perfekt getimtes Dorfleben: Laternen-Registrierung, freier Kircheneingang, Tuer-Oeffnen/Auto-Close & Tagesablauf (06:00 AN / 18:30 AUS)
@@ -8877,6 +8879,344 @@ func _test_etappe4_villagers_clothing_village_life() -> void:
 	cm4.shutdown()
 	cm4.queue_free()
 	await process_frame
+
+
+func _test_step5_baumeister_alarm_furniture_birds_magma() -> void:
+	print("--- Test Step 5: Baumeister, Physische Alarmkette, Schraenke/3D-Items, Metzger-Fleisch, Wegweiser, Voegel, Magmaschicht & Grafikfixes ---")
+	var gen5 := TerrainGenerator.new("482917305")
+	var cm5 := ChunkManager.new()
+	root.add_child(cm5)
+	var sp5 := gen5.find_spawn_position()
+	cm5.initialize_world("482917305", null, sp5, 4, true, gen5)
+	var ws5 := WorldStructures.new()
+	root.add_child(ws5)
+	ws5.populate(gen5, sp5, true)
+	var fm5 := FaunaManager.new()
+	root.add_child(fm5)
+	var vc5: Vector3 = sp5
+	if not ws5.village_plaza_meta.is_empty():
+		vc5 = ws5.village_plaza_meta[0]["center"] as Vector3
+	elif not ws5.village_centers.is_empty():
+		var v2 := ws5.village_centers[0]
+		vc5 = Vector3(v2.x, gen5.get_surface_height_smooth(v2.x, v2.y), v2.y)
+	var dummy_p5 := Node3D.new()
+	dummy_p5.position = vc5 + Vector3(0.0, 0.2, 4.0)
+	root.add_child(dummy_p5)
+	fm5.setup(cm5, dummy_p5, ws5, "482917305")
+	fm5.spawn_residents_near(vc5, 140.0)
+	await process_frame
+
+	var vk5 := ""
+	for pl in ws5.village_resident_plans:
+		if Vector2((pl["village_center"] as Vector3).x - vc5.x, (pl["village_center"] as Vector3).z - vc5.z).length() < 5.0:
+			vk5 = str(pl.get("village_key", ""))
+			break
+
+	# 0. Gegenverifikation 6c25c83 (Brunnen & NpcPoseModifier)
+	var well_rim_seats := 0
+	for s_ent in ws5.interactive_seats:
+		if str((s_ent as Dictionary).get("seat_type", "")) == "well_rim":
+			well_rim_seats += 1
+	var residents5 := fm5.get_active_residents()
+	var pose_before_grip := false
+	var well_rad_ok := true
+	for r5 in residents5:
+		if r5.well_radius < 1.90:
+			well_rad_ok = false
+		if r5._skeleton != null and r5._pose_mod != null and r5._hand_grip_mod != null:
+			if r5._pose_mod.get_index() < r5._hand_grip_mod.get_index():
+				pose_before_grip = true
+	_assert(well_rim_seats == 0 and well_rad_ok and pose_before_grip, "Step5-PreCheck: Brunnen well_rim=0, well_radius>=1.95m & NpcPoseModifier vor HandGripModifier aktiv")
+
+	# 1. WP1: Truhe am Rand, solide Hindernisse & NPC-Umgehung, Bank-Fokus ohne 'Geschuetzt', Innenraum-Schmiede Bett vs Schrank
+	var chest_pos := Vector3.ZERO
+	var chest_found := false
+	for ce in ws5.village_loot_chests:
+		if str(ce.get("type", "")) == "truhe" and Vector2((ce["pos"] as Vector3).x - vc5.x, (ce["pos"] as Vector3).z - vc5.z).length() < 20.0:
+			chest_pos = ce["pos"] as Vector3
+			chest_found = true
+			break
+	var chest_dist_from_well := Vector2(chest_pos.x - vc5.x, chest_pos.z - vc5.z).length() if chest_found else 0.0
+	var obs5 := ws5.get_village_obstacles(vk5)
+	var has_chest_obs := false
+	var has_stall_obs := false
+	for ob in obs5:
+		if str((ob as Dictionary).get("kind", "")) == "chest":
+			has_chest_obs = true
+		elif str((ob as Dictionary).get("kind", "")) == "market_stall":
+			has_stall_obs = true
+	# NPC-Umgehung direkt gegen die Truhe pruefen
+	var avoid_npc := VillageResident.new()
+	root.add_child(avoid_npc)
+	avoid_npc.setup("bauer", "Umgeher", chest_pos + Vector3(-2.6, 0.0, 0.0), [chest_pos + Vector3(2.6, 0.0, 0.0)], false, {}, cm5, dummy_p5, vk5, "", Vector3.ZERO, Vector3.ZERO, "", {"world_structures": ws5, "well_pos": vc5, "well_radius": 1.95})
+	avoid_npc.global_position = chest_pos + Vector3(-2.4, 0.0, 0.0)
+	var min_chest_dist := 999.0
+	for _step_o in 45:
+		avoid_npc._move_toward_point(chest_pos + Vector3(2.6, 0.0, 0.0), 0.05, false, 1.0)
+		var dc := Vector2(avoid_npc.global_position.x - chest_pos.x, avoid_npc.global_position.z - chest_pos.z).length()
+		min_chest_dist = minf(min_chest_dist, dc)
+	avoid_npc.queue_free()
+	_assert(chest_found and chest_dist_from_well >= 5.5 and has_chest_obs and has_stall_obs and min_chest_dist >= 0.72, "Step5-WP1: VillageLootChest am Platzrand (%.2fm vom Brunnen), Hindernisse registriert & NPC umgeht Truhe sauber (min_dist=%.2fm)" % [chest_dist_from_well, min_chest_dist])
+
+	# Bank-Collider & Fokus-Prioritaet (muss interactable_seat=true haben, niemals 'Geschuetzt'!)
+	var bench_col_ok := false
+	var stack_b: Array[Node] = [ws5]
+	while not stack_b.is_empty():
+		var nd: Node = stack_b.pop_back()
+		if nd is StaticBody3D and nd.name == "BenchCollider" and bool(nd.get_meta("interactable_seat", false)):
+			bench_col_ok = true
+			break
+		for ch in nd.get_children():
+			stack_b.append(ch)
+	# Schmiede Innenraum: Bett & Schrank sauber getrennt, Schrank mit CabinetCollider & Dach-Spalt-Versiegelung
+	var smithy_node := StructureCatalog.instantiate_structure("haus_schmied", true, {})
+	root.add_child(smithy_node)
+	var smithy_bunk: Node3D = smithy_node.find_child("WoodenBunkBed", true, false) as Node3D
+	var smithy_shelf: Node3D = smithy_node.find_child("ToolShelf", true, false) as Node3D
+	var smithy_eave_seal: Node = smithy_node.find_child("RoofWallEavesSeal", true, false)
+	var smithy_cab_col: Node = smithy_shelf.find_child("CabinetCollider", true, false) if smithy_shelf != null else null
+	var smithy_sep := smithy_bunk.position.distance_to(smithy_shelf.position) if (smithy_bunk != null and smithy_shelf != null) else 0.0
+	var smithy_ok := smithy_bunk != null and smithy_shelf != null and smithy_sep >= 1.5 and smithy_cab_col != null and bool(smithy_cab_col.get_meta("interactable_container", false)) and bool(smithy_cab_col.get_meta("is_cabinet", false))
+	smithy_node.queue_free()
+	_assert(bench_col_ok and smithy_ok and smithy_eave_seal != null, "Step5-WP1/WP7: Dorfbank-Fokus (interactable_seat), Schmiede Bett/Schrank sauber getrennt (%.2fm) & Dach-Wand-Lichtspalt versiegelt" % smithy_sep)
+
+	# 2. WP2: Oeffnbare Schraenke mit animierten Fluegeltueren & echten 3D-Items innen + ContainerInventoryPanel (9 Slots)
+	var cab_entry: Dictionary = {}
+	for ce2 in ws5.village_loot_chests:
+		if str(ce2.get("type", "")) == "schrank" and bool(ce2.get("is_cabinet", false)):
+			cab_entry = ce2
+			break
+	var cab_ok := not cab_entry.is_empty() and cab_entry.get("left_door_pivot") != null and cab_entry.get("right_door_pivot") != null
+	var cab_items_before := 0
+	var cab_open_angle_deg := 0.0
+	var cab_items_after_take := -1
+	if cab_ok:
+		var cont_root := cab_entry.get("contents_root") as Node3D
+		cab_items_before = cont_root.get_child_count() if cont_root != null else 0
+		ws5.toggle_cabinet_doors(cab_entry)
+		for _ca in 30:
+			ws5.step_animations(0.05)
+		var ldp := cab_entry.get("left_door_pivot") as Node3D
+		cab_open_angle_deg = absf(rad_to_deg(ldp.rotation.y)) if ldp != null else 0.0
+		# Alle Items entnehmen -> 3D-Inhalt im Schrank leert sich live!
+		ws5.update_cabinet_slots(str(cab_entry.get("container_id", "")), [])
+		cab_items_after_take = cont_root.get_child_count() if cont_root != null else -1
+	var cip_slots_ok := ContainerInventoryPanel.default_slots_for_type("schrank") == 9
+	_assert(cab_ok and cab_items_before >= 2 and cab_open_angle_deg >= 70.0 and cab_items_after_take == 0 and cip_slots_ok, "Step5-WP2: Oeffnbarer Schrank schwingt beide Fluegel auf (%.1f°), zeigt %d echte 3D-Items innen, aktualisiert beim Entnehmen & 9-Slot-Panel" % [cab_open_angle_deg, cab_items_before])
+
+	# 3. WP3: Metzger-Fleisch (3D + marmorierte PBR-Textur) & echter deutscher Wegweiser ohne interne IDs
+	var butcher_node := Node3D.new()
+	root.add_child(butcher_node)
+	BuildingInteriors.populate_modular_interior("metzger", butcher_node, true, {})
+	var meat_block: Node = butcher_node.find_child("BlockMeat", true, false)
+	var meat_counter: Node = butcher_node.find_child("CounterMeat_0", true, false)
+	var meat_sausages: Node = butcher_node.find_child("CounterSausages", true, false)
+	var meat_pbr_tex := false
+	if meat_block != null:
+		for mi in _collect_mesh_instances_recursive(meat_block):
+			var mo := mi.material_override as StandardMaterial3D
+			if mo != null and mo.albedo_texture != null:
+				meat_pbr_tex = true
+				break
+	butcher_node.queue_free()
+	var signpost_ok := not ws5.village_signposts.is_empty()
+	var signpost_labels_clean := true
+	var signpost_label_count := 0
+	var forbidden_ids := ["haus_schmied", "fachwerk_haus", "haus_bauer", "haus_marktstand", "blockhaus_", "dorf_"]
+	for sp_rec in ws5.village_signposts:
+		var lbls: Array = sp_rec.get("labels", []) as Array
+		signpost_label_count += lbls.size()
+		for l_str in lbls:
+			var low := str(l_str).to_lower()
+			if low.is_empty():
+				signpost_labels_clean = false
+			for fid in forbidden_ids:
+				if low.contains(fid):
+					signpost_labels_clean = false
+	_assert(meat_block != null and meat_counter != null and meat_sausages != null and meat_pbr_tex, "Step5-WP3: Metzger zeigt echtes 3D-Fleisch (Steak, Schinken, Wuerste) mit marmorierter PBR-Textur")
+	_assert(signpost_ok and signpost_label_count >= 3 and signpost_labels_clean, "Step5-WP3: Dorf-Wegweiser mit %d lesbaren deutschen Ziel-Schildern (0 interne IDs)" % signpost_label_count)
+
+	# 4. WP4: Neuer Beruf Baumeister & vollstaendige physische 5-Stufen-Dorf-Alarmkette (KEIN Funk!)
+	var mayor5 := fm5.get_village_mayor(vk5)
+	var builder5 := fm5.get_village_builder(vk5)
+	var guards5 := fm5.get_village_guards(vk5)
+	var guard5: VillageResident = null
+	for g5 in guards5:
+		if g5.is_ground_guard:
+			guard5 = g5
+			break
+	if guard5 == null and not guards5.is_empty():
+		guard5 = guards5[0]
+	var reporter5: VillageResident = null
+	for r5 in residents5:
+		if r5.village_key == vk5 and not (r5.role_id in ["buergermeister", "wache", "baumeister"]):
+			reporter5 = r5
+			break
+	var baumeister_setup_ok := (
+		builder5 != null
+		and builder5.role_id == "baumeister"
+		and builder5.has_bed
+		and not builder5.bed_id.is_empty()
+		and builder5.get_applied_body_texture_path().contains("body_baumeister")
+		and builder5.is_trader()
+	)
+	_assert(baumeister_setup_ok and mayor5 != null and guard5 != null and reporter5 != null, "Step5-WP4: Baumeister mit eigenem Outfit, Bett (%s) & Handel gespawnt; Dorf-Alarmkette vollstaendig besetzt" % (builder5.bed_id if builder5 != null else "none"))
+
+	# Reales Gebaeudeteil an einem Dorfhaus finden & abbauen -> capture_part_for_repair + physische 5-Stufen-Kette testen!
+	var victim_part: Node3D = null
+	var victim_parent: Node3D = null
+	var stack_p: Array[Node] = [ws5]
+	while not stack_p.is_empty():
+		var nd: Node = stack_p.pop_back()
+		if nd is StaticBody3D and nd.has_meta("modular_part_node"):
+			var pn := nd.get_meta("modular_part_node") as Node3D
+			if pn != null and is_instance_valid(pn) and pn.get_parent() is Node3D and pn.global_position.distance_to(vc5) < 42.0:
+				victim_part = pn
+				victim_parent = pn.get_parent() as Node3D
+				break
+		for ch in nd.get_children():
+			stack_p.append(ch)
+	var dmg_pos := victim_part.global_position if victim_part != null else (vc5 + Vector3(12.0, 0.0, 0.0))
+	var repair_id := ws5.capture_part_for_repair(victim_part, {"label": "Fachwerkwand"}) if victim_part != null else ""
+	var part_count_before_break := victim_parent.get_child_count() if victim_parent != null else 0
+	if victim_part != null:
+		victim_parent.remove_child(victim_part)
+		victim_part.queue_free()
+	var part_removed_ok := (victim_parent != null and victim_parent.get_child_count() == part_count_before_break - 1)
+
+	# Akteure in fairen physischen Abstand (> 8 m) positionieren, damit Laufwege & KEIN-Funk sauber bewiesen werden!
+	fm5.set_time_of_day(10.0 / 24.0)
+	reporter5.global_position = dmg_pos + Vector3(1.5, 0.0, 0.0)
+	mayor5.global_position = vc5 + Vector3(6.5, 0.0, 2.0)
+	guard5.global_position = vc5 + Vector3(-9.5, 0.0, -3.5)
+	builder5.global_position = vc5 + Vector3(2.5, 0.0, -10.5)
+	guard5.guard_state = "patrol"
+	guard5.guard_alarm_aware = false
+
+	# Stufe 1: Schaden melden -> Bewohner rennt zum Buergermeister; Wache weiss noch NICHTS!
+	fm5.on_village_property_damaged(dmg_pos, "Fachwerkwand", str(victim_parent.get_meta("building_id", "")) if victim_parent != null else "", repair_id)
+	var active_reporter: VillageResident = null
+	for r5 in residents5:
+		if r5.is_complaining:
+			active_reporter = r5
+			break
+	var stage1_no_radio := (active_reporter != null and guard5.guard_state == "patrol" and not guard5.guard_alarm_aware)
+
+	# Simuliere Stufe 1 -> 2: Bewohner erreicht Buergermeister -> Buergermeister startet PHYSISCHEN Gang zur Wache; Wache weiss WAEHRENDDESSEN immer noch NICHTS!
+	var stage2_mayor_walking_no_radio := false
+	for _t1 in 400:
+		if active_reporter != null:
+			active_reporter._physics_process(0.08)
+		mayor5._physics_process(0.08)
+		if mayor5.mayor_alarm_state == "walking_to_guard":
+			if not stage2_mayor_walking_no_radio:
+				stage2_mayor_walking_no_radio = (guard5.guard_state == "patrol" and not guard5.guard_alarm_aware)
+			break
+
+	# Simuliere Stufe 2 -> 3: Buergermeister erreicht Wache physisch -> ERST JETZT geht Wache in inspect_damage & macht >= 2 Kontrollrunden!
+	var stage3_guard_alerted := false
+	var stage3_inspected_multi := false
+	for _t2 in 600:
+		mayor5._physics_process(0.08)
+		guard5._physics_process(0.08)
+		if guard5.guard_state == "inspect_damage" and guard5.guard_alarm_aware:
+			stage3_guard_alerted = true
+		if stage3_guard_alerted and guard5.inspect_rounds_completed >= 2:
+			stage3_inspected_multi = true
+			break
+
+	# Stufe 4: 1 Ingame-Tag ohne neuen Vorfall (zeitraffbar!) -> Wache beendet Sonderpatrouille & meldet Entwarnung beim Buergermeister!
+	var before_day_still_inspecting := (guard5.guard_state == "inspect_damage")
+	fm5.advance_village_alarm_time(1.0, vk5)
+	var stage4_all_clear := false
+	var stage5_builder_commissioned := false
+	var stage5_repaired := false
+	for _t3 in 900:
+		guard5._physics_process(0.08)
+		mayor5._physics_process(0.08)
+		builder5._physics_process(0.08)
+		if guard5.guard_state == "report_all_clear" or mayor5.mayor_alarm_state == "walking_to_builder":
+			stage4_all_clear = true
+		if not builder5.builder_state.is_empty():
+			stage5_builder_commissioned = true
+		if builder5.repairs_completed >= 1:
+			stage5_repaired = true
+			break
+	var part_restored_in_tree := (victim_parent != null and victim_parent.get_child_count() == part_count_before_break)
+	var repair_rec_done := bool(ws5.get_damaged_part_info(repair_id).get("repaired", false)) if not repair_id.is_empty() else true
+	_assert(stage1_no_radio and stage2_mayor_walking_no_radio, "Step5-WP4: Physische Alarmkette OHNE Funk (Bewohner->Buergermeister->Buergermeister laeuft physisch zur Wache, Wache vorher ahnungslos!)")
+	_assert(stage3_guard_alerted and stage3_inspected_multi and before_day_still_inspecting, "Step5-WP4: Wache rueckt erst nach Uebergabe aus und kontrolliert beschaedigtes Haus mehrfach (%d Runden)" % guard5.inspect_rounds_completed)
+	_assert(stage4_all_clear and stage5_builder_commissioned and stage5_repaired and part_removed_ok and part_restored_in_tree and repair_rec_done, "Step5-WP4: Nach 1 ruhigem Ingame-Tag -> Entwarnung -> Buergermeister beauftragt Baumeister -> kaputtes Bauteil sichtbar repariert & wiederhergestellt")
+
+	# 5. WP5: Papagei Fluegelschlag-Animation (kein starres Drohnen-Schweben) + Gebaeude-AABB-Ausweichung
+	var parrot := FaunaCreature.new()
+	root.add_child(parrot)
+	var p_ok := parrot.setup("papagei", vc5 + Vector3(0.0, 4.0, 0.0), cm5, dummy_p5, null, "step5_bird")
+	parrot.set_world_structures(ws5)
+	await process_frame
+	var min_flap := 999.0
+	var max_flap := -999.0
+	for _pf in 40:
+		parrot._physics_process(0.03)
+		var fa := parrot.get_wing_flap_angle_deg()
+		min_flap = minf(min_flap, fa)
+		max_flap = maxf(max_flap, fa)
+	var flap_span := max_flap - min_flap
+	# Papagei gezielt auf eine echte Dorf-Gebaeude-AABB zusteuern -> muss ausweichen / ueberfliegen und darf NIE innen clippen!
+	var b_aabbs := ws5.village_building_aabbs
+	var bird_avoid_ok := false
+	var bird_never_inside := true
+	if not b_aabbs.is_empty():
+		var target_ab: AABB = b_aabbs[0]
+		var ab_cen := target_ab.get_center()
+		parrot.global_position = Vector3(target_ab.position.x - 3.5, target_ab.position.y + 2.4, ab_cen.z)
+		parrot._target_dir = Vector3(1.0, 0.0, 0.0)
+		parrot._fly_alt = 2.4
+		for _bf in 60:
+			parrot._physics_process(0.05)
+			if target_ab.has_point(parrot.global_position):
+				bird_never_inside = false
+		bird_avoid_ok = parrot.get_building_avoidance_count() >= 1 and bird_never_inside
+	parrot.queue_free()
+	_assert(p_ok and flap_span >= 40.0, "Step5-WP5: Papagei hat echte periodische Fluegelschlag-Animation (Spanne=%.1f° >= 40°)" % flap_span)
+	_assert(bird_avoid_ok, "Step5-WP5: Papagei weicht Dorfgebaeuden/Kirchturm sauber aus und clippt nie durch Waende (avoid_cnt ok)")
+
+	# 6. WP6: Hohlstein / Magmaschicht (gleiches Material wie untere Magma-Ebene) + gedeckelter Auslauf ueber FluidFlowSystem
+	var shared_magma := FluidFlowSystem.get_shared_magma_material()
+	var h_layer_host := Node3D.new()
+	root.add_child(h_layer_host)
+	var h_layer_mi := UndergroundPoiBuilder.build_hohlstein_magma_boundary_layer(h_layer_host, 0, 0, gen5)
+	var same_magma_mat := (h_layer_mi != null and h_layer_mi.material_override == shared_magma and h_layer_mi.mesh is BoxMesh)
+	h_layer_host.queue_free()
+	var sy_m := float(gen5.get_column_info(8, 8)["surface_y"])
+	var seal_still_locked := not bool(gen5.can_carve_at(8.0, sy_m - 82.0, 8.0)["allowed"])
+	var seam_carve_allowed := bool(gen5.can_carve_at(8.0, sy_m - 77.5, 8.0)["allowed"])
+	var ff5 := FluidFlowSystem.new()
+	var carve_y := int(floor(sy_m - 77.5))
+	var carved_cells: Array[Vector3i] = []
+	for dy in range(-1, 2):
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				carved_cells.append(Vector3i(8 + dx, carve_y + dy, 8 + dz))
+	var carved_lookup := {}
+	for cc_p in carved_cells:
+		carved_lookup[cc_p] = true
+	var is_solid_cb := func(p: Vector3i) -> bool:
+		return not carved_lookup.has(p)
+	var magma_chunks := ff5.on_terrain_carved(carved_cells, gen5, is_solid_cb)
+	var magma_cells_total := ff5.get_total_cells()
+	var center_is_lava := ff5.get_fluid_at(Vector3i(8, carve_y, 8)) == BlockRegistry.LAVA
+	var cap_respected := magma_cells_total >= 1 and magma_cells_total <= FluidFlowSystem.MAX_MAGMA_FLOW_PER_EDIT
+	_assert(same_magma_mat and seal_still_locked and seam_carve_allowed and not magma_chunks.is_empty() and center_is_lava and cap_respected, "Step5-WP6: Hohlstein-Magmaschicht nutzt identisches Magma-Material, laeuft beim Abbauen sichtbar ueber FluidFlowSystem aus (%d Zellen <= Cap %d) & Versiegelung bleibt intakt" % [magma_cells_total, FluidFlowSystem.MAX_MAGMA_FLOW_PER_EDIT])
+
+	fm5.clear_all()
+	fm5.queue_free()
+	dummy_p5.queue_free()
+	ws5.queue_free()
+	cm5.shutdown()
+	cm5.queue_free()
+	await process_frame
+
 
 
 

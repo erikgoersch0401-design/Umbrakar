@@ -65,13 +65,18 @@ const PART_MOUNT_SPECS := {
 		"pos_m": Vector3(0.0, 0.214, 0.028), "rot_m": Vector3(-4.0, 0.0, 0.0), "scale_m": Vector3(0.95, 0.93, 0.95),
 		"pos_f": Vector3(0.0, 0.120, 0.025), "rot_f": Vector3(-4.0, 0.0, 0.0), "scale_f": Vector3(0.89, 0.89, 0.91),
 	},
+	"res://assets/models/npc_clothing/kappe_baumeister.glb": {
+		"bone": "head", "slot": "head",
+		"pos_m": Vector3(0.0, 0.214, 0.028), "rot_m": Vector3(-4.0, 0.0, 0.0), "scale_m": Vector3(0.95, 0.93, 0.95),
+		"pos_f": Vector3(0.0, 0.120, 0.025), "rot_f": Vector3(-4.0, 0.0, 0.0), "scale_f": Vector3(0.89, 0.89, 0.91),
+	},
 	"res://assets/models/npc_clothing/kopftuch_baeuerin.glb": {
 		"bone": "head", "slot": "head",
 		"pos_m": Vector3(0.0, 0.184, 0.020), "rot_m": Vector3(-6.0, 0.0, 0.0), "scale_m": Vector3(1.04, 1.02, 1.04),
 		"pos_f": Vector3(0.0, 0.094, 0.018), "rot_f": Vector3(-6.0, 0.0, 0.0), "scale_f": Vector3(0.98, 0.98, 1.00),
 	},
 
-	# --- 11 Torso-Oberteile / Maentel / Schuerzen / Roben (bone = "spine1") ---
+	# --- 12 Torso-Oberteile / Maentel / Schuerzen / Roben (bone = "spine1") ---
 	"res://assets/models/npc_clothing/teil_mantel_festlich.glb": {
 		"bone": "spine1", "slot": "torso",
 		"pos_m": Vector3(0.0, -0.014, 0.022), "rot_m": Vector3.ZERO, "scale_m": Vector3(1.02, 1.00, 1.04),
@@ -98,6 +103,11 @@ const PART_MOUNT_SPECS := {
 		"pos_f": Vector3(0.0, -0.068, 0.024), "rot_f": Vector3.ZERO, "scale_f": Vector3(0.93, 0.94, 0.96),
 	},
 	"res://assets/models/npc_clothing/teil_weste_haendler.glb": {
+		"bone": "spine1", "slot": "torso",
+		"pos_m": Vector3(0.0, -0.014, 0.024), "rot_m": Vector3.ZERO, "scale_m": Vector3(1.03, 1.00, 1.06),
+		"pos_f": Vector3(0.0, -0.068, 0.022), "rot_f": Vector3.ZERO, "scale_f": Vector3(0.92, 0.94, 0.96),
+	},
+	"res://assets/models/npc_clothing/teil_zunftweste_baumeister.glb": {
 		"bone": "spine1", "slot": "torso",
 		"pos_m": Vector3(0.0, -0.014, 0.024), "rot_m": Vector3.ZERO, "scale_m": Vector3(1.03, 1.00, 1.06),
 		"pos_f": Vector3(0.0, -0.068, 0.022), "rot_f": Vector3.ZERO, "scale_f": Vector3(0.92, 0.94, 0.96),

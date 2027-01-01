@@ -980,6 +980,9 @@ func _commit_chunk_result(res: Dictionary) -> void:
 		for r in ug_regs:
 			typed_regs.append(r as Dictionary)
 		poi_records = UndergroundPoiBuilderRef.populate_chunk_underground_pois(props_root, coord.x, coord.y, typed_regs, delta_storage)
+	# Hohlstein-/Unterwelt-Grenzschicht: identische Magmaschicht-Geometrie/-Material wie untere Magma-Ebene (ab 64 m gecullt -> 0 Draw-Calls an der Oberflaeche!)
+	if generator != null:
+		UndergroundPoiBuilderRef.build_hohlstein_magma_boundary_layer(props_root, coord.x, coord.y, generator)
 
 	var is_vis := _is_within_streaming_area(coord, _last_player_chunk, KEEP_VISIBLE_MARGIN)
 	node.visible = is_vis

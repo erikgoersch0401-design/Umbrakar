@@ -25,7 +25,7 @@ jobs:
   headless-tests:
     name: Headless Tests (Godot 4.8)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4

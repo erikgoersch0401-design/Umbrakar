@@ -290,6 +290,23 @@
       "part_tints": {
         "oberteil": "#6e3528"
       }
+    },
+    "baumeister": {
+      "label": "Dorfbaumeister",
+      "gender": "male",
+      "has_beard": true,
+      "template": "res://assets/models/npcs/dorfbewohner_meshy_rig.glb",
+      "body_texture": "res://assets/textures/npc_outfits/body_baumeister.jpg",
+      "oberteil": "res://assets/models/npc_clothing/teil_zunftweste_baumeister.glb",
+      "kopfbedeckung": "res://assets/models/npc_clothing/kappe_baumeister.glb",
+      "accessoire": "res://assets/models/npc_clothing/guertel_taschen.glb",
+      "werkzeug": "res://assets/models/npc_clothing/hammer_baumeister.glb",
+      "werkzeug_zweit": "",
+      "werkzeug_nur_am_arbeitsplatz": false,
+      "hautton": "#ddb38e",
+      "haarfarbe": "#47311e",
+      "koerper_skala": 1.02,
+      "farbe_primaer": "#163a5f"
     }
   }
 }

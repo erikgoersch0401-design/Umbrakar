@@ -113,6 +113,8 @@ static func default_slots_for_type(container_type: String) -> int:
 	match container_type:
 		"truhe_klein", "small_chest":
 			return 8
+		"schrank", "cabinet":
+			return 9
 		"fass", "barrel":
 			return 3
 		_:

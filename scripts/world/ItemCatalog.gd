@@ -469,6 +469,12 @@ const ITEMS := {
 		"icon_path": "res://assets/icons/items_clothing/kleidung_kappe_metzger.png",
 		"desc": "Saubere Arbeitskappe aus der Dorfmetzgerei. Im Inventar anziehbar.",
 	},
+	"kleidung_kappe_baumeister": {
+		"name": "Baumeister-Zunftkappe", "category": "clothing", "clothing_slot": "head", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/kappe_baumeister.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_kappe_baumeister.png",
+		"desc": "Umbrakar-blaue Zunftkappe des Dorfbaumeisters mit Messingband. Im Inventar anziehbar.",
+	},
 	"kleidung_kopftuch_baeuerin": {
 		"name": "Bäuerinnen-Kopftuch", "category": "clothing", "clothing_slot": "head", "stack": 1,
 		"model_path": "res://assets/models/npc_clothing/kopftuch_baeuerin.glb",
@@ -494,7 +500,7 @@ const ITEMS := {
 		"desc": "Stahlhelm der Umbrakar-Dorfwache. Im Inventar anziehbar.",
 	},
 
-	# --- Oberteile / Maentel / Schuerzen / Roben (11, clothing_slot = "torso") ---
+	# --- Oberteile / Maentel / Schuerzen / Roben (12, clothing_slot = "torso") ---
 	"kleidung_mantel_festlich": {
 		"name": "Bürgermeister-Festmantel", "category": "clothing", "clothing_slot": "torso", "stack": 1,
 		"model_path": "res://assets/models/npc_clothing/teil_mantel_festlich.glb",
@@ -530,6 +536,12 @@ const ITEMS := {
 		"model_path": "res://assets/models/npc_clothing/teil_weste_haendler.glb",
 		"icon_path": "res://assets/icons/items_clothing/kleidung_weste_haendler.png",
 		"desc": "Gepflegte Markthändler-Weste mit Umbrakar-blauer Schärpe. Im Inventar anziehbar.",
+	},
+	"kleidung_zunftweste_baumeister": {
+		"name": "Baumeister-Zunftweste", "category": "clothing", "clothing_slot": "torso", "stack": 1,
+		"model_path": "res://assets/models/npc_clothing/teil_zunftweste_baumeister.glb",
+		"icon_path": "res://assets/icons/items_clothing/kleidung_zunftweste_baumeister.png",
+		"desc": "Robuste Umbrakar-blaue Zunftweste des Dorfbaumeisters mit Leder- und Goldborte. Im Inventar anziehbar.",
 	},
 	"kleidung_jacke_laterne": {
 		"name": "Laternenjacke", "category": "clothing", "clothing_slot": "torso", "stack": 1,

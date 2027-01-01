@@ -203,6 +203,20 @@ const ROLE_CONFIG := {
 			"Gläubiger-Prediger: „Die Zwei Bögen weisen uns den Weg zwischen Tag und Tiefe.“",
 		],
 	},
+	"baumeister": {
+		"title": "Dorfbaumeister",
+		"tunic": Color(0.086, 0.227, 0.373),
+		"accent": Color(0.824, 0.608, 0.267),
+		"hair": Color(0.32, 0.22, 0.14),
+		"skin": Color(0.88, 0.72, 0.58),
+		"speed": 1.45,
+		"dialogue": "Dorfbaumeister: „Ob Fachwerk, Dachbalken oder Steinmauer — nach der Entwarnung unserer Wache rücke ich aus und setze jedes beschädigte Haus wieder sauber instand!“",
+		"dialogues": [
+			"Dorfbaumeister: „Ob Fachwerk, Dachbalken oder Steinmauer — nach der Entwarnung unserer Wache rücke ich aus und setze jedes beschädigte Haus wieder sauber instand!“",
+			"Dorfbaumeister: „Hammer, Kelle und gutes Bauholz habe ich immer griffbereit. Brauchst du Baumaterial oder Zunftkleidung? Sprich mich gern an!“",
+			"Dorfbaumeister: „Erst prüft die Wache einen vollen Tag lang die Lage — danach schickt mich der Bürgermeister direkt zur Baustelle.“",
+		],
+	},
 }
 
 const WIZARD_RECIPES: Array[Dictionary] = [
@@ -272,6 +286,14 @@ const MERCHANT_OFFER_TEMPLATES := {
 		{"give_id": "kleidung_kutte_prediger", "give_qty": 1, "cost_id": "wolle", "cost_qty": 4, "stock": 2, "max_stock": 2},
 		{"give_id": "kleidung_glaubenssymbol_buch", "give_qty": 1, "cost_id": "holzbretter", "cost_qty": 3, "stock": 2, "max_stock": 2},
 	],
+	"baumeister": [
+		{"give_id": "holzbretter", "give_qty": 4, "cost_id": "holz", "cost_qty": 2, "stock": 6, "max_stock": 6},
+		{"give_id": "stein", "give_qty": 4, "cost_id": "holz", "cost_qty": 2, "stock": 6, "max_stock": 6},
+		{"give_id": "schiefer", "give_qty": 3, "cost_id": "stein", "cost_qty": 3, "stock": 5, "max_stock": 5},
+		{"give_id": "eisen", "give_qty": 2, "cost_id": "kohle", "cost_qty": 3, "stock": 4, "max_stock": 4},
+		{"give_id": "kleidung_kappe_baumeister", "give_qty": 1, "cost_id": "wolle", "cost_qty": 2, "stock": 3, "max_stock": 3},
+		{"give_id": "kleidung_zunftweste_baumeister", "give_qty": 1, "cost_id": "leder", "cost_qty": 3, "stock": 3, "max_stock": 3},
+	],
 	"zauberer": [
 		{"give_id": "kraeuter_sud", "give_qty": 1, "cost_id": "wasser", "cost_qty": 1, "stock": 2, "max_stock": 3, "is_potion": true},
 		{"give_id": "ausdauertrank", "give_qty": 1, "cost_id": "beeren", "cost_qty": 3, "stock": 2, "max_stock": 3, "is_potion": true},
@@ -334,11 +356,12 @@ var well_pos: Vector3 = Vector3.ZERO
 var well_stand_pos: Vector3 = Vector3.ZERO
 var well_radius: float = 1.95
 
-# Beschwerde-, Buergermeister-, Vermisstensuche- & Feindseligkeits-Zustand (v0.57.0)
+# Beschwerde-, Buergermeister-, Vermisstensuche- & Feindseligkeits-Zustand (v0.57.0 + Step 5 Physische Alarmkette)
 var is_complaining: bool = false
 var complaint_reason: String = ""
+var _complaint_meta: Dictionary = {}
 var complaints_received: Array[Dictionary] = []
-var guard_state: String = "patrol" # patrol | search_missing | escort_home | shadow_player | hostile_combat
+var guard_state: String = "patrol" # patrol | inspect_damage | report_all_clear | search_missing | escort_home | shadow_player | hostile_combat
 var high_alert_permanent: bool = false
 var is_hostile_to_player: bool = false
 var search_target_name: String = ""
@@ -351,6 +374,23 @@ var _search_target_ref: VillageResident = null
 var _escort_guard_ref: VillageResident = null
 var _mayor_ref: VillageResident = null
 var _guard_attack_cd: float = 0.0
+# Physische Dorf-Alarmkette & Baumeister-Reparatur (Step 5)
+var mayor_alarm_state: String = "" # "" | "walking_to_guard" | "walking_to_builder"
+var mayor_alarm_target: VillageResident = null
+var mayor_pending_alarm: Dictionary = {}
+var guard_alarm_aware: bool = false
+var inspect_damage_pos: Vector3 = Vector3.ZERO
+var inspect_alarm_meta: Dictionary = {}
+var inspect_waypoints: Array[Vector3] = []
+var _inspect_wp_idx: int = 0
+var _inspect_pause_timer: float = 0.0
+var inspect_rounds_completed: int = 0
+var inspect_quiet_days: float = 0.0
+var inspect_mayor_ref: VillageResident = null
+var builder_state: String = "" # "" | "walking_to_damage" | "repairing"
+var builder_repair_job: Dictionary = {}
+var _builder_work_timer: float = 0.0
+var repairs_completed: int = 0
 
 var _world_structures: WorldStructures = null
 var _fauna_manager: Node = null
@@ -590,6 +630,7 @@ func setup(
 	_wake_leaving_bed = false
 	is_complaining = false
 	complaint_reason = ""
+	_complaint_meta.clear()
 	complaints_received.clear()
 	guard_state = "patrol"
 	high_alert_permanent = false
@@ -603,11 +644,29 @@ func setup(
 	_escort_guard_ref = null
 	_mayor_ref = null
 	_guard_attack_cd = 0.0
+	mayor_alarm_state = ""
+	mayor_alarm_target = null
+	mayor_pending_alarm.clear()
+	guard_alarm_aware = false
+	inspect_damage_pos = Vector3.ZERO
+	inspect_alarm_meta.clear()
+	inspect_waypoints.clear()
+	_inspect_wp_idx = 0
+	_inspect_pause_timer = 0.0
+	inspect_rounds_completed = 0
+	inspect_quiet_days = 0.0
+	inspect_mayor_ref = null
+	builder_state = ""
+	builder_repair_job.clear()
+	_builder_work_timer = 0.0
+	repairs_completed = 0
 
 	if role_id == "schmied" and merchant_profile.is_empty():
 		merchant_profile = "schmied_ruestung"
 	elif role_id == "metzger" and merchant_profile.is_empty():
 		merchant_profile = "metzger_verarbeitung"
+	elif role_id == "baumeister" and merchant_profile.is_empty():
+		merchant_profile = "baumeister"
 	trade_offers.clear()
 	if not merchant_profile.is_empty() and MERCHANT_OFFER_TEMPLATES.has(merchant_profile):
 		var tmpl: Array = MERCHANT_OFFER_TEMPLATES[merchant_profile]
@@ -1009,6 +1068,9 @@ func _configure_hand_tool_offset(inst: Node3D, part_path: String) -> void:
 	elif fn.contains("hammer_schmied"):
 		inst.position = Vector3(0.0, 0.14, 0.0)
 		inst.scale = Vector3.ONE * 0.95
+	elif fn.contains("hammer_baumeister"):
+		inst.position = Vector3(0.0, 0.10, 0.0)
+		inst.scale = Vector3.ONE * 0.94
 	elif fn.contains("beil_metzger"):
 		inst.position = Vector3(0.0, 0.04, 0.0)
 		inst.scale = Vector3.ONE * 0.95
@@ -1677,8 +1739,8 @@ func _tick_speech_and_social(delta: float) -> void:
 			show_speech_bubble(_group_talk_lines[_group_talk_idx], 3.5)
 
 
-# --- Beschwerde-System beim Buergermeister ---
-func report_property_complaint(reason: String, mayor: VillageResident) -> void:
+# --- Beschwerde-System & Physische Dorf-Alarmkette (Step 5: KEIN Funk-Alarm!) ---
+func report_property_complaint(reason: String, mayor: VillageResident, meta: Dictionary = {}) -> void:
 	if is_dead or role_id == "buergermeister" or role_id == "wache":
 		return
 	stop_sitting()
@@ -1687,13 +1749,15 @@ func report_property_complaint(reason: String, mayor: VillageResident) -> void:
 	is_working = false
 	is_complaining = true
 	complaint_reason = reason
+	_complaint_meta = meta.duplicate(true)
 	_mayor_ref = mayor
 	set_tool_stowed(true)
+	show_speech_bubble("Schaden am Haus! Ich renne zum Bürgermeister!", 4.6)
 	if mayor == null or not is_instance_valid(mayor):
 		is_complaining = false
 
 
-func receive_complaint(reporter: VillageResident, reason: String) -> void:
+func receive_complaint(reporter: VillageResident, reason: String, meta: Dictionary = {}) -> void:
 	if role_id != "buergermeister" or is_dead:
 		return
 	var r_name := reporter.display_name if (reporter != null and is_instance_valid(reporter)) else "Dorfbewohner"
@@ -1704,11 +1768,141 @@ func receive_complaint(reporter: VillageResident, reason: String) -> void:
 		"time": Time.get_ticks_msec(),
 	}
 	complaints_received.append(entry)
-	var msg := "Bürgermeister: „%s hat Beschwerde eingereicht (%s) — Wachen werden verständigt!“" % [r_name, reason]
+	var msg := "Bürgermeister: „%s hat Beschwerde eingereicht (%s) — ich alarmiere sofort persönlich unsere Wache!“" % [r_name, reason]
 	dialogue_text = msg
+	show_speech_bubble("Verstanden! Ich laufe sofort persönlich zur Wache!", 4.5)
 	village_alert_message.emit(msg)
 	if _fauna_manager != null and _fauna_manager.has_method("on_mayor_received_complaint"):
-		_fauna_manager.on_mayor_received_complaint(village_key, self, reporter, reason)
+		_fauna_manager.on_mayor_received_complaint(village_key, self, reporter, reason, meta)
+
+
+func begin_physical_alert_to_guard(guard: VillageResident, alarm_data: Dictionary) -> bool:
+	if role_id != "buergermeister" or is_dead or guard == null or not is_instance_valid(guard) or guard.is_dead:
+		return false
+	stop_sitting()
+	if is_sleeping:
+		_exit_sleep_pose()
+	is_working = false
+	_leaving_station = false
+	_returning_to_work = false
+	mayor_alarm_state = "walking_to_guard"
+	mayor_alarm_target = guard
+	mayor_pending_alarm = alarm_data.duplicate(true)
+	set_tool_stowed(true)
+	show_speech_bubble("Ich muss persönlich zur Dorfwache!", 4.2)
+	return true
+
+
+func receive_all_clear_from_guard(guard: VillageResident, alarm_data: Dictionary) -> void:
+	if role_id != "buergermeister" or is_dead:
+		return
+	var g_name := guard.display_name if (guard != null and is_instance_valid(guard)) else "Dorfwache"
+	dialogue_text = "Bürgermeister: „%s meldet Entwarnung nach einem ruhigen Tag — ich beauftrage sofort den Baumeister!“" % g_name
+	show_speech_bubble("Entwarnung! Ich hole jetzt den Baumeister!", 4.4)
+	village_alert_message.emit(dialogue_text)
+	if _fauna_manager != null and _fauna_manager.has_method("on_guard_reported_all_clear"):
+		_fauna_manager.on_guard_reported_all_clear(village_key, self, guard, alarm_data)
+
+
+func begin_physical_commission_builder(builder: VillageResident, alarm_data: Dictionary) -> bool:
+	if role_id != "buergermeister" or is_dead or builder == null or not is_instance_valid(builder) or builder.is_dead:
+		return false
+	stop_sitting()
+	if is_sleeping:
+		_exit_sleep_pose()
+	is_working = false
+	_leaving_station = false
+	_returning_to_work = false
+	mayor_alarm_state = "walking_to_builder"
+	mayor_alarm_target = builder
+	mayor_pending_alarm = alarm_data.duplicate(true)
+	set_tool_stowed(true)
+	show_speech_bubble("Baumeister, wir brauchen deine Reparatur!", 4.2)
+	return true
+
+
+func receive_physical_alarm_from_mayor(mayor: VillageResident, alarm_data: Dictionary) -> bool:
+	if role_id != "wache" or is_dead or is_hostile_to_player:
+		return false
+	if guard_state in ["search_missing", "escort_home", "shadow_player", "hostile_combat"]:
+		return false
+	stop_sitting()
+	guard_alarm_aware = true
+	guard_state = "inspect_damage"
+	inspect_mayor_ref = mayor
+	inspect_alarm_meta = alarm_data.duplicate(true)
+	var dpos: Vector3 = alarm_data.get("damage_pos", village_center) as Vector3
+	if dpos == Vector3.ZERO:
+		dpos = village_center
+	inspect_damage_pos = dpos
+	inspect_rounds_completed = 0
+	inspect_quiet_days = 0.0
+	_inspect_wp_idx = 0
+	_inspect_pause_timer = 0.0
+	inspect_waypoints.clear()
+	var ring_r := 3.4
+	var b_aabbs: Array[AABB] = []
+	if _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("get_building_aabbs_near"):
+		b_aabbs = _world_structures.get_building_aabbs_near(dpos, 16.0)
+	for k in 4:
+		var ang := float(k) * (TAU * 0.25) + 0.35
+		var wx := dpos.x + cos(ang) * ring_r
+		var wz := dpos.z + sin(ang) * ring_r
+		for ab in b_aabbs:
+			var pad_ab := 1.25
+			if wx > ab.position.x - pad_ab and wx < ab.end.x + pad_ab and wz > ab.position.z - pad_ab and wz < ab.end.z + pad_ab:
+				var cx := (ab.position.x + ab.end.x) * 0.5
+				var cz := (ab.position.z + ab.end.z) * 0.5
+				var out_v := Vector2(wx - cx, wz - cz)
+				if out_v.length_squared() < 0.01:
+					out_v = Vector2(cos(ang), sin(ang))
+				out_v = out_v.normalized()
+				var ext_r := maxf(ab.size.x, ab.size.z) * 0.5 + 1.65
+				wx = cx + out_v.x * ext_r
+				wz = cz + out_v.y * ext_r
+		var wy := _sample_ground_y(wx, wz, dpos.y)
+		inspect_waypoints.append(Vector3(wx, wy, wz))
+	set_tool_stowed(false)
+	var plbl := str(alarm_data.get("part_label", "Gebäude"))
+	dialogue_text = "%s: „Verstanden, Bürgermeister! Ich kontrolliere das beschädigte Haus (%s) gründlich rundum.“" % [display_name, plbl]
+	show_speech_bubble("Verstanden! Ich rücke zur Hauskontrolle aus!", 4.5)
+	village_alert_message.emit(dialogue_text)
+	if _fauna_manager != null and _fauna_manager.has_method("on_guard_alerted_by_mayor"):
+		_fauna_manager.on_guard_alerted_by_mayor(village_key, self, inspect_alarm_meta)
+	return true
+
+
+func reset_inspect_quiet_timer(new_damage_pos: Vector3 = Vector3.ZERO) -> void:
+	if role_id != "wache" or guard_state != "inspect_damage":
+		return
+	inspect_quiet_days = 0.0
+	if new_damage_pos != Vector3.ZERO:
+		inspect_damage_pos = new_damage_pos
+	show_speech_bubble("Erneuter Schaden bemerkt — Wachzeit startet neu!", 4.0)
+
+
+func assign_repair_job(alarm_data: Dictionary, mayor: VillageResident = null) -> bool:
+	if role_id != "baumeister" or is_dead or is_hostile_to_player:
+		return false
+	stop_sitting()
+	if is_sleeping:
+		_exit_sleep_pose()
+	is_working = false
+	_leaving_station = false
+	_returning_to_work = false
+	builder_state = "walking_to_damage"
+	builder_repair_job = alarm_data.duplicate(true)
+	if mayor != null and is_instance_valid(mayor):
+		_mayor_ref = mayor
+	_builder_work_timer = 0.0
+	set_tool_stowed(true)
+	var plbl := str(alarm_data.get("part_label", "Gebäude"))
+	dialogue_text = "%s: „Auftrag erhalten! Ich rücke mit Hammer und Kelle aus und repariere %s.“" % [display_name, plbl]
+	show_speech_bubble("Wird erledigt! Ich gehe sofort zur Baustelle!", 4.5)
+	village_alert_message.emit(dialogue_text)
+	if _fauna_manager != null and _fauna_manager.has_method("on_baumeister_commissioned"):
+		_fauna_manager.on_baumeister_commissioned(village_key, self, builder_repair_job)
+	return true
 
 
 # --- Wachen-KI: 50-Chunk-Suche, Eskorte, Dauer-Alarm-Beschattung & Dorf-Feindseligkeit ---
@@ -1832,8 +2026,18 @@ func get_target_hud_text() -> String:
 		return "[Feindselig] %s" % display_name
 	if role_id == "wache" and guard_state == "shadow_player":
 		return "[Alarm] %s (beobachtet dich) · [E] Sprechen" % display_name
+	if role_id == "wache" and guard_state == "inspect_damage":
+		return "[Sonderpatrouille] %s (kontrolliert beschädigtes Haus) · [E] Sprechen" % display_name
+	if role_id == "wache" and guard_state == "report_all_clear":
+		return "%s (meldet Entwarnung beim Bürgermeister) · [E] Sprechen" % display_name
 	if role_id == "wache" and guard_state == "search_missing":
 		return "%s (sucht %s) · [E] Sprechen" % [display_name, search_target_name]
+	if role_id == "buergermeister" and mayor_alarm_state == "walking_to_guard":
+		return "%s (alarmiert die Wache persönlich) · [E] Sprechen" % display_name
+	if role_id == "buergermeister" and mayor_alarm_state == "walking_to_builder":
+		return "%s (beauftragt den Baumeister) · [E] Sprechen" % display_name
+	if role_id == "baumeister" and not builder_state.is_empty():
+		return "%s (repariert Gebäudeschaden) · [E] Handeln" % display_name
 	if is_complaining:
 		return "%s (meldet Schaden beim Bürgermeister) · [E] Sprechen" % display_name
 	if is_sleeping:
@@ -1858,9 +2062,13 @@ func interact_talk(player_pos: Vector3) -> String:
 		return "%s: „Du hast unsere Wache getötet! Dieses Dorf ist dir feindlich gesinnt!“" % display_name
 	if role_id == "wache" and guard_state == "shadow_player":
 		return "%s (Alarmbereitschaft): „Ich beobachte jeden deiner Schritte, solange %s vermisst bleibt.“" % [display_name, search_target_name if not search_target_name.is_empty() else "unser Bewohner"]
+	if role_id == "wache" and guard_state == "inspect_damage":
+		return "%s (Sonderpatrouille): „Der Bürgermeister hat mich persönlich informiert — ich kontrolliere dieses Haus rundum (Runde %d).“" % [display_name, inspect_rounds_completed + 1]
+	if role_id == "baumeister" and not builder_state.is_empty():
+		return "%s: „Nach der Entwarnung unserer Wache richte ich das beschädigte Haus gerade wieder sauber her!“" % display_name
 	if role_id == "buergermeister" and not complaints_received.is_empty():
 		var last_c: Dictionary = complaints_received[complaints_received.size() - 1]
-		return "Bürgermeister: „%s hat sich gerade beschwert (%s). Unsere Wachen achten jetzt genau aufs Dorf!“" % [str(last_c["reporter"]), str(last_c["reason"])]
+		return "Bürgermeister: „%s hat sich gerade beschwert (%s). Ich kümmere mich persönlich um Wache und Baumeister!“" % [str(last_c["reporter"]), str(last_c["reason"])]
 	if is_sleeping:
 		return "%s (schläft): „Es ist schon Dämmerung — komm morgen früh ab 06:00 Uhr wieder vorbei.“" % display_name
 	stop_sitting()
@@ -1989,7 +2197,86 @@ func _is_ignorable_obstacle_collider(col: Object) -> bool:
 	return false
 
 
-func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist: float, force_elevated: bool, delta: float) -> Vector2:
+func _resolve_village_obstacle_xz(xz: Vector2, is_clamp: bool, target_xz: Vector2 = Vector2(1e9, 1e9)) -> Dictionary:
+	if _world_structures == null or not is_instance_valid(_world_structures):
+		return {}
+	if not _world_structures.has_method("get_village_obstacles"):
+		return {}
+	var obstacles: Array = _world_structures.get_village_obstacles(village_key)
+	if obstacles.is_empty():
+		return {}
+	var pad := 0.34 if is_clamp else 0.54
+	var seat_p: Vector3 = _target_seat.get("pos", Vector3.ZERO) as Vector3 if _walking_to_seat else Vector3.ZERO
+	var has_tgt := target_xz.x < 1e8
+	var px := xz.x
+	var pz := xz.y
+	for o_any in obstacles:
+		var o: Dictionary = o_any
+		var ox: float = o["ox"]
+		var dx := px - ox
+		var r_max: float = o["r_max"]
+		if dx > r_max or dx < -r_max:
+			continue
+		var oz: float = o["oz"]
+		var dz := pz - oz
+		if dz > r_max or dz < -r_max:
+			continue
+		var kind: String = o["kind"]
+		if _walking_to_seat and kind == "bench" and seat_p != Vector3.ZERO:
+			var sdx := ox - seat_p.x
+			var sdz := oz - seat_p.z
+			if sdx * sdx + sdz * sdz <= 5.76:
+				continue
+		if role_id == "haendler" and (kind == "market_stall" or kind == "crate" or kind == "barrel"):
+			if _market_task != "" or (has_workstation and ((ox - work_pos.x) * (ox - work_pos.x) + (oz - work_pos.z) * (oz - work_pos.z)) <= 19.36):
+				continue
+		if _lantern_round_active and kind == "lantern" and _lantern_idx < _lantern_route.size():
+			var lp_cur: Vector3 = (_lantern_route[_lantern_idx] as Dictionary).get("pos", Vector3.ZERO) as Vector3
+			var ldx := ox - lp_cur.x
+			var ldz := oz - lp_cur.z
+			if ldx * ldx + ldz * ldz <= 2.25:
+				continue
+		# Wenn der Zielpunkt selbst unmittelbar an einer Bank/Kiste/Laterne/Stand-Ecke liegt (z.B. Arbeitsplatz),
+		# nicht direkt vor dem Ziel wegdruecken — Truhen ("chest") werden aber NIEMALS uebersprungen!
+		if has_tgt and kind != "chest":
+			var tgt_dx := target_xz.x - ox
+			var tgt_dz := target_xz.y - oz
+			if tgt_dx * tgt_dx + tgt_dz * tgt_dz <= float(o["tgt_skip_sq"]):
+				continue
+		if bool(o["is_obb"]):
+			var cy: float = o["cos_y"]
+			var sy: float = o["sin_y"]
+			var lx := dx * cy - dz * sy
+			var lz := dx * sy + dz * cy
+			var ex: float = float(o["half_x"]) + pad
+			var ez: float = float(o["half_z"]) + pad
+			if absf(lx) < ex and absf(lz) < ez:
+				var pen_x := ex - absf(lx)
+				var pen_z := ez - absf(lz)
+				var push_l := Vector2((pen_x if lx >= 0.0 else -pen_x), 0.0) if pen_x <= pen_z else Vector2(0.0, (pen_z if lz >= 0.0 else -pen_z))
+				var push_w := Vector2(push_l.x * cy + push_l.y * sy, -push_l.x * sy + push_l.y * cy)
+				return {
+					"hit": true,
+					"normal": push_w.normalized() if push_w.length_squared() > 0.0001 else Vector2(1.0, 0.0),
+					"pushed_xz": xz + push_w,
+					"kind": kind,
+				}
+		else:
+			var r_eff := float(o["radius"]) + pad
+			var d_sq := dx * dx + dz * dz
+			if d_sq < r_eff * r_eff:
+				var dist := sqrt(d_sq)
+				var nrm := Vector2(dx / dist, dz / dist) if dist > 0.001 else Vector2(1.0, 0.0)
+				return {
+					"hit": true,
+					"normal": nrm,
+					"pushed_xz": Vector2(ox, oz) + nrm * r_eff,
+					"kind": kind,
+				}
+	return {}
+
+
+func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist: float, force_elevated: bool, delta: float, target_xz: Vector2 = Vector2(1e9, 1e9)) -> Vector2:
 	var dir := desired_dir
 	# 1) Strenge Brunnen-Umgehung: kein Dorfbewohner laeuft jemals durch den Dorfbrunnen!
 	if well_pos != Vector3.ZERO and not force_elevated:
@@ -2004,7 +2291,17 @@ func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist:
 			var tang_b := Vector2(radial.y, -radial.x)
 			var best_t := tang_a if tang_a.dot(dir) >= tang_b.dot(dir) else tang_b
 			dir = (best_t * 0.85 + radial * 0.45).normalized()
-	# 2) Gethrottelter 4-Hz-Physik-Raycast gegen Waende, Baenke & Zaeune (ignoriert Tueren & Zielbank!)
+	# 1b) Analytische Umgehung von Truhen, Marktstaenden, Baenken, Wegweiser, Kisten & Faessern (Step 5)
+	if not force_elevated:
+		var probe_xz := cur_xz + dir * maxf(step_dist, 0.55)
+		var obs_hit := _resolve_village_obstacle_xz(probe_xz, false, target_xz)
+		if bool(obs_hit.get("hit", false)):
+			var nrm: Vector2 = obs_hit["normal"] as Vector2
+			var ta := Vector2(-nrm.y, nrm.x)
+			var tb := Vector2(nrm.y, -nrm.x)
+			var best_ot := ta if ta.dot(dir) >= tb.dot(dir) else tb
+			dir = (best_ot * 0.82 + nrm * 0.50).normalized()
+	# 2) Gethrottelter 4-Hz-Physik-Raycast gegen Waende, Truhen, Baenke & Zaeune (ignoriert Tueren & Zielbank!)
 	if _avoid_hold_timer > 0.0:
 		_avoid_hold_timer = maxf(0.0, _avoid_hold_timer - delta)
 	_avoid_ray_timer -= delta
@@ -2016,9 +2313,12 @@ func _avoid_well_and_obstacles(cur_xz: Vector2, desired_dir: Vector2, step_dist:
 			if world != null and world.direct_space_state != null:
 				var space := world.direct_space_state
 				var orig := global_position + Vector3(0.0, 0.85, 0.0)
+				var orig_low := global_position + Vector3(0.0, 0.42, 0.0)
 				var excl := [get_rid()]
 				var fwd3 := Vector3(dir.x, 0.0, dir.y)
-				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + fwd3 * 0.82, 1, excl))
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + fwd3 * 0.85, 1, excl))
+				if hit.is_empty() or _is_ignorable_obstacle_collider(hit.get("collider")):
+					hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(orig_low, orig_low + fwd3 * 0.85, 1, excl))
 				if not hit.is_empty() and not _is_ignorable_obstacle_collider(hit.get("collider")):
 					var dir_l := dir.rotated(0.55)
 					var dir_r := dir.rotated(-0.55)
@@ -2060,13 +2360,14 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 			if _world_structures.open_door_for_npc(global_position, 2.65):
 				doors_opened_count += 1
 	var cur_xz := Vector2(global_position.x, global_position.z)
+	var tgt_xz := Vector2(target.x, target.z)
 	var dir_xz := Vector2(to_t.x, to_t.z) / maxf(flat_d, 0.001)
 	var eff_speed := _move_speed * speed_mult
 	var step_dist := minf(flat_d, eff_speed * delta)
-	dir_xz = _avoid_well_and_obstacles(cur_xz, dir_xz, step_dist, force_elevated, delta)
+	dir_xz = _avoid_well_and_obstacles(cur_xz, dir_xz, step_dist, force_elevated, delta, tgt_xz)
 	var next_x := global_position.x + dir_xz.x * step_dist
 	var next_z := global_position.z + dir_xz.y * step_dist
-	# Hard-Clamp ausserhalb des Brunnenrings
+	# Hard-Clamp ausserhalb des Brunnenrings & Dorf-Hindernisse (Truhen, Marktstaende, Wegweiser, Kisten)
 	if well_pos != Vector3.ZERO and not force_elevated:
 		var dv := Vector2(next_x - well_pos.x, next_z - well_pos.z)
 		var min_well_r := maxf(1.65, well_radius - 0.28) if is_fetching_water else maxf(1.88, well_radius - 0.05)
@@ -2074,6 +2375,12 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 			var push := dv.normalized() if dv.length_squared() > 0.001 else Vector2(0.0, 1.0)
 			next_x = well_pos.x + push.x * min_well_r
 			next_z = well_pos.z + push.y * min_well_r
+	if not force_elevated:
+		var clamp_hit := _resolve_village_obstacle_xz(Vector2(next_x, next_z), true, tgt_xz)
+		if bool(clamp_hit.get("hit", false)):
+			var pxz: Vector2 = clamp_hit["pushed_xz"] as Vector2
+			next_x = pxz.x
+			next_z = pxz.y
 	var is_tower_guard := (role_id == "wache" and not is_ground_guard)
 	var gy_next := target.y
 	if not is_tower_guard:
@@ -2141,6 +2448,94 @@ func _brew_one_potion() -> void:
 			off["stock"] = mini(max_s, int(off.get("stock", 0)) + 1)
 			break
 	_recipe_idx = (_recipe_idx + 1) % WIZARD_RECIPES.size()
+
+
+func _step_mayor_alarm_chain(delta: float) -> bool:
+	if role_id != "buergermeister" or mayor_alarm_state.is_empty():
+		return false
+	if mayor_alarm_target == null or not is_instance_valid(mayor_alarm_target) or mayor_alarm_target.is_dead:
+		mayor_alarm_state = ""
+		mayor_alarm_target = null
+		mayor_pending_alarm.clear()
+		return false
+	var tpos := mayor_alarm_target.global_position
+	var flat_d := Vector2(tpos.x - global_position.x, tpos.z - global_position.z).length()
+	if flat_d <= 2.45:
+		var to_t := tpos - global_position
+		if Vector2(to_t.x, to_t.z).length_squared() > 0.01:
+			_target_yaw = atan2(to_t.x, to_t.z)
+			rotation.y = _target_yaw
+		var payload := mayor_pending_alarm.duplicate(true)
+		var target_npc := mayor_alarm_target
+		var st := mayor_alarm_state
+		mayor_alarm_state = ""
+		mayor_alarm_target = null
+		mayor_pending_alarm.clear()
+		_talk_timer = 2.4
+		_talk_look_pos = tpos
+		_play_anim("Reden")
+		if st == "walking_to_guard":
+			show_speech_bubble("Wache! Ein Haus wurde beschädigt — bitte sofort kontrollieren!", 4.5)
+			target_npc.receive_physical_alarm_from_mayor(self, payload)
+		elif st == "walking_to_builder":
+			show_speech_bubble("Baumeister! Entwarnung liegt vor — bitte das Haus reparieren!", 4.5)
+			target_npc.assign_repair_job(payload, self)
+		return true
+	_move_toward_point(tpos, delta, false, 1.34)
+	return true
+
+
+func _step_baumeister_repair(delta: float) -> bool:
+	if role_id != "baumeister" or builder_state.is_empty():
+		return false
+	var dpos: Vector3 = builder_repair_job.get("damage_pos", village_center) as Vector3
+	if dpos == Vector3.ZERO:
+		dpos = village_center
+	if builder_state == "walking_to_damage":
+		var flat_d := Vector2(dpos.x - global_position.x, dpos.z - global_position.z).length()
+		if flat_d <= 2.40:
+			builder_state = "repairing"
+			_builder_work_timer = 3.2
+			var to_d := dpos - global_position
+			if Vector2(to_d.x, to_d.z).length_squared() > 0.01:
+				_target_yaw = atan2(to_d.x, to_d.z)
+				rotation.y = _target_yaw
+			set_tool_stowed(false)
+			_play_anim("Work", true)
+			show_speech_bubble("Hammer bereit — ich setze das beschädigte Bauteil wieder ein!", 4.2)
+			if _fauna_manager != null and _fauna_manager.has_method("on_baumeister_started_repair"):
+				_fauna_manager.on_baumeister_started_repair(village_key, self, builder_repair_job)
+			return true
+		_move_toward_point(dpos, delta, false, 1.28)
+		return true
+	elif builder_state == "repairing":
+		var to_d := dpos - global_position
+		if Vector2(to_d.x, to_d.z).length_squared() > 0.01:
+			_target_yaw = atan2(to_d.x, to_d.z)
+			rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 7.0))
+		set_tool_stowed(false)
+		_play_anim("Work")
+		_builder_work_timer -= delta
+		if _builder_work_timer <= 0.0:
+			var rid := str(builder_repair_job.get("repair_id", ""))
+			var repaired_ok := false
+			if not rid.is_empty() and _world_structures != null and is_instance_valid(_world_structures) and _world_structures.has_method("repair_damaged_part"):
+				repaired_ok = _world_structures.repair_damaged_part(rid)
+			else:
+				repaired_ok = true
+			repairs_completed += 1
+			var done_job := builder_repair_job.duplicate(true)
+			builder_state = ""
+			builder_repair_job.clear()
+			set_tool_stowed(true)
+			_play_anim("Idle", true)
+			show_speech_bubble("Fertig! Das Haus steht wieder wie neu.", 4.5)
+			dialogue_text = "%s: „Die Reparatur ist abgeschlossen — das Gebäude ist wieder vollständig intakt!“" % display_name
+			village_alert_message.emit(dialogue_text)
+			if _fauna_manager != null and _fauna_manager.has_method("on_baumeister_repair_completed"):
+				_fauna_manager.on_baumeister_repair_completed(village_key, self, done_job, repaired_ok)
+		return true
+	return false
 
 
 func _step_guard_special_ai(delta: float) -> bool:
@@ -2219,6 +2614,66 @@ func _step_guard_special_ai(delta: float) -> bool:
 			village_alert_message.emit("%s: „Bewohner sicher zurück ins Dorf begleitet!“" % display_name)
 		return true
 
+	# E) Sonderpatrouille am beschaedigten Haus (Step 5): mehrfache Rundum-Kontrolle bis 1 Ingame-Tag ruhig!
+	if guard_state == "inspect_damage":
+		set_tool_stowed(false)
+		if inspect_quiet_days >= 1.0 and inspect_rounds_completed >= 2:
+			guard_state = "report_all_clear"
+			set_tool_stowed(true)
+			show_speech_bubble("1 Tag lang keine weiteren Vorfälle — melde Entwarnung!", 4.4)
+			return true
+		if inspect_waypoints.is_empty():
+			inspect_waypoints.append(inspect_damage_pos)
+		if _inspect_pause_timer > 0.0:
+			_inspect_pause_timer -= delta
+			var to_dmg := inspect_damage_pos - global_position
+			if Vector2(to_dmg.x, to_dmg.z).length_squared() > 0.01:
+				rotation.y = lerp_angle(rotation.y, atan2(to_dmg.x, to_dmg.z), minf(1.0, delta * 7.0))
+			_play_anim("Guard")
+			return true
+		var wp_i: Vector3 = inspect_waypoints[_inspect_wp_idx % inspect_waypoints.size()]
+		if _move_toward_point(wp_i, delta, false, 1.24):
+			_inspect_wp_idx += 1
+			_inspect_pause_timer = 0.75
+			if _inspect_wp_idx >= inspect_waypoints.size():
+				_inspect_wp_idx = 0
+				inspect_rounds_completed += 1
+				show_speech_bubble("Kontrollrunde %d abgeschlossen — ich bleibe wachsam." % inspect_rounds_completed, 3.6)
+		return true
+
+	# F) Entwarnung physisch beim Buergermeister melden -> danach beauftragt dieser den Baumeister!
+	if guard_state == "report_all_clear":
+		set_tool_stowed(true)
+		var mayor := inspect_mayor_ref
+		if (mayor == null or not is_instance_valid(mayor) or mayor.is_dead) and _fauna_manager != null and _fauna_manager.has_method("get_village_mayor"):
+			mayor = _fauna_manager.get_village_mayor(village_key)
+			inspect_mayor_ref = mayor
+		if mayor == null or not is_instance_valid(mayor) or mayor.is_dead:
+			guard_alarm_aware = false
+			guard_state = "patrol"
+			return true
+		var flat_m := Vector2(mayor.global_position.x - global_position.x, mayor.global_position.z - global_position.z).length()
+		if flat_m <= 2.45:
+			var to_my := mayor.global_position - global_position
+			if Vector2(to_my.x, to_my.z).length_squared() > 0.01:
+				rotation.y = atan2(to_my.x, to_my.z)
+			var meta_done := inspect_alarm_meta.duplicate(true)
+			meta_done["inspect_rounds"] = inspect_rounds_completed
+			meta_done["quiet_ingame_days"] = inspect_quiet_days
+			guard_alarm_aware = false
+			guard_state = "patrol"
+			inspect_alarm_meta.clear()
+			inspect_waypoints.clear()
+			show_speech_bubble("Entwarnung, Bürgermeister! Alles sicher seit 1 Tag.", 4.4)
+			dialogue_text = "%s: „Entwarnung! Nach einem ruhigen Tag kann der Baumeister nun ausrücken.“" % display_name
+			mayor.receive_all_clear_from_guard(self, meta_done)
+			_talk_timer = 2.0
+			_talk_look_pos = mayor.global_position
+			_play_anim("Idle")
+			return true
+		_move_toward_point(mayor.global_position, delta, false, 1.24)
+		return true
+
 	return false
 
 
@@ -2238,6 +2693,8 @@ func _physics_process(delta: float) -> void:
 			is_hostile_to_player
 			or _trading_paused
 			or is_complaining
+			or not mayor_alarm_state.is_empty()
+			or not builder_state.is_empty()
 			or (role_id == "wache" and guard_state != "patrol" and not guard_state.is_empty())
 		)
 		if not urgent_state and d_sq > 784.0: # > 28 m
@@ -2251,8 +2708,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			_lod_tick_accum = 0.0
 	delta = eff_delta
+	_tick_speech_and_social(delta)
 
-	# 0) Wachen-Sonderlogik (Suche / Eskorte / Beschattung / Feindseligkeit)
+	# 0) Wachen-Sonderlogik (Suche / Eskorte / Beschattung / Haus-Kontrolle / Entwarnung / Feindseligkeit)
 	if _step_guard_special_ai(delta):
 		return
 
@@ -2262,18 +2720,30 @@ func _physics_process(delta: float) -> void:
 		_move_toward_point(follow_p, delta, false, 1.15)
 		return
 
+	# 0b2) Physische Alarmkette: Buergermeister laeuft persoenlich zur Wache oder zum Baumeister (KEIN Funk!)
+	if _step_mayor_alarm_chain(delta):
+		return
+
+	# 0b3) Baumeister laeuft nach Entwarnung zur Baustelle und repariert kaputte Bauteile
+	if _step_baumeister_repair(delta):
+		return
+
 	# 0c) Beschwerde-Gang zum Buergermeister (Bett/Schrank/Stand/Haus/Anbau kaputt!)
 	if is_complaining and _mayor_ref != null and is_instance_valid(_mayor_ref) and not _mayor_ref.is_dead:
 		var to_m := _mayor_ref.global_position - global_position
-		if Vector2(to_m.x, to_m.z).length() <= 2.3:
-			_mayor_ref.receive_complaint(self, complaint_reason)
+		if Vector2(to_m.x, to_m.z).length() <= 2.35:
+			var c_meta := _complaint_meta.duplicate(true)
+			var c_reason := complaint_reason
 			is_complaining = false
 			complaint_reason = ""
-			_talk_timer = 3.2
+			_complaint_meta.clear()
+			show_speech_bubble("Bürgermeister, mein Haus wurde beschädigt!", 4.2)
+			_mayor_ref.receive_complaint(self, c_reason, c_meta)
+			_talk_timer = 3.0
 			_talk_look_pos = _mayor_ref.global_position
-			_play_anim("Idle")
+			_play_anim("Reden")
 			return
-		_move_toward_point(_mayor_ref.global_position, delta, false, 1.28)
+		_move_toward_point(_mayor_ref.global_position, delta, false, 1.38)
 		return
 
 	# 0d) Dorf ist feindselig gegen den Spieler (nach Wachen-Mord)
@@ -2325,7 +2795,6 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# 4) Ruhiges Gespraech nach [E] oder Gruppengespraech (aufrecht ODER sitzend auf Dorfbank!)
-	_tick_speech_and_social(delta)
 	if is_sitting:
 		if _talk_timer > 0.0:
 			_talk_timer = maxf(0.0, _talk_timer - delta)
@@ -2416,19 +2885,19 @@ func _physics_process(delta: float) -> void:
 					_water_bucket_prop.visible = false
 			return
 
-	# 6) Berufs-Arbeitsplatz + Dorfrundgang (Schmied, Metzger, Haendler, Zauberer, Hexe, Buergermeister)
+	# 6) Berufs-Arbeitsplatz + Dorfrundgang (Schmied, Metzger, Haendler, Baumeister, Zauberer, Hexe, Buergermeister)
 	if has_workstation:
 		if is_working:
 			_work_timer -= delta
-			_work_anim_phase += delta * (7.5 if work_action == "smith" else (3.6 if work_action == "brew" else (2.0 if work_action == "trade" else 6.0)))
+			_work_anim_phase += delta * (7.5 if work_action in ["smith", "build"] else (3.6 if work_action == "brew" else (2.0 if work_action == "trade" else 6.0)))
 			if work_look_pos != Vector3.ZERO:
 				var to_w := work_look_pos - global_position
 				if Vector2(to_w.x, to_w.z).length_squared() > 0.01:
 					_target_yaw = atan2(to_w.x, to_w.z)
 					rotation.y = lerp_angle(rotation.y, _target_yaw, minf(1.0, delta * 6.0))
-			if work_action in ["smith", "butcher", "brew", "govern"]:
+			if work_action in ["smith", "butcher", "brew", "govern", "build"]:
 				set_tool_stowed(false)
-			if work_action in ["smith", "butcher"]:
+			if work_action in ["smith", "butcher", "build"]:
 				_play_anim("Work")
 			else:
 				_play_anim("Idle")

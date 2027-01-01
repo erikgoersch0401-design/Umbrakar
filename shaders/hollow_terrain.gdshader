@@ -541,6 +541,15 @@ void fragment() {
 			vec3 c_glow_col = mix(vec3(0.18, 0.68, 0.86), vec3(0.46, 0.32, 0.82), smoothstep(0.30, 0.72, n_macro));
 			emissive_out += c_glow_col * (c_vein * 0.20 + glint * 0.16) * km;
 		}
+		// Hohlstein-/Unterwelt-Grenzschicht: gluehende Magma-Adern an der Tiefenbarriere (layer_t ~ 0.75..0.87)
+		float hohlstein_band = smoothstep(0.74, 0.79, layer_t) * (1.0 - smoothstep(0.84, 0.89, layer_t));
+		if (hohlstein_band > 0.01 && cam_dist < 48.0) {
+			float m_crack = smoothstep(0.58, 0.84, vnoise2(wp.xz * 0.34 + vec2(wp.y * 0.28, -wp.y * 0.22)));
+			float m_pulse = 0.85 + 0.15 * sin(u_anim_time * 1.8 + wp.x * 0.32 + wp.z * 0.26);
+			vec3 magma_glow = vec3(1.0, 0.34, 0.04) * (0.45 + 0.95 * m_crack) * m_pulse;
+			col = mix(col, vec3(0.24, 0.11, 0.08), hohlstein_band * cave_mask * 0.55);
+			emissive_out += magma_glow * hohlstein_band * cave_mask * 0.85;
+		}
 	}
 
 	if (carved_mask > 0.01) {

@@ -13,6 +13,7 @@ enum AIState { IDLE, WANDER, ACTION, FLEE, CHASE, ATTACK, DEAD }
 
 const FAUNA_COLLISION_LAYER := 4 # Layer 3 (nicht in SpringArm3D mask=1!)
 const TERRAIN_COLLISION_MASK := 1
+const BirdWingModifierRef := preload("res://scripts/world/BirdWingModifier.gd")
 
 var creature_id: String = ""
 var info: Dictionary = {}
@@ -41,6 +42,7 @@ var spawn_cell_key: String = ""
 var difficulty: String = "Normal"
 var base_aggro_range: float = 0.0
 var chunk_manager: ChunkManager = null
+var world_structures: WorldStructures = null
 var player_ref: Node3D = null
 var villager_friendly: bool = false
 var pen_enabled: bool = false
@@ -49,6 +51,10 @@ var pen_yaw_deg: float = 0.0
 var pen_half_x: float = 3.0
 var pen_half_z: float = 2.9
 var pen_gate_door: BuildingDoor = null
+
+
+func set_world_structures(ws: WorldStructures) -> void:
+	world_structures = ws
 
 
 func configure_pen(center: Vector3, yaw_deg: float, half_x: float, half_z: float, gate: BuildingDoor = null) -> void:
@@ -80,7 +86,7 @@ func set_difficulty(diff: String) -> void:
 	if not DifficultyRules.are_mobs_hostile(difficulty):
 		_aggro_active = false
 		if _state == AIState.CHASE or _state == AIState.ATTACK:
-			_set_state(AIState.IDLE, 2.0)
+			_set_state(AIState.WANDER if is_flying else AIState.IDLE, 2.0)
 
 var _state: int = AIState.IDLE
 var _state_timer: float = 2.0
@@ -89,6 +95,11 @@ var _hit_flash_timer: float = 0.0
 var _knockback_vel := Vector3.ZERO
 var _target_dir := Vector3.FORWARD
 var _fly_alt: float = 2.0
+var _fly_alt_boost: float = 0.0
+var _fly_bank_rad: float = 0.0
+var _fly_pitch_rad: float = 0.0
+var _wing_mod: SkeletonModifier3D = null
+var _building_avoidance_count: int = 0
 var _aggro_active: bool = false
 var _ug_anim_phase: float = 0.0
 var _model_root: Node3D = null
@@ -587,6 +598,7 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	_steer_side_pref = 1.0 if (_rng.randi() % 2 == 0) else -1.0
 	_gaze_timer = _rng.randf_range(1.2, 3.4)
 	_cache_head_bones()
+	_mount_wing_modifier()
 
 	var col_s := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -598,9 +610,51 @@ func setup(p_id: String, p_pos: Vector3, p_chunk_manager: ChunkManager, p_player
 	_build_hp_bar(maxf(0.65, sz.y + 0.35), clampf(sz.x * 1.1, 0.55, 1.35))
 	_set_state(AIState.WANDER if is_flying else AIState.IDLE, _rng.randf_range(1.2, 4.0))
 	rotation.y = _rng.randf_range(0.0, TAU)
+	if is_flying:
+		_target_dir = Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
 	if not is_flying and chunk_manager != null:
 		align_to_terrain_now(true)
 	return true
+
+
+func _mount_wing_modifier() -> void:
+	_wing_mod = null
+	if not is_flying or _skeleton == null:
+		return
+	var wm: SkeletonModifier3D = BirdWingModifierRef.new()
+	wm.name = "BirdWingModifier"
+	wm.set("phase_offset", _rng.randf_range(0.0, 2.8))
+	if creature_id == "papagei":
+		wm.set("flap_freq_hz", 5.4)
+		wm.set("max_inner_deg", 45.0)
+		wm.set("max_outer_deg", 25.0)
+		wm.set("glide_cycle_sec", 3.0)
+		wm.set("active_flap_ratio", 0.72)
+	else:
+		wm.set("flap_freq_hz", 8.2)
+		wm.set("max_inner_deg", 48.0)
+		wm.set("max_outer_deg", 20.0)
+		wm.set("glide_cycle_sec", 2.4)
+		wm.set("active_flap_ratio", 0.85)
+	_skeleton.add_child(wm)
+	if bool(wm.call("has_wing_bones")):
+		_wing_mod = wm
+	else:
+		wm.queue_free()
+
+
+func get_wing_flap_angle_deg() -> float:
+	if _wing_mod != null and is_instance_valid(_wing_mod):
+		return float(_wing_mod.call("get_current_flap_angle_deg"))
+	return 0.0
+
+
+func is_wing_flapping_active() -> bool:
+	return _wing_mod != null and is_instance_valid(_wing_mod) and bool(_wing_mod.get("flap_enabled")) and bool(_wing_mod.call("has_wing_bones"))
+
+
+func get_building_avoidance_count() -> int:
+	return _building_avoidance_count
 
 
 var _lod_accum: float = 0.0
@@ -1170,6 +1224,10 @@ func _physics_process(delta: float) -> void:
 					if _state_timer <= 0.0:
 						_state_timer = 3.5
 						_play_clip("guard" if _rng.randf() < 0.72 else "alert", 1.0, 0.22)
+			elif is_flying:
+				var ang_f := _rng.randf_range(0.0, TAU)
+				_target_dir = Vector3(sin(ang_f), 0.0, cos(ang_f))
+				_set_state(AIState.WANDER, _rng.randf_range(2.5, 5.5))
 			elif _state_timer <= 0.0:
 				var pick := _rng.randf()
 				if pick < 0.55 or (parent_creature != null and is_instance_valid(parent_creature)):
@@ -1202,7 +1260,7 @@ func _physics_process(delta: float) -> void:
 				if is_flying:
 					var ang2 := _rng.randf_range(0.0, TAU)
 					_target_dir = Vector3(sin(ang2), 0.0, cos(ang2))
-					_fly_alt = _rng.randf_range(1.4, 3.8)
+					_fly_alt = _rng.randf_range(2.2, 4.8)
 					_set_state(AIState.WANDER, _rng.randf_range(2.5, 5.5))
 				else:
 					_set_state(AIState.IDLE, _rng.randf_range(1.8, 3.8))
@@ -1211,11 +1269,11 @@ func _physics_process(delta: float) -> void:
 				_target_dir = (-to_player).normalized()
 			desired_h = _target_dir * run_speed
 			if _state_timer <= 0.0:
-				_set_state(AIState.IDLE, 2.0)
+				_set_state(AIState.WANDER if is_flying else AIState.IDLE, 2.5 if is_flying else 2.0)
 		AIState.CHASE:
 			if peaceful_now or player_ref == null or not is_instance_valid(player_ref):
 				_aggro_active = false
-				_set_state(AIState.IDLE, 1.5)
+				_set_state(AIState.WANDER if is_flying else AIState.IDLE, 1.5)
 			elif player_dist <= 2.35 and attack_damage > 0.0:
 				_target_dir = to_player.normalized() if player_dist > 0.05 else Vector3.FORWARD
 				_set_state(AIState.ATTACK, 0.55)
@@ -1231,14 +1289,16 @@ func _physics_process(delta: float) -> void:
 				var atk_yaw := atan2(-to_player.x, -to_player.z)
 				rotation.y = lerp_angle(rotation.y, atk_yaw, minf(1.0, delta * 9.0))
 			if _state_timer <= 0.0:
-				_set_state(AIState.CHASE if _aggro_active else AIState.IDLE, 2.0)
+				_set_state(AIState.CHASE if _aggro_active else (AIState.WANDER if is_flying else AIState.IDLE), 2.0)
 
-	# Wasser- & Steilhang-Vermeidung fuer Oberflaechen-Landtiere; Wand-Check fuer Unterwelt-Mobs
+	# Wasser- & Steilhang-Vermeidung fuer Oberflaechen-Landtiere; Wand-Check fuer Unterwelt-Mobs; Gebaeude-Ausweichen fuer Voegel!
 	if is_underground and chunk_manager != null and chunk_manager.generator != null and desired_h.length_squared() > 0.01:
 		var look_p := global_position + desired_h.normalized() * 0.95 + Vector3(0.0, 0.9, 0.0)
 		if chunk_manager.generator.sample_density(look_p.x, look_p.y, look_p.z) >= 0.25:
 			_target_dir = -_target_dir
 			desired_h = _target_dir * move_speed * 0.4
+	elif is_flying and desired_h.length_squared() > 0.01:
+		desired_h = _avoid_buildings_in_flight(desired_h, delta)
 	elif not is_flying and chunk_manager != null and desired_h.length_squared() > 0.01:
 		_water_check_accum += delta
 		if _water_check_accum >= 0.12:
@@ -1299,6 +1359,8 @@ func _physics_process(delta: float) -> void:
 		var pre_z := global_position.z
 		global_position.x += step_vec.x
 		global_position.z += step_vec.z
+		if is_flying:
+			_clamp_outside_buildings_in_flight()
 		if pen_enabled:
 			var inv_b := Basis(Vector3.UP, -deg_to_rad(pen_yaw_deg))
 			var fwd_b := Basis(Vector3.UP, deg_to_rad(pen_yaw_deg))
@@ -1329,7 +1391,7 @@ func _physics_process(delta: float) -> void:
 	var yaw_diff := wrapf(rotation.y - prev_yaw, -PI, PI)
 	_turn_rate_signed = lerpf(_turn_rate_signed, clampf(yaw_diff / maxf(delta, 0.001), -4.0, 4.0), 1.0 - exp(-10.0 * delta))
 
-	# Schritt-Synchronisation: Lauf-Animation immer proportional zur realen Geschwindigkeit (kein Rutschen!)
+	# Schritt-Synchronisation: Lauf-/Flug-Animation immer proportional zur realen Geschwindigkeit
 	if _anim_player != null and _state in [AIState.WANDER, AIState.FLEE, AIState.CHASE]:
 		var anims: Dictionary = info.get("anims", {})
 		if actual_h_speed < 0.16 and not is_flying:
@@ -1338,21 +1400,140 @@ func _physics_process(delta: float) -> void:
 			var want_run := (_state == AIState.FLEE or _state == AIState.CHASE) and anims.has("run")
 			var role_k := "run" if want_run else "move"
 			var ref_s := maxf(0.65, run_speed if want_run else _stride_ref_speed)
-			var sync_scale := clampf(actual_h_speed / ref_s, 0.55, 2.15)
+			var sync_scale := clampf(maxf(actual_h_speed, move_speed * 0.85 if is_flying else 0.0) / ref_s, 0.75 if is_flying else 0.55, 2.15)
 			_play_clip(role_k, sync_scale, 0.16)
 
-	# Saubere Bodenhaftung / Hang-Ausrichtung / Flughoehe ohne Clipping (nur Oberflaeche!)
-	if not is_underground and chunk_manager != null:
+	# Saubere Bodenhaftung / Hang-Ausrichtung / Flughoehe + Fluegelschlag ohne Clipping (nur Oberflaeche!)
+	if not is_underground:
 		if is_flying:
-			var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z)
-			var target_y := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt + sin(float(Time.get_ticks_msec()) * 0.004) * 0.25
-			global_position.y = lerpf(global_position.y, target_y, minf(1.0, delta * 4.0))
-		else:
+			var prev_y := global_position.y
+			var beat_bob := 0.0
+			if _wing_mod != null and is_instance_valid(_wing_mod):
+				_wing_mod.set("climb_boost", _fly_alt_boost)
+				_wing_mod.call("step_flap_simulation", delta, clampf(maxf(actual_h_speed, move_speed) / maxf(0.8, move_speed), 0.9, 1.35))
+				beat_bob = float(_wing_mod.call("get_vertical_beat_bob"))
+			var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z) if chunk_manager != null else float(TerrainGenerator.SEA_LEVEL)
+			var target_y := maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt + _fly_alt_boost + beat_bob
+			global_position.y = lerpf(global_position.y, target_y, minf(1.0, delta * 4.5))
+			_clamp_outside_buildings_in_flight()
+			_fly_alt_boost = maxf(0.0, _fly_alt_boost - delta * 1.4)
+			var climb_rate := (global_position.y - prev_y) / maxf(delta, 0.001)
+			_update_flight_body_pose(delta, climb_rate)
+		elif chunk_manager != null:
 			_update_land_grounding(delta, false)
 
 	# Natuerliche Kopf-/Halsbewegung (streng LOD-gegatet < 18 m -> 0.00 ms fuer ferne Tiere!)
 	if not is_underground and player_dist < 18.0:
 		_update_head_gaze(delta, player_dist, to_player)
+
+
+func _update_flight_body_pose(delta: float, climb_rate: float) -> void:
+	if _model_root == null:
+		return
+	var tgt_bank := clampf(-_turn_rate_signed * 0.24, -0.46, 0.46)
+	var tgt_pitch := clampf(climb_rate * 0.09, -0.28, 0.34)
+	var k := 1.0 - exp(-9.0 * delta)
+	_fly_bank_rad = lerpf(_fly_bank_rad, tgt_bank, k)
+	_fly_pitch_rad = lerpf(_fly_pitch_rad, tgt_pitch, k)
+	# Basis startet bei glTF +Z -> Godot -Z (rotation.y = PI), darueber Kurven-Neigung & Steig-Pitch
+	_model_root.basis = Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -_fly_pitch_rad) * Basis(Vector3.BACK, _fly_bank_rad)
+
+
+func _avoid_buildings_in_flight(desired_h: Vector3, delta: float) -> Vector3:
+	var spd := desired_h.length()
+	if spd < 0.05:
+		return desired_h
+	var dir := desired_h / spd
+	var look_pos := global_position + dir * 4.2
+	var steered := false
+	if world_structures != null and is_instance_valid(world_structures) and world_structures.has_method("get_building_aabbs_near"):
+		var aabbs: Array[AABB] = world_structures.get_building_aabbs_near(global_position, 24.0)
+		for ab in aabbs:
+			var pad := 1.55
+			var min_x := ab.position.x - pad
+			var max_x := ab.end.x + pad
+			var min_z := ab.position.z - pad
+			var max_z := ab.end.z + pad
+			var roof_clear_y := ab.end.y + 1.9
+			var look_in_xz := (look_pos.x >= min_x and look_pos.x <= max_x and look_pos.z >= min_z and look_pos.z <= max_z)
+			var mid_pos := global_position + dir * 2.1
+			var mid_in_xz := (mid_pos.x >= min_x and mid_pos.x <= max_x and mid_pos.z >= min_z and mid_pos.z <= max_z)
+			if (look_in_xz or mid_in_xz) and global_position.y < roof_clear_y:
+				var cen := ab.get_center()
+				var from_c := Vector3(global_position.x - cen.x, 0.0, global_position.z - cen.z)
+				if from_c.length_squared() < 0.01:
+					from_c = Vector3(-dir.z, 0.0, dir.x)
+				var radial := from_c.normalized()
+				var tang_a := Vector3(-radial.z, 0.0, radial.x)
+				var tang_b := Vector3(radial.z, 0.0, -radial.x)
+				var best_t := tang_a if tang_a.dot(dir) >= tang_b.dot(dir) else tang_b
+				var new_dir := (best_t * 0.78 + radial * 0.55).normalized()
+				_target_dir = new_dir
+				dir = new_dir
+				var ground_y := chunk_manager.get_surface_height_world(global_position.x, global_position.z) if chunk_manager != null else float(TerrainGenerator.SEA_LEVEL)
+				var needed_boost := maxf(0.0, (roof_clear_y + 0.8) - (maxf(ground_y, float(TerrainGenerator.SEA_LEVEL)) + _fly_alt))
+				_fly_alt_boost = maxf(_fly_alt_boost, minf(needed_boost, 16.0))
+				_building_avoidance_count += 1
+				steered = true
+				break
+	# Zusaetzlicher kurzer Physik-Vorausschau-Strahl fuer nicht-registrierte Waende/Baeume/Kirchturmspitzen
+	if not steered and is_inside_tree() and get_world_3d() != null and get_world_3d().direct_space_state != null:
+		_obs_check_accum += delta
+		if _obs_check_accum >= 0.14:
+			_obs_check_accum = 0.0
+			var space := get_world_3d().direct_space_state
+			var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.25, 0.0), global_position + Vector3(0.0, 0.25, 0.0) + dir * 3.2, 1, [get_rid()])
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty():
+				var hn: Vector3 = hit.get("normal", Vector3.UP) as Vector3
+				var hn_flat := Vector3(hn.x, 0.0, hn.z)
+				if hn_flat.length_squared() > 0.04:
+					hn_flat = hn_flat.normalized()
+					var ta := Vector3(-hn_flat.z, 0.0, hn_flat.x)
+					var tb := Vector3(hn_flat.z, 0.0, -hn_flat.x)
+					var bt := ta if ta.dot(dir) >= tb.dot(dir) else tb
+					_target_dir = (bt * 0.72 + hn_flat * 0.55).normalized()
+					dir = _target_dir
+					_fly_alt_boost = maxf(_fly_alt_boost, 2.8)
+					_building_avoidance_count += 1
+	return dir * spd
+
+
+func _clamp_outside_buildings_in_flight() -> void:
+	if world_structures == null or not is_instance_valid(world_structures) or not world_structures.has_method("get_building_aabbs_near"):
+		return
+	var aabbs: Array[AABB] = world_structures.get_building_aabbs_near(global_position, 18.0)
+	for ab in aabbs:
+		var pad := 0.85
+		var min_x := ab.position.x - pad
+		var max_x := ab.end.x + pad
+		var min_z := ab.position.z - pad
+		var max_z := ab.end.z + pad
+		var max_y := ab.end.y + 0.95
+		if global_position.x > min_x and global_position.x < max_x and global_position.z > min_z and global_position.z < max_z and global_position.y < max_y and global_position.y >= ab.position.y - 0.5:
+			_building_avoidance_count += 1
+			if global_position.y >= ab.end.y - 1.6:
+				global_position.y = ab.end.y + 1.35
+				_fly_alt_boost = maxf(_fly_alt_boost, 3.5)
+			else:
+				var dx_l := global_position.x - min_x
+				var dx_r := max_x - global_position.x
+				var dz_l := global_position.z - min_z
+				var dz_r := max_z - global_position.z
+				var min_pen := minf(minf(dx_l, dx_r), minf(dz_l, dz_r))
+				if min_pen == dx_l:
+					global_position.x = min_x - 0.20
+					_target_dir = Vector3(-1.0, 0.0, _target_dir.z * 0.4).normalized()
+				elif min_pen == dx_r:
+					global_position.x = max_x + 0.20
+					_target_dir = Vector3(1.0, 0.0, _target_dir.z * 0.4).normalized()
+				elif min_pen == dz_l:
+					global_position.z = min_z - 0.20
+					_target_dir = Vector3(_target_dir.x * 0.4, 0.0, -1.0).normalized()
+				else:
+					global_position.z = max_z + 0.20
+					_target_dir = Vector3(_target_dir.x * 0.4, 0.0, 1.0).normalized()
+				_fly_alt_boost = maxf(_fly_alt_boost, 3.0)
 
 
 func _is_surface_path_blocked(from_pos: Vector3, step_vec: Vector3) -> bool:

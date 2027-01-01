@@ -10,16 +10,46 @@ extends RefCounted
 
 const CHUNK_SIZE := 16
 const MAX_FLOW_CELLS_PER_EDIT := 180
+const MAX_MAGMA_FLOW_PER_EDIT := 64
 const MAX_LATERAL_STEPS := 8
+const MAX_MAGMA_LATERAL_STEPS := 5
+const MAX_FLUID_CELLS_PER_CHUNK := 256
 const FIRE_CAVE_LAVA_Y := 14
 const SURFACE_WATER_MIN_Y := TerrainGenerator.SEA_LEVEL - 8
 const UNDERGROUND_EDGE_OVERLAP := 0.35
+
+static var _shared_magma_mat: StandardMaterial3D = null
 
 var _mutex := Mutex.new()
 var _cells: Dictionary = {}        # Vector3i -> BlockRegistry.WATER | BlockRegistry.LAVA
 var _chunk_cells: Dictionary = {}  # Vector2i -> Dictionary (Vector3i -> true)
 var _chunk_meshes: Dictionary = {} # Vector2i -> Node3D
 var _lava_mat: StandardMaterial3D = null
+
+
+static func get_shared_magma_material() -> StandardMaterial3D:
+	if _shared_magma_mat == null:
+		var m := StandardMaterial3D.new()
+		m.resource_name = "UmbrakarSharedMagmaLayerMat"
+		m.albedo_color = Color(0.98, 0.26, 0.03, 0.98)
+		if ResourceLoader.exists("res://assets/textures/pbr/basalt_diff.jpg"):
+			m.albedo_texture = ResourceLoader.load("res://assets/textures/pbr/basalt_diff.jpg") as Texture2D
+			m.uv1_triplanar = true
+			m.uv1_scale = Vector3.ONE * 0.22
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.34, 0.04)
+		m.emission_energy_multiplier = 1.95
+		m.roughness = 0.24
+		m.metallic = 0.04
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_shared_magma_mat = m
+	return _shared_magma_mat
+
+
+static func build_magma_layer_mesh(size: Vector3) -> BoxMesh:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return bm
 
 
 func clear(host: Node3D = null) -> void:
@@ -163,18 +193,20 @@ func on_terrain_carved(
 	if not surf_water_queue.is_empty():
 		changed_count += _propagate_fluid_locked(
 			surf_water_queue, BlockRegistry.WATER, SURFACE_WATER_MIN_Y, max_surface_w_y,
-			is_solid_fn, touched_chunks, max_w, generator, carved_set
+			is_solid_fn, touched_chunks, max_w, generator, carved_set, MAX_LATERAL_STEPS
 		)
 	if not cave_water_queue.is_empty() and changed_count < max_w:
 		var cw_min_y := int(TerrainGenerator.WORLD_BEDROCK_Y) + 1
 		var cw_max_y := mini(SURFACE_WATER_MIN_Y - 1, maxi(cw_min_y, cave_water_max_y))
 		changed_count += _propagate_fluid_locked(
 			cave_water_queue, BlockRegistry.WATER, cw_min_y, cw_max_y,
-			is_solid_fn, touched_chunks, max_w - changed_count, generator, carved_set
+			is_solid_fn, touched_chunks, max_w - changed_count, generator, carved_set, MAX_LATERAL_STEPS
 		)
+	# Sicherheits-/Performance-Deckel fuer Magma-Auslauf (verhindert FPS-Spikes an der Hohlstein-Grenzschicht!)
+	var lava_budget := mini(MAX_MAGMA_FLOW_PER_EDIT, maxi(0, MAX_FLOW_CELLS_PER_EDIT - changed_count))
 	_propagate_fluid_locked(
 		lava_queue, BlockRegistry.LAVA, int(TerrainGenerator.WORLD_BEDROCK_Y) + 1, 255,
-		is_solid_fn, touched_chunks, MAX_FLOW_CELLS_PER_EDIT - changed_count, generator, carved_set
+		is_solid_fn, touched_chunks, lava_budget, generator, carved_set, MAX_MAGMA_LATERAL_STEPS
 	)
 	_mutex.unlock()
 
@@ -222,6 +254,11 @@ func _check_water_source_locked(p: Vector3i, generator: TerrainGenerator, max_su
 
 
 func _has_adjacent_lava_source_locked(p: Vector3i, generator: TerrainGenerator) -> bool:
+	var wp := Vector3(float(p.x) + 0.5, float(p.y) + 0.5, float(p.z) + 0.5)
+	if generator.has_method("get_hohlstein_magma_boundary_info_at"):
+		var hm_self := generator.get_hohlstein_magma_boundary_info_at(wp)
+		if bool(hm_self.get("in_boundary", false)):
+			return true
 	var dirs := [
 		Vector3i(1, 0, 0), Vector3i(-1, 0, 0),
 		Vector3i(0, 0, 1), Vector3i(0, 0, -1),
@@ -231,8 +268,13 @@ func _has_adjacent_lava_source_locked(p: Vector3i, generator: TerrainGenerator) 
 		var np: Vector3i = p + d
 		if int(_cells.get(np, BlockRegistry.AIR)) == BlockRegistry.LAVA:
 			return true
-		if bool(generator.get_hollow_lava_info_at(Vector3(float(np.x) + 0.5, float(np.y) + 0.5, float(np.z) + 0.5)).get("in_lava", false)):
+		var nwp := Vector3(float(np.x) + 0.5, float(np.y) + 0.5, float(np.z) + 0.5)
+		if bool(generator.get_hollow_lava_info_at(nwp).get("in_lava", false)):
 			return true
+		if generator.has_method("get_hohlstein_magma_boundary_info_at"):
+			var hm_n := generator.get_hohlstein_magma_boundary_info_at(nwp)
+			if bool(hm_n.get("in_boundary", false)):
+				return true
 	if p.y <= FIRE_CAVE_LAVA_Y:
 		var col: Dictionary = generator.get_column_info(p.x, p.z)
 		if int(col.get("biome", -1)) == TerrainGenerator.BIOME_FIRE_CAVE or (p.y >= 1 and p.y <= 11):
@@ -254,7 +296,8 @@ func _propagate_fluid_locked(
 	touched_chunks: Dictionary,
 	budget: int,
 	generator: TerrainGenerator,
-	carved_set: Dictionary
+	carved_set: Dictionary,
+	max_lateral: int = MAX_LATERAL_STEPS
 ) -> int:
 	if queue.is_empty() or budget <= 0 or min_y > max_y:
 		return 0
@@ -273,9 +316,12 @@ func _propagate_fluid_locked(
 			continue
 		if not _is_allowed_fluid_cell_locked(p, generator, carved_set):
 			continue
+		var cc := Vector2i(int(floor(float(p.x) / float(CHUNK_SIZE))), int(floor(float(p.z) / float(CHUNK_SIZE))))
+		var cur_chunk_dict: Dictionary = _chunk_cells.get(cc, {})
 		if int(_cells.get(p, BlockRegistry.AIR)) != fluid_id:
+			if cur_chunk_dict.size() >= MAX_FLUID_CELLS_PER_CHUNK:
+				continue
 			_set_cell_locked(p, fluid_id)
-			var cc := Vector2i(int(floor(float(p.x) / float(CHUNK_SIZE))), int(floor(float(p.z) / float(CHUNK_SIZE))))
 			touched_chunks[cc] = true
 			added += 1
 
@@ -283,8 +329,8 @@ func _propagate_fluid_locked(
 		var down := p + Vector3i(0, -1, 0)
 		if down.y >= min_y and not visited.has(down) and not is_solid_fn.call(down) and _is_allowed_fluid_cell_locked(down, generator, carved_set):
 			queue.append({"pos": down, "dist": dist})
-		# Seitliches Nachfliessen (begrenzt durch MAX_LATERAL_STEPS, nur innerhalb gegrabener/solider Zellen)
-		if dist < MAX_LATERAL_STEPS:
+		# Seitliches Nachfliessen (begrenzt durch max_lateral, nur innerhalb gegrabener/solider Zellen)
+		if dist < max_lateral:
 			for hd in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 				var np: Vector3i = p + hd
 				if np.y >= min_y and np.y <= max_y and not visited.has(np) and not is_solid_fn.call(np) and _is_allowed_fluid_cell_locked(np, generator, carved_set):
@@ -446,12 +492,5 @@ func _emit_quad(
 
 
 func _get_lava_material() -> StandardMaterial3D:
-	if _lava_mat == null:
-		_lava_mat = StandardMaterial3D.new()
-		_lava_mat.albedo_color = Color(0.95, 0.28, 0.04, 0.96)
-		_lava_mat.emission_enabled = true
-		_lava_mat.emission = Color(1.0, 0.36, 0.05)
-		_lava_mat.emission_energy_multiplier = 2.6
-		_lava_mat.roughness = 0.25
-		_lava_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_lava_mat = get_shared_magma_material()
 	return _lava_mat

@@ -459,7 +459,7 @@ func stand_up_from_seat() -> void:
 	is_sitting = false
 	# Sicher vor der Bank absetzen (entlang Blickrichtung -Z in Seat-Koordinaten), nie im Kollider feststecken
 	var fwd := Vector3(-sin(deg_to_rad(_seat_yaw_deg)), 0.0, -cos(deg_to_rad(_seat_yaw_deg)))
-	global_position = Vector3(_seat_pos.x + fwd.x * 0.72, _seat_pos.y - 0.45, _seat_pos.z + fwd.z * 0.72)
+	global_position = Vector3(_seat_pos.x + fwd.x * 0.78, _seat_pos.y - 0.44, _seat_pos.z + fwd.z * 0.78)
 	velocity = Vector3.ZERO
 	if _avatar != null and _avatar.has_method("set_sitting"):
 		_avatar.set_sitting(false)
@@ -467,6 +467,21 @@ func stand_up_from_seat() -> void:
 
 func get_seat_label() -> String:
 	return _seat_label
+
+
+func get_aimed_collider() -> Object:
+	var c: Variant = _current_hit.get("collider", null)
+	if c is Object and is_instance_valid(c):
+		return c as Object
+	return null
+
+
+func get_aimed_hit_pos() -> Vector3:
+	return _current_hit.get("position", global_position) as Vector3
+
+
+func get_last_target_label() -> String:
+	return _last_target_name
 
 
 func restore_stamina_after_sleep() -> void:
@@ -1672,13 +1687,32 @@ func _update_target_ray() -> void:
 	elif collider is Object and (collider as Object).has_meta("harvestable_stump"):
 		target_lbl = "[Stumpf] Baumstumpf · LMB Abbauen"
 		_set_ring_color(Color(0.88, 0.68, 0.30, 0.85))
-	# 3b2) Oeffenbare Markt-/Hafen-Kisten, Faesser & Truhen (v0.52.6)
+	# 3b1) Sitzbank / Dorfbank / Stuhl / Kirchenbank (Step 5: IMMER Vorrang vor "Geschuetzt (Gebaeude)"!)
+	elif collider is Object and (collider as Object).has_meta("interactable_seat"):
+		var s_lbl := str((collider as Object).get_meta("seat_label", (collider as Object).get_meta("structure_label", "Dorfbank")))
+		target_lbl = "[E] %s · Hinsetzen" % s_lbl
+		_set_ring_color(Color("#2E86DE"))
+	# 3b2) Oeffenbare Markt-/Hafen-Kisten, Faesser, Truhen & Doppeltuer-Schraenke (v0.52.6 + Step 5)
 	elif collider is Object and (collider as Object).has_meta("interactable_container"):
 		var c_entry: Dictionary = (collider as Object).get_meta("container_entry", {})
 		var clbl := str(c_entry.get("label", (collider as Object).get_meta("structure_label", "Behälter")))
-		var cslots := int(c_entry.get("slot_count", 15))
-		target_lbl = "[Behälter] %s (%d Slots) · [E] Öffnen" % [clbl, cslots]
-		_set_ring_color(Color(0.95, 0.76, 0.28, 0.90))
+		var ctype := str(c_entry.get("container_type", "schrank" if (collider as Object).has_meta("is_cabinet") else "truhe"))
+		if ctype == "schrank" or bool((collider as Object).get_meta("is_cabinet", false)):
+			var cab_open := bool(c_entry.get("is_open", false))
+			if cab_open:
+				target_lbl = "[Schrank] %s · [E] Schließen · [F] Inhalt" % clbl
+			else:
+				target_lbl = "[Schrank] %s · [E] Öffnen" % clbl
+			_set_ring_color(Color("#2E86DE"))
+		else:
+			var cslots := int(c_entry.get("slot_count", 15))
+			target_lbl = "[Behälter] %s (%d Slots) · [E] Öffnen" % [clbl, cslots]
+			_set_ring_color(Color(0.95, 0.76, 0.28, 0.90))
+	# 3b2b) Interaktives Bett / Etagenbett (Step 5: sauberer Fadenkreuz-Fokus ohne Schrank zu ueberlagern)
+	elif collider is Object and (collider as Object).has_meta("interactable_bed"):
+		var b_lbl := str((collider as Object).get_meta("bed_label", "Holzbett"))
+		target_lbl = "[Bett] %s · [E] Schlafen" % b_lbl
+		_set_ring_color(Color("#2E86DE"))
 	# 3b3) Interaktiver Dorfbrunnen (v0.54.2)
 	elif collider is Object and (collider as Object).has_meta("interactable_well"):
 		target_lbl = "[Brunnen] Dorfbrunnen · [E] Quellwasser schöpfen"
@@ -1809,12 +1843,15 @@ func _update_target_ray() -> void:
 
 	if not hit.is_empty():
 		if _selection_ring != null:
-			_selection_ring.visible = true
-			_selection_ring.global_position = hp + hn * 0.06
-			var ref_up := Vector3.UP if absf(hn.y) < 0.92 else Vector3.RIGHT
-			var right := ref_up.cross(hn).normalized()
-			var fwd := hn.cross(right).normalized()
-			_selection_ring.global_transform.basis = Basis(right, hn, fwd)
+			if target_lbl.begins_with("[E]") or target_lbl.contains("Geschützt"):
+				_selection_ring.visible = false
+			else:
+				_selection_ring.visible = true
+				_selection_ring.global_position = hp + hn * 0.06
+				var ref_up := Vector3.UP if absf(hn.y) < 0.92 else Vector3.RIGHT
+				var right := ref_up.cross(hn).normalized()
+				var fwd := hn.cross(right).normalized()
+				_selection_ring.global_transform.basis = Basis(right, hn, fwd)
 
 		if target_lbl.is_empty():
 			var d_act := resolve_hand_for_action("dig")
@@ -2065,12 +2102,16 @@ func _try_primary_action() -> void:
 				var mb_mat := "wood" if (mb_lbl.contains("holz") or mb_lbl.contains("tür") or mb_lbl.contains("tuer") or mb_lbl.contains("brett")) else "stone"
 				_play_harvest_sfx(mb_mat, bool(m_res.get("broken", false)), hp)
 				if bool(m_res.get("broken", false)):
+					var repair_id := ""
+					var ws_b := get_parent().get_node_or_null("WorldStructures") as WorldStructures if get_parent() != null else null
+					if ws_b != null and ws_b.has_method("capture_part_for_repair"):
+						repair_id = ws_b.capture_part_for_repair(part_node as Node3D, m_res)
 					status_message.emit("Bauteil abgebaut: %s (3D-Drop erzeugt)" % str(m_res["label"]))
 					var drop_p: Vector3 = m_res.get("drop_pos", hp + Vector3(0.0, 0.5, 0.0)) as Vector3
 					_grant_drops(m_res.get("drops", []), drop_p)
 					var fm_b := get_parent().get_node_or_null("FaunaManager") if get_parent() != null else null
 					if fm_b != null and fm_b.has_method("on_village_property_damaged"):
-						fm_b.on_village_property_damaged(drop_p, str(m_res["label"]), str((part_node as Node).get_meta("building_id", "")))
+						fm_b.on_village_property_damaged(drop_p, str(m_res["label"]), str((part_node as Node).get_meta("building_id", "")), repair_id)
 				elif hud_m != null and hud_m.has_method("show_harvest_progress"):
 					var max_h := int(m_res.get("max_hp", 3))
 					var done_h := max_h - int(m_res.get("hp", 1))

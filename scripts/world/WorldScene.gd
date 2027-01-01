@@ -37,12 +37,15 @@ var _distant_terrain: DistantTerrain = null
 var _console_open: bool = false
 var _inventory_open: bool = false
 var _trade_open: bool = false
+var _container_open: bool = false
 var _active_boat: FishingBoat = null
 var _active_trader: VillageResident = null
+var _active_container_entry: Dictionary = {}
 var inventory: PlayerInventory = null
 var fauna_manager: FaunaManager = null
 var inventory_panel: InventoryPanel = null
 var trade_panel: TradePanel = null
+var container_panel: ContainerInventoryPanel = null
 var _preloading_world: bool = false
 var _preload_elapsed: float = 0.0
 var _preload_start_ms: int = 0
@@ -104,6 +107,8 @@ func _ready() -> void:
 	inventory_panel.name = "InventoryPanel"
 	trade_panel = TradePanel.new()
 	trade_panel.name = "TradePanel"
+	container_panel = ContainerInventoryPanel.new()
+	container_panel.name = "ContainerInventoryPanel"
 	var ui_layer := get_node_or_null("UILayer")
 	if ui_layer != null:
 		ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -111,8 +116,10 @@ func _ready() -> void:
 		ui_layer.move_child(inventory_panel, 2)
 		ui_layer.add_child(trade_panel)
 		ui_layer.move_child(trade_panel, 3)
+		ui_layer.add_child(container_panel)
+		ui_layer.move_child(container_panel, 4)
 		build_ghost.attach_hud_to(ui_layer)
-	for modal_node in [pause_menu, settings_dialog, dev_console, inventory_panel, trade_panel, loading_overlay]:
+	for modal_node in [pause_menu, settings_dialog, dev_console, inventory_panel, trade_panel, container_panel, loading_overlay]:
 		if modal_node != null:
 			modal_node.process_mode = Node.PROCESS_MODE_ALWAYS
 	inventory_panel.bind_inventory(inventory)
@@ -123,6 +130,8 @@ func _ready() -> void:
 	inventory_panel.craft_requested.connect(_on_craft_recipe)
 	trade_panel.close_requested.connect(_close_trade_panel)
 	trade_panel.trade_executed.connect(_on_trade_executed)
+	container_panel.closed.connect(func(_cid: String) -> void: _close_container_panel())
+	container_panel.container_changed.connect(_on_container_changed)
 	build_ghost.status_message.connect(func(msg: String): world_hud.show_status_toast(msg, 2.6))
 
 	day_night.setup(sun_moon_light, world_env)
@@ -232,7 +241,7 @@ func _get_bound_key(action: String, fallback: Key) -> Key:
 func _update_focus_banner() -> void:
 	if world_hud == null:
 		return
-	var playable := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and not _trade_open and (player != null and not player.is_dead) and (settings_dialog == null or not settings_dialog.visible)
+	var playable := _initialized and not _preloading_world and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not _container_open and (player != null and not player.is_dead) and (settings_dialog == null or not settings_dialog.visible)
 	var show_hint := playable and (not _window_focused)
 	if world_hud.has_method("set_focus_hint_visible"):
 		world_hud.set_focus_hint_visible(show_hint)
@@ -259,7 +268,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
-			var playable := _initialized and not _is_paused and not _console_open and not _inventory_open and not _trade_open
+			var playable := _initialized and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not _container_open
 			if playable and DisplayServer.get_name() != "headless":
 				if not _window_focused or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 					var ss_f := get_node_or_null("/root/SettingsStore")
@@ -302,6 +311,14 @@ func _input(event: InputEvent) -> void:
 		if _console_open:
 			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, key_console):
 				_close_console()
+				get_viewport().set_input_as_handled()
+			return
+		if _container_open:
+			if _key_matches(ke, KEY_ESCAPE) or _key_matches(ke, KEY_F) or _key_matches(ke, key_int):
+				_close_container_panel()
+				get_viewport().set_input_as_handled()
+			elif _key_matches(ke, key_console):
+				_toggle_console()
 				get_viewport().set_input_as_handled()
 			return
 		if _inventory_open:
@@ -377,6 +394,9 @@ func _input(event: InputEvent) -> void:
 			weather_system.cycle_weather()
 			_refresh_hud_meta()
 			get_viewport().set_input_as_handled()
+		elif _key_matches(ke, KEY_F) and not _is_paused:
+			if _handle_container_inspect_key():
+				get_viewport().set_input_as_handled()
 		elif _key_matches(ke, key_int) and not _is_paused:
 			if _handle_interact_key():
 				get_viewport().set_input_as_handled()
@@ -884,28 +904,71 @@ func _force_dismount_boat() -> void:
 	_active_boat = null
 
 
-func _handle_interact_key() -> bool:
+func _resolve_world_interactable(ws_l: WorldStructures) -> Dictionary:
+	# Step 5: Einheitliche Fokus-Prioritaet (Fadenkreuz-Raycast ZUERST, danach Distanz/Blick-Fallback).
+	# Verhindert, dass das Etagenbett den Schrank daneben ueberlagert oder die Dorfbank als "Geschuetzt" geblockt wird!
 	if player == null:
-		return false
-	if player.is_sitting:
-		player.stand_up_from_seat()
-		world_hud.show_status_toast("Aufgestanden.", 1.5)
-		return true
-	if player.is_on_ladder():
-		player.dismount_ladder(false)
-		world_hud.show_status_toast("Von der Schachtleiter gelöst.", 1.8)
-		return true
-	if build_ghost != null:
-		var bg_res := build_ghost.advance_nearest_site(player.global_position, inventory, player.fly_mode)
-		if bool(bg_res.get("handled", false)):
-			return true
-	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+		return {}
 	var ppos := player.global_position
 	var cam_orig := player.get_camera_origin()
 	var cam_fwd := player.get_camera_forward()
+	var aimed_col := player.get_aimed_collider()
+	var aimed_pos := player.get_aimed_hit_pos()
+	var aimed_dist := aimed_pos.distance_to(ppos)
+
+	# 1) Exakter Fadenkreuz-Treffer (<= 3.8 m Reichweite)
+	if aimed_col != null and aimed_dist <= 3.8:
+		if aimed_col.has_meta("interactable_seat"):
+			var entries_v: Variant = aimed_col.get_meta("seat_entries", null)
+			var chosen_seat: Dictionary = {}
+			if entries_v is Array and not (entries_v as Array).is_empty():
+				var best_sd := INF
+				for sv in (entries_v as Array):
+					if sv is Dictionary:
+						var sd_d: Dictionary = sv
+						if str(sd_d.get("occupied_by", "")) != "":
+							continue
+						var d := (sd_d.get("pos", Vector3.ZERO) as Vector3).distance_to(aimed_pos)
+						if d < best_sd:
+							best_sd = d
+							chosen_seat = sd_d
+				if chosen_seat.is_empty():
+					chosen_seat = (entries_v as Array)[0] as Dictionary
+			elif ws_l != null:
+				chosen_seat = ws_l.find_nearest_seat(aimed_pos, 2.2)
+			if not chosen_seat.is_empty():
+				return {"kind": "seat", "seat": chosen_seat, "aimed": true}
+		if aimed_col.has_meta("interactable_container"):
+			var c_entry: Dictionary = aimed_col.get_meta("container_entry", {})
+			if not c_entry.is_empty():
+				var is_cab := (str(c_entry.get("container_type", "")) == "schrank")
+				if is_cab or not bool(c_entry.get("opened", false)):
+					return {"kind": "chest", "chest": c_entry, "aimed": true}
+		if aimed_col.has_meta("interactable_bed") and ws_l != null:
+			var b_hit := ws_l.find_nearest_bed(aimed_pos, 2.4)
+			if not b_hit.is_empty():
+				return {"kind": "bed", "bed": b_hit, "aimed": true}
+		if aimed_col.has_meta("interactable_well"):
+			var w_entry: Dictionary = aimed_col.get_meta("well_entry", {})
+			if not w_entry.is_empty():
+				return {"kind": "well", "well": w_entry, "aimed": true}
+		if aimed_col.has_meta("village_resident"):
+			var vr = aimed_col.get_meta("village_resident")
+			if vr is VillageResident and is_instance_valid(vr) and not (vr as VillageResident).is_dead:
+				return {"kind": "resident", "resident": vr, "aimed": true}
+		if aimed_col is Node:
+			var anc: Node = (aimed_col as Node).get_parent()
+			for _d in 4:
+				if anc == null:
+					break
+				if anc is BuildingDoor:
+					return {"kind": "door", "door": anc, "aimed": true}
+				anc = anc.get_parent()
+
+	# 2) Fallback nach Distanz + Blickrichtung
 	var near_res: VillageResident = fauna_manager.find_nearest_resident(ppos, 3.2) if fauna_manager != null else null
 	var near_door: BuildingDoor = ws_l.find_nearest_building_door(ppos, 3.4, cam_orig, cam_fwd) if ws_l != null else null
-	var near_chest: Dictionary = ws_l.find_nearest_village_chest(ppos, 3.2) if ws_l != null else {}
+	var near_chest: Dictionary = ws_l.find_nearest_village_chest(ppos, 3.2, cam_orig, cam_fwd) if ws_l != null else {}
 	var near_well: Dictionary = ws_l.find_nearest_village_well(ppos, 3.6) if ws_l != null else {}
 	var near_seat: Dictionary = ws_l.find_nearest_seat(ppos, 2.6, cam_orig, cam_fwd) if ws_l != null else {}
 	var near_bed: Dictionary = ws_l.find_nearest_bed(ppos, 2.8, cam_orig, cam_fwd) if ws_l != null else {}
@@ -946,6 +1009,60 @@ func _handle_interact_key() -> bool:
 		if d_b < best_dist:
 			best_dist = d_b
 			best_kind = "bed"
+	return {
+		"kind": best_kind,
+		"resident": near_res,
+		"door": near_door,
+		"chest": near_chest,
+		"well": near_well,
+		"seat": near_seat,
+		"bed": near_bed,
+		"aimed": false,
+	}
+
+
+func _handle_container_inspect_key() -> bool:
+	if player == null or container_panel == null or inventory == null:
+		return false
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_l == null:
+		return false
+	var focus := _resolve_world_interactable(ws_l)
+	if str(focus.get("kind", "")) == "chest":
+		var entry: Dictionary = focus.get("chest", {}) as Dictionary
+		if str(entry.get("container_type", "")) == "schrank":
+			if not bool(entry.get("is_open", false)):
+				ws_l.toggle_cabinet_doors(entry)
+			_open_container_panel(entry)
+			return true
+	return false
+
+
+func _handle_interact_key() -> bool:
+	if player == null:
+		return false
+	if player.is_sitting:
+		player.stand_up_from_seat()
+		world_hud.show_status_toast("Aufgestanden.", 1.5)
+		return true
+	if player.is_on_ladder():
+		player.dismount_ladder(false)
+		world_hud.show_status_toast("Von der Schachtleiter gelöst.", 1.8)
+		return true
+	if build_ghost != null:
+		var bg_res := build_ghost.advance_nearest_site(player.global_position, inventory, player.fly_mode)
+		if bool(bg_res.get("handled", false)):
+			return true
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	var ppos := player.global_position
+	var focus := _resolve_world_interactable(ws_l)
+	var best_kind := str(focus.get("kind", ""))
+	var near_res := focus.get("resident", null) as VillageResident
+	var near_door := focus.get("door", null) as BuildingDoor
+	var near_chest: Dictionary = focus.get("chest", {}) as Dictionary
+	var near_well: Dictionary = focus.get("well", {}) as Dictionary
+	var near_seat: Dictionary = focus.get("seat", {}) as Dictionary
+	var near_bed: Dictionary = focus.get("bed", {}) as Dictionary
 
 	if ws_l == null:
 		if near_res != null:
@@ -1066,13 +1183,17 @@ func _step_structures_and_interactions(delta: float) -> void:
 	ws_l.step_shaft_lifts(delta, player)
 	if fauna_manager != null and is_instance_valid(fauna_manager):
 		ws_l.step_npc_door_autoclose(delta, fauna_manager.get_active_residents(), player.global_position)
+		if fauna_manager.has_method("step_village_alarms"):
+			var day_len := float(DayNightCycle.DAY_CYCLE_SECONDS)
+			var day_delta := (delta / maxf(1.0, day_len)) if (day_night == null or not day_night.paused) else 0.0
+			fauna_manager.step_village_alarms(delta, day_delta)
 	if day_night != null:
 		ws_l.update_day_night_lights(day_night.time_of_day)
 		if fauna_manager != null:
 			fauna_manager.set_time_of_day(day_night.time_of_day)
 	var fwd_in := 0.0
 	var turn_in := 0.0
-	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not player.is_dead:
+	if _active_boat != null and is_instance_valid(_active_boat) and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not _container_open and not player.is_dead:
 		if Input.is_action_pressed("move_forward") or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): fwd_in += 1.0
 		if Input.is_action_pressed("move_back") or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): fwd_in -= 1.0
 		if Input.is_action_pressed("move_right") or Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn_in += 1.0
@@ -1084,7 +1205,7 @@ func _step_structures_and_interactions(delta: float) -> void:
 				b.step_boat(delta, fwd_in, turn_in, chunk_manager.generator, live_wl)
 			else:
 				b.step_boat(delta, 0.0, 0.0, chunk_manager.generator, live_wl)
-	if world_hud != null and not _is_paused and not _console_open and not _inventory_open and not _trade_open:
+	if world_hud != null and not _is_paused and not _console_open and not _inventory_open and not _trade_open and not _container_open:
 		_interact_prompt_timer += delta
 		var instant_mode := (_active_boat != null and is_instance_valid(_active_boat)) or player.is_sitting or player.is_on_ladder()
 		if not instant_mode and _interact_prompt_timer < 0.10:
@@ -1119,53 +1240,28 @@ func _step_structures_and_interactions(delta: float) -> void:
 				if ab_cp != Vector3.ZERO and player.global_position.distance_to(ab_cp) <= 3.4:
 					prompt_str = "[%s] Technik-Konsole untersuchen (Notiz / Schlüsselkarte)" % interact_key_lbl
 				else:
-					var p_cur := player.global_position
-					var c_orig := player.get_camera_origin()
-					var c_fwd := player.get_camera_forward()
-					var near_res := fauna_manager.find_nearest_resident(p_cur, 3.2) if fauna_manager != null else null
-					var near_door := ws_l.find_nearest_building_door(p_cur, 3.4, c_orig, c_fwd)
-					var near_chest := ws_l.find_nearest_village_chest(p_cur, 3.2)
-					var near_well := ws_l.find_nearest_village_well(p_cur, 3.6)
-					var near_seat := ws_l.find_nearest_seat(p_cur, 2.6, c_orig, c_fwd)
-					var near_bed := ws_l.find_nearest_bed(p_cur, 2.8, c_orig, c_fwd)
-					var p_kind := ""
-					var p_dist := INF
-					if near_res != null:
-						var dr := near_res.global_position.distance_to(p_cur)
-						if dr < p_dist:
-							p_dist = dr; p_kind = "resident"
-					if near_door != null:
-						var dd := near_door.get_interact_world_pos().distance_to(p_cur)
-						if dd < p_dist:
-							p_dist = dd; p_kind = "door"
-					if not near_chest.is_empty():
-						var dc := WorldStructures.get_container_world_pos(near_chest).distance_to(p_cur)
-						if dc < p_dist:
-							p_dist = dc; p_kind = "chest"
-					if not near_well.is_empty():
-						var wp_p: Vector3 = near_well.get("pos", Vector3.ZERO) as Vector3
-						var wn_p := near_well.get("node", null) as Node3D
-						if wn_p != null and is_instance_valid(wn_p) and wn_p.is_inside_tree():
-							wp_p = wn_p.global_position
-						var dw := wp_p.distance_to(p_cur)
-						if dw < p_dist:
-							p_dist = dw; p_kind = "well"
-					if not near_seat.is_empty():
-						var ds := (near_seat.get("pos", Vector3.ZERO) as Vector3).distance_to(p_cur)
-						if ds < p_dist:
-							p_dist = ds; p_kind = "seat"
-					if not near_bed.is_empty():
-						var db := (near_bed.get("pos", Vector3.ZERO) as Vector3).distance_to(p_cur)
-						if db < p_dist:
-							p_dist = db; p_kind = "bed"
+					var focus_p := _resolve_world_interactable(ws_l)
+					var p_kind := str(focus_p.get("kind", ""))
+					var near_res := focus_p.get("resident", null) as VillageResident
+					var near_door := focus_p.get("door", null) as BuildingDoor
+					var near_chest: Dictionary = focus_p.get("chest", {}) as Dictionary
+					var near_seat: Dictionary = focus_p.get("seat", {}) as Dictionary
+					var near_bed: Dictionary = focus_p.get("bed", {}) as Dictionary
 					if p_kind == "well":
 						prompt_str = "[%s] Dorfbrunnen · Quellwasser schöpfen" % interact_key_lbl
 					elif p_kind == "bed":
 						prompt_str = "[%s] %s · Schlafen (bis Morgen 06:30)" % [interact_key_lbl, str(near_bed.get("label", "Holzbett"))]
 					elif p_kind == "seat":
-						prompt_str = "[%s] %s · Hinsetzen" % [interact_key_lbl, str(near_seat.get("label", "Bank"))]
+						prompt_str = "[%s] %s · Hinsetzen" % [interact_key_lbl, str(near_seat.get("label", "Dorfbank"))]
 					elif p_kind == "chest":
-						prompt_str = "[%s] %s öffnen" % [interact_key_lbl, str(near_chest.get("label", "Dorf-Vorratstruhe"))]
+						var c_lbl := str(near_chest.get("label", "Dorf-Vorratstruhe"))
+						if str(near_chest.get("container_type", "")) == "schrank":
+							if bool(near_chest.get("is_open", false)):
+								prompt_str = "[%s] %s schließen  ·  [F] Inhalt ansehen" % [interact_key_lbl, c_lbl]
+							else:
+								prompt_str = "[%s] %s öffnen" % [interact_key_lbl, c_lbl]
+						else:
+							prompt_str = "[%s] %s öffnen" % [interact_key_lbl, c_lbl]
 					elif p_kind == "door" and near_door != null:
 						prompt_str = "[%s] %s %s" % [interact_key_lbl, near_door.door_label, "schließen" if near_door.is_open else "öffnen"]
 					elif p_kind == "resident" and near_res != null:
@@ -1203,6 +1299,8 @@ func _step_structures_and_interactions(delta: float) -> void:
 			var near_struct_lbl := ws_l.get_nearby_structure_name(player.global_position)
 			if not near_struct_lbl.is_empty():
 				prompt_str = near_struct_lbl
+		if prompt_str.begins_with("[") and player != null and player._selection_ring != null:
+			player._selection_ring.visible = false
 		world_hud.set_interaction_prompt(prompt_str)
 
 
@@ -1668,7 +1766,7 @@ func _on_block_modified() -> void:
 
 
 func _sync_player_pause_state() -> void:
-	var should_pause := _preloading_world or _is_paused or _console_open or _inventory_open or _trade_open or (player != null and player.is_dead)
+	var should_pause := _preloading_world or _is_paused or _console_open or _inventory_open or _trade_open or _container_open or (player != null and player.is_dead)
 	if not should_pause:
 		if dev_console != null and dev_console.visible:
 			dev_console.close_console()
@@ -1676,6 +1774,8 @@ func _sync_player_pause_state() -> void:
 			inventory_panel.close_panel()
 		if trade_panel != null and trade_panel.visible:
 			trade_panel.close_panel()
+		if container_panel != null and container_panel.visible:
+			container_panel.close_panel()
 		if pause_menu != null and pause_menu.visible:
 			pause_menu.close_menu()
 		if settings_dialog != null and settings_dialog.visible:
@@ -1698,6 +1798,9 @@ func _toggle_pause() -> void:
 	if _console_open:
 		_close_console()
 		return
+	if _container_open:
+		_close_container_panel()
+		return
 	if _trade_open:
 		_close_trade_panel()
 		return
@@ -1716,6 +1819,8 @@ func _toggle_pause() -> void:
 func _toggle_inventory() -> void:
 	if _preloading_world or _is_paused or player.is_dead:
 		return
+	if _container_open:
+		_close_container_panel()
 	if _trade_open:
 		_close_trade_panel()
 	if _inventory_open:
@@ -1729,6 +1834,8 @@ func _open_inventory() -> void:
 		_console_open = false
 		if dev_console != null:
 			dev_console.close_console()
+	if _container_open:
+		_close_container_panel()
 	if _trade_open:
 		_close_trade_panel()
 	_inventory_open = true
@@ -1744,6 +1851,45 @@ func _close_inventory() -> void:
 	_sync_player_pause_state()
 
 
+func _open_container_panel(entry: Dictionary) -> void:
+	if entry.is_empty() or container_panel == null or inventory == null:
+		return
+	if _console_open:
+		_console_open = false
+		if dev_console != null:
+			dev_console.close_console()
+	if _inventory_open:
+		_inventory_open = false
+		if inventory_panel != null:
+			inventory_panel.close_panel()
+	if _trade_open:
+		_close_trade_panel()
+	_active_container_entry = entry
+	_container_open = true
+	var cid := str(entry.get("container_id", "schrank"))
+	var clbl := str(entry.get("label", "Holzschrank"))
+	var cslots := int(entry.get("slot_count", ContainerInventoryPanel.default_slots_for_type(str(entry.get("container_type", "schrank")))))
+	var items_arr: Array = entry.get("slots", []) as Array
+	container_panel.open_container(cid, clbl, cslots, items_arr, inventory)
+	_sync_player_pause_state()
+
+
+func _close_container_panel() -> void:
+	_container_open = false
+	_active_container_entry = {}
+	if container_panel != null and container_panel.visible:
+		container_panel.close_panel()
+	_sync_player_pause_state()
+
+
+func _on_container_changed(cid: String, new_slots: Array) -> void:
+	var ws_l := get_node_or_null("WorldStructures") as WorldStructures
+	if ws_l != null and ws_l.has_method("update_cabinet_slots"):
+		ws_l.update_cabinet_slots(cid, new_slots)
+	if world_hud != null and world_hud.has_method("refresh_hotbar"):
+		world_hud.refresh_hotbar()
+
+
 func _open_trade_panel(res: VillageResident) -> void:
 	if res == null or not is_instance_valid(res) or trade_panel == null or inventory == null:
 		return
@@ -1751,6 +1897,8 @@ func _open_trade_panel(res: VillageResident) -> void:
 		_console_open = false
 		if dev_console != null:
 			dev_console.close_console()
+	if _container_open:
+		_close_container_panel()
 	if _inventory_open:
 		_inventory_open = false
 		if inventory_panel != null:
@@ -1837,6 +1985,8 @@ func _on_player_died(cause: String) -> void:
 	_inventory_open = false
 	if inventory_panel != null:
 		inventory_panel.close_panel()
+	if _container_open:
+		_close_container_panel()
 	if _trade_open:
 		_close_trade_panel()
 	_console_open = false
@@ -1891,6 +2041,11 @@ func _open_pause() -> void:
 		_inventory_open = false
 		if inventory_panel != null:
 			inventory_panel.close_panel()
+	if _container_open:
+		_container_open = false
+		_active_container_entry = {}
+		if container_panel != null:
+			container_panel.close_panel()
 	if _trade_open:
 		_trade_open = false
 		if trade_panel != null:
@@ -2004,6 +2159,8 @@ func rescue_player_to_surface() -> Vector3:
 		_close_console()
 	if _inventory_open:
 		_close_inventory()
+	if _container_open:
+		_close_container_panel()
 	if _trade_open:
 		_close_trade_panel()
 	if _is_paused:
@@ -2022,6 +2179,8 @@ func _toggle_console() -> void:
 			_inventory_open = false
 			if inventory_panel != null:
 				inventory_panel.close_panel()
+		if _container_open:
+			_close_container_panel()
 		if _trade_open:
 			_close_trade_panel()
 		if _is_paused:

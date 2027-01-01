@@ -553,6 +553,27 @@ static func _build_kristall_chamber_poi(parent: Node3D, local_c: Vector3, base_x
 	_add_fade_light(root, Vector3(0.0, floor_y + 3.8, -rz * 0.45), Color(0.32, 0.62, 0.88), 2.8, 30.0)
 
 
+static func build_hohlstein_magma_boundary_layer(parent: Node3D, cx: int, cz: int, generator: TerrainGenerator) -> MeshInstance3D:
+	if parent == null or generator == null:
+		return null
+	var mid_wx := cx * TerrainGenerator.CHUNK_SIZE + 8
+	var mid_wz := cz * TerrainGenerator.CHUNK_SIZE + 8
+	var sy := float(generator.get_column_info(mid_wx, mid_wz)["surface_y"])
+	var seam_y := sy - TerrainGenerator.HOLLOW_SEAL_MIN_DEPTH
+	var m_mi := MeshInstance3D.new()
+	m_mi.name = "HohlsteinMagmaBoundaryLayer"
+	m_mi.mesh = FluidFlowSystem.build_magma_layer_mesh(Vector3(float(TerrainGenerator.CHUNK_SIZE) + 0.4, 0.22, float(TerrainGenerator.CHUNK_SIZE) + 0.4))
+	m_mi.material_override = FluidFlowSystem.get_shared_magma_material()
+	m_mi.position = Vector3(8.0, seam_y, 8.0)
+	m_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m_mi.visibility_range_end = 64.0
+	m_mi.visibility_range_end_margin = 8.0
+	m_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	m_mi.set_meta("hohlstein_magma_layer", true)
+	parent.add_child(m_mi)
+	return m_mi
+
+
 static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, base_x: float, base_z: float, reg: Dictionary, delta_storage: DeltaStorage, poi_records: Array[Dictionary]) -> void:
 	var floor_y := float(reg.get("floor_y", -38.0))
 	var rx := float(reg.get("rx", 24.0))
@@ -565,13 +586,12 @@ static func _build_lava_graben_poi(parent: Node3D, local_c: Vector3, base_x: flo
 	root.position = Vector3(local_c.x, 0.0, local_c.z)
 	parent.add_child(root)
 
-	var lava_mat := _get_mat("hollow_lava_mat", Color(0.96, 0.24, 0.03), 0.22, 0.0, Color(1.0, 0.30, 0.04), 1.45)
+	var lava_mat := FluidFlowSystem.get_shared_magma_material()
 	var basalt_mat := _get_mat("hollow_basalt_mat", Color(0.24, 0.21, 0.21), 0.92)
 	var bone_mat := _get_mat("vorgorth_bone_mat", Color(0.76, 0.72, 0.66), 0.84)
 
-	# Gluehende Lava-Oberflaeche im eingekerbten Graben
-	var l_mesh := BoxMesh.new()
-	l_mesh.size = Vector3(rx * 1.62, 0.22, tr_hw * 2.1)
+	# Gluehende Lava-Oberflaeche im eingekerbten Graben (identisches Magma-Material & -Mesh wie Hohlstein-Grenzschicht!)
+	var l_mesh := FluidFlowSystem.build_magma_layer_mesh(Vector3(rx * 1.62, 0.22, tr_hw * 2.1))
 	var l_mi := MeshInstance3D.new()
 	l_mi.mesh = l_mesh
 	l_mi.material_override = lava_mat

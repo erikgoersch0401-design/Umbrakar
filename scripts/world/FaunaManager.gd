@@ -72,6 +72,8 @@ var current_time_of_day: float = 7.0 / 24.0
 var _last_schedule_hour: float = -1.0
 var _social_tick_timer: float = 0.0
 var _triggered_day_events: Dictionary = {} # event_id -> true (resets each day)
+var _village_alarms: Dictionary = {} # village_key -> active physical alarm chain state (Step 5)
+var alarm_event_log: Array[Dictionary] = []
 
 
 func set_underground_mode(active: bool) -> void:
@@ -333,6 +335,8 @@ func clear_all() -> void:
 	_last_schedule_hour = -1.0
 	_social_tick_timer = 0.0
 	_triggered_day_events.clear()
+	_village_alarms.clear()
+	alarm_event_log.clear()
 
 
 func get_active_count() -> int:
@@ -444,8 +448,13 @@ func _despawn_far(player_pos: Vector3) -> void:
 	for r in _residents:
 		if not is_instance_valid(r) or r.is_dead:
 			continue
-		var keep_alert_guard := (r.role_id == "wache" and r.guard_state in ["search_missing", "escort_home", "shadow_player", "hostile_combat"])
-		if not keep_alert_guard and r.global_position.distance_to(player_pos) > DESPAWN_DIST + 20.0:
+		var keep_alert_npc := (
+			r.is_complaining
+			or not r.mayor_alarm_state.is_empty()
+			or not r.builder_state.is_empty()
+			or (r.role_id == "wache" and r.guard_state != "patrol" and not r.guard_state.is_empty())
+		)
+		if not keep_alert_npc and r.global_position.distance_to(player_pos) > DESPAWN_DIST + 20.0:
 			if r.has_meta("plan_key"):
 				_spawned_resident_keys.erase(str(r.get_meta("plan_key")))
 			r.queue_free()
@@ -593,6 +602,19 @@ func get_village_guards(village_key: String) -> Array[VillageResident]:
 	return out
 
 
+func get_village_builder(village_key: String) -> VillageResident:
+	for r in _residents:
+		if is_instance_valid(r) and not r.is_dead and r.village_key == village_key and r.role_id == "baumeister":
+			return r
+	return null
+
+
+func get_village_alarm_state(village_key: String) -> Dictionary:
+	if _village_alarms.has(village_key):
+		return (_village_alarms[village_key] as Dictionary).duplicate(true)
+	return {}
+
+
 func is_village_hostile(village_key: String) -> bool:
 	return _hostile_villages.has(village_key)
 
@@ -607,12 +629,20 @@ func trigger_village_hostility(village_key: String, reason: String = "Dorfwache 
 	village_status_message.emit("ALARM: Das gesamte Dorf ist dir ab sofort feindlich gesinnt! (%s)" % reason)
 
 
-func on_village_property_damaged(world_pos: Vector3, part_label: String, building_id: String = "") -> void:
+func _record_alarm_event(event_type: String, village_key: String, details: Dictionary = {}) -> void:
+	var entry := details.duplicate(true)
+	entry["event"] = event_type
+	entry["village_key"] = village_key
+	entry["time_msec"] = Time.get_ticks_msec()
+	alarm_event_log.append(entry)
+
+
+func on_village_property_damaged(world_pos: Vector3, part_label: String, building_id: String = "", repair_id: String = "") -> void:
 	_prune_invalid()
 	var best_res: VillageResident = null
-	var best_score := 26.0
+	var best_score := 36.0
 	for r in _residents:
-		if not is_instance_valid(r) or r.is_dead or r.role_id in ["buergermeister", "wache"]:
+		if not is_instance_valid(r) or r.is_dead or r.role_id in ["buergermeister", "wache", "baumeister"]:
 			continue
 		var d_bed := r.bed_pos.distance_to(world_pos) if r.has_bed else 999.0
 		var d_work := r.work_pos.distance_to(world_pos) if r.has_workstation else 999.0
@@ -625,21 +655,154 @@ func on_village_property_damaged(world_pos: Vector3, part_label: String, buildin
 			best_res = r
 	if best_res == null:
 		return
-	var mayor := get_village_mayor(best_res.village_key)
+	var vkey := best_res.village_key
+	# Falls eine Wache dieses Dorf gerade wegen eines Schadens prueft -> 1-Tag-Ruhezaehler zuruecksetzen!
+	for g in get_village_guards(vkey):
+		if g.guard_state == "inspect_damage":
+			g.reset_inspect_quiet_timer(world_pos)
+	var mayor := get_village_mayor(vkey)
 	var reason := "Beschädigt/abgebaut: %s" % part_label
+	var alarm_data := {
+		"village_key": vkey,
+		"stage": "resident_reporting",
+		"damage_pos": world_pos,
+		"part_label": part_label,
+		"building_id": building_id,
+		"repair_id": repair_id,
+		"reason": reason,
+		"reporter_name": best_res.display_name,
+		"guard_notified": false,
+		"all_clear_reported": false,
+		"builder_commissioned": false,
+		"repaired": false,
+		"quiet_ingame_days": 0.0,
+		"inspect_rounds": 0,
+	}
+	_village_alarms[vkey] = alarm_data
+	_record_alarm_event("property_damaged", vkey, {"reporter": best_res.display_name, "part_label": part_label, "repair_id": repair_id})
 	if mayor != null:
-		best_res.report_property_complaint(reason, mayor)
-		village_status_message.emit("%s bemerkt den Schaden (%s) und geht zum Bürgermeister!" % [best_res.display_name, part_label])
+		# Phase 1: Betroffener Bewohner rennt physisch zum Buergermeister (Wache weiss noch NICHTS!)
+		best_res.report_property_complaint(reason, mayor, alarm_data)
+		village_status_message.emit("%s bemerkt den Schaden (%s) und rennt zum Bürgermeister!" % [best_res.display_name, part_label])
 
 
-func on_mayor_received_complaint(village_key: String, _mayor: VillageResident, reporter: VillageResident, reason: String) -> void:
+func on_mayor_received_complaint(village_key: String, mayor: VillageResident, reporter: VillageResident, reason: String, meta: Dictionary = {}) -> void:
+	# KEINE Funk-Alarmierung! Der Buergermeister laeuft selbst physisch zur Wache und alarmiert sie vor Ort.
 	var guards := get_village_guards(village_key)
+	var chosen_guard: VillageResident = null
 	for g in guards:
-		if g.guard_state == "patrol":
-			g.set_tool_stowed(false)
-			if reporter != null and is_instance_valid(reporter):
-				g.dialogue_text = "%s: „Der Bürgermeister hat mich wegen %s (%s) alarmiert — ich halte die Augen offen!“" % [g.display_name, reporter.display_name, reason]
+		if g.guard_state == "patrol" and g.is_ground_guard:
+			chosen_guard = g
 			break
+	if chosen_guard == null:
+		for g in guards:
+			if g.guard_state == "patrol":
+				chosen_guard = g
+				break
+	if chosen_guard == null and not guards.is_empty():
+		for g in guards:
+			if g.guard_state != "hostile_combat":
+				chosen_guard = g
+				break
+	var alarm_data: Dictionary = (_village_alarms.get(village_key, {}) as Dictionary).duplicate(true)
+	for k in meta.keys():
+		alarm_data[k] = meta[k]
+	alarm_data["village_key"] = village_key
+	alarm_data["reason"] = reason
+	if not alarm_data.has("damage_pos") or (alarm_data["damage_pos"] as Vector3) == Vector3.ZERO:
+		alarm_data["damage_pos"] = reporter.global_position if (reporter != null and is_instance_valid(reporter)) else (mayor.global_position if mayor != null else Vector3.ZERO)
+	alarm_data["reporter_name"] = reporter.display_name if (reporter != null and is_instance_valid(reporter)) else str(alarm_data.get("reporter_name", "Dorfbewohner"))
+	alarm_data["stage"] = "mayor_alerting_guard"
+	alarm_data["guard_notified"] = false
+	_village_alarms[village_key] = alarm_data
+	if mayor != null and is_instance_valid(mayor) and chosen_guard != null:
+		mayor.begin_physical_alert_to_guard(chosen_guard, alarm_data)
+		_record_alarm_event("mayor_walking_to_guard", village_key, {"guard": chosen_guard.display_name, "reason": reason})
+		village_status_message.emit("Bürgermeister macht sich auf den Weg, um %s persönlich zu alarmieren." % chosen_guard.display_name)
+
+
+func on_guard_alerted_by_mayor(village_key: String, guard: VillageResident, alarm_data: Dictionary) -> void:
+	var rec: Dictionary = (_village_alarms.get(village_key, alarm_data) as Dictionary).duplicate(true)
+	rec["stage"] = "guard_inspecting"
+	rec["guard_notified"] = true
+	rec["guard_name"] = guard.display_name if (guard != null and is_instance_valid(guard)) else "Dorfwache"
+	rec["quiet_ingame_days"] = 0.0
+	rec["inspect_rounds"] = 0
+	_village_alarms[village_key] = rec
+	_record_alarm_event("guard_alerted_physically", village_key, {"guard": str(rec["guard_name"])})
+	village_status_message.emit("%s wurde persönlich alarmiert und rückt zur Kontrolle am beschädigten Haus aus!" % str(rec["guard_name"]))
+
+
+func on_guard_reported_all_clear(village_key: String, mayor: VillageResident, guard: VillageResident, alarm_data: Dictionary) -> void:
+	var rec: Dictionary = (_village_alarms.get(village_key, alarm_data) as Dictionary).duplicate(true)
+	rec["stage"] = "mayor_commissioning_baumeister"
+	rec["all_clear_reported"] = true
+	rec["quiet_ingame_days"] = maxf(1.0, float(rec.get("quiet_ingame_days", 1.0)))
+	_village_alarms[village_key] = rec
+	_record_alarm_event("guard_all_clear", village_key, {"guard": guard.display_name if guard != null else "Dorfwache"})
+	var builder := get_village_builder(village_key)
+	if mayor != null and is_instance_valid(mayor) and builder != null:
+		mayor.begin_physical_commission_builder(builder, rec)
+		village_status_message.emit("Entwarnung nach 1 ruhigen Tag! Bürgermeister beauftragt jetzt %s mit der Reparatur." % builder.display_name)
+	elif builder != null:
+		builder.assign_repair_job(rec, mayor)
+
+
+func on_baumeister_commissioned(village_key: String, builder: VillageResident, alarm_data: Dictionary) -> void:
+	var rec: Dictionary = (_village_alarms.get(village_key, alarm_data) as Dictionary).duplicate(true)
+	rec["stage"] = "baumeister_dispatched"
+	rec["builder_commissioned"] = true
+	rec["builder_name"] = builder.display_name if builder != null else "Dorfbaumeister"
+	_village_alarms[village_key] = rec
+	_record_alarm_event("baumeister_commissioned", village_key, {"builder": str(rec["builder_name"])})
+
+
+func on_baumeister_started_repair(village_key: String, builder: VillageResident, alarm_data: Dictionary) -> void:
+	var rec: Dictionary = (_village_alarms.get(village_key, alarm_data) as Dictionary).duplicate(true)
+	rec["stage"] = "baumeister_repairing"
+	_village_alarms[village_key] = rec
+	_record_alarm_event("baumeister_started_repair", village_key, {"builder": builder.display_name if builder != null else "Dorfbaumeister"})
+
+
+func on_baumeister_repair_completed(village_key: String, builder: VillageResident, alarm_data: Dictionary, repaired_ok: bool) -> void:
+	var rec: Dictionary = (_village_alarms.get(village_key, alarm_data) as Dictionary).duplicate(true)
+	rec["stage"] = "resolved"
+	rec["repaired"] = repaired_ok
+	_village_alarms[village_key] = rec
+	_record_alarm_event("baumeister_repair_completed", village_key, {"builder": builder.display_name if builder != null else "Dorfbaumeister", "repaired": repaired_ok})
+	village_status_message.emit("%s hat das beschädigte Haus wieder instand gesetzt!" % (builder.display_name if builder != null else "Dorfbaumeister"))
+
+
+func step_village_alarms(_delta: float, ingame_day_delta: float) -> void:
+	if ingame_day_delta <= 0.0:
+		return
+	for r in _residents:
+		if not is_instance_valid(r) or r.is_dead:
+			continue
+		if r.role_id == "wache" and r.guard_state == "inspect_damage":
+			r.inspect_quiet_days += ingame_day_delta
+			if _village_alarms.has(r.village_key):
+				var rec: Dictionary = _village_alarms[r.village_key]
+				rec["quiet_ingame_days"] = r.inspect_quiet_days
+				rec["inspect_rounds"] = r.inspect_rounds_completed
+				_village_alarms[r.village_key] = rec
+
+
+func advance_village_alarm_time(ingame_days: float, target_village_key: String = "") -> void:
+	if ingame_days <= 0.0:
+		return
+	for r in _residents:
+		if not is_instance_valid(r) or r.is_dead:
+			continue
+		if not target_village_key.is_empty() and r.village_key != target_village_key:
+			continue
+		if r.role_id == "wache" and r.guard_state == "inspect_damage":
+			r.inspect_quiet_days += ingame_days
+			if _village_alarms.has(r.village_key):
+				var rec: Dictionary = _village_alarms[r.village_key]
+				rec["quiet_ingame_days"] = r.inspect_quiet_days
+				rec["inspect_rounds"] = r.inspect_rounds_completed
+				_village_alarms[r.village_key] = rec
 
 
 func on_resident_killed(resident: VillageResident, _killer: Node3D = null) -> void:
@@ -711,6 +874,8 @@ func spawn_creature(creature_id: String, world_pos: Vector3, parent_ref: FaunaCr
 	if not c.setup(creature_id, world_pos, chunk_manager, player_ref, parent_ref, cell_key):
 		c.queue_free()
 		return null
+	if world_structures != null and c.has_method("set_world_structures"):
+		c.set_world_structures(world_structures)
 	c.set_difficulty(difficulty)
 	c.attacked_player.connect(func(dmg: float, src: String, kb: Vector3) -> void:
 		creature_attacked_player.emit(dmg, src, kb)

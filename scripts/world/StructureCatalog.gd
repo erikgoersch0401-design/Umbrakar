@@ -214,9 +214,127 @@ static func instantiate_structure(id: String, add_collision: bool = true, style:
 		pl.distance_fade_begin = 38.0
 		pl.distance_fade_length = 12.0
 		inst.add_child(pl)
+	_attach_structure_seals(id, inst, add_collision, label, style)
 	BuildingInteriors.populate_catalog_interior(id, inst, add_collision, style)
 	HollowMaterials.harden_node_materials(inst, true)
 	return inst
+
+
+static func _attach_structure_seals(id: String, inst: Node3D, add_collision: bool, building_label: String, style: Dictionary) -> void:
+	if id == "haus_schmied":
+		# Step 5: Schliesst den Licht-/Geometriespalt zwischen Dachschraege und Oberwand in der Schmiede (z=+-2.42, y=3.26..3.98)
+		var seal_root := Node3D.new()
+		seal_root.name = "RoofWallEavesSeal"
+		inst.add_child(seal_root)
+		var wall_m := StandardMaterial3D.new()
+		var p_diff := "res://assets/models/buildings/haus_schmied_fachwerk_plaster_diff.jpg"
+		if ResourceLoader.exists(p_diff):
+			wall_m.albedo_texture = ResourceLoader.load(p_diff) as Texture2D
+			wall_m.albedo_color = (style.get("wall_tint", Color(0.86, 0.82, 0.76)) as Color).lerp(Color.WHITE, 0.45)
+		else:
+			wall_m.albedo_color = Color(0.76, 0.72, 0.66)
+		wall_m.roughness = 0.92
+		wall_m.uv1_triplanar = true
+		wall_m.uv1_scale = Vector3(0.42, 0.42, 0.42)
+		wall_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+		var beam_m := StandardMaterial3D.new()
+		var t_diff := "res://assets/models/buildings/haus_schmied_timber_oak_beam_diff.jpg"
+		if ResourceLoader.exists(t_diff):
+			beam_m.albedo_texture = ResourceLoader.load(t_diff) as Texture2D
+			beam_m.albedo_color = Color(0.62, 0.48, 0.36)
+		else:
+			beam_m.albedo_color = Color(0.32, 0.22, 0.14)
+		beam_m.roughness = 0.88
+		beam_m.uv1_triplanar = true
+		beam_m.uv1_scale = Vector3(0.55, 0.55, 0.55)
+		beam_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+		var room_w := 5.34 # x = -3.50 .. +1.84 (gesamter geschlossener Schmiede-Innenraum)
+		var room_cx := -0.83
+		for z_s in [-1.0, 1.0]:
+			var sname := "EaveSeal_Back" if z_s < 0.0 else "EaveSeal_Front"
+			# Vertikale Wandverlaengerung buendig unter der Dachschraege (y=3.26..3.94 -> deckt 35-57cm Spalt komplett ab)
+			var wall_mi := MeshInstance3D.new()
+			wall_mi.name = sname
+			var wm := BoxMesh.new()
+			wm.size = Vector3(room_w, 0.68, 0.26)
+			wall_mi.mesh = wm
+			wall_mi.material_override = wall_m
+			wall_mi.position = Vector3(room_cx, 3.60, float(z_s) * 2.36)
+			wall_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			wall_mi.visibility_range_end = 44.0
+			seal_root.add_child(wall_mi)
+			# Sichtbarer Eichen-Traufbalken innen als sauberer Architektur-Abschluss
+			var beam_mi := MeshInstance3D.new()
+			beam_mi.name = sname + "_Beam"
+			var bm := BoxMesh.new()
+			bm.size = Vector3(room_w - 0.08, 0.18, 0.28)
+			beam_mi.mesh = bm
+			beam_mi.material_override = beam_m
+			beam_mi.position = Vector3(room_cx, 3.36, float(z_s) * 2.24)
+			beam_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			beam_mi.visibility_range_end = 44.0
+			seal_root.add_child(beam_mi)
+		# Giebel-Zwischenwand-Abschluss bei x = +1.76 (Trennwand Wohnraum / offene Esse) bis unters Dach
+		var part_top := MeshInstance3D.new()
+		part_top.name = "EaveSeal_PartitionTop"
+		var ptm := BoxMesh.new()
+		ptm.size = Vector3(0.24, 0.85, 4.92)
+		part_top.mesh = ptm
+		part_top.material_override = wall_m
+		part_top.position = Vector3(1.76, 3.68, 0.0)
+		part_top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part_top.visibility_range_end = 44.0
+		seal_root.add_child(part_top)
+		# Zweiter Dreiecks-Giebeldeckel direkt ueber der Trennwand bis zum Dachfirst (y=4.10..5.55)
+		for g_idx in 3:
+			var gy := 4.22 + float(g_idx) * 0.44
+			var gw := maxf(0.8, 4.20 - float(g_idx) * 1.25)
+			var g_mi := MeshInstance3D.new()
+			g_mi.name = "EaveSeal_PartitionGable_%d" % g_idx
+			var gm := BoxMesh.new()
+			gm.size = Vector3(0.24, 0.48, gw)
+			g_mi.mesh = gm
+			g_mi.material_override = wall_m
+			g_mi.position = Vector3(1.76, gy, 0.0)
+			g_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			g_mi.visibility_range_end = 44.0
+			seal_root.add_child(g_mi)
+	elif id == "haus_bauer":
+		# Vorsorgliche Traufbalken-Abdichtung gegen Lichtspalten zwischen Reetdach und Fachwerkwand
+		var seal_root_b := Node3D.new()
+		seal_root_b.name = "RoofWallEavesSeal"
+		inst.add_child(seal_root_b)
+		var b_mat := StandardMaterial3D.new()
+		b_mat.albedo_color = Color(0.30, 0.21, 0.13)
+		b_mat.roughness = 0.90
+		b_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for z_s in [-1.0, 1.0]:
+			var sb_mi := MeshInstance3D.new()
+			sb_mi.name = "EaveSeal_Bauer_%s" % ("Back" if z_s < 0.0 else "Front")
+			var bm := BoxMesh.new()
+			bm.size = Vector3(6.20, 0.46, 0.26)
+			sb_mi.mesh = bm
+			sb_mi.material_override = b_mat
+			sb_mi.position = Vector3(0.0, 3.34, float(z_s) * 2.36)
+			sb_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sb_mi.visibility_range_end = 44.0
+			seal_root_b.add_child(sb_mi)
+	elif id == "haus_marktstand" and add_collision:
+		# Step 5: Solider Volumen-Collider fuer den Marktstand-Tresen, damit kein NPC/Spieler hineinclippt!
+		var ms_sb := StaticBody3D.new()
+		ms_sb.name = "MarketStallSolidCollider"
+		ms_sb.collision_layer = 1
+		ms_sb.set_meta("village_structure", true)
+		ms_sb.set_meta("structure_label", building_label)
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(3.64, 1.32, 1.66)
+		cs.shape = bx
+		cs.position = Vector3(-0.30, 0.66, 0.05)
+		ms_sb.add_child(cs)
+		inst.add_child(ms_sb)
 
 
 static func _triangle_hits_door_box(a: Vector3, b: Vector3, c: Vector3, door_cfg: Dictionary) -> bool:

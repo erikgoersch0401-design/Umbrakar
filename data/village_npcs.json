@@ -23,6 +23,7 @@
     { "id": "npc_prediger", "name": "Gläubiger-Prediger", "role": "hueter", "gender": "male", "outfit_id": "prediger", "home_building": "haus_kirche_zwei_boegen", "workplace": "haus_kirche_zwei_boegen" },
     { "id": "npc_hexe", "name": "Dorfhexe", "role": "hexe", "gender": "female", "outfit_id": "hexe", "home_building": "haus_zauberer", "workplace": "haus_zauberer" },
     { "id": "npc_baeuerin", "name": "Bäuerin", "role": "bauer", "gender": "female", "outfit_id": "baeuerin", "home_building": "haus_bauer", "workplace": "bauernhof" },
-    { "id": "npc_laternenmeisterin", "name": "Laternenmeisterin", "role": "laternenmeisterin", "gender": "female", "outfit_id": "laternenmeisterin", "home_building": "blockhaus_wald", "workplace": "dorfplatz_laternen" }
+    { "id": "npc_laternenmeisterin", "name": "Laternenmeisterin", "role": "laternenmeisterin", "gender": "female", "outfit_id": "laternenmeisterin", "home_building": "blockhaus_wald", "workplace": "dorfplatz_laternen" },
+    { "id": "npc_baumeister", "name": "Dorfbaumeister", "role": "baumeister", "gender": "male", "outfit_id": "baumeister", "home_building": "fachwerk_haus", "workplace": "dorfplatz" }
   ]
 }
