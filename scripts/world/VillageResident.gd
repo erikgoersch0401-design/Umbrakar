@@ -15,6 +15,7 @@ signal village_alert_message(msg: String)
 const VILLAGER_GLB := "res://assets/models/npcs/dorfbewohner_meshy_rig.glb"
 const VILLAGER_FEMALE_GLB := "res://assets/models/npcs/dorfbewohnerin_meshy_rig.glb"
 const FALLBACK_VILLAGER_GLB := "res://assets/models/npcs/bewohner_dorf.glb"
+const NpcPoseModifierRef := preload("res://scripts/world/NpcPoseModifier.gd")
 const MISSING_SEARCH_MAX_CHUNKS := 50
 const MISSING_SEARCH_MAX_DIST_M := float(MISSING_SEARCH_MAX_CHUNKS) * 16.0
 
@@ -331,7 +332,7 @@ var bed_yaw_deg: float = 0.0
 var bed_door_front: Vector3 = Vector3.ZERO
 var well_pos: Vector3 = Vector3.ZERO
 var well_stand_pos: Vector3 = Vector3.ZERO
-var well_radius: float = 1.65
+var well_radius: float = 1.95
 
 # Beschwerde-, Buergermeister-, Vermisstensuche- & Feindseligkeits-Zustand (v0.57.0)
 var is_complaining: bool = false
@@ -357,6 +358,7 @@ var _chunk_manager: ChunkManager = null
 var _player_ref: Node3D = null
 var _model_root: Node3D = null
 var _skeleton: Skeleton3D = null
+var _pose_mod: SkeletonModifier3D = null
 var _hand_grip_mod: HandGripModifier = null
 var _anim_player: AnimationPlayer = null
 var _col_shape: CollisionShape3D = null
@@ -574,7 +576,7 @@ func setup(
 	has_bed = (bed_pos != Vector3.ZERO and role_id != "wache")
 	well_pos = p_extra.get("well_pos", Vector3.ZERO) as Vector3
 	well_stand_pos = p_extra.get("well_stand_pos", Vector3.ZERO) as Vector3
-	well_radius = float(p_extra.get("well_radius", 1.65))
+	well_radius = float(p_extra.get("well_radius", 1.95))
 	var ws_obj = p_extra.get("world_structures", null)
 	_world_structures = ws_obj as WorldStructures if ws_obj is WorldStructures else null
 	var fm_obj = p_extra.get("fauna_manager", null)
@@ -743,6 +745,10 @@ func _attach_role_props(model: Node3D) -> void:
 
 	_skeleton = _find_skeleton(model)
 	if _skeleton != null:
+		_pose_mod = NpcPoseModifierRef.new()
+		_pose_mod.name = "NpcPoseModifier"
+		_pose_mod.set("phase_offset", _rng_phase * TAU)
+		_skeleton.add_child(_pose_mod)
 		_hand_grip_mod = HandGripModifier.new()
 		_hand_grip_mod.name = "HandGripModifier"
 		_skeleton.add_child(_hand_grip_mod)
@@ -1256,9 +1262,9 @@ func _set_lod_shadows(enabled: bool) -> void:
 
 
 func _update_distance_lod(dist_sq: float) -> void:
-	if _lod_shadows_on and dist_sq > 576.0: # > 24 m
+	if _lod_shadows_on and dist_sq > 324.0: # > 18 m
 		_set_lod_shadows(false)
-	elif not _lod_shadows_on and dist_sq < 400.0: # < 20 m
+	elif not _lod_shadows_on and dist_sq < 256.0: # < 16 m
 		_set_lod_shadows(true)
 	if _anim_player != null and is_instance_valid(_anim_player):
 		if _lod_anim_active and dist_sq > 3364.0: # > 58 m
@@ -1267,6 +1273,10 @@ func _update_distance_lod(dist_sq: float) -> void:
 		elif not _lod_anim_active and dist_sq < 2916.0: # < 54 m
 			_lod_anim_active = true
 			_anim_player.active = true
+	if _pose_mod != null and is_instance_valid(_pose_mod):
+		var want_pose := _lod_anim_active and (dist_sq < 1764.0) # Prozedurale Pose nur < 42 m aktiv
+		if _pose_mod.active != want_pose:
+			_pose_mod.active = want_pose
 	if _hand_grip_mod != null and is_instance_valid(_hand_grip_mod):
 		var want_grip := _lod_anim_active and (dist_sq < 324.0) # Finger-Modifier nur < 18 m aktiv
 		if _hand_grip_mod.active != want_grip:
@@ -1327,6 +1337,26 @@ func _play_anim(anim_name: String, force: bool = false) -> void:
 		anim_res.loop_mode = Animation.LOOP_LINEAR
 	_anim_player.play(target, 0.20)
 	_current_anim = anim_name
+	_sync_pose_mode(anim_name)
+
+
+func _sync_pose_mode(anim_name: String) -> void:
+	if _pose_mod == null or not is_instance_valid(_pose_mod):
+		return
+	if is_sleeping or is_dead:
+		_pose_mod.set("pose_mode", "passthrough")
+		return
+	match anim_name:
+		"Sit", "Sitzen":
+			_pose_mod.set("pose_mode", "sit")
+		"Wave", "Greet", "Gruessen":
+			_pose_mod.set("pose_mode", "greet")
+		"Walk", "Walk_Run", "Run":
+			_pose_mod.set("pose_mode", "calm_walk")
+		"Idle", "Talk", "Reden":
+			_pose_mod.set("pose_mode", "calm_idle")
+		_:
+			_pose_mod.set("pose_mode", "passthrough")
 
 
 func get_current_anim_name() -> String:
@@ -1455,9 +1485,14 @@ func execute_trade(offer_idx: int, inv: PlayerInventory) -> Dictionary:
 	return {"ok": true, "message": msg, "water_depleted": water_depleted, "give_id": give_id, "give_qty": added}
 
 
-# --- Autonomes Hinsetzen auf Dorf-, Kirchenbank, Stuhl, Hocker oder Brunnenrand ---
+# --- Autonomes Hinsetzen auf Dorf-, Kirchenbank, Stuhl oder Hocker (kein Brunnenrand!) ---
 func start_sitting_on_seat(seat: Dictionary) -> void:
 	if seat.is_empty() or is_dead or is_sleeping:
+		return
+	if str(seat.get("seat_type", "")) == "well_rim":
+		_walking_to_seat = false
+		_target_seat.clear()
+		_pending_seat_talk_lines.clear()
 		return
 	if _world_structures != null and is_instance_valid(_world_structures):
 		if not _world_structures.claim_seat(seat, display_name):
@@ -1475,7 +1510,7 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 	_target_seat = seat
 	_sit_timer = _pending_seat_sit_duration if not _pending_seat_talk_lines.is_empty() else (10.0 + _rng_phase * 8.0)
 	is_working = false
-	# Kalibrierte Sitzen-Animation: Gesaess ruht sauber auf der Sitzflaeche (~0.34 m unter Sitzkante)
+	# Kalibrierte Sitzposition fuer prozedurale Sit-Pose: Gesaess sauber auf Bankflaeche, Fuesse zum Boden
 	global_position = Vector3(sp.x + fwd.x * 0.14, sp.y - 0.34, sp.z + fwd.z * 0.14)
 	rotation.y = face_rad
 	set_tool_stowed(true)
@@ -1490,6 +1525,8 @@ func start_sitting_on_seat(seat: Dictionary) -> void:
 
 func assign_paired_bench_seat(seat: Dictionary, partner_pos: Vector3, talk_lines: Array[String], sit_duration: float = 16.0) -> bool:
 	if seat.is_empty() or is_dead or is_sleeping or is_hostile_to_player or _trading_paused or is_complaining:
+		return false
+	if str(seat.get("seat_type", "")) == "well_rim":
 		return false
 	if role_id == "wache" or _lantern_round_active or _market_task != "" or is_fetching_water:
 		return false
@@ -1510,6 +1547,7 @@ func assign_paired_bench_seat(seat: Dictionary, partner_pos: Vector3, talk_lines
 func stop_sitting() -> void:
 	if not is_sitting and not _walking_to_seat:
 		return
+	var was_sitting := is_sitting
 	if not _target_seat.is_empty() and _world_structures != null and is_instance_valid(_world_structures):
 		_world_structures.release_seat(_target_seat, display_name)
 	is_sitting = false
@@ -1518,7 +1556,13 @@ func stop_sitting() -> void:
 	_pending_seat_talk_lines.clear()
 	_pending_seat_talk_partner_pos = Vector3.ZERO
 	_sit_timer = 0.0
-	_sit_cooldown = 18.0 + _rng_phase * 14.0
+	_sit_cooldown = 45.0 + _rng_phase * 25.0
+	if was_sitting:
+		var fwd := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+		var sx := global_position.x + fwd.x * 0.38
+		var sz := global_position.z + fwd.z * 0.38
+		var sy := _sample_ground_y(sx, sz, global_position.y)
+		global_position = Vector3(sx, sy, sz)
 	_play_anim("Idle", true)
 
 
@@ -2025,7 +2069,7 @@ func _move_toward_point(target: Vector3, delta: float, force_elevated: bool = fa
 	# Hard-Clamp ausserhalb des Brunnenrings
 	if well_pos != Vector3.ZERO and not force_elevated:
 		var dv := Vector2(next_x - well_pos.x, next_z - well_pos.z)
-		var min_well_r := maxf(1.22, well_radius - 0.36) if is_fetching_water else maxf(1.48, well_radius - 0.10)
+		var min_well_r := maxf(1.65, well_radius - 0.28) if is_fetching_water else maxf(1.88, well_radius - 0.05)
 		if dv.length() < min_well_r:
 			var push := dv.normalized() if dv.length_squared() > 0.001 else Vector2(0.0, 1.0)
 			next_x = well_pos.x + push.x * min_well_r

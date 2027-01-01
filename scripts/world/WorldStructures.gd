@@ -349,6 +349,7 @@ func update_visibility(player_pos: Vector3, min_radius_m: float = 0.0) -> void:
 
 const _LAZY_BATCH_SKIP_ROOT: Array[String] = [
 	"InteriorFurniture", "Dorf_Ausstattung", "BuildingDoor", "LidPivot", "WindmillSails",
+	"WellWinchPivot", "WellRope", "WellBucket",
 	"CampfireFlame", "ShaftCage", "LeverPivot", "WinchCableA", "WinchCableB", "WinchDrum",
 	"GuideSheave", "ShaftPortalLantern", "SurfaceBunkerDoor", "AbandonedBunkerDoor",
 	"Keycard_Beacon", "VaultDoorPivot", "SecurityCameraHead",
@@ -363,18 +364,46 @@ static func _bake_doors_recursive(node: Node) -> void:
 		_bake_doors_recursive(ch)
 
 
+static func _disable_small_detail_shadows(node: Node, force_all: bool = false) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			if force_all:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif mi.mesh != null:
+				var aabb := mi.mesh.get_aabb()
+				var s := mi.scale.abs()
+				var max_dim := maxf(aabb.size.x * s.x, maxf(aabb.size.y * s.y, aabb.size.z * s.z))
+				var nl := String(mi.name).to_lower()
+				if max_dim < 1.15 or nl.contains("glass") or nl.contains("window") or nl.contains("pane") or nl.contains("lantern") or nl.contains("candle") or nl.contains("rope") or nl.contains("chain") or nl.contains("sign") or nl.contains("crystal") or nl.contains("bottle") or nl.contains("book") or nl.contains("bread") or nl.contains("latch") or nl.contains("knob"):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		if ch is BuildingDoor:
+			continue
+		_disable_small_detail_shadows(ch, force_all)
+
+
 static func _ensure_cullable_batched(gn: Node3D, is_ug: bool) -> void:
 	gn.set_meta("_lazy_visual_batched", true)
 	_bake_doors_recursive(gn)
 	var props_n := gn.get_node_or_null("Dorf_Ausstattung") as Node3D
 	if props_n != null:
+		_disable_small_detail_shadows(props_n, true)
 		ModularBuildingSystem.bake_static_visual_batches(props_n, ["LidPivot"], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	if String(gn.name).begins_with("Village_"):
 		for ch in gn.get_children():
 			if ch is Node3D and ch != props_n and not (ch is BuildingDoor):
 				var ch_n := String(ch.name)
 				if ch_n != "InteriorFurniture" and ch_n != "_BakedVisualBatches":
-					ModularBuildingSystem.bake_static_visual_batches(ch as Node3D, ["BuildingDoor", "WindmillSails", "InteriorFurniture"])
+					_disable_small_detail_shadows(ch, false)
+					var skip_list: Array[String] = ["BuildingDoor", "WindmillSails", "InteriorFurniture"]
+					if ch_n == "Dorfbrunnen":
+						skip_list.append("WellWinchPivot")
+						skip_list.append("WellRope")
+						skip_list.append("WellBucket")
+					ModularBuildingSystem.bake_static_visual_batches(ch as Node3D, skip_list)
 	var force_shad := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_ug else -1
 	ModularBuildingSystem.bake_static_visual_batches(gn, _LAZY_BATCH_SKIP_ROOT, force_shad)
 
@@ -3097,7 +3126,18 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	rim.material_override = stone_mat
 	rim.lod_bias = 4.0
 	rim.position = Vector3(0.0, 0.48, 0.0)
-	_add_box_collider(rim, Vector3(2.42, 1.12, 2.42), true, "Dorfbrunnen · Brunnenring")
+	var rim_sb := StaticBody3D.new()
+	rim_sb.name = "WellCurbCollider"
+	rim_sb.collision_layer = 1
+	rim_sb.set_meta("village_structure", true)
+	rim_sb.set_meta("structure_label", "Dorfbrunnen · Brunnenring")
+	var rim_cs := CollisionShape3D.new()
+	var rim_cyl := CylinderShape3D.new()
+	rim_cyl.radius = 1.32
+	rim_cyl.height = 1.12
+	rim_cs.shape = rim_cyl
+	rim_sb.add_child(rim_cs)
+	rim.add_child(rim_sb)
 	well.add_child(rim)
 
 	# Ueberstehender hohler Decksteinrand (y = 0.93 .. 1.08)
@@ -3119,6 +3159,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	bfm.radial_segments = 16
 	basin.mesh = bfm
 	basin.material_override = basin_mat
+	basin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	basin.lod_bias = 4.0
 	basin.position = Vector3(0.0, -3.22, 0.0)
 	well.add_child(basin)
@@ -3133,6 +3174,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 		spm.height = 0.14
 		peb.mesh = spm
 		peb.material_override = stone_mat
+		peb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		peb.position = Vector3(cos(pa) * pr, -3.10, sin(pa) * pr)
 		well.add_child(peb)
 
@@ -3151,6 +3193,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 		var px := float(px_v)
 		_add_local_box(well, "WellPost", Vector3(0.19, 2.05, 0.19), Vector3(px, 1.92, 0.0), timber_mat, true, "Dorfbrunnen · Holzpfosten")
 		var brace := _add_local_box(well, "WellBrace", Vector3(0.12, 0.62, 0.12), Vector3(px * 0.78, 2.55, 0.0), timber_mat, false, "Dorfbrunnen · Kopfband")
+		brace.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		brace.rotation.z = signf(px) * 0.72
 	_add_local_box(well, "WellTopBeam", Vector3(2.38, 0.18, 0.22), Vector3(0.0, 2.86, 0.0), timber_mat, true, "Dorfbrunnen · Firstbalken")
 
@@ -3171,8 +3214,10 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	winch_pivot.add_child(drum)
 
 	var crank := _add_local_box(winch_pivot, "WellCrank", Vector3(0.06, 0.34, 0.06), Vector3(1.12, 0.12, 0.0), iron_mat, false, "Dorfbrunnen · Kurbel")
+	crank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	crank.rotation.z = 0.0
-	_add_local_box(winch_pivot, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 0.27, 0.0), timber_mat, false, "Dorfbrunnen · Griff")
+	var grip := _add_local_box(winch_pivot, "WellCrankGrip", Vector3(0.24, 0.06, 0.06), Vector3(1.22, 0.27, 0.0), timber_mat, false, "Dorfbrunnen · Griff")
+	grip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var rope := MeshInstance3D.new()
 	rope.name = "WellRope"
@@ -3182,6 +3227,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	rpm.height = 0.76
 	rope.mesh = rpm
 	rope.material_override = plank_mat
+	rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rope.position = Vector3(0.0, 1.34, 0.0)
 	well.add_child(rope)
 
@@ -3194,6 +3240,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	bkm.radial_segments = 10
 	bucket.mesh = bkm
 	bucket.material_override = plank_mat
+	bucket.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bucket.position = Vector3(0.0, 1.02, 0.0)
 	well.add_child(bucket)
 
@@ -3216,7 +3263,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 	_add_lantern_fixture(well, Vector3(0.0, 2.52, 0.62), style.get("light_color", Color(1.0, 0.78, 0.42)), 2.0, 11.0)
 
 	parent.add_child(well)
-	var stand_p := Vector3(wx, generator.get_surface_height_smooth(wx, wz + 1.85), wz + 1.85)
+	var stand_p := Vector3(wx, generator.get_surface_height_smooth(wx, wz + 2.05), wz + 2.05)
 	var well_entry := {
 		"node": well,
 		"village_key": village_key,
@@ -3224,7 +3271,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 		"stand_pos": stand_p,
 		"water_y": wy + 0.46,
 		"well_depth": 3.64,
-		"collision_radius": 1.32,
+		"collision_radius": 1.38,
 		"winch_pivot": winch_pivot,
 		"rope": rope,
 		"bucket": bucket,
@@ -3238,25 +3285,7 @@ func _build_village_well(parent: Node3D, generator: TerrainGenerator, wx: float,
 			(rc as StaticBody3D).set_meta("well_entry", well_entry)
 			(rc as StaticBody3D).set_meta("structure_label", "Dorfbrunnen")
 	village_wells.append(well_entry)
-	# Zwei Sitzplaetze auf dem steinernen Brunnenrand (ost & west)
-	interactive_seats.append({
-		"seat_id": "well_rim_w_%s_%d" % [village_key, interactive_seats.size()],
-		"pos": Vector3(wx - 1.02, wy + 0.72, wz),
-		"yaw_deg": 90.0,
-		"label": "Brunnenrand",
-		"building_id": "dorfbrunnen",
-		"seat_type": "well_rim",
-		"occupied_by": "",
-	})
-	interactive_seats.append({
-		"seat_id": "well_rim_e_%s_%d" % [village_key, interactive_seats.size()],
-		"pos": Vector3(wx + 1.02, wy + 0.72, wz),
-		"yaw_deg": -90.0,
-		"label": "Brunnenrand",
-		"building_id": "dorfbrunnen",
-		"seat_type": "well_rim",
-		"occupied_by": "",
-	})
+	# Brunnenrand-Sitzplaetze bewusst entfernt: NPCs clippten in die Steinwand & Holzpfosten.
 	return wy
 
 
@@ -3701,7 +3730,7 @@ func _build_village_at(generator: TerrainGenerator, biome_id: int, vc: Vector3, 
 			"bed_door_front": chosen_bed.get("door_front", Vector3.ZERO) as Vector3,
 			"well_pos": well_pos_v,
 			"well_stand_pos": well_stand_p,
-			"well_radius": 1.65,
+			"well_radius": 1.95,
 		})
 		planned_residents += 1
 
