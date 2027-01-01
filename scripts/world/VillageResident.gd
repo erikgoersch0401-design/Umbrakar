@@ -15,7 +15,7 @@ signal village_alert_message(msg: String)
 const VILLAGER_GLB := "res://assets/models/npcs/dorfbewohner_meshy_rig.glb"
 const VILLAGER_FEMALE_GLB := "res://assets/models/npcs/dorfbewohnerin_meshy_rig.glb"
 const FALLBACK_VILLAGER_GLB := "res://assets/models/npcs/bewohner_dorf.glb"
-const NpcPoseModifierRef := preload("res://scripts/world/NpcPoseModifier.gd")
+const SkelAnimRef := preload("res://scripts/world/UmbrakarSkeletonAnimator.gd")
 const MISSING_SEARCH_MAX_CHUNKS := 50
 const MISSING_SEARCH_MAX_DIST_M := float(MISSING_SEARCH_MAX_CHUNKS) * 16.0
 
@@ -740,6 +740,10 @@ func setup(
 	_lod_anim_active = true
 
 	_anim_player = _find_anim_player(_model_root)
+	if _anim_player != null:
+		# Meshy-AI-Keyframes komplett ignorieren: nur UmbrakarSkeletonAnimator steuert das Skelett!
+		_anim_player.stop()
+		_anim_player.active = false
 	# Werkzeug/Waffe nur in der Hand wenn direkt arbeitend oder auf Wache, sonst ordentlich auf dem Ruecken!
 	set_tool_stowed(not (is_working and work_action in ["smith", "butcher", "brew"]))
 	_play_anim("Idle", true)
@@ -804,9 +808,10 @@ func _attach_role_props(model: Node3D) -> void:
 
 	_skeleton = _find_skeleton(model)
 	if _skeleton != null:
-		_pose_mod = NpcPoseModifierRef.new()
-		_pose_mod.name = "NpcPoseModifier"
+		_pose_mod = SkelAnimRef.new()
+		_pose_mod.name = "UmbrakarSkeletonAnimator"
 		_pose_mod.set("phase_offset", _rng_phase * TAU)
+		_pose_mod.set("sit_hip_drop", -0.34)
 		_skeleton.add_child(_pose_mod)
 		_hand_grip_mod = HandGripModifier.new()
 		_hand_grip_mod.name = "HandGripModifier"
@@ -1328,17 +1333,15 @@ func _update_distance_lod(dist_sq: float) -> void:
 		_set_lod_shadows(false)
 	elif not _lod_shadows_on and dist_sq < 256.0: # < 16 m
 		_set_lod_shadows(true)
-	if _anim_player != null and is_instance_valid(_anim_player):
-		if _lod_anim_active and dist_sq > 3364.0: # > 58 m
-			_lod_anim_active = false
-			_anim_player.active = false
-		elif not _lod_anim_active and dist_sq < 2916.0: # < 54 m
-			_lod_anim_active = true
-			_anim_player.active = true
+	if _lod_anim_active and dist_sq > 3364.0: # > 58 m
+		_lod_anim_active = false
+	elif not _lod_anim_active and dist_sq < 2916.0: # < 54 m
+		_lod_anim_active = true
+	if _anim_player != null and is_instance_valid(_anim_player) and _anim_player.active:
+		_anim_player.active = false
 	if _pose_mod != null and is_instance_valid(_pose_mod):
-		var want_pose := _lod_anim_active and (dist_sq < 1764.0) # Prozedurale Pose nur < 42 m aktiv
-		if _pose_mod.active != want_pose:
-			_pose_mod.active = want_pose
+		if _pose_mod.active != _lod_anim_active:
+			_pose_mod.active = _lod_anim_active
 	if _hand_grip_mod != null and is_instance_valid(_hand_grip_mod):
 		var want_grip := _lod_anim_active and (dist_sq < 324.0) # Finger-Modifier nur < 18 m aktiv
 		if _hand_grip_mod.active != want_grip:
@@ -1364,61 +1367,36 @@ func _sample_ground_y(wx: float, wz: float, fallback_y: float) -> float:
 
 
 func _play_anim(anim_name: String, force: bool = false) -> void:
-	if _anim_player == null:
-		return
 	if not force and _current_anim == anim_name:
 		return
-	var target := anim_name
-	if not _anim_player.has_animation(target):
-		var alias_map := {
-			"Walk": "Walk_Run",
-			"Run": "Run",
-			"Work": "Axtschwung",
-			"Guard": "Schildblock",
-			"Attack": "Schwertschwung",
-			"Sit": "Sitzen",
-			"Wave": "Gruessen",
-			"Greet": "Gruessen",
-			"Talk": "Reden",
-			"Carry": "Tragen",
-			"Lantern": "Laterne_Bedienen",
-		}
-		if alias_map.has(anim_name) and _anim_player.has_animation(str(alias_map[anim_name])):
-			target = str(alias_map[anim_name])
-		else:
-			var found := ""
-			for a_name in _anim_player.get_animation_list():
-				if str(a_name).to_lower().begins_with(anim_name.to_lower()):
-					found = str(a_name)
-					break
-			if found.is_empty():
-				return
-			target = found
-	var anim_res := _anim_player.get_animation(target)
-	if anim_res != null:
-		anim_res.loop_mode = Animation.LOOP_LINEAR
-	_anim_player.play(target, 0.20)
+	var alias_map := {
+		"Walk": "Walk_Run",
+		"Run": "Run",
+		"Work": "Axtschwung",
+		"Guard": "Schildblock",
+		"Attack": "Schwertschwung",
+		"Sit": "Sitzen",
+		"Wave": "Gruessen",
+		"Greet": "Gruessen",
+		"Talk": "Reden",
+		"Carry": "Tragen",
+		"Lantern": "Laterne_Bedienen",
+	}
+	var target: String = str(alias_map.get(anim_name, anim_name))
 	_current_anim = anim_name
-	_sync_pose_mode(anim_name)
+	_sync_pose_mode(target)
 
 
 func _sync_pose_mode(anim_name: String) -> void:
 	if _pose_mod == null or not is_instance_valid(_pose_mod):
 		return
-	if is_sleeping or is_dead:
-		_pose_mod.set("pose_mode", "passthrough")
+	if is_dead:
+		_pose_mod.set("anim_state", "Tod")
 		return
-	match anim_name:
-		"Sit", "Sitzen":
-			_pose_mod.set("pose_mode", "sit")
-		"Wave", "Greet", "Gruessen":
-			_pose_mod.set("pose_mode", "greet")
-		"Walk", "Walk_Run", "Run":
-			_pose_mod.set("pose_mode", "calm_walk")
-		"Idle", "Talk", "Reden":
-			_pose_mod.set("pose_mode", "calm_idle")
-		_:
-			_pose_mod.set("pose_mode", "passthrough")
+	if is_sleeping:
+		_pose_mod.set("anim_state", "Idle")
+		return
+	_pose_mod.set("anim_state", anim_name)
 
 
 func get_current_anim_name() -> String:

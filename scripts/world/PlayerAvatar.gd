@@ -8,10 +8,12 @@ extends Node3D
 
 const CHAR_GLB_PATH := "res://assets/models/npcs/dorfbewohner_meshy_rig.glb"
 const FALLBACK_CHAR_GLB_PATH := "res://assets/characters/char_umbrakar_rig_v2.glb"
+const SkelAnimRef := preload("res://scripts/world/UmbrakarSkeletonAnimator.gd")
 const TARGET_HEIGHT := 1.80
 
 var _model_root: Node3D = null
 var _skeleton: Skeleton3D = null
+var _skel_anim: SkeletonModifier3D = null
 var _anim_player: AnimationPlayer = null
 var _has_baked_anims: bool = false
 var _current_anim: String = ""
@@ -92,10 +94,9 @@ func _load_character() -> void:
 	if _anim_player != null:
 		var anim_list := _anim_player.get_animation_list()
 		_has_baked_anims = anim_list.size() >= 6
-		for aname in anim_list:
-			var an := _anim_player.get_animation(aname)
-			if an != null and aname not in ["Springen", "Treffer", "Tod"]:
-				an.loop_mode = Animation.LOOP_LINEAR
+		# Meshy-AI-Keyframes komplett ignorieren: nur UmbrakarSkeletonAnimator steuert das Skelett!
+		_anim_player.stop()
+		_anim_player.active = false
 
 	if _skeleton != null:
 		for i in _skeleton.get_bone_count():
@@ -104,6 +105,10 @@ func _load_character() -> void:
 			_rest_rot[bname] = _skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 			_global_rest_rot[bname] = _skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 			_rest_pos[bname] = _skeleton.get_bone_rest(i).origin
+		_skel_anim = SkelAnimRef.new()
+		_skel_anim.name = "UmbrakarSkeletonAnimator"
+		_skel_anim.set("sit_hip_drop", -0.34)
+		_skeleton.add_child(_skel_anim)
 		_hand_grip_mod = HandGripModifier.new()
 		_hand_grip_mod.name = "HandGripModifier"
 		_skeleton.add_child(_hand_grip_mod)
@@ -201,6 +206,9 @@ func _sync_hand_grip_modifier(instant: bool = false, suppress_arms: bool = false
 	_hand_grip_mod.is_blocking = _is_blocking
 	_hand_grip_mod.suppress_arm_poses = suppress_arms or _is_sitting or _is_blocking or _is_bow_drawing
 	_hand_grip_mod.set_hand_state(r_hold, l_hold, r_grip_p, l_grip_p, r_carry, l_carry, instant)
+	if instant and _skeleton != null and is_instance_valid(_skeleton):
+		_hand_grip_mod._process_modification()
+		_skeleton.force_update_all_bone_transforms()
 
 
 func set_sitting(sitting: bool) -> void:
@@ -265,17 +273,26 @@ static func get_transition_blend_time(from_state: String, to_state: String) -> f
 
 
 func _play_baked_anim(anim_name: String, speed_scale: float = 1.0, blend: float = 0.16, force_restart: bool = false, delta: float = 0.016) -> void:
+	if _skel_anim != null and is_instance_valid(_skel_anim):
+		if _current_anim != anim_name or force_restart:
+			_last_blend_time = blend
+			_smooth_anim_speed = speed_scale
+			_skel_anim.set("anim_state", anim_name)
+			_skel_anim.set("speed_scale", speed_scale)
+			if force_restart and _skel_anim.has_method("set_pose_immediate"):
+				_skel_anim.call("set_pose_immediate", anim_name)
+			_current_anim = anim_name
+		else:
+			var k := 1.0 - exp(-12.0 * clampf(delta, 0.001, 0.1))
+			_smooth_anim_speed = lerpf(_smooth_anim_speed, speed_scale, k)
+			_skel_anim.set("speed_scale", _smooth_anim_speed)
+		return
 	if _anim_player == null or not _anim_player.has_animation(anim_name):
 		return
-	if _current_anim != anim_name or not _anim_player.is_playing() or force_restart:
+	if _current_anim != anim_name or force_restart:
 		_last_blend_time = blend
 		_smooth_anim_speed = speed_scale
-		_anim_player.play(anim_name, blend, speed_scale)
 		_current_anim = anim_name
-	else:
-		var k := 1.0 - exp(-12.0 * clampf(delta, 0.001, 0.1))
-		_smooth_anim_speed = lerpf(_smooth_anim_speed, speed_scale, k)
-		_anim_player.speed_scale = _smooth_anim_speed
 
 
 func set_equipped_item(item_id: String) -> void:
